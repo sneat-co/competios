@@ -48,6 +48,21 @@ func CheckGameLauncherWithRequest(
 			err,
 		))
 	}
+	distinct := request
+	distinct.CommandID += "-distinct"
+	distinct.ContestID += "-distinct"
+	second, err := launcher.LaunchContest(ctx, distinct)
+	if err != nil {
+		violations = append(violations, fmt.Errorf("distinct launch: %w", err))
+	} else if second.GameInstanceID == "" ||
+		second.GameInstanceID == first.GameInstanceID ||
+		second.Replayed {
+		violations = append(violations, fmt.Errorf(
+			"distinct launch outcome = %+v, first game %q",
+			second,
+			first.GameInstanceID,
+		))
+	}
 	return violations
 }
 

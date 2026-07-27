@@ -99,5 +99,24 @@ func CheckSchedulingPort(factory SchedulingPortFactory) []error {
 			errors.New("out-of-window schedule confirmation was authorized"),
 		)
 	}
+	distinctContest := matchups.Contest{ID: "contest-2"}
+	distinctID, err := port.CreateSchedulingRequest(
+		ctx,
+		"schedule-command-distinct",
+		"competition-1",
+		distinctContest,
+		windowStart,
+		windowEnd,
+		deadline,
+	)
+	if err != nil {
+		violations = append(violations, fmt.Errorf("distinct scheduling request: %w", err))
+	} else if distinctID == "" || distinctID == first {
+		violations = append(violations, fmt.Errorf(
+			"distinct scheduling request ID = %q, first = %q",
+			distinctID,
+			first,
+		))
+	}
 	return violations
 }

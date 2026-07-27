@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -33,8 +34,9 @@ func (invalidResultSink) SubmitResult(
 }
 
 type conformingLauncher struct {
-	mu          sync.Mutex
-	fingerprint []byte
+	mu           sync.Mutex
+	fingerprints map[string][]byte
+	games        map[string]string
 }
 
 func (f *conformingLauncher) LaunchContest(
@@ -47,14 +49,23 @@ func (f *conformingLauncher) LaunchContest(
 	if err != nil {
 		return matchupscontract.LaunchOutcome{}, err
 	}
-	if f.fingerprint == nil {
-		f.fingerprint = fingerprint
-		return matchupscontract.LaunchOutcome{GameInstanceID: "game-1"}, nil
+	if f.fingerprints == nil {
+		f.fingerprints = make(map[string][]byte)
+		f.games = make(map[string]string)
 	}
-	if !bytes.Equal(f.fingerprint, fingerprint) {
-		return matchupscontract.LaunchOutcome{}, matchupscontract.ErrCommandConflict
+	if previous, ok := f.fingerprints[request.CommandID]; ok {
+		if !bytes.Equal(previous, fingerprint) {
+			return matchupscontract.LaunchOutcome{}, matchupscontract.ErrCommandConflict
+		}
+		return matchupscontract.LaunchOutcome{
+			GameInstanceID: f.games[request.CommandID],
+			Replayed:       true,
+		}, nil
 	}
-	return matchupscontract.LaunchOutcome{GameInstanceID: "game-1", Replayed: true}, nil
+	gameID := fmt.Sprintf("game-%d", len(f.fingerprints)+1)
+	f.fingerprints[request.CommandID] = fingerprint
+	f.games[request.CommandID] = gameID
+	return matchupscontract.LaunchOutcome{GameInstanceID: gameID}, nil
 }
 
 type conformingResultSink struct {

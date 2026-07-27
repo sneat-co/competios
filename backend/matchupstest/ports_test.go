@@ -13,8 +13,8 @@ import (
 )
 
 type conformingSchedulingPort struct {
-	hash [32]byte
-	id   string
+	hashes map[string][32]byte
+	ids    map[string]string
 }
 
 func (p *conformingSchedulingPort) CreateSchedulingRequest(
@@ -38,15 +38,20 @@ func (p *conformingSchedulingPort) CreateSchedulingRequest(
 		return "", err
 	}
 	hash := sha256.Sum256(payload)
-	if p.id == "" {
-		p.hash = hash
-		p.id = "schedule-1"
-		return p.id, nil
+	if p.hashes == nil {
+		p.hashes = make(map[string][32]byte)
+		p.ids = make(map[string]string)
 	}
-	if p.hash != hash {
-		return "", matchups.ErrCommandConflict
+	if previous, ok := p.hashes[commandID]; ok {
+		if previous != hash {
+			return "", matchups.ErrCommandConflict
+		}
+		return p.ids[commandID], nil
 	}
-	return p.id, nil
+	id := fmt.Sprintf("schedule-%d", len(p.hashes)+1)
+	p.hashes[commandID] = hash
+	p.ids[commandID] = id
+	return id, nil
 }
 
 func (*conformingSchedulingPort) AuthorizeScheduleConfirmation(
