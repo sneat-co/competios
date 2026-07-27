@@ -1,0 +1,73 @@
+name: MatchUps backend CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - .github/workflows/backend-ci.yml
+  pull_request:
+    paths:
+      - backend/**
+      - .github/workflows/backend-ci.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matchups-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Reject host, bot framework, and sibling implementation imports
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          scan() {
+            local pattern="$1"
+            local output status
+            set +e
+            output="$(git grep -n -E "$pattern" -- ':(glob)backend/**/*.go' backend/go.mod 2>&1)"
+            status=$?
+            set -e
+            if (( status > 1 )); then
+              printf '%s\n' "$output" >&2
+              exit "$status"
+            fi
+            printf '%s' "$output"
+          }
+
+          forbidden="$(scan 'github\.com/sneat-co/sneat-go(/|"|$)|github\.com/bots-go-framework/')"
+          if [[ -n "$forbidden" ]]; then
+            printf '%s\n' "$forbidden" >&2
+            echo 'MatchUps backend must not import Sneat-Go or bot frameworks.' >&2
+            exit 1
+          fi
+
+          backend_imports="$(scan 'github\.com/sneat-co/[a-z0-9-]+/backend')"
+          violations="$(printf '%s\n' "$backend_imports" | awk '$0 !~ /github\.com\/sneat-co\/(matchups|ext-[a-z0-9-]+)\/backend/ { print }')"
+          if [[ -n "$violations" ]]; then
+            printf '%s\n' "$violations" >&2
+            echo 'Use ext-<id>/backend contracts or injected ports, not sibling implementations.' >&2
+            exit 1
+          fi
+
+  backend:
+    needs: architecture
+    uses: strongo/cicd/.github/workflows/workflow.yml@v1
+    permissions:
+      contents: write
+    secrets:
+      GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
+    with:
+      working_directory: backend
+      GOPRIVATE: github.com/sneat-co
+      goprivate_git_host: github.com/sneat-co
+      tag_prefix: backend/v
+      # Measured at 78.4% for the first core milestone; this floor may only increase.
+      min_test_coverage_percent: 78.0

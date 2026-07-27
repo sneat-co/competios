@@ -1,0 +1,157 @@
+package matchupscontracttest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/sneat-co/matchups/backend/matchupscontract"
+)
+
+type GameLauncherFactory func() matchupscontract.GameLauncher
+type ResultSinkFactory func() matchupscontract.ResultSink
+
+func CheckGameLauncher(factory GameLauncherFactory) []error {
+	return CheckGameLauncherWithRequest(factory, launchFixture())
+}
+
+func CheckGameLauncherWithRequest(
+	factory GameLauncherFactory,
+	request matchupscontract.LaunchRequest,
+) []error {
+	ctx := context.Background()
+	launcher := factory()
+	first, err := launcher.LaunchContest(ctx, request)
+	if err != nil {
+		return []error{fmt.Errorf("first launch: %w", err)}
+	}
+	if first.GameInstanceID == "" || first.Replayed {
+		return []error{fmt.Errorf("first launch outcome = %+v", first)}
+	}
+	replay, err := launcher.LaunchContest(ctx, request)
+	var violations []error
+	if err != nil {
+		violations = append(violations, fmt.Errorf("launch replay: %w", err))
+	} else if replay.GameInstanceID != first.GameInstanceID || !replay.Replayed {
+		violations = append(violations, fmt.Errorf(
+			"launch replay = %+v, want game %q replayed",
+			replay,
+			first.GameInstanceID,
+		))
+	}
+	conflict := request
+	conflict.RulesetVersion = "different"
+	if _, err := launcher.LaunchContest(ctx, conflict); !errors.Is(err, matchupscontract.ErrCommandConflict) {
+		violations = append(violations, fmt.Errorf(
+			"conflicting launch error = %v, want ErrCommandConflict",
+			err,
+		))
+	}
+	return violations
+}
+
+func CheckResultSink(factory ResultSinkFactory) []error {
+	return CheckResultSinkWithResult(factory, "result-command", resultFixture())
+}
+
+func CheckResultSinkWithResult(
+	factory ResultSinkFactory,
+	commandID string,
+	result matchupscontract.OrderedResult,
+) []error {
+	ctx := context.Background()
+	sink := factory()
+	first, err := sink.SubmitResult(ctx, commandID, result)
+	if err != nil {
+		return []error{fmt.Errorf("first result: %w", err)}
+	}
+	if first.Status != matchupscontract.ResultAcknowledgementAccepted {
+		return []error{fmt.Errorf("first acknowledgement = %+v", first)}
+	}
+	replay, err := sink.SubmitResult(ctx, commandID, result)
+	var violations []error
+	if err != nil {
+		violations = append(violations, fmt.Errorf("result replay: %w", err))
+	} else if replay.Status != matchupscontract.ResultAcknowledgementReplayed {
+		violations = append(violations, fmt.Errorf("result replay acknowledgement = %+v", replay))
+	}
+	conflict := result
+	conflict.Placements = append([]matchupscontract.Placement(nil), result.Placements...)
+	conflict.Placements[0].Rank = 2
+	if _, err := sink.SubmitResult(ctx, commandID, conflict); !errors.Is(err, matchupscontract.ErrCommandConflict) {
+		violations = append(violations, fmt.Errorf(
+			"conflicting result error = %v, want ErrCommandConflict",
+			err,
+		))
+	}
+	outOfOrder := result
+	outOfOrder.Placements = append([]matchupscontract.Placement(nil), result.Placements...)
+	if len(outOfOrder.Placements) > 1 {
+		outOfOrder.Placements[0], outOfOrder.Placements[1] =
+			outOfOrder.Placements[1], outOfOrder.Placements[0]
+		if _, err := factory().SubmitResult(
+			ctx,
+			commandID+"-out-of-order",
+			outOfOrder,
+		); err == nil {
+			violations = append(violations, errors.New("out-of-order placements were accepted"))
+		}
+	}
+	unknown := result
+	unknown.Placements = append([]matchupscontract.Placement(nil), result.Placements...)
+	if len(unknown.Placements) > 0 {
+		unknown.Placements[0].EntryID = "unknown-entry"
+		if _, err := factory().SubmitResult(
+			ctx,
+			commandID+"-unknown",
+			unknown,
+		); err == nil {
+			violations = append(violations, errors.New("unknown participant was accepted"))
+		}
+	}
+	duplicateRanks := result
+	duplicateRanks.Placements = append([]matchupscontract.Placement(nil), result.Placements...)
+	if len(duplicateRanks.Placements) > 1 {
+		duplicateRanks.Placements[1].Rank = duplicateRanks.Placements[0].Rank
+		if _, err := factory().SubmitResult(
+			ctx,
+			commandID+"-duplicate-ranks",
+			duplicateRanks,
+		); err == nil {
+			violations = append(violations, errors.New("forbidden duplicate ranks were accepted"))
+		}
+	}
+	return violations
+}
+
+func launchFixture() matchupscontract.LaunchRequest {
+	return matchupscontract.LaunchRequest{
+		CompetitionID:  "cup",
+		ContestID:      "contest",
+		CommandID:      "launch-command",
+		GameID:         "chess-raiders",
+		RulesetVersion: "v1",
+		Assignments: []matchupscontract.SideAssignment{
+			{EntryID: "white", Side: "white", Lineup: []matchupscontract.LineupMember{{UserID: "w1"}}},
+			{EntryID: "black", Side: "black", Lineup: []matchupscontract.LineupMember{{UserID: "b1"}}},
+		},
+		StartsAt: time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC),
+	}
+}
+
+func resultFixture() matchupscontract.OrderedResult {
+	return matchupscontract.OrderedResult{
+		ID:             "result",
+		CompetitionID:  "cup",
+		ContestID:      "contest",
+		RulesetVersion: "v1",
+		GameAdapterID:  "chess-raiders",
+		GameInstanceID: "game-1",
+		Placements: []matchupscontract.Placement{
+			{EntryID: "white", Rank: 1, Status: matchupscontract.PlacementStatusFinished},
+			{EntryID: "black", Rank: 2, Status: matchupscontract.PlacementStatusFinished},
+		},
+		CompletedAt: time.Date(2026, 7, 27, 13, 0, 0, 0, time.UTC),
+	}
+}

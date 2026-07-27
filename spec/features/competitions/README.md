@@ -1,12 +1,12 @@
 ---
 format: https://specscore.md/feature-specification
-status: Approved
+status: Stable
 ---
 
 # Feature: Game-agnostic competitions
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=request-change) |
-**Status:** Approved
+**Status:** Stable
 **Source Ideas:** —
 
 ## Summary
@@ -67,6 +67,11 @@ one existing Team Space and requires confirmation by an authorised team
 captain or manager; a competition organiser cannot commit another team's
 roster or treasury.
 
+Every entry's participant kind must match its competition. Team acceptance
+records the accepting actor, role/authority evidence and timestamp; a free-form
+actor string is not sufficient authority. MatchUps validates this evidence
+through a team-authority port before accepting the entry.
+
 The game/ruleset declares permitted roster bounds. A team of one is valid when
 the ruleset permits it. The eligible competition roster freezes at enrolment
 lock. Members added to the underlying Team Space after lock are ineligible
@@ -77,6 +82,10 @@ competition.
 Teams may select different lineups between contests. A contest locks and stores
 the actual lineup when it starts. Historical roster and lineup snapshots are
 immutable and are never reconstructed from current Team Space membership.
+
+Ruleset-specific roster and ordered-result validation is supplied through a
+narrow game adapter. MatchUps owns generic invariants and progression but does
+not infer whether a game's ranks, statuses or lineup composition are legal.
 
 ### Stages, contests and qualification
 
@@ -89,6 +98,18 @@ tied ranks and non-finishing statuses. MatchUps validates that result against
 the pinned ruleset contract, computes qualifiers using the stage's advancement
 policy and fills the mapped qualification slots. A contest may produce zero,
 one or many qualifiers.
+
+Every submitted game result attests the immutable game-adapter ID and
+game-instance ID recorded by contest launch. A result from another game fails
+closed. A tie-break result carries the result ID it supersedes; both records
+remain append-only and the newer one becomes effective only when the contest is
+awaiting a tie-break.
+
+The launch caller cannot choose the adapter identity. MatchUps derives it from
+the trusted configured game-launch port and verifies that port's game ID against
+the competition before reserving the launch. Result submission also passes a
+required source-authorisation port before ruleset validation, allowing the host
+to authenticate the delivering game service against the stored binding.
 
 If a tie crosses a qualification cutoff, progression remains unresolved until
 the game reports a tie-break result, a replay completes, or an authorised
@@ -106,6 +127,13 @@ Initial approved format templates are:
 The model supports more approved templates without schema changes. An arbitrary
 stage-graph editor is deferred.
 
+Generated graphs must be acyclic and forward-only. Every qualification source,
+destination contest and slot must exist; a destination slot has exactly one
+source; a qualifier cannot fill multiple destinations unless the approved
+template explicitly declares that fan-out; and the same entry cannot occupy
+two slots in one contest. Persisted references use stable contest identifiers;
+array indexes may be derived projection details but are not durable identity.
+
 ### Seeding, enrolment lock and waitlist
 
 An approved format declares its compatible seeding policies. Initial policies
@@ -113,11 +141,29 @@ are random draw, ranked distribution and administrator-assigned placement.
 MatchUps records the selected policy, inputs and resulting placements. Placement
 is frozen and audited when the stage is generated.
 
+The seeding snapshot stores the policy, random seed or administrator placement,
+supplied ranking snapshot identifier, final bracket positions, actor and frozen
+timestamp. Replaying the lock command returns the original snapshot.
+
 Entries beyond exact capacity join an ordered waitlist. Before enrolment lock,
 a withdrawal receives a full competition-value refund (when applicable) and
 the next eligible waitlisted entry is promoted. After lock and frozen seeding,
 replacements are prohibited; withdrawal follows the published forfeit/refund
 policy.
+
+Every withdrawal appends an immutable record containing the command ID,
+withdrawn entry/roster acceptance snapshot, waitlist/post-lock flags and
+timestamp, even when the active pre-lock entry is removed from the current
+enrolment projection.
+
+The first-slice post-lock policy is explicitly `forfeit`. Withdrawal marks the
+entry historically withdrawn and moves each affected unresolved contest to
+`awaiting-adjudication`; it never removes seeded slots or promotes the waitlist.
+An authorised administrator then appends the forfeit decision. Two-participant
+contests derive the other entry as rank one. Contests with more participants
+require the administrator to supply the complete audited ordered placements,
+including the withdrawn entry with `forfeited` status, so MatchUps never
+guesses the order of the remaining players.
 
 If exact capacity is not reached by lock, the competition does not start. All
 entry-value reservations and the organiser contribution are released
@@ -129,6 +175,28 @@ Each contest has a scheduling window and deadline. Individuals negotiate for
 themselves; teams act through captains or managers. Lineup members may
 contribute availability without each receiving veto authority. ToGethered is
 used through an injected scheduling port.
+
+The contest stores the scheduling request identifier, current scheduling state,
+confirmed start time and deadline. When a contest starts it also stores an
+immutable lineup snapshot for every participant; future roster or lineup
+changes cannot alter that history.
+
+Schedule confirmation is accepted only after the trusted scheduling port
+authorises the command, contest/request and proposed time. A caller-supplied
+time without ToGethered/representative evidence cannot mutate the contest.
+
+Scheduling uses the same reserve-then-bind durability as game launch. MatchUps
+persists a pending request containing the command ID and payload hash before
+calling the scheduling port. The port must return the same request ID for an
+identical command retry and reject conflicting payload reuse. MatchUps binds
+that ID in a second transaction. A process failure at any boundary therefore
+retries without creating an orphan or duplicate ToGethered request.
+
+While a scheduling or game-launch reservation is pending, withdrawal and
+adjudication transitions affecting that contest fail with an explicit
+in-progress outcome. This short exclusion window prevents an external resource
+from being created after the aggregate has moved into a state where its
+matching reservation can no longer be bound.
 
 If participants do not agree before the deadline, the contest enters
 `awaiting-adjudication`; the initial release never auto-eliminates a participant
@@ -144,6 +212,26 @@ Competition administrators cannot edit a game's submitted score or ranking.
 They may issue explicit, audited decisions such as `confirm`, `void`, `replay`
 or `forfeit`, each recording actor, timestamp, reason and affected contest
 revision.
+
+Submitted results and adjudications are separate append-only records.
+Adjudication derives a new effective contest revision without overwriting prior
+results. Commands persist their type, payload hash, semantic outcome and
+aggregate version so an identical retry returns the same result after restart;
+conflicting command reuse fails closed.
+
+The first implementation exposes four authorised actions with explicit state
+transitions:
+
+- `confirm` records a mutually agreed start time after a scheduling deadline
+  was missed and returns the contest to `ready`;
+- `forfeit` records the forfeited entry, effective result identity and ordered
+  placements, then applies normal progression;
+- `replay` preserves the tied result and confirmed schedule but clears the
+  prior game binding so a new authoritative game can be launched; and
+- `void` closes a contest without progression.
+
+Every action records its decision ID, actor, reason and expected affected
+revision. Decisions and game results remain separate append-only histories.
 
 Before any contest starts, cancellation is automatic under the immutable
 published policy. After the first contest starts, cancellation requires
@@ -165,6 +253,34 @@ The first vertical slice is a free four-team Chess Raiders Cup:
 
 Gold, paid verification, real-money service fees and larger formats follow
 after this free lifecycle is proven.
+
+## Implementation Plan
+
+Delivery proceeds in independently testable layers:
+
+1. **Pure domain engine:** validate competition creation and enrolment, freeze
+   exact-capacity formats, generate deterministic stage graphs, accept
+   authoritative ordered results idempotently, fail closed on qualification
+   ties, and progress zero-to-many qualifiers without game-specific logic.
+2. **Ports and conformance:** define repository, team-authority, adjudication
+   authority, scheduling, game-launch and result ports; ship an in-memory
+   repository; require persistent adapters and every real/test game adapter to
+   pass the same positive and negative transactional/contract conformance
+   suites.
+3. **Chess Raiders adapter:** map a free four-Team-Space Cup onto the generic
+   engine, pin the Chess Raiders ruleset, launch games through the game port and
+   submit their ordered results.
+4. **Telegram-first workflow:** use the existing chat-scoped wizard machinery
+   for creation, invitation/acceptance, lock, scheduling and progress updates.
+   Every command carries a durable business command ID so callbacks and retries
+   cannot duplicate enrolment, progression or launches.
+5. **Mini App parity and host wiring:** expose the same application commands and
+   projections to a Mini App, then bind adapters and configuration in
+   `sneat-go` without placing domain logic in the host.
+
+Each layer must pass unit tests plus failure-path tests before the next layer is
+connected. The first release gate is the complete free four-team Chess Raiders
+Cup lifecycle; Gold and paid eligibility remain separate dependent Features.
 
 ## Acceptance Criteria
 
@@ -268,9 +384,21 @@ replayed result IDs with conflicting payloads.
 
 ## Open Questions
 
-None at this time. Product decisions made during the 2026-07 Chess Raiders
-planning session are incorporated above; later changes belong here before
-implementation.
+- Which approved post-lock withdrawal policies should be offered after the
+  first free Cup proves the lifecycle? The engine models the policy explicitly;
+  the first slice uses forfeiture with no replacement.
+- Which ranking authority and snapshot feed the `ranked` seeding policy? The
+  domain records supplied ranks and deterministic placement; the first slice
+  does not define a cross-game rating system.
+- Which automatic scheduling-window presets should be approved beyond the
+  first manually selected Cup window?
+- What are the first approved roster bounds, lineup-selection rules and
+  substitution policy for each game? The first Chess Raiders Cup freezes the
+  full accepted roster as its eligible roster and validates contest lineups
+  through the pinned ruleset adapter.
+- Should a future cross-game Championship be a MatchUps parent record containing
+  child game-specific competitions, or a separate product projection over
+  independent competitions? This does not block a game-specific Cup.
 
 ---
 *This document follows the https://specscore.md/feature-specification*

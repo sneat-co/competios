@@ -1,0 +1,340 @@
+package matchups
+
+import "time"
+
+func NewCompetition(input NewCompetitionInput) (*Competition, error) {
+	if input.ID == "" ||
+		input.Name == "" ||
+		input.OwnerSpaceID == "" ||
+		input.GameID == "" ||
+		input.RulesetVersion == "" ||
+		input.CreatedAt.IsZero() {
+		return nil, ErrInvalidCompetition
+	}
+	if input.ParticipantKind != ParticipantKindIndividual &&
+		input.ParticipantKind != ParticipantKindTeam {
+		return nil, ErrInvalidCompetition
+	}
+	if input.Visibility != VisibilityPublic && input.Visibility != VisibilityUnlisted {
+		return nil, ErrInvalidCompetition
+	}
+	switch input.EnrollmentPolicy {
+	case EnrollmentPolicyOpen, EnrollmentPolicyApprovalRequired, EnrollmentPolicyInviteOnly:
+	default:
+		return nil, ErrInvalidCompetition
+	}
+	if _, err := input.Format.RequiredEntries(); err != nil {
+		return nil, err
+	}
+	if input.ParticipantKind == ParticipantKindTeam &&
+		(input.RosterPolicy.MinTeamMembers < 1 ||
+			input.RosterPolicy.MaxTeamMembers < input.RosterPolicy.MinTeamMembers) {
+		return nil, ErrInvalidCompetition
+	}
+	if input.PostLockWithdrawalPolicy == "" {
+		input.PostLockWithdrawalPolicy = PostLockWithdrawalPolicyForfeit
+	}
+	if input.PostLockWithdrawalPolicy != PostLockWithdrawalPolicyForfeit {
+		return nil, ErrInvalidCompetition
+	}
+
+	return &Competition{
+		ID:                       input.ID,
+		Name:                     input.Name,
+		OwnerSpaceID:             input.OwnerSpaceID,
+		LeagueSpaceID:            input.LeagueSpaceID,
+		GameID:                   input.GameID,
+		RulesetVersion:           input.RulesetVersion,
+		ParticipantKind:          input.ParticipantKind,
+		Visibility:               input.Visibility,
+		EnrollmentPolicy:         input.EnrollmentPolicy,
+		Format:                   input.Format,
+		RosterPolicy:             input.RosterPolicy,
+		PostLockWithdrawalPolicy: input.PostLockWithdrawalPolicy,
+		Status:                   CompetitionStatusEnrolling,
+		ProcessedCommands:        make(map[string]ProcessedCommand),
+		CreatedAt:                input.CreatedAt,
+	}, nil
+}
+
+func (c *Competition) enroll(commandID string, entry Entry, now time.Time) (EnrollOutcome, error) {
+	const action = "enroll"
+	hash, processed, err := c.checkCommand(commandID, action, entry)
+	if err != nil {
+		return EnrollOutcome{}, err
+	}
+	if processed != nil {
+		outcome, err := replayOutcome[EnrollOutcome](processed)
+		outcome.Replayed = true
+		return outcome, err
+	}
+	if c.Status != CompetitionStatusEnrolling {
+		return EnrollOutcome{}, ErrCompetitionNotEnrolling
+	}
+	if err := c.validateEntry(entry); err != nil {
+		return EnrollOutcome{}, err
+	}
+
+	required, err := c.Format.RequiredEntries()
+	if err != nil {
+		return EnrollOutcome{}, err
+	}
+	waitlisted := len(c.Entries) >= required
+	entry = cloneEntry(entry)
+	if waitlisted {
+		c.Waitlist = append(c.Waitlist, entry)
+	} else {
+		c.Entries = append(c.Entries, entry)
+	}
+	outcome := EnrollOutcome{Waitlisted: waitlisted}
+	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+		return EnrollOutcome{}, err
+	}
+	return outcome, nil
+}
+
+func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time) (WithdrawalOutcome, error) {
+	const action = "withdraw"
+	hash, processed, err := c.checkCommand(commandID, action, entryID)
+	if err != nil {
+		return WithdrawalOutcome{}, err
+	}
+	if processed != nil {
+		outcome, err := replayOutcome[WithdrawalOutcome](processed)
+		outcome.Replayed = true
+		return outcome, err
+	}
+	if c.Status == CompetitionStatusEnrolling {
+		if index := entryIndex(c.Entries, entryID); index >= 0 {
+			withdrawn := cloneEntry(c.Entries[index])
+			c.Entries = append(c.Entries[:index], c.Entries[index+1:]...)
+			outcome := WithdrawalOutcome{}
+			if len(c.Waitlist) > 0 {
+				promoted := c.Waitlist[0]
+				c.Waitlist = c.Waitlist[1:]
+				c.Entries = append(c.Entries, promoted)
+				outcome.PromotedEntryID = promoted.ID
+			}
+			c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
+				CommandID:     commandID,
+				EntrySnapshot: withdrawn,
+				WithdrawnAt:   now,
+			})
+			if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+				return WithdrawalOutcome{}, err
+			}
+			return outcome, nil
+		}
+		if index := entryIndex(c.Waitlist, entryID); index >= 0 {
+			withdrawn := cloneEntry(c.Waitlist[index])
+			c.Waitlist = append(c.Waitlist[:index], c.Waitlist[index+1:]...)
+			outcome := WithdrawalOutcome{WasWaitlisted: true}
+			c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
+				CommandID:     commandID,
+				EntrySnapshot: withdrawn,
+				WasWaitlisted: true,
+				WithdrawnAt:   now,
+			})
+			if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+				return WithdrawalOutcome{}, err
+			}
+			return outcome, nil
+		}
+		return WithdrawalOutcome{}, ErrEntryNotFound
+	}
+	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
+		return WithdrawalOutcome{}, ErrCompetitionNotLocked
+	}
+	if c.PostLockWithdrawalPolicy != PostLockWithdrawalPolicyForfeit {
+		return WithdrawalOutcome{}, ErrInvalidCompetition
+	}
+	index := entryIndex(c.Entries, entryID)
+	if index < 0 {
+		return WithdrawalOutcome{}, ErrEntryNotFound
+	}
+	if !c.Entries[index].WithdrawnAt.IsZero() {
+		return WithdrawalOutcome{}, ErrEntryAlreadyWithdrawn
+	}
+	for stageIndex := range c.Stages {
+		for contestIndex := range c.Stages[stageIndex].Contests {
+			contest := &c.Stages[stageIndex].Contests[contestIndex]
+			if contestHasEntry(contest, entryID) &&
+				(contest.PendingScheduling != nil || contest.PendingGameLaunch != nil) {
+				return WithdrawalOutcome{}, ErrExternalOperationPending
+			}
+		}
+	}
+	affected := make([]*Contest, 0)
+	for stageIndex := range c.Stages {
+		for contestIndex := range c.Stages[stageIndex].Contests {
+			contest := &c.Stages[stageIndex].Contests[contestIndex]
+			if contest.Status == ContestStatusCompleted ||
+				contest.Status == ContestStatusVoided ||
+				!contestHasEntry(contest, entryID) {
+				continue
+			}
+			affected = append(affected, contest)
+		}
+	}
+	if len(affected) == 0 {
+		return WithdrawalOutcome{}, ErrContestNotFound
+	}
+	c.Entries[index].WithdrawnAt = now
+	c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
+		CommandID:     commandID,
+		EntrySnapshot: cloneEntry(c.Entries[index]),
+		PostLock:      true,
+		WithdrawnAt:   now,
+	})
+	outcome := WithdrawalOutcome{PostLock: true}
+	for _, contest := range affected {
+		contest.Status = ContestStatusAwaitingAdjudication
+		contest.Revision++
+		outcome.AwaitingAdjudicationContestIDs = append(
+			outcome.AwaitingAdjudicationContestIDs,
+			contest.ID,
+		)
+	}
+	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+		return WithdrawalOutcome{}, err
+	}
+	return outcome, nil
+}
+
+func contestHasEntry(contest *Contest, entryID EntryID) bool {
+	for _, slot := range contest.Slots {
+		if slot.EntryID == entryID {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Competition) lockEnrollment(
+	commandID string,
+	seeding SeedInput,
+	now time.Time,
+) (LockEnrollmentOutcome, error) {
+	const action = "lock-enrollment"
+	hash, processed, err := c.checkCommand(commandID, action, seeding)
+	if err != nil {
+		return LockEnrollmentOutcome{}, err
+	}
+	required, err := c.Format.RequiredEntries()
+	if err != nil {
+		return LockEnrollmentOutcome{}, err
+	}
+	if processed != nil {
+		outcome, err := replayOutcome[LockEnrollmentOutcome](processed)
+		outcome.Replayed = true
+		return outcome, err
+	}
+	if c.Status != CompetitionStatusEnrolling {
+		return LockEnrollmentOutcome{}, ErrCompetitionNotEnrolling
+	}
+	if len(c.Entries) < required {
+		c.Status = CompetitionStatusCancelled
+		c.CancelledAt = now
+		outcome := LockEnrollmentOutcome{
+			Cancelled:       true,
+			RequiredEntries: required,
+		}
+		if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+			return LockEnrollmentOutcome{}, err
+		}
+		return outcome, nil
+	}
+	if len(c.Entries) != required {
+		return LockEnrollmentOutcome{}, ErrCompetitionFull
+	}
+
+	placements, err := seedEntries(c.Entries, seeding)
+	if err != nil {
+		return LockEnrollmentOutcome{}, err
+	}
+	stages, err := buildStages(c.ID, c.Format, placements)
+	if err != nil {
+		return LockEnrollmentOutcome{}, err
+	}
+	c.Stages = stages
+	c.Seeding = &SeedingSnapshot{
+		Policy:            seeding.Policy,
+		RandomSeed:        seeding.RandomSeed,
+		AdminOrder:        append([]EntryID(nil), seeding.AdminOrder...),
+		RankingSnapshotID: seeding.RankingSnapshotID,
+		Placements:        append([]EntryID(nil), placements...),
+		ActorUserID:       seeding.ActorUserID,
+		FrozenAt:          now,
+	}
+	c.Status = CompetitionStatusLocked
+	c.LockedAt = now
+	outcome := LockEnrollmentOutcome{RequiredEntries: required}
+	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+		return LockEnrollmentOutcome{}, err
+	}
+	return outcome, nil
+}
+
+func (c *Competition) validateEntry(entry Entry) error {
+	if entry.ID == "" ||
+		entry.ParticipantID == "" ||
+		entry.Acceptance.ActorUserID == "" ||
+		entry.Acceptance.ActorRole == "" ||
+		entry.Acceptance.EvidenceID == "" ||
+		entry.Acceptance.AcceptedAt.IsZero() ||
+		entry.Kind != c.ParticipantKind {
+		return ErrInvalidEntry
+	}
+	for _, existing := range append(append([]Entry(nil), c.Entries...), c.Waitlist...) {
+		if existing.ID == entry.ID || existing.ParticipantID == entry.ParticipantID {
+			return ErrDuplicateParticipant
+		}
+	}
+
+	rosterIDs := make(map[string]struct{}, len(entry.Roster))
+	for _, member := range entry.Roster {
+		if member.UserID == "" {
+			return ErrInvalidEntry
+		}
+		if _, exists := rosterIDs[member.UserID]; exists {
+			return ErrDuplicateRosterMember
+		}
+		rosterIDs[member.UserID] = struct{}{}
+	}
+	if entry.Kind == ParticipantKindIndividual {
+		if len(entry.Roster) != 0 {
+			return ErrInvalidEntry
+		}
+		return nil
+	}
+	if len(entry.Roster) < c.RosterPolicy.MinTeamMembers ||
+		len(entry.Roster) > c.RosterPolicy.MaxTeamMembers {
+		return ErrInvalidEntry
+	}
+	for _, existing := range append(append([]Entry(nil), c.Entries...), c.Waitlist...) {
+		for _, member := range existing.Roster {
+			if _, duplicate := rosterIDs[member.UserID]; duplicate {
+				return ErrDuplicateRosterMember
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Competition) entryIsWaitlisted(entryID EntryID) bool {
+	return entryIndex(c.Waitlist, entryID) >= 0
+}
+
+func entryIndex(entries []Entry, entryID EntryID) int {
+	for i := range entries {
+		if entries[i].ID == entryID {
+			return i
+		}
+	}
+	return -1
+}
+
+func cloneEntry(entry Entry) Entry {
+	entry.Roster = append([]RosterMember(nil), entry.Roster...)
+	return entry
+}
