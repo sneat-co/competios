@@ -201,7 +201,9 @@ func (r *Repository) StartOrResumeDraft(
 			delete(state.primaryDrafts, slot)
 			appendWrite(&writes, DraftFailureBeforePrimarySlotWrite)
 		} else {
-			return r.recordStartReceipt(state, command, slot, draft, now, writes)
+			canonicalCommand := command
+			canonicalCommand.RulesetVersion = draft.RulesetVersion
+			return r.recordStartReceipt(state, canonicalCommand, slot, draft, now, writes)
 		}
 	}
 	if existing, exists := state.drafts[command.DraftID]; exists && existing != nil {
