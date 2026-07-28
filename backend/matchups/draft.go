@@ -1,0 +1,332 @@
+package matchups
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+)
+
+const (
+	draftExpiry              = 30 * 24 * time.Hour
+	chessRaidersGameID       = "chess-raiders"
+	defaultChessRaidersTitle = "Chess Raiders Cup"
+)
+
+var (
+	ErrInvalidDraft            = errors.New("matchups: invalid draft")
+	ErrInvalidDraftCommand     = errors.New("matchups: invalid draft command")
+	ErrDraftNotFound           = errors.New("matchups: draft not found")
+	ErrDraftUnauthorized       = errors.New("matchups: draft not found")
+	ErrDraftExpired            = errors.New("matchups: draft has expired")
+	ErrDraftClosed             = errors.New("matchups: draft is closed")
+	ErrDraftStaleVersion       = errors.New("matchups: draft version is stale")
+	ErrEconomicModeUnavailable = errors.New("matchups: economic mode is unavailable")
+)
+
+type DraftID string
+
+type DraftState string
+
+const (
+	DraftStateActive    DraftState = "active"
+	DraftStateSubmitted DraftState = "submitted"
+	DraftStateAbandoned DraftState = "abandoned"
+	DraftStateExpired   DraftState = "expired"
+)
+
+type EconomicMode string
+
+const (
+	EconomicModeFree EconomicMode = "free"
+)
+
+type DraftSeedingPolicy string
+
+const (
+	DraftSeedingPolicyRandom DraftSeedingPolicy = "random"
+)
+
+type DraftSchedulingPolicy string
+
+const (
+	DraftSchedulingPolicyAfterDraw DraftSchedulingPolicy = "after-draw"
+)
+
+// DraftPrincipal is the trusted authenticated application context supplied by
+// the host. It deliberately contains no presentation or authority evidence.
+type DraftPrincipal struct {
+	Subject string  `json:"subject"`
+	SpaceID SpaceID `json:"spaceID"`
+}
+
+type DraftContent struct {
+	Title            string                `json:"title"`
+	ParticipantKind  ParticipantKind       `json:"participantKind"`
+	Visibility       Visibility            `json:"visibility"`
+	EnrollmentPolicy EnrollmentPolicy      `json:"enrollmentPolicy"`
+	Format           Format                `json:"format"`
+	RosterPolicy     RosterPolicy          `json:"rosterPolicy"`
+	SeedingPolicy    DraftSeedingPolicy    `json:"seedingPolicy"`
+	SchedulingPolicy DraftSchedulingPolicy `json:"schedulingPolicy"`
+	EconomicMode     EconomicMode          `json:"economicMode"`
+}
+
+type NewDraftInput struct {
+	ID             DraftID
+	OwnerSubject   string
+	OwnerSpaceID   SpaceID
+	GameID         string
+	RulesetVersion string
+	CreatedAt      time.Time
+}
+
+// Draft is the authoritative, surface-neutral aggregate for a resumable
+// competition. CommandReceipts are durable domain state and are not a public
+// projection.
+type Draft struct {
+	ID               DraftID                        `json:"id"`
+	OwnerSubject     string                         `json:"ownerSubject"`
+	OwnerSpaceID     SpaceID                        `json:"ownerSpaceID"`
+	GameID           string                         `json:"gameID"`
+	RulesetVersion   string                         `json:"rulesetVersion"`
+	Content          DraftContent                   `json:"content"`
+	State            DraftState                     `json:"state"`
+	CompetitionID    CompetitionID                  `json:"competitionID,omitempty"`
+	AggregateVersion int64                          `json:"aggregateVersion"`
+	ContentRevision  int64                          `json:"contentRevision"`
+	LastMutation     time.Time                      `json:"lastMutation"`
+	ExpiresAt        time.Time                      `json:"expiresAt"`
+	CommandReceipts  map[string]DraftCommandReceipt `json:"commandReceipts,omitempty"`
+}
+
+type DraftPatch struct {
+	Title            *string                `json:"title,omitempty"`
+	ParticipantKind  *ParticipantKind       `json:"participantKind,omitempty"`
+	Visibility       *Visibility            `json:"visibility,omitempty"`
+	EnrollmentPolicy *EnrollmentPolicy      `json:"enrollmentPolicy,omitempty"`
+	Format           *Format                `json:"format,omitempty"`
+	RosterPolicy     *RosterPolicy          `json:"rosterPolicy,omitempty"`
+	SeedingPolicy    *DraftSeedingPolicy    `json:"seedingPolicy,omitempty"`
+	SchedulingPolicy *DraftSchedulingPolicy `json:"schedulingPolicy,omitempty"`
+	EconomicMode     *EconomicMode          `json:"economicMode,omitempty"`
+}
+
+type DraftCommandReceipt struct {
+	CommandID                string               `json:"commandID"`
+	Fingerprint              string               `json:"fingerprint"`
+	Action                   string               `json:"action"`
+	Target                   DraftID              `json:"target"`
+	ExpectedAggregateVersion int64                `json:"expectedAggregateVersion"`
+	Outcome                  DraftMutationOutcome `json:"outcome"`
+	ProcessedAt              time.Time            `json:"processedAt"`
+}
+
+type DraftMutationOutcome struct {
+	Replayed         bool          `json:"replayed"`
+	DraftID          DraftID       `json:"draftID"`
+	State            DraftState    `json:"state"`
+	CompetitionID    CompetitionID `json:"competitionID,omitempty"`
+	AggregateVersion int64         `json:"aggregateVersion"`
+	ContentRevision  int64         `json:"contentRevision"`
+	ExpiresAt        time.Time     `json:"expiresAt"`
+}
+
+type DraftUpdateCommand struct {
+	CommandID                string         `json:"commandID"`
+	Principal                DraftPrincipal `json:"principal"`
+	Target                   DraftID        `json:"target"`
+	ExpectedAggregateVersion int64          `json:"expectedAggregateVersion"`
+	Patch                    DraftPatch     `json:"patch"`
+}
+
+type DraftAbandonCommand struct {
+	CommandID                string         `json:"commandID"`
+	Principal                DraftPrincipal `json:"principal"`
+	Target                   DraftID        `json:"target"`
+	ExpectedAggregateVersion int64          `json:"expectedAggregateVersion"`
+}
+
+type DraftSubmitCommand struct {
+	CommandID                string         `json:"commandID"`
+	Principal                DraftPrincipal `json:"principal"`
+	Target                   DraftID        `json:"target"`
+	ExpectedAggregateVersion int64          `json:"expectedAggregateVersion"`
+}
+
+type DraftSubmission struct {
+	Outcome          DraftMutationOutcome
+	CompetitionInput NewCompetitionInput
+}
+
+type DraftStaleVersionError struct {
+	CurrentAggregateVersion int64
+}
+
+func (e *DraftStaleVersionError) Error() string {
+	return ErrDraftStaleVersion.Error()
+}
+
+func (e *DraftStaleVersionError) Unwrap() error { return ErrDraftStaleVersion }
+
+func (e *DraftStaleVersionError) CurrentVersion() int64 {
+	return e.CurrentAggregateVersion
+}
+
+func NewDraft(input NewDraftInput) (*Draft, error) {
+	if input.GameID == "" {
+		return nil, ErrInvalidDraft
+	}
+	if input.CreatedAt.IsZero() {
+		return nil, ErrInvalidDraft
+	}
+	draft := &Draft{
+		ID:             input.ID,
+		OwnerSubject:   input.OwnerSubject,
+		OwnerSpaceID:   input.OwnerSpaceID,
+		GameID:         input.GameID,
+		RulesetVersion: input.RulesetVersion,
+		Content: DraftContent{
+			Title:            defaultChessRaidersTitle,
+			ParticipantKind:  ParticipantKindTeam,
+			Visibility:       VisibilityPublic,
+			EnrollmentPolicy: EnrollmentPolicyApprovalRequired,
+			Format:           Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2},
+			RosterPolicy:     RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 1},
+			SeedingPolicy:    DraftSeedingPolicyRandom,
+			SchedulingPolicy: DraftSchedulingPolicyAfterDraw,
+			EconomicMode:     EconomicModeFree,
+		},
+		State:            DraftStateActive,
+		AggregateVersion: 1,
+		ContentRevision:  1,
+		LastMutation:     input.CreatedAt.UTC(),
+		ExpiresAt:        input.CreatedAt.UTC().Add(draftExpiry),
+		CommandReceipts:  make(map[string]DraftCommandReceipt),
+	}
+	if err := draft.Validate(); err != nil {
+		return nil, err
+	}
+	return draft, nil
+}
+
+func NewChessRaidersDraft(input NewDraftInput) (*Draft, error) {
+	if input.GameID == "" {
+		input.GameID = chessRaidersGameID
+	}
+	return NewDraft(input)
+}
+
+func (d *Draft) Validate() error {
+	if d == nil || d.ID == "" || d.OwnerSubject == "" || d.OwnerSpaceID == "" ||
+		d.GameID == "" || d.RulesetVersion == "" || d.AggregateVersion < 1 ||
+		d.ContentRevision < 1 || d.LastMutation.IsZero() || d.ExpiresAt.IsZero() {
+		return ErrInvalidDraft
+	}
+	if d.State != DraftStateActive && d.State != DraftStateSubmitted &&
+		d.State != DraftStateAbandoned && d.State != DraftStateExpired {
+		return ErrInvalidDraft
+	}
+	if d.State == DraftStateSubmitted {
+		if d.CompetitionID == "" || ValidateCompetitionID(d.CompetitionID) != nil {
+			return ErrInvalidDraft
+		}
+	} else if d.CompetitionID != "" {
+		return ErrInvalidDraft
+	}
+	if err := validateDraftContent(d.Content); err != nil {
+		return err
+	}
+	for commandID, receipt := range d.CommandReceipts {
+		if commandID == "" || receipt.CommandID != commandID || receipt.Fingerprint == "" ||
+			receipt.Action == "" || receipt.Target != d.ID || receipt.ExpectedAggregateVersion < 1 ||
+			receipt.Outcome.DraftID != d.ID || receipt.Outcome.AggregateVersion < 1 ||
+			receipt.Outcome.ContentRevision < 1 || receipt.ProcessedAt.IsZero() {
+			return ErrInvalidDraft
+		}
+	}
+	return nil
+}
+
+func validateDraftContent(content DraftContent) error {
+	if strings.TrimSpace(content.Title) == "" ||
+		content.EconomicMode != EconomicModeFree ||
+		content.SeedingPolicy != DraftSeedingPolicyRandom ||
+		content.SchedulingPolicy != DraftSchedulingPolicyAfterDraw {
+		if content.EconomicMode != EconomicModeFree {
+			return ErrEconomicModeUnavailable
+		}
+		return ErrInvalidDraft
+	}
+	if content.ParticipantKind != ParticipantKindIndividual && content.ParticipantKind != ParticipantKindTeam {
+		return ErrInvalidDraft
+	}
+	if content.Visibility != VisibilityPublic && content.Visibility != VisibilityUnlisted {
+		return ErrInvalidDraft
+	}
+	switch content.EnrollmentPolicy {
+	case EnrollmentPolicyOpen, EnrollmentPolicyApprovalRequired, EnrollmentPolicyInviteOnly:
+	default:
+		return ErrInvalidDraft
+	}
+	if _, err := content.Format.RequiredEntries(); err != nil {
+		return err
+	}
+	if content.ParticipantKind == ParticipantKindTeam &&
+		(content.RosterPolicy.MinTeamMembers < 1 || content.RosterPolicy.MaxTeamMembers < content.RosterPolicy.MinTeamMembers) {
+		return ErrInvalidDraft
+	}
+	return nil
+}
+
+// ExpireIfDue is the atomic lifecycle helper used by repository reads and
+// mutations. Expiry is effective at the exact boundary and is itself a
+// committed aggregate mutation. It does not change LastMutation or ExpiresAt:
+// those retain the last successful editable mutation and its deadline.
+func (d *Draft) ExpireIfDue(now time.Time) bool {
+	if d == nil || d.State != DraftStateActive || now.IsZero() || now.Before(d.ExpiresAt) {
+		return false
+	}
+	d.State = DraftStateExpired
+	d.AggregateVersion++
+	d.ContentRevision++
+	return true
+}
+
+func (d *Draft) ReadAt(now time.Time) (*Draft, error) {
+	if d == nil {
+		return nil, ErrDraftNotFound
+	}
+	d.ExpireIfDue(now)
+	clone, err := CloneDraft(d)
+	if err != nil {
+		return nil, err
+	}
+	return clone, nil
+}
+
+func (d *Draft) Clone() (*Draft, error) { return CloneDraft(d) }
+
+func CloneDraft(draft *Draft) (*Draft, error) {
+	if draft == nil {
+		return nil, ErrInvalidDraft
+	}
+	encoded, err := json.Marshal(draft)
+	if err != nil {
+		return nil, err
+	}
+	var clone Draft
+	if err := json.Unmarshal(encoded, &clone); err != nil {
+		return nil, err
+	}
+	return &clone, nil
+}
+
+func DraftCompetitionID(id DraftID) CompetitionID {
+	sum := sha256.Sum256([]byte("matchups:competition-from-draft:v1:" + string(id)))
+	return CompetitionID("competition-draft-" + hex.EncodeToString(sum[:]))
+}
+
+func draftExpiryDuration() time.Duration { return draftExpiry }
