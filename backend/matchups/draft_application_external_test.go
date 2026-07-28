@@ -196,14 +196,25 @@ func TestDraftApplicationRejectsProvisionalAndAnonymousBeforeRepository(t *testi
 func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 	service, _, _, _, rulesets, _ := newDraftApplication(t)
 	telegram := startDraft(t, service, "start-1")
-	rulesets.version = "ruleset-2"
 	miniApp, err := service.StartOrResumeDraft(context.Background(), matchupscontract.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: matchupscontract.CommandMetadata{CommandID: "start-1"},
+		Metadata: matchupscontract.CommandMetadata{CommandID: "start-2"},
 		GameID:   "chess-raiders",
 	})
-	if err != nil || !miniApp.Replayed || miniApp.Draft.DraftID != telegram.Draft.DraftID {
-		t.Fatalf("deterministic retry = %+v, %v", miniApp, err)
+	if err != nil || miniApp.Replayed || miniApp.Draft.DraftID != telegram.Draft.DraftID {
+		t.Fatalf("second command resume = %+v, %v", miniApp, err)
+	}
+	rulesets.version = "ruleset-2"
+	replayedMiniApp, err := service.StartOrResumeDraft(context.Background(), matchupscontract.StartOrResumeDraftCommand{
+		Caller:   authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{CommandID: "start-2"},
+		GameID:   "chess-raiders",
+	})
+	if err != nil || !replayedMiniApp.Replayed || replayedMiniApp.Draft.DraftID != telegram.Draft.DraftID {
+		t.Fatalf("second command retry after provider rotation = %+v, %v", replayedMiniApp, err)
+	}
+	if rulesets.approvedCalls != 1 {
+		t.Fatalf("active primary pin should avoid provider re-resolution, approved calls = %d", rulesets.approvedCalls)
 	}
 	listed, err := service.ListDrafts(context.Background(), matchupscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
 	if err != nil || len(listed.Drafts) != 1 || listed.PrimaryDraftID != telegram.Draft.DraftID {
@@ -317,3 +328,36 @@ func TestDraftApplicationExpiryAndAtomicSubmitReplay(t *testing.T) {
 }
 
 func stringPtr(value string) *string { return &value }
+
+func TestDraftApplicationCapturesOneTimePerRequest(t *testing.T) {
+	repository := memoryrepo.New()
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
+	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
+	base := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	clockCalls := 0
+	service, err := matchups.NewDraftApplicationService(repository, repository, authority, rulesets, func() time.Time {
+		clockCalls++
+		return base.Add(time.Duration(clockCalls) * time.Nanosecond)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := startDraft(t, service, "start-1")
+	if clockCalls != 1 {
+		t.Fatalf("start clock calls = %d, want 1", clockCalls)
+	}
+	_, err = service.SubmitDraft(context.Background(), matchupscontract.SubmitDraftCommand{
+		Caller: authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "submit-1",
+			ExpectedAggregateVersion: started.Draft.AggregateVersion,
+		},
+		DraftID: started.Draft.DraftID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clockCalls != 2 {
+		t.Fatalf("submit clock calls = %d, want 2", clockCalls)
+	}
+}

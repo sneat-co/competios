@@ -94,15 +94,30 @@ func (s *DraftApplicationService) StartOrResumeDraft(
 	if command.Metadata.CommandID == "" {
 		return matchupscontract.DraftOutcome{}, ErrInvalidDraftCommand
 	}
+	now := s.now()
 	candidateID := deterministicDraftID(principal, command.GameID, command.Metadata.CommandID)
-	// A durable retry must retain its first immutable ruleset pin even when the
-	// provider has since approved a newer version. Looking up this deterministic
-	// candidate is authorised first and does not enter a repository transaction.
+	ownedDrafts, err := s.drafts.ListDrafts(ctx, principal, now)
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
+	}
+	// A normal start first resumes the active primary for this game. Its pin
+	// must also canonicalize a different command's receipt, otherwise provider
+	// rotation makes that command's identical retry conflict. If no primary is
+	// active, retain this deterministic candidate's historical pin before
+	// consulting the provider.
 	rulesetVersion := ""
-	if candidate, getErr := s.drafts.GetDraft(ctx, principal, candidateID, s.now()); getErr == nil {
-		rulesetVersion = candidate.RulesetVersion
-	} else if !errors.Is(getErr, ErrDraftNotFound) {
-		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(getErr)
+	candidateRulesetVersion := ""
+	for _, draft := range ownedDrafts {
+		if draft.ID == candidateID {
+			candidateRulesetVersion = draft.RulesetVersion
+		}
+		if draft.GameID == string(command.GameID) && draft.State == DraftStateActive {
+			rulesetVersion = draft.RulesetVersion
+			break
+		}
+	}
+	if rulesetVersion == "" {
+		rulesetVersion = candidateRulesetVersion
 	}
 	if rulesetVersion == "" {
 		approved, providerErr := s.rulesets.ApprovedChessRaiders(ctx)
@@ -120,11 +135,11 @@ func (s *DraftApplicationService) StartOrResumeDraft(
 		GameID:         string(command.GameID),
 		RulesetVersion: rulesetVersion,
 		DraftID:        candidateID,
-	}, s.now())
+	}, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, s.now())
+	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
@@ -139,7 +154,8 @@ func (s *DraftApplicationService) GetDraft(
 	if err != nil {
 		return matchupscontract.DraftProjection{}, err
 	}
-	draft, err := s.drafts.GetDraft(ctx, principal, DraftID(request.DraftID), s.now())
+	now := s.now()
+	draft, err := s.drafts.GetDraft(ctx, principal, DraftID(request.DraftID), now)
 	if err != nil {
 		return matchupscontract.DraftProjection{}, mapDraftApplicationError(err)
 	}
@@ -157,7 +173,8 @@ func (s *DraftApplicationService) ListDrafts(
 	if request.GameID != "" && request.GameID != chessRaidersContractGameID {
 		return matchupscontract.DraftListProjection{}, matchupscontract.ErrNotFound
 	}
-	drafts, err := s.drafts.ListDrafts(ctx, principal, s.now())
+	now := s.now()
+	drafts, err := s.drafts.ListDrafts(ctx, principal, now)
 	if err != nil {
 		return matchupscontract.DraftListProjection{}, mapDraftApplicationError(err)
 	}
@@ -183,6 +200,7 @@ func (s *DraftApplicationService) UpdateDraft(
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, err
 	}
+	now := s.now()
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, err
@@ -197,11 +215,11 @@ func (s *DraftApplicationService) UpdateDraft(
 		Target:                   DraftID(command.DraftID),
 		ExpectedAggregateVersion: expected,
 		Patch:                    patch,
-	}, s.now())
+	}, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, s.now())
+	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
@@ -216,6 +234,7 @@ func (s *DraftApplicationService) AbandonDraft(
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, err
 	}
+	now := s.now()
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, err
@@ -225,11 +244,11 @@ func (s *DraftApplicationService) AbandonDraft(
 		Principal:                principal,
 		Target:                   DraftID(command.DraftID),
 		ExpectedAggregateVersion: expected,
-	}, s.now())
+	}, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, s.now())
+	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
@@ -244,13 +263,14 @@ func (s *DraftApplicationService) SubmitDraft(
 	if err != nil {
 		return matchupscontract.SubmitDraftOutcome{}, err
 	}
+	now := s.now()
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
 		return matchupscontract.SubmitDraftOutcome{}, err
 	}
 	// This read is after authority resolution and before the atomic repository
 	// submit. The provider call below remains outside that transaction.
-	draft, err := s.drafts.GetDraft(ctx, principal, DraftID(command.DraftID), s.now())
+	draft, err := s.drafts.GetDraft(ctx, principal, DraftID(command.DraftID), now)
 	if err != nil {
 		return matchupscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
@@ -265,11 +285,11 @@ func (s *DraftApplicationService) SubmitDraft(
 		Principal:                principal,
 		Target:                   DraftID(command.DraftID),
 		ExpectedAggregateVersion: expected,
-	}, s.now())
+	}, now)
 	if err != nil {
 		return matchupscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
-	committedDraft, err := s.drafts.GetDraft(ctx, principal, result.Draft.DraftID, s.now())
+	committedDraft, err := s.drafts.GetDraft(ctx, principal, result.Draft.DraftID, now)
 	if err != nil {
 		return matchupscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
