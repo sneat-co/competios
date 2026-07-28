@@ -67,6 +67,12 @@ actor or provisional Telegram principal plus an opaque draft or competition
 reference before invoking MatchUps. MatchUps does not accept a Telegram chat ID
 as authorisation evidence.
 
+The host also owns the stable opaque provisional-owner and chat-context
+references used after Telegram validation. Their values must remain stable
+across host signing or identity-derivation key rotation; their derivation and
+rotation mechanism is outside MatchUps. MatchUps never derives an identity
+from, persists or falls back to a raw Telegram bot, user or chat ID.
+
 ### Durable drafts
 
 A draft is authoritative MatchUps data with:
@@ -88,13 +94,21 @@ Draft states are `active`, `submitted`, `abandoned` and `expired`. Active
 drafts remain editable. Submitted drafts are immutable and retain their
 competition ID. Abandoning a draft never deletes its command history.
 
-Before account linking, the provisional owner reference is keyed by bot profile
-and validated Telegram user; its intended Space may come from a trusted chat
-mapping but remains unclaimed and unauthorised. At submit, sign-in is required.
-One atomic claim operation binds the draft to the authenticated actor and an
-authorised personal/organisation Space, revalidates every selection and
-provider attestation, closes the provisional resume slot, and submits the
-competition. A failed claim preserves the provisional draft unchanged.
+Before account linking, the provisional owner reference is keyed by stable
+opaque references resolved from the bot profile and validated Telegram user.
+Its intended Space may come from a trusted chat mapping but remains unclaimed
+and unauthorised. A provisional start without an intended Space must instead
+carry a stable opaque chat-context reference; missing both fails closed so
+unrelated chats cannot share one resume slot.
+
+At submit, sign-in is required. `ClaimAndSubmitDraft` carries two independently
+resolved trusted contexts: the currently authenticated actor and authorised
+target Space, plus server-validated proof of the provisional source owner and
+its intended-Space/chat context. Possession of a draft ID is never source-owner
+proof. One atomic claim operation binds the draft to the authenticated actor
+and target Space, revalidates every selection and provider attestation, closes
+the provisional resume slot, and submits the competition. A failed claim
+preserves the provisional draft unchanged.
 
 If the authenticated actor already has another primary active draft for the
 target Space/game tuple, `ClaimAndSubmitDraft` preserves that slot and draft.
@@ -138,15 +152,22 @@ Every mutation carries a durable business command ID, expected draft or
 competition version and canonical payload. Its receipt fingerprint binds the
 trusted principal subject, context, action, target aggregate, expected version
 and canonical payload. For an authenticated principal the subject/context are
-application actor and trusted Space. For a provisional principal they are bot
-profile, validated Telegram user and intended Space/chat context; that context
-does not assert Space authority. MatchUps persists that fingerprint and
-semantic outcome:
+application actor and trusted Space. For a provisional principal they are
+host-supplied stable opaque provisional-owner and intended-Space/chat-context
+references; that context does not assert Space authority. MatchUps persists
+that fingerprint and semantic outcome:
 
 - an identical retry returns the original semantic outcome;
 - reuse with another payload fails closed;
 - a stale expected version returns the current opaque version without applying
   a partial update.
+
+For `ClaimAndSubmitDraft`, the fingerprint binds the host-supplied stable opaque
+provisional-owner and intended-Space/chat-context references, the independently
+resolved authenticated target principal and Space authority, target draft,
+expected version, deterministic competition ID and complete submitted terms.
+A transient Telegram proof, continuation token or Mini App `initData` value is
+never persisted or fingerprinted.
 
 Current principal authorisation always runs before returning a receipt replay,
 command conflict or current-version detail. A provisional principal is
@@ -336,7 +357,8 @@ later.
 4. Expose the authorised core-draft application service and owner projections, then
    prove atomic submit-to-competition and cross-surface continuity.
 5. Add explicit additional drafts/primary switching, followed by provisional
-   ownership and the authenticated ownership-claim transaction.
+   ownership with stable opaque no-Space context and the dual-authority
+   authenticated ownership-claim transaction.
 6. Extend the domain with the audited enrolment state machine and trusted
    team-authority translation boundary; adapt enrolment, lock, seeding and
    competition queries behind purpose-specific projections.
@@ -419,19 +441,30 @@ outcome, conflict details or current version.
 the same transaction.
 
 **Given** the draft has a provisional Telegram owner
-**When** the user signs in and submits
+**When** the user signs in and submits with current authenticated target-Space
+authority and independently validated proof of the provisional source owner
 **Then** `ClaimAndSubmitDraft` atomically binds the authenticated actor and
 authorised Space, closes the provisional resume slot, revalidates the draft and
 creates exactly one competition without replacing an existing authenticated
 primary draft.
+
+**When** only the draft ID is supplied, either authority resolution fails, the
+stable provisional source/context differs, or the authenticated actor lost
+target-Space access
+**Then** the claim fails closed before a protected receipt or version is
+revealed, and the provisional draft remains unchanged.
 
 **Given** a process failure before commit
 **When** submission retries
 **Then** neither a partial competition nor a second competition exists.
 
 Repository conformance injects failure before provisional-slot removal,
-ownership binding, authenticated-slot read/preservation, draft write,
-competition write, receipt write, commit and response-after-commit. Every retry
+ownership binding, authenticated-slot read/preservation, source-owner
+index/page removal, target-owner index/page addition, any moved owner-page
+metadata, draft write, competition write, receipt write, commit and
+response-after-commit. Repeated write boundaries have stable occurrence
+identities and a Milestone 3-specific negative implementation proves these
+assertions execute independently of earlier conformance checks. Every retry
 converges to one submitted draft, one competition, one semantic receipt, no
 provisional slot and the unchanged pre-existing authenticated primary slot.
 
@@ -527,6 +560,18 @@ command.
 **When** the user fills a competition draft
 **Then** MatchUps stores it under a provisional owner/slot without creating an
 anonymous application account or claiming a Space.
+
+**Given** that launch has no intended Space
+**When** no stable opaque chat-context reference can be resolved
+**Then** provisional start fails closed rather than sharing a global no-Space
+slot.
+
+**Given** a provisional owner, context, slot and draft already exist
+**When** the host rotates a signing or identity-derivation key and validates
+the same Telegram principal and chat
+**Then** its authority port resolves the same stable opaque owner and context,
+MatchUps resumes the same slot and draft, and no raw Telegram identifier or
+transient proof is persisted.
 
 **When** another Telegram user or bot profile presents that draft ID
 **Then** access fails closed, and a failed sign-in/Space claim preserves the
