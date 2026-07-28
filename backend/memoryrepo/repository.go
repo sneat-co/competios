@@ -95,6 +95,13 @@ func (r *Repository) Get(
 	if !exists {
 		return nil, matchups.ErrCompetitionNotFound
 	}
+	for _, draft := range r.state.drafts {
+		if draft != nil && draft.State == matchups.DraftStateSubmitted && draft.CompetitionID == competitionID {
+			if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return matchups.CloneCompetition(competition)
 }
 
@@ -430,7 +437,7 @@ func (r *Repository) SubmitDraft(
 	}
 	competitionID := submission.Outcome.CompetitionID
 	if existing, exists := state.competitions[competitionID]; exists {
-		if existing.Validate() != nil {
+		if matchups.ValidateCompetitionMatchesSubmittedDraft(draft, existing) != nil {
 			return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidCompetition
 		}
 		if submission.Outcome.Replayed {
@@ -444,6 +451,9 @@ func (r *Repository) SubmitDraft(
 	}
 	competition, err := matchups.NewCompetitionFromDraftSubmission(submission.CompetitionInput, command.CommandID)
 	if err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
 	state.competitions[competition.ID] = competition
@@ -552,6 +562,12 @@ func validateState(state repositoryState) error {
 	for _, draft := range state.drafts {
 		if draft == nil || draft.Validate() != nil {
 			return matchups.ErrInvalidDraft
+		}
+		if draft.State == matchups.DraftStateSubmitted {
+			competition := state.competitions[draft.CompetitionID]
+			if matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition) != nil {
+				return matchups.ErrInvalidCompetition
+			}
 		}
 	}
 	for slot, draftID := range state.primaryDrafts {

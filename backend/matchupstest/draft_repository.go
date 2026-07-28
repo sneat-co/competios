@@ -219,6 +219,7 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal matchups.Dr
 	const contenders = 24
 	var waitGroup sync.WaitGroup
 	type result struct {
+		index   int
 		outcome matchups.StartOrResumeDraftOutcome
 		err     error
 	}
@@ -228,7 +229,7 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal matchups.Dr
 		go func(index int) {
 			defer waitGroup.Done()
 			outcome, err := repository.StartOrResumeDraft(ctx, startCommand(principal, fmt.Sprintf("race-%d", index), matchups.DraftID(fmt.Sprintf("candidate-%d", index))), now)
-			results <- result{outcome: outcome, err: err}
+			results <- result{index: index, outcome: outcome, err: err}
 		}(index)
 	}
 	waitGroup.Wait()
@@ -238,7 +239,7 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal matchups.Dr
 	var draftID matchups.DraftID
 	for result := range results {
 		if result.err != nil {
-			// Serializable remote adapters may make retryable contention failures.
+			violations = append(violations, fmt.Errorf("AC1 concurrent start caller %d: %w", result.index, result.err))
 			continue
 		}
 		successes++
@@ -248,8 +249,8 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal matchups.Dr
 			violations = append(violations, fmt.Errorf("AC1 concurrent starts returned %q and %q", draftID, result.outcome.DraftID))
 		}
 	}
-	if successes == 0 {
-		violations = append(violations, errors.New("all concurrent starts failed"))
+	if successes != contenders {
+		violations = append(violations, fmt.Errorf("AC1 concurrent starts succeeded %d of %d", successes, contenders))
 	}
 	drafts, err := repository.ListDrafts(ctx, principal, now)
 	if err != nil || len(drafts) != 1 || (len(drafts) == 1 && drafts[0].ID != draftID) {
@@ -265,7 +266,9 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 		point := point
 		pointID := strings.ReplaceAll(point, ":", "-")
 		var target string
+		var seen []string
 		repository := factory(func(actual string) error {
+			seen = append(seen, actual)
 			if actual == target {
 				return failure
 			}
@@ -276,6 +279,9 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 		_, err := repository.StartOrResumeDraft(context.Background(), command, now)
 		if !errors.Is(err, failure) {
 			violations = append(violations, fmt.Errorf("start fault %s error = %v", point, err))
+		}
+		if err := checkFaultTrace("start", point, seen); err != nil {
+			violations = append(violations, err)
 		}
 		target = ""
 		retried, retryErr := repository.StartOrResumeDraft(context.Background(), command, now.Add(time.Minute))
@@ -294,7 +300,9 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 		point := point
 		pointID := strings.ReplaceAll(point, ":", "-")
 		var target string
+		var seen []string
 		repository := factory(func(actual string) error {
+			seen = append(seen, actual)
 			if actual == target {
 				return failure
 			}
@@ -316,6 +324,9 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 		if !errors.Is(err, failure) {
 			violations = append(violations, fmt.Errorf("submit fault %s error = %v", point, err))
 		}
+		if err := checkFaultTrace("submit", point, seen); err != nil {
+			violations = append(violations, err)
+		}
 		target = ""
 		retried, retryErr := repository.SubmitDraft(context.Background(), submit, now.Add(2*time.Hour))
 		if retryErr != nil || retried.CompetitionID != matchups.DraftCompetitionID(start.DraftID) ||
@@ -336,6 +347,37 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 		}
 	}
 	return violations
+}
+
+func checkFaultTrace(operation, target string, seen []string) error {
+	if len(seen) == 0 || seen[len(seen)-1] != target {
+		return fmt.Errorf("%s fault %s trace = %v", operation, target, seen)
+	}
+	wants := []string{target}
+	switch operation + ":" + target {
+	case "start:" + beforePrimarySlotWrite:
+		wants = []string{beforeDraftWrite, beforePrimarySlotWrite}
+	case "start:" + beforeStartReceiptWrite:
+		wants = []string{beforeDraftWrite, beforePrimarySlotWrite, beforeStartReceiptWrite}
+	case "start:" + beforeCommit:
+		wants = []string{beforeDraftWrite, beforePrimarySlotWrite, beforeStartReceiptWrite, beforeCommit}
+	case "submit:" + beforeCompetitionWrite:
+		wants = []string{beforeDraftWrite, beforeCompetitionWrite}
+	case "submit:" + beforePrimarySlotWrite:
+		wants = []string{beforeDraftWrite, beforeCompetitionWrite, beforePrimarySlotWrite}
+	case "submit:" + beforeCommit:
+		wants = []string{beforeDraftWrite, beforeCompetitionWrite, beforePrimarySlotWrite, beforeCommit}
+	}
+	position := 0
+	for _, actual := range seen {
+		if position < len(wants) && actual == wants[position] {
+			position++
+		}
+	}
+	if position != len(wants) {
+		return fmt.Errorf("%s fault %s did not stage required write sequence %v: %v", operation, target, wants, seen)
+	}
+	return nil
 }
 
 func startCommand(principal matchups.DraftPrincipal, commandID string, draftID matchups.DraftID) matchups.StartOrResumeDraftCommand {

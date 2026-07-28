@@ -16,6 +16,8 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/matchups/backend/matchups"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // These limits keep every Firestore document substantially below 1 MiB and
@@ -36,10 +38,13 @@ const (
 	maxDraftJSONBytes            = 2 * 1024 * 1024
 	maxDraftsPerOwnerPage        = 24
 	maxOwnerListRetries          = 4
+	maxDraftTransactionRetries   = 24
 	beforeDraftWrite             = "before-write:draft"
 	beforePrimarySlotWrite       = "before-write:primary-slot"
 	beforeStartReceiptWrite      = "before-write:start-receipt"
 	beforeCompetitionWrite       = "before-write:competition"
+	beforeOwnerPageWrite         = "before-write:owner-page"
+	beforeOwnerIndexWrite        = "before-write:owner-index"
 	beforeCommit                 = "before-commit"
 	responseAfterCommit          = "response-after-commit"
 )
@@ -409,24 +414,31 @@ func (r *Repository) failDraft(point string) error {
 	return r.draftFailureHook(point)
 }
 
-func noDraftHook(string) error { return nil }
+func (r *Repository) finishDraftCommit() error { return r.failDraft(beforeCommit) }
 
-// DALgo's in-memory test adapter stages writes eagerly. Preflighting every
-// deterministic conformance boundary before the first write therefore gives
-// the hook the same all-or-nothing crash shape as a real transaction. The
-// production hook is nil, so this is otherwise a no-op.
-func (r *Repository) preflightDraftWrites(points ...string) error {
-	seen := make(map[string]struct{}, len(points))
-	for _, point := range points {
-		if _, exists := seen[point]; exists {
-			continue
-		}
-		seen[point] = struct{}{}
-		if err := r.failDraft(point); err != nil {
+// runDraftReadwriteTransaction absorbs the retryable contention that can
+// remain after Firestore's own transaction retries. Start/resume is a normal
+// user command, not a best-effort operation: every concurrent caller must
+// receive the winning primary draft rather than an exposed ABORTED response.
+func (r *Repository) runDraftReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker) error {
+	for attempt := 0; ; attempt++ {
+		err := r.DB.RunReadwriteTransaction(ctx, worker, dal.TxWithIsolationLevel(dal.TxSerializable))
+		if err == nil || !isRetryableDraftContention(err) || attempt+1 >= maxDraftTransactionRetries {
 			return err
 		}
+		delay := time.Duration(attempt+1) * 5 * time.Millisecond
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
-	return nil
+}
+
+func isRetryableDraftContention(err error) bool {
+	return status.Code(err) == codes.Aborted
 }
 
 // finishDraftResponse runs the uncertain-response hook after the database has
@@ -509,6 +521,30 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 	return nil
 }
 
+func writeSubmittedCompetition(ctx context.Context, tx dal.ReadwriteTransaction, draftID matchups.DraftID, competition *matchups.Competition, hook func(string) error) error {
+	if err := hook(beforeCompetitionWrite); err != nil {
+		return err
+	}
+	persisted, chunks, err := encodeCompetition(competition)
+	if err != nil {
+		return err
+	}
+	persisted.SourceDraftID = draftID
+	entry := newPersistedCompetitionEntry(competition.ID)
+	*entry.Data = persisted
+	if err := tx.Set(ctx, entry.Record); err != nil {
+		return err
+	}
+	for index, data := range chunks {
+		chunk := newPersistedCompetitionChunkEntry(competition.ID, index)
+		chunk.Data.Data = data
+		if err := tx.Set(ctx, chunk.Record); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func writeDraftOwnerPage(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
@@ -517,9 +553,13 @@ func writeDraftOwnerPage(
 	ids []matchups.DraftID,
 	previous persistedDraftOwnerPage,
 	hasPrevious bool,
+	hook func(string) error,
 ) error {
 	manifest, chunks, err := encodeDraftPayload(ids, 64*1024)
 	if err != nil {
+		return err
+	}
+	if err := hook(beforeOwnerPageWrite); err != nil {
 		return err
 	}
 	entry := newPersistedDraftOwnerPageEntry(principal, pageNumber)
@@ -553,7 +593,11 @@ func writeDraftOwnerIndex(
 	tx dal.ReadwriteTransaction,
 	principal matchups.DraftPrincipal,
 	index persistedDraftOwnerIndex,
+	hook func(string) error,
 ) error {
+	if err := hook(beforeOwnerIndexWrite); err != nil {
+		return err
+	}
 	entry := newPersistedDraftOwnerIndexEntry(principal)
 	*entry.Data = index
 	return tx.Set(ctx, entry.Record)
@@ -602,7 +646,7 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 		return outcome, matchups.ErrPortNotConfigured
 	}
 	var postCommitErr error
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		outcome = matchups.StartOrResumeDraftOutcome{}
 		postCommitErr = nil
 		receipt, _, err := loadDraftStartReceipt(ctx, tx, command.Principal, command.GameID, command.CommandID)
@@ -623,19 +667,16 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 				if slotErr != nil {
 					return slotErr
 				}
-				if err := r.preflightDraftWrites(beforeDraftWrite, beforePrimarySlotWrite, beforeCommit); err != nil {
-					return err
-				}
-				if err := writeDraft(ctx, tx, draft, previous, true, noDraftHook); err != nil {
+				if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
 					return err
 				}
 				if slot != nil && slot.DraftID == draft.ID {
-					if err := deleteDraftSlot(ctx, tx, command.Principal, command.GameID, noDraftHook); err != nil {
+					if err := deleteDraftSlot(ctx, tx, command.Principal, command.GameID, r.failDraft); err != nil {
 						return err
 					}
 				}
 				postCommitErr = matchups.ErrDraftExpired
-				return nil
+				return r.finishDraftCommit()
 			}
 			if draft.State == matchups.DraftStateExpired {
 				postCommitErr = matchups.ErrDraftExpired
@@ -684,10 +725,10 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 
 		if current != nil && !current.ExpireIfDue(now) && current.State == matchups.DraftStateActive {
 			outcome = draftStartOutcome(current)
-			if err := r.preflightDraftWrites(beforeStartReceiptWrite, beforeCommit); err != nil {
+			if err := r.persistStart(ctx, tx, canonicalStartCommand(command, current), current, now); err != nil {
 				return err
 			}
-			return r.persistStart(ctx, tx, canonicalStartCommand(command, current), current, now)
+			return r.finishDraftCommit()
 		}
 		if candidate != nil {
 			return matchups.ErrInvalidDraft
@@ -737,25 +778,22 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 		}
 		// All required records (including any stale slot/draft and owner index)
 		// have been read before the first write below.
-		if err := r.preflightDraftWrites(beforeDraftWrite, beforePrimarySlotWrite, beforeStartReceiptWrite, beforeCommit); err != nil {
-			return err
-		}
 		if current != nil {
-			if err := writeDraft(ctx, tx, current, currentPersisted, true, noDraftHook); err != nil {
+			if err := writeDraft(ctx, tx, current, currentPersisted, true, r.failDraft); err != nil {
 				return err
 			}
-			if err := deleteDraftSlot(ctx, tx, command.Principal, command.GameID, noDraftHook); err != nil {
+			if err := deleteDraftSlot(ctx, tx, command.Principal, command.GameID, r.failDraft); err != nil {
 				return err
 			}
 		}
-		if err := writeDraft(ctx, tx, created, persistedDraftRecord{OwnerPage: pageNumber}, false, noDraftHook); err != nil {
+		if err := writeDraft(ctx, tx, created, persistedDraftRecord{OwnerPage: pageNumber}, false, r.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftSlot(ctx, tx, command.Principal, command.GameID, created.ID, noDraftHook); err != nil {
+		if err := writeDraftSlot(ctx, tx, command.Principal, command.GameID, created.ID, r.failDraft); err != nil {
 			return err
 		}
 		pageIDs = append(pageIDs, created.ID)
-		if err := writeDraftOwnerPage(ctx, tx, command.Principal, pageNumber, pageIDs, ownerPage, hasOwnerPage); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, command.Principal, pageNumber, pageIDs, ownerPage, hasOwnerPage, r.failDraft); err != nil {
 			return err
 		}
 		if !hasOwner {
@@ -774,12 +812,15 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 			ownerIndex.DraftCount++
 			ownerIndex.Revision++
 		}
-		if err := writeDraftOwnerIndex(ctx, tx, command.Principal, ownerIndex); err != nil {
+		if err := writeDraftOwnerIndex(ctx, tx, command.Principal, ownerIndex, r.failDraft); err != nil {
 			return err
 		}
 		outcome = draftStartOutcome(created)
-		return r.persistStart(ctx, tx, canonicalStartCommand(command, created), created, now)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+		if err := r.persistStart(ctx, tx, canonicalStartCommand(command, created), created, now); err != nil {
+			return err
+		}
+		return r.finishDraftCommit()
+	})
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
@@ -805,7 +846,7 @@ func (r *Repository) persistStart(ctx context.Context, tx dal.ReadwriteTransacti
 	// retry. Keep the semantic outcome in the receipt; response values are
 	// populated by the small wrapper below to avoid tentative callback leakage.
 	receipt := matchups.DraftStartReceipt{CommandID: command.CommandID, Fingerprint: fingerprint, CanonicalPayload: payload, Outcome: outcome, ProcessedAt: now.UTC()}
-	if err := writeDraftStartReceipt(ctx, tx, command.Principal, command.GameID, receipt, noDraftHook); err != nil {
+	if err := writeDraftStartReceipt(ctx, tx, command.Principal, command.GameID, receipt, r.failDraft); err != nil {
 		return err
 	}
 	return nil
@@ -822,7 +863,7 @@ func (r *Repository) GetDraft(ctx context.Context, principal matchups.DraftPrinc
 	if r == nil || r.DB == nil {
 		return nil, matchups.ErrPortNotConfigured
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		draft, previous, err := loadDraft(ctx, tx, id)
 		if err != nil {
 			return err
@@ -835,21 +876,21 @@ func (r *Repository) GetDraft(ctx context.Context, principal matchups.DraftPrinc
 			return err
 		}
 		if draft.ExpireIfDue(now) {
-			if err := r.preflightDraftWrites(beforeDraftWrite, beforePrimarySlotWrite, beforeCommit); err != nil {
-				return err
-			}
-			if err := writeDraft(ctx, tx, draft, previous, true, noDraftHook); err != nil {
+			if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
 				return err
 			}
 			if slot != nil && slot.DraftID == id {
-				if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, noDraftHook); err != nil {
+				if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, r.failDraft); err != nil {
 					return err
 				}
+			}
+			if err := r.finishDraftCommit(); err != nil {
+				return err
 			}
 		}
 		result, err = matchups.CloneDraft(draft)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -935,7 +976,7 @@ func (r *Repository) listDraftOwnerPage(
 	snapshot persistedDraftOwnerIndex,
 	pageNumber int,
 ) (result []*matchups.Draft, err error) {
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		current, exists, err := loadDraftOwnerIndex(ctx, tx, principal)
 		if err != nil {
 			return err
@@ -977,18 +1018,18 @@ func (r *Repository) listDraftOwnerPage(
 			}
 		}
 		if len(toExpire) > 0 {
-			if err := r.preflightDraftWrites(beforeDraftWrite, beforePrimarySlotWrite, beforeCommit); err != nil {
-				return err
-			}
 			for _, value := range toExpire {
-				if err := writeDraft(ctx, tx, value.draft, value.persisted, true, noDraftHook); err != nil {
+				if err := writeDraft(ctx, tx, value.draft, value.persisted, true, r.failDraft); err != nil {
 					return err
 				}
 				if value.slot != nil && value.slot.DraftID == value.draft.ID {
-					if err := deleteDraftSlot(ctx, tx, principal, value.draft.GameID, noDraftHook); err != nil {
+					if err := deleteDraftSlot(ctx, tx, principal, value.draft.GameID, r.failDraft); err != nil {
 						return err
 					}
 				}
+			}
+			if err := r.finishDraftCommit(); err != nil {
+				return err
 			}
 		}
 		result = make([]*matchups.Draft, 0, len(loadedDrafts))
@@ -1000,7 +1041,7 @@ func (r *Repository) listDraftOwnerPage(
 			result = append(result, clone)
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -1025,7 +1066,7 @@ func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftPr
 		return outcome, matchups.ErrPortNotConfigured
 	}
 	var postCommitErr error
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		outcome = matchups.DraftMutationOutcome{}
 		postCommitErr = nil
 		draft, previous, err := loadDraft(ctx, tx, id)
@@ -1044,35 +1085,29 @@ func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftPr
 		outcome, mutationErr = mutate(draft)
 		if mutationErr != nil {
 			if expired {
-				if err := r.preflightDraftWrites(beforeDraftWrite, beforePrimarySlotWrite, beforeCommit); err != nil {
-					return err
-				}
-				if err := writeDraft(ctx, tx, draft, previous, true, noDraftHook); err != nil {
+				if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
 					return err
 				}
 				if slot != nil && slot.DraftID == id {
-					if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, noDraftHook); err != nil {
+					if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, r.failDraft); err != nil {
 						return err
 					}
 				}
 				postCommitErr = mutationErr
-				return nil
+				return r.finishDraftCommit()
 			}
 			return mutationErr
 		}
-		if err := r.preflightDraftWrites(beforeDraftWrite, beforePrimarySlotWrite, beforeCommit); err != nil {
-			return err
-		}
-		if err := writeDraft(ctx, tx, draft, previous, true, noDraftHook); err != nil {
+		if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
 			return err
 		}
 		if draft.State != matchups.DraftStateActive && slot != nil && slot.DraftID == id {
-			if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, noDraftHook); err != nil {
+			if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, r.failDraft); err != nil {
 				return err
 			}
 		}
-		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+		return r.finishDraftCommit()
+	})
 	if err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	}
@@ -1090,7 +1125,7 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 		return outcome, matchups.ErrPortNotConfigured
 	}
 	var postCommitErr error
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		outcome = matchups.DraftSubmissionOutcome{}
 		postCommitErr = nil
 		draft, previous, err := loadDraft(ctx, tx, command.Target)
@@ -1108,19 +1143,16 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 		submission, submitErr := draft.Submit(command, now)
 		if submitErr != nil {
 			if expired {
-				if err := r.preflightDraftWrites(beforeDraftWrite, beforePrimarySlotWrite, beforeCommit); err != nil {
-					return err
-				}
-				if err := writeDraft(ctx, tx, draft, previous, true, noDraftHook); err != nil {
+				if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
 					return err
 				}
 				if slot != nil && slot.DraftID == draft.ID {
-					if err := deleteDraftSlot(ctx, tx, command.Principal, draft.GameID, noDraftHook); err != nil {
+					if err := deleteDraftSlot(ctx, tx, command.Principal, draft.GameID, r.failDraft); err != nil {
 						return err
 					}
 				}
 				postCommitErr = submitErr
-				return nil
+				return r.finishDraftCommit()
 			}
 			return submitErr
 		}
@@ -1133,6 +1165,9 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 			if !submission.Outcome.Replayed {
 				return matchups.ErrCompetitionAlreadyExists
 			}
+			if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, existing); err != nil {
+				return err
+			}
 			outcome = matchups.DraftSubmissionOutcome{Replayed: true, Draft: submission.Outcome, CompetitionID: competitionID}
 			return nil
 		}
@@ -1140,38 +1175,25 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 		if err != nil {
 			return err
 		}
+		if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
+			return err
+		}
 		// Competition manifest/chunks have no prior records; all records that may
 		// be touched or deleted have been read before this point.
-		if err := r.preflightDraftWrites(beforeDraftWrite, beforeCompetitionWrite, beforePrimarySlotWrite, beforeCommit); err != nil {
+		if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraft(ctx, tx, draft, previous, true, noDraftHook); err != nil {
+		if err := writeSubmittedCompetition(ctx, tx, draft.ID, competition, r.failDraft); err != nil {
 			return err
-		}
-		persisted, chunks, err := encodeCompetition(competition)
-		if err != nil {
-			return err
-		}
-		entry := newPersistedCompetitionEntry(competition.ID)
-		*entry.Data = persisted
-		if err := tx.Set(ctx, entry.Record); err != nil {
-			return err
-		}
-		for index, data := range chunks {
-			chunk := newPersistedCompetitionChunkEntry(competition.ID, index)
-			chunk.Data.Data = data
-			if err := tx.Set(ctx, chunk.Record); err != nil {
-				return err
-			}
 		}
 		if slot != nil && slot.DraftID == draft.ID {
-			if err := deleteDraftSlot(ctx, tx, command.Principal, draft.GameID, noDraftHook); err != nil {
+			if err := deleteDraftSlot(ctx, tx, command.Principal, draft.GameID, r.failDraft); err != nil {
 				return err
 			}
 		}
 		outcome = matchups.DraftSubmissionOutcome{Draft: submission.Outcome, CompetitionID: competition.ID}
-		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+		return r.finishDraftCommit()
+	})
 	if err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}

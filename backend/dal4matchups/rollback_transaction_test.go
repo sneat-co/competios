@@ -10,7 +10,6 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/matchups/backend/matchups"
-	"github.com/sneat-co/matchups/backend/matchupstest"
 )
 
 // rollbackOnCallbackErrorDB defers the primitive writes used by this
@@ -86,15 +85,6 @@ func TestRollbackTransactionDiscardsWritesOnCallbackError(t *testing.T) {
 	stored := newPersistedDraftSlotEntry(principal, "chess-raiders")
 	if err := db.Get(ctx, stored.Record); !record.IsNotFound(err) {
 		t.Fatalf("rolled-back record Get() error = %v, want not found", err)
-	}
-}
-
-func TestDraftRepositoryConformanceWithRollbackTransactions(t *testing.T) {
-	for _, violation := range matchupstest.CheckDraftRepository(func(hook func(string) error) matchups.DraftRepository {
-		db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
-		return NewWithDraftFailureHook(db, hook)
-	}) {
-		t.Error(violation)
 	}
 }
 

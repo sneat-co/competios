@@ -200,3 +200,72 @@ func NewCompetitionFromDraftSubmission(input NewCompetitionInput, commandID stri
 	}
 	return competition, nil
 }
+
+// ValidateCompetitionMatchesSubmittedDraft verifies the durable join made by a
+// draft submission. Competition.Validate alone intentionally permits normal
+// lifecycle changes, but it cannot prove that a competition bearing a draft's
+// deterministic ID was created from that draft's immutable terms.
+func ValidateCompetitionMatchesSubmittedDraft(draft *Draft, competition *Competition) error {
+	if draft == nil || competition == nil || draft.Validate() != nil || competition.Validate() != nil ||
+		draft.State != DraftStateSubmitted || draft.CompetitionID != DraftCompetitionID(draft.ID) ||
+		competition.ID != draft.CompetitionID {
+		return ErrInvalidCompetition
+	}
+
+	var submitReceipt *DraftCommandReceipt
+	for _, receipt := range draft.CommandReceipts {
+		if receipt.Action != draftActionSubmit {
+			continue
+		}
+		if submitReceipt != nil {
+			return ErrInvalidCompetition
+		}
+		candidate := receipt
+		submitReceipt = &candidate
+	}
+	if submitReceipt == nil || submitReceipt.Outcome.Replayed ||
+		submitReceipt.Outcome.State != DraftStateSubmitted ||
+		submitReceipt.Outcome.CompetitionID != competition.ID ||
+		submitReceipt.ProcessedAt.IsZero() {
+		return ErrInvalidCompetition
+	}
+
+	input := NewCompetitionInput{
+		ID:               draft.CompetitionID,
+		Name:             draft.Content.Title,
+		OwnerSpaceID:     draft.OwnerSpaceID,
+		GameID:           draft.GameID,
+		RulesetVersion:   draft.RulesetVersion,
+		ParticipantKind:  draft.Content.ParticipantKind,
+		Visibility:       draft.Content.Visibility,
+		EnrollmentPolicy: draft.Content.EnrollmentPolicy,
+		Format:           draft.Content.Format,
+		RosterPolicy:     draft.Content.RosterPolicy,
+		CreatedAt:        submitReceipt.ProcessedAt.UTC(),
+	}
+	if competition.Name != input.Name || competition.OwnerSpaceID != input.OwnerSpaceID ||
+		competition.GameID != input.GameID || competition.RulesetVersion != input.RulesetVersion ||
+		competition.ParticipantKind != input.ParticipantKind || competition.Visibility != input.Visibility ||
+		competition.EnrollmentPolicy != input.EnrollmentPolicy || competition.Format != input.Format ||
+		competition.RosterPolicy != input.RosterPolicy || competition.LeagueSpaceID != "" ||
+		competition.PostLockWithdrawalPolicy != PostLockWithdrawalPolicyForfeit ||
+		!competition.CreatedAt.Equal(input.CreatedAt) {
+		return ErrInvalidCompetition
+	}
+
+	createReceipt, exists := competition.ProcessedCommands[submitReceipt.CommandID]
+	if !exists || createReceipt.Action != "create-competition" ||
+		createReceipt.PreviousAggregateVersion != 0 || createReceipt.ReservedAggregateVersion != 0 ||
+		createReceipt.AggregateVersion != 1 || !createReceipt.ProcessedAt.Equal(input.CreatedAt) {
+		return ErrInvalidCompetition
+	}
+	hash, err := commandPayloadHash("create-competition", input)
+	if err != nil || createReceipt.PayloadHash != hash {
+		return ErrInvalidCompetition
+	}
+	outcome, err := replayOutcome[CreateCompetitionOutcome](&createReceipt)
+	if err != nil || outcome.Replayed || outcome.CompetitionID != competition.ID {
+		return ErrInvalidCompetition
+	}
+	return nil
+}

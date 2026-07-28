@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -53,11 +54,12 @@ var (
 // the supported 256-team scale, so no aggregate payload is stored on this
 // document.
 type persistedCompetitionRecord struct {
-	SchemaVersion int    `json:"schemaVersion" firestore:"schemaVersion"`
-	Encoding      string `json:"encoding" firestore:"encoding"`
-	ChunkCount    int    `json:"chunkCount" firestore:"chunkCount"`
-	PayloadSize   int    `json:"payloadSize" firestore:"payloadSize"`
-	PayloadSHA256 string `json:"payloadSHA256" firestore:"payloadSHA256"`
+	SchemaVersion int              `json:"schemaVersion" firestore:"schemaVersion"`
+	Encoding      string           `json:"encoding" firestore:"encoding"`
+	ChunkCount    int              `json:"chunkCount" firestore:"chunkCount"`
+	PayloadSize   int              `json:"payloadSize" firestore:"payloadSize"`
+	PayloadSHA256 string           `json:"payloadSHA256" firestore:"payloadSHA256"`
+	SourceDraftID matchups.DraftID `json:"sourceDraftID,omitempty" firestore:"sourceDraftID,omitempty"`
 }
 
 type persistedCompetitionChunk struct {
@@ -262,6 +264,12 @@ func loadCompetition(
 			competitionID,
 		)
 	}
+	if persisted.SourceDraftID != "" && matchups.ValidateDraftID(persisted.SourceDraftID) != nil {
+		return nil, persistedCompetitionRecord{}, matchups.ErrInvalidCompetition
+	}
+	if strings.HasPrefix(string(competitionID), "competition-draft-") && persisted.SourceDraftID == "" {
+		return nil, persistedCompetitionRecord{}, matchups.ErrInvalidCompetition
+	}
 	chunks := make([][]byte, persisted.ChunkCount)
 	for index := range chunks {
 		chunkEntry := newPersistedCompetitionChunkEntry(competitionID, index)
@@ -322,8 +330,16 @@ func (r *Repository) Get(
 	var competition *matchups.Competition
 	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
-		competition, _, loadErr = loadCompetition(ctx, tx, competitionID)
-		return loadErr
+		var persisted persistedCompetitionRecord
+		competition, persisted, loadErr = loadCompetition(ctx, tx, competitionID)
+		if loadErr != nil || persisted.SourceDraftID == "" {
+			return loadErr
+		}
+		draft, _, draftErr := loadDraft(ctx, tx, persisted.SourceDraftID)
+		if draftErr != nil {
+			return matchups.ErrInvalidCompetition
+		}
+		return matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
 		return nil, err
@@ -365,6 +381,7 @@ func (r *Repository) Update(
 			return err
 		}
 		entry := newPersistedCompetitionEntry(competitionID)
+		persisted.SourceDraftID = previous.SourceDraftID
 		*entry.Data = persisted
 		if err := tx.Set(ctx, entry.Record); err != nil {
 			return err

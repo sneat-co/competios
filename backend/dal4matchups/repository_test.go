@@ -26,9 +26,69 @@ func TestRepositoryConformance(t *testing.T) {
 
 func TestDraftRepositoryConformance(t *testing.T) {
 	for _, violation := range matchupstest.CheckDraftRepository(func(hook func(string) error) matchups.DraftRepository {
-		return NewWithDraftFailureHook(dalgo2memory.NewDB(), hook)
+		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}, hook)
 	}) {
 		t.Error(violation)
+	}
+}
+
+func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *testing.T) {
+	ctx := context.Background()
+	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+	repository := New(db)
+	principal := matchups.DraftPrincipal{Subject: "tamper-owner", SpaceID: "tamper-space"}
+	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
+	start := matchups.StartOrResumeDraftCommand{CommandID: "tamper-start", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "tamper-draft"}
+	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
+		t.Fatal(err)
+	}
+	submit := matchups.DraftSubmitCommand{CommandID: "tamper-submit", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}
+	submitted, err := repository.SubmitDraft(ctx, submit, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	competition, err := repository.Get(ctx, submitted.CompetitionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tamperedInput := matchups.NewCompetitionInput{
+		ID: competition.ID, Name: "Tampered title", OwnerSpaceID: competition.OwnerSpaceID,
+		GameID: competition.GameID, RulesetVersion: competition.RulesetVersion,
+		ParticipantKind: competition.ParticipantKind, Visibility: competition.Visibility,
+		EnrollmentPolicy: competition.EnrollmentPolicy, Format: competition.Format,
+		RosterPolicy: competition.RosterPolicy, CreatedAt: competition.CreatedAt,
+	}
+	tampered, err := matchups.NewCompetitionFromDraftSubmission(tamperedInput, submit.CommandID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted, chunks, err := encodeCompetition(tampered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted.SourceDraftID = start.DraftID
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		entry := newPersistedCompetitionEntry(tampered.ID)
+		*entry.Data = persisted
+		if err := tx.Set(ctx, entry.Record); err != nil {
+			return err
+		}
+		for index, data := range chunks {
+			chunk := newPersistedCompetitionChunkEntry(tampered.ID, index)
+			chunk.Data.Data = data
+			if err := tx.Set(ctx, chunk.Record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.SubmitDraft(ctx, submit, now.Add(2*time.Hour)); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		t.Fatalf("replayed SubmitDraft() error = %v, want ErrInvalidCompetition", err)
+	}
+	if _, err := repository.Get(ctx, submitted.CompetitionID); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		t.Fatalf("Get() error = %v, want ErrInvalidCompetition", err)
 	}
 }
 

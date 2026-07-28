@@ -57,6 +57,7 @@ func TestFirestoreAdapterStorageShape(t *testing.T) {
 		{name: "ChunkCount", tag: "chunkCount"},
 		{name: "PayloadSize", tag: "payloadSize"},
 		{name: "PayloadSHA256", tag: "payloadSHA256"},
+		{name: "SourceDraftID", tag: "sourceDraftID,omitempty"},
 	} {
 		structField, ok := envelopeType.FieldByName(field.name)
 		if !ok || structField.Tag.Get("firestore") != field.tag {

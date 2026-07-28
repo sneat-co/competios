@@ -590,6 +590,105 @@ func TestDraftPreparationMapsTermsAndStableID(t *testing.T) {
 	}
 }
 
+func TestValidateCompetitionMatchesSubmittedDraftRejectsIndependentTampering(t *testing.T) {
+	draft, principal, now := draftTestFixture(t)
+	submission, err := draft.Submit(DraftSubmitCommand{
+		CommandID:                "submit-for-competition-link",
+		Principal:                principal,
+		Target:                   draft.ID,
+		ExpectedAggregateVersion: draft.AggregateVersion,
+	}, now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	competition, err := NewCompetitionFromDraftSubmission(submission.CompetitionInput, "submit-for-competition-link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
+		t.Fatalf("canonical submitted competition: %v", err)
+	}
+
+	withCanonicalCreateReceipt := func(t *testing.T, competition *Competition) {
+		t.Helper()
+		input := NewCompetitionInput{
+			ID: competition.ID, Name: competition.Name, OwnerSpaceID: competition.OwnerSpaceID,
+			LeagueSpaceID: competition.LeagueSpaceID, GameID: competition.GameID,
+			RulesetVersion: competition.RulesetVersion, ParticipantKind: competition.ParticipantKind,
+			Visibility: competition.Visibility, EnrollmentPolicy: competition.EnrollmentPolicy,
+			Format: competition.Format, RosterPolicy: competition.RosterPolicy,
+			PostLockWithdrawalPolicy: competition.PostLockWithdrawalPolicy, CreatedAt: competition.CreatedAt,
+		}
+		receipt := competition.ProcessedCommands["submit-for-competition-link"]
+		hash, err := commandPayloadHash("create-competition", input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		receipt.PayloadHash = hash
+		competition.ProcessedCommands["submit-for-competition-link"] = receipt
+	}
+
+	validMismatches := []struct {
+		name   string
+		mutate func(*Competition)
+	}{
+		{"title", func(c *Competition) { c.Name = "Other Raiders" }},
+		{"space", func(c *Competition) { c.OwnerSpaceID = "other-space" }},
+		{"game", func(c *Competition) { c.GameID = "other-game" }},
+		{"ruleset", func(c *Competition) { c.RulesetVersion = "other-ruleset" }},
+		{"format", func(c *Competition) { c.Format = Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 3} }},
+		{"policy", func(c *Competition) { c.EnrollmentPolicy = EnrollmentPolicyOpen }},
+	}
+	for _, test := range validMismatches {
+		t.Run(test.name, func(t *testing.T) {
+			tampered, err := CloneCompetition(competition)
+			if err != nil {
+				t.Fatal(err)
+			}
+			test.mutate(tampered)
+			withCanonicalCreateReceipt(t, tampered)
+			if err := tampered.Validate(); err != nil {
+				t.Fatalf("tampered competition must remain independently valid: %v", err)
+			}
+			if err := ValidateCompetitionMatchesSubmittedDraft(draft, tampered); !errors.Is(err, ErrInvalidCompetition) {
+				t.Fatalf("ValidateCompetitionMatchesSubmittedDraft() error = %v, want ErrInvalidCompetition", err)
+			}
+		})
+	}
+
+	for _, test := range []struct {
+		name   string
+		mutate func(*Competition)
+	}{
+		{"receipt-hash", func(c *Competition) {
+			receipt := c.ProcessedCommands["submit-for-competition-link"]
+			receipt.PayloadHash = strings.Repeat("0", 64)
+			c.ProcessedCommands["submit-for-competition-link"] = receipt
+		}},
+		{"receipt-action", func(c *Competition) {
+			receipt := c.ProcessedCommands["submit-for-competition-link"]
+			receipt.Action = "enroll"
+			c.ProcessedCommands["submit-for-competition-link"] = receipt
+		}},
+		{"receipt-time", func(c *Competition) {
+			receipt := c.ProcessedCommands["submit-for-competition-link"]
+			receipt.ProcessedAt = receipt.ProcessedAt.Add(time.Second)
+			c.ProcessedCommands["submit-for-competition-link"] = receipt
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tampered, err := CloneCompetition(competition)
+			if err != nil {
+				t.Fatal(err)
+			}
+			test.mutate(tampered)
+			if err := ValidateCompetitionMatchesSubmittedDraft(draft, tampered); !errors.Is(err, ErrInvalidCompetition) {
+				t.Fatalf("ValidateCompetitionMatchesSubmittedDraft() error = %v, want ErrInvalidCompetition", err)
+			}
+		})
+	}
+}
+
 func TestCoreDraftPatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
 	draft, principal, now := draftTestFixture(t)
 	participantKind := ParticipantKindIndividual
