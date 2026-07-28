@@ -621,13 +621,6 @@ func startOutcome(draft *matchups.Draft) matchups.StartOrResumeDraftOutcome {
 	}
 }
 
-func validateStartReceipt(command matchups.StartOrResumeDraftCommand, receipt matchups.DraftStartReceipt, drafts map[matchups.DraftID]*matchups.Draft) error {
-	if err := validateReceiptTarget(command, receipt, drafts); err != nil {
-		return err
-	}
-	return matchups.ValidateDraftStartReceipt(command, receipt)
-}
-
 func validateReceiptTarget(command matchups.StartOrResumeDraftCommand, receipt matchups.DraftStartReceipt, drafts map[matchups.DraftID]*matchups.Draft) error {
 	draft := drafts[receipt.Outcome.DraftID]
 	if receipt.Outcome.DraftID == "" || draft == nil ||

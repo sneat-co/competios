@@ -167,15 +167,6 @@ func ValidateStoredDraftStartReceipt(principal DraftPrincipal, gameID string, re
 	}, receipt)
 }
 
-func startOutcome(draft *Draft) StartOrResumeDraftOutcome {
-	return StartOrResumeDraftOutcome{
-		DraftID:          draft.ID,
-		AggregateVersion: draft.AggregateVersion,
-		ContentRevision:  draft.ContentRevision,
-		ExpiresAt:        draft.ExpiresAt,
-	}
-}
-
 // NewCompetitionFromDraftSubmission constructs the competition record that is
 // committed with a submitted draft. Its create receipt is canonical: it binds
 // the complete immutable input, is the first processed command, and shares the

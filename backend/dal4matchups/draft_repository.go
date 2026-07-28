@@ -103,7 +103,6 @@ type persistedDraftSlotEntry = record.DataWithID[string, *persistedDraftSlot]
 type persistedDraftStartReceiptEntry = record.DataWithID[string, *persistedDraftStartReceipt]
 type persistedDraftOwnerIndexEntry = record.DataWithID[string, *persistedDraftOwnerIndex]
 type persistedDraftOwnerPageEntry = record.DataWithID[string, *persistedDraftOwnerPage]
-type persistedDraftChunkEntry = record.DataWithID[string, *persistedDraftChunk]
 
 func hashedDraftStorageID(parts ...string) string {
 	h := sha256.New()
@@ -709,7 +708,12 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 			}
 			if len(pageIDs) == maxDraftsPerOwnerPage {
 				pageNumber++
-				pageIDs, ownerPage, hasOwnerPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
+				_, ownerPage, hasOwnerPage, err = loadDraftOwnerPage(
+					ctx,
+					tx,
+					command.Principal,
+					pageNumber,
+				)
 				if err != nil {
 					return err
 				}
