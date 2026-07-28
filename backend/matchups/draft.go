@@ -12,6 +12,7 @@ import (
 const (
 	draftExpiry              = 30 * 24 * time.Hour
 	chessRaidersGameID       = "chess-raiders"
+	draftCompetitionIDPrefix = "competition-draft-"
 	defaultChessRaidersTitle = "Chess Raiders Cup"
 	maxDraftIDLength         = 128
 	maxDraftCommandIDLength  = 128
@@ -335,7 +336,15 @@ func CloneDraft(draft *Draft) (*Draft, error) {
 
 func DraftCompetitionID(id DraftID) CompetitionID {
 	sum := sha256.Sum256([]byte("matchups:competition-from-draft:v1:" + string(id)))
-	return CompetitionID("competition-draft-" + hex.EncodeToString(sum[:]))
+	return CompetitionID(draftCompetitionIDPrefix + hex.EncodeToString(sum[:]))
+}
+
+// IsDraftCompetitionID reports whether an ID belongs to the namespace reserved
+// for competitions created atomically from submitted drafts. Ordinary
+// Repository.Create calls must reject this namespace so they cannot create an
+// orphan or squat a future draft submission's deterministic ID.
+func IsDraftCompetitionID(id CompetitionID) bool {
+	return strings.HasPrefix(string(id), draftCompetitionIDPrefix)
 }
 
 func ValidateDraftID(id DraftID) error {

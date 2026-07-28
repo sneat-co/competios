@@ -95,6 +95,25 @@ func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *test
 	}
 }
 
+func TestLegacySourceLessDraftCompetitionFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+	repository := New(db)
+	competition := testCompetition(t)
+	competition.ID = matchups.DraftCompetitionID("legacy-source-less")
+	persisted, chunks, err := encodeCompetition(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePersistedCompetition(ctx, db, competition.ID, persisted, chunks); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := repository.Get(ctx, competition.ID); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		t.Fatalf("Get() error = %v, want ErrInvalidCompetition", err)
+	}
+}
+
 func TestDraftPayloadRoundTripsAcrossChunks(t *testing.T) {
 	createdAt := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
 	draft, err := matchups.NewChessRaidersDraft(matchups.NewDraftInput{

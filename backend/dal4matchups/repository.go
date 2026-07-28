@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -268,7 +267,7 @@ func loadCompetition(
 	if persisted.SourceDraftID != "" && matchups.ValidateDraftID(persisted.SourceDraftID) != nil {
 		return nil, persistedCompetitionRecord{}, matchups.ErrInvalidCompetition
 	}
-	if strings.HasPrefix(string(competitionID), "competition-draft-") && persisted.SourceDraftID == "" {
+	if matchups.IsDraftCompetitionID(competitionID) && persisted.SourceDraftID == "" {
 		return nil, persistedCompetitionRecord{}, matchups.ErrInvalidCompetition
 	}
 	chunks := make([][]byte, persisted.ChunkCount)
@@ -294,7 +293,7 @@ func validateCompetitionSource(
 	persisted persistedCompetitionRecord,
 ) error {
 	if persisted.SourceDraftID == "" {
-		if strings.HasPrefix(string(competitionID), "competition-draft-") {
+		if matchups.IsDraftCompetitionID(competitionID) {
 			return matchups.ErrInvalidCompetition
 		}
 		return nil // Ordinary Repository.Create records predate draft submission.
@@ -313,6 +312,9 @@ func (r *Repository) Create(ctx context.Context, competition *matchups.Competiti
 	persisted, chunks, err := encodeCompetition(competition)
 	if err != nil {
 		return err
+	}
+	if matchups.IsDraftCompetitionID(competition.ID) {
+		return matchups.ErrInvalidCompetition
 	}
 	if err := validatePersistentCompetitionID(competition.ID); err != nil {
 		return err

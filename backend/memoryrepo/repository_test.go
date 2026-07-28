@@ -141,6 +141,37 @@ func TestSubmittedCompetitionSourceAssociationFailsClosed(t *testing.T) {
 	}
 }
 
+func TestLegacySourceLessDraftCompetitionFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	repository := New()
+	competition, err := matchups.NewCompetition(matchups.NewCompetitionInput{
+		ID:               matchups.DraftCompetitionID("legacy-source-less"),
+		Name:             "Legacy source-less cup",
+		OwnerSpaceID:     "legacy-space",
+		GameID:           "legacy-game",
+		RulesetVersion:   "v1",
+		ParticipantKind:  matchups.ParticipantKindIndividual,
+		Visibility:       matchups.VisibilityUnlisted,
+		EnrollmentPolicy: matchups.EnrollmentPolicyInviteOnly,
+		Format: matchups.Format{
+			Kind:           matchups.FormatKindFixedKnockout,
+			KnockoutRounds: 1,
+		},
+		CreatedAt: time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repository.mu.Lock()
+	repository.state.competitions[competition.ID] = competition
+	repository.mu.Unlock()
+
+	if _, err := repository.Get(ctx, competition.ID); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		t.Fatalf("Get() error = %v, want ErrInvalidCompetition", err)
+	}
+}
+
 func TestCloneStatePreservesCompetitionSourceAssociation(t *testing.T) {
 	state := repositoryState{
 		competitions:            map[matchups.CompetitionID]*matchups.Competition{},

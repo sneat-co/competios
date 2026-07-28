@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -71,6 +70,9 @@ func NewWithDraftFailureHook(hook DraftFailureHook) *Repository {
 func (r *Repository) Create(_ context.Context, competition *matchups.Competition) error {
 	if err := competition.Validate(); err != nil {
 		return err
+	}
+	if matchups.IsDraftCompetitionID(competition.ID) {
+		return matchups.ErrInvalidCompetition
 	}
 	clone, err := matchups.CloneCompetition(competition)
 	if err != nil {
@@ -607,7 +609,7 @@ func validateState(state repositoryState) error {
 func validateCompetitionSource(state repositoryState, competitionID matchups.CompetitionID, competition *matchups.Competition) error {
 	draftID, linked := state.competitionSourceDrafts[competitionID]
 	if !linked {
-		if strings.HasPrefix(string(competitionID), "competition-draft-") {
+		if matchups.IsDraftCompetitionID(competitionID) {
 			return matchups.ErrInvalidCompetition
 		}
 		return nil

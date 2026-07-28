@@ -44,6 +44,14 @@ func CheckRepository(factory RepositoryFactory) []error {
 			err,
 		))
 	}
+	reservedID := contractCompetition()
+	reservedID.ID = matchups.DraftCompetitionID("repository-contract-draft")
+	if err := repository.Create(ctx, reservedID); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		violations = append(violations, fmt.Errorf(
+			"reserved draft competition-ID create error = %v, want ErrInvalidCompetition",
+			err,
+		))
+	}
 
 	if err := repository.Create(ctx, competition); err != nil {
 		return []error{fmt.Errorf("create competition: %w", err)}
