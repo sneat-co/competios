@@ -4,8 +4,8 @@ go 1.26.1
 
 require (
 	cloud.google.com/go/firestore v1.24.0
-	github.com/dal-go/dalgo v0.63.2
-	github.com/dal-go/dalgo2firestore v0.9.7
+	github.com/dal-go/dalgo v0.64.3
+	github.com/dal-go/dalgo2firestore v0.10.2
 	github.com/dal-go/record v0.1.2
 	google.golang.org/grpc v1.82.1
 )

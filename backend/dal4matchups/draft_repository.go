@@ -455,7 +455,12 @@ func (r *Repository) finishDraftCommit() error { return r.failDraft(beforeCommit
 // receive the winning primary draft rather than an exposed ABORTED response.
 func (r *Repository) runDraftReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker) error {
 	for attempt := 0; ; attempt++ {
-		err := r.DB.RunReadwriteTransaction(ctx, worker, dal.TxWithIsolationLevel(dal.TxSerializable))
+		err := r.DB.RunReadwriteTransaction(
+			ctx,
+			worker,
+			dal.TxWithIsolationLevel(dal.TxSerializable),
+			dal.TxWithAttempts(1),
+		)
 		if err == nil || !isRetryableDraftContention(err) || attempt+1 >= maxDraftTransactionRetries {
 			return err
 		}
