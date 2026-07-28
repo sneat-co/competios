@@ -167,6 +167,18 @@ func (r *Repository) StartOrResumeDraft(
 		if target == nil || now.Before(target.CreatedAt) || now.Before(target.LastMutation) {
 			return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraftCommand
 		}
+		if target.State == matchups.DraftStateExpired {
+			return matchups.StartOrResumeDraftOutcome{}, matchups.ErrDraftExpired
+		}
+		if target.State == matchups.DraftStateActive {
+			writes := make([]DraftFailurePoint, 0, 2)
+			if expireDraft(state, target, now, &writes) {
+				if err := r.commitDraftState(state, writes); err != nil {
+					return matchups.StartOrResumeDraftOutcome{}, err
+				}
+				return matchups.StartOrResumeDraftOutcome{}, matchups.ErrDraftExpired
+			}
+		}
 		outcome := receipt.Outcome
 		outcome.Replayed = true
 		return outcome, nil

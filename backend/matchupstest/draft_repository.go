@@ -145,6 +145,35 @@ func CheckDraftRepository(factory DraftRepositoryFactory) []error {
 func checkExpiryMutationCommit(factory DraftRepositoryFactory, principal matchups.DraftPrincipal, now time.Time) []error {
 	repository := factory(nil)
 	ctx := context.Background()
+	startReplay := startCommand(principal, "expiry-start-replay", "expiry-start-replay-draft")
+	if _, err := repository.StartOrResumeDraft(ctx, startReplay, now); err != nil {
+		return []error{fmt.Errorf("seed start-replay expiry draft: %w", err)}
+	}
+	startReplayDraft, err := repository.GetDraft(ctx, principal, startReplay.DraftID, now)
+	if err != nil {
+		return []error{fmt.Errorf("get start-replay expiry draft: %w", err)}
+	}
+	if _, err := repository.StartOrResumeDraft(
+		ctx,
+		startReplay,
+		startReplayDraft.ExpiresAt,
+	); !errors.Is(err, matchups.ErrDraftExpired) {
+		return []error{fmt.Errorf("expired start replay error = %v, want ErrDraftExpired", err)}
+	}
+	expiredStartReplay, err := repository.GetDraft(
+		ctx,
+		principal,
+		startReplay.DraftID,
+		startReplayDraft.ExpiresAt,
+	)
+	if err != nil || expiredStartReplay.State != matchups.DraftStateExpired {
+		return []error{fmt.Errorf(
+			"expired start replay did not commit expiry: %+v, %v",
+			expiredStartReplay,
+			err,
+		)}
+	}
+
 	start := startCommand(principal, "expiry-mutation-start", "expiry-mutation-draft")
 	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
 		return []error{fmt.Errorf("seed expiry mutation draft: %w", err)}
