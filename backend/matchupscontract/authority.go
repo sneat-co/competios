@@ -38,6 +38,19 @@ var (
 	ErrInvalidTransition = errors.New("matchups contract: invalid lifecycle transition")
 )
 
+// StaleVersionError is returned only after the caller has passed current
+// authority for the target aggregate. CurrentAggregateVersion is an opaque
+// retry precondition, not a sequence number clients may parse or derive.
+// errors.Is(err, ErrStaleVersion) remains true for callers that do not need
+// the current version.
+type StaleVersionError struct {
+	CurrentAggregateVersion AggregateVersion
+}
+
+func (e *StaleVersionError) Error() string { return ErrStaleVersion.Error() }
+
+func (e *StaleVersionError) Unwrap() error { return ErrStaleVersion }
+
 type PrincipalKind string
 
 const (

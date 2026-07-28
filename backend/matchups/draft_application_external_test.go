@@ -2,8 +2,10 @@ package matchups_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,6 +163,16 @@ func TestDraftApplicationAuthorizesBeforeReplayConflictAndAuthorityLoss(t *testi
 	if !errors.Is(err, matchupscontract.ErrCommandConflict) {
 		t.Fatalf("conflict mapping = %v", err)
 	}
+	_, err = service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
+		Caller:   authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{CommandID: "stale-before-loss", ExpectedAggregateVersion: "v1"},
+		DraftID:  started.Draft.DraftID,
+		Patch:    matchupscontract.DraftPatch{Title: stringPtr("stale")},
+	})
+	var staleVersion *matchupscontract.StaleVersionError
+	if !errors.Is(err, matchupscontract.ErrStaleVersion) || !errors.As(err, &staleVersion) || staleVersion.CurrentAggregateVersion != "v2" {
+		t.Fatalf("typed stale mapping = %v, details = %+v", err, staleVersion)
+	}
 	authority.err = errors.New("access revoked")
 	before = tracking.calls
 	_, err = service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
@@ -171,6 +183,15 @@ func TestDraftApplicationAuthorizesBeforeReplayConflictAndAuthorityLoss(t *testi
 	})
 	if !errors.Is(err, matchupscontract.ErrNotFound) || tracking.calls != before {
 		t.Fatalf("conflict after authority loss = %v, repository calls %d -> %d", err, before, tracking.calls)
+	}
+	_, err = service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
+		Caller:   authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{CommandID: "stale-after-loss", ExpectedAggregateVersion: "v1"},
+		DraftID:  started.Draft.DraftID,
+		Patch:    matchupscontract.DraftPatch{Title: stringPtr("stale")},
+	})
+	if !errors.Is(err, matchupscontract.ErrNotFound) || errors.As(err, &staleVersion) || tracking.calls != before {
+		t.Fatalf("stale after authority loss leaked version: %v, details = %+v, repository calls %d -> %d", err, staleVersion, before, tracking.calls)
 	}
 }
 
@@ -242,8 +263,9 @@ func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 		Metadata: matchupscontract.CommandMetadata{CommandID: "update-stale", ExpectedAggregateVersion: "v1"},
 		DraftID:  telegram.Draft.DraftID, Patch: matchupscontract.DraftPatch{Title: stringPtr("stale")},
 	})
-	if !errors.Is(err, matchupscontract.ErrStaleVersion) {
-		t.Fatalf("stale update = %v", err)
+	var staleVersion *matchupscontract.StaleVersionError
+	if !errors.Is(err, matchupscontract.ErrStaleVersion) || !errors.As(err, &staleVersion) || staleVersion.CurrentAggregateVersion != "v2" {
+		t.Fatalf("stale update = %v, details = %+v", err, staleVersion)
 	}
 	for _, version := range []matchupscontract.AggregateVersion{"v01", "r2", "v0", "v-1"} {
 		_, err = service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
@@ -259,8 +281,22 @@ func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 func TestDraftApplicationCapabilitiesPatchesAndRedactedProjection(t *testing.T) {
 	service, _, _, _, _, _ := newDraftApplication(t)
 	capabilities, err := service.GetCapabilities(context.Background(), matchupscontract.CapabilitiesRequest{Caller: authenticatedCaller()})
-	if err != nil || len(capabilities.EconomicModes) != 1 || capabilities.EconomicModes[0].Mode != matchupscontract.EconomicModeFree || len(capabilities.GatedCapabilities) != 0 || len(capabilities.Formats) != 2 {
+	if err != nil || len(capabilities.EconomicModes) != 1 || capabilities.EconomicModes[0].Mode != matchupscontract.EconomicModeFree || len(capabilities.GatedCapabilities) != 0 || len(capabilities.Formats) != 1 {
 		t.Fatalf("capabilities = %+v, %v", capabilities, err)
+	}
+	game := capabilities.Games[0]
+	format := capabilities.Formats[0]
+	if len(game.FormatTemplateIDs) != 1 || game.FormatTemplateIDs[0] != matchupscontract.FormatTemplateFixedKnockout ||
+		format.TemplateID != matchupscontract.FormatTemplateFixedKnockout || len(format.CapacityOptions) != 1 ||
+		format.CapacityOptions[0].Rounds != 2 || format.CapacityOptions[0].Capacity != 4 {
+		t.Fatalf("Milestone 1 capabilities expose unavailable format controls: %+v", capabilities)
+	}
+	encodedCapabilities, err := json.Marshal(capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encodedCapabilities), string(matchupscontract.FormatTemplatePreferans9)) {
+		t.Fatalf("serialized capabilities reveal unavailable Preferans control: %s", encodedCapabilities)
 	}
 	started := startDraft(t, service, "start-1")
 	mode := matchupscontract.EconomicModeGoldCommitment
@@ -322,8 +358,79 @@ func TestDraftApplicationExpiryAndAtomicSubmitReplay(t *testing.T) {
 		t.Fatalf("committed competition is missing: %v", err)
 	}
 	replay, err := service.SubmitDraft(context.Background(), command)
-	if err != nil || !replay.Replayed || replay.Competition.CompetitionID != first.Competition.CompetitionID || rulesets.revalidateCalls != 2 {
+	if err != nil || !replay.Replayed || replay.Competition.CompetitionID != first.Competition.CompetitionID || rulesets.revalidateCalls != 1 {
 		t.Fatalf("submit replay = %+v, %v; revalidations=%d", replay, err, rulesets.revalidateCalls)
+	}
+}
+
+func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *testing.T) {
+	responseErr := errors.New("response lost after commit")
+	providerErr := errors.New("ruleset provider unavailable")
+	failAfterCommit := false
+	repository := memoryrepo.NewWithDraftFailureHook(func(point memoryrepo.DraftFailurePoint) error {
+		if failAfterCommit && point == memoryrepo.DraftFailureResponseAfterCommit {
+			return responseErr
+		}
+		return nil
+	})
+	tracking := &trackingDraftRepository{DraftRepository: repository}
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
+	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(tracking, repository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := startDraft(t, service, "start-1")
+	command := matchupscontract.SubmitDraftCommand{
+		Caller: authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "submit-1",
+			ExpectedAggregateVersion: started.Draft.AggregateVersion,
+		},
+		DraftID: started.Draft.DraftID,
+	}
+
+	// An active draft is an uncommitted first submit and must not reach the
+	// repository while ruleset revalidation is unavailable.
+	rulesets.err = providerErr
+	if _, err := service.SubmitDraft(context.Background(), command); !errors.Is(err, providerErr) {
+		t.Fatalf("first submit during provider outage = %v", err)
+	}
+	active, err := repository.GetDraft(context.Background(), authority.principal, matchups.DraftID(command.DraftID), now)
+	if err != nil || active.State != matchups.DraftStateActive {
+		t.Fatalf("provider-failed first submit committed draft = %+v, %v", active, err)
+	}
+
+	rulesets.err = nil
+	failAfterCommit = true
+	if _, err := service.SubmitDraft(context.Background(), command); !errors.Is(err, responseErr) {
+		t.Fatalf("submit response-after-commit = %v", err)
+	}
+	committed, err := repository.GetDraft(context.Background(), authority.principal, matchups.DraftID(command.DraftID), now)
+	if err != nil || committed.State != matchups.DraftStateSubmitted || committed.CompetitionID == "" {
+		t.Fatalf("response-after-commit did not durably submit: %+v, %v", committed, err)
+	}
+
+	// Authority remains the first gate on a replay, even though its receipt is
+	// durable and provider revalidation will be skipped once authorised.
+	authority.err = errors.New("access revoked")
+	beforeRepository := tracking.calls
+	beforeRevalidation := rulesets.revalidateCalls
+	if _, err := service.SubmitDraft(context.Background(), command); !errors.Is(err, matchupscontract.ErrNotFound) ||
+		tracking.calls != beforeRepository || rulesets.revalidateCalls != beforeRevalidation {
+		t.Fatalf("unauthorised submit replay = %v, repository calls %d -> %d, revalidations %d -> %d", err, beforeRepository, tracking.calls, beforeRevalidation, rulesets.revalidateCalls)
+	}
+
+	failAfterCommit = false
+	authority.err = nil
+	rulesets.version = "ruleset-rotated"
+	rulesets.err = providerErr
+	replay, err := service.SubmitDraft(context.Background(), command)
+	if err != nil || !replay.Replayed || replay.Draft.State != matchupscontract.DraftSubmitted ||
+		replay.Competition.CompetitionID != matchupscontract.CompetitionID(committed.CompetitionID) ||
+		rulesets.revalidateCalls != beforeRevalidation {
+		t.Fatalf("committed replay during provider outage = %+v, %v; revalidations=%d", replay, err, rulesets.revalidateCalls)
 	}
 }
 

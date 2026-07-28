@@ -67,15 +67,19 @@ func (s *DraftApplicationService) GetCapabilities(
 		return matchupscontract.CapabilitiesProjection{}, ErrInvalidDraft
 	}
 	defaults := matchupscontract.DefaultChessRaidersDraftContent(matchupscontract.RulesetVersion(approved.Version))
+	format, err := milestoneOneFixedKnockoutCapability()
+	if err != nil {
+		return matchupscontract.CapabilitiesProjection{}, err
+	}
 	return matchupscontract.CapabilitiesProjection{
 		Games: []matchupscontract.GameCapability{{
 			GameID:              chessRaidersContractGameID,
 			DisplayName:         "Chess Raiders",
 			Rulesets:            []matchupscontract.RulesetCapability{{RulesetVersion: matchupscontract.RulesetVersion(approved.Version), DisplayName: approved.DisplayName}},
-			FormatTemplateIDs:   []matchupscontract.FormatTemplateID{matchupscontract.FormatTemplateFixedKnockout, matchupscontract.FormatTemplatePreferans9},
+			FormatTemplateIDs:   []matchupscontract.FormatTemplateID{matchupscontract.FormatTemplateFixedKnockout},
 			DefaultDraftContent: &defaults,
 		}},
-		Formats:       []matchupscontract.FormatCapability{matchupscontract.FixedKnockoutFormatCapability(), matchupscontract.Preferans9FormatCapability()},
+		Formats:       []matchupscontract.FormatCapability{format},
 		EconomicModes: matchupscontract.FreeOnlyEconomicModeCapabilities(),
 	}, nil
 }
@@ -277,8 +281,15 @@ func (s *DraftApplicationService) SubmitDraft(
 	if draft.GameID != string(chessRaidersContractGameID) {
 		return matchupscontract.SubmitDraftOutcome{}, matchupscontract.ErrInvalidTransition
 	}
-	if err := s.rulesets.RevalidatePinnedChessRaiders(ctx, draft.RulesetVersion); err != nil {
-		return matchupscontract.SubmitDraftOutcome{}, err
+	// A submitted draft proves the atomic submission and durable receipt already
+	// committed. Its authorised retry must reach that receipt even if the
+	// mutable provider later rotates or is unavailable. Every non-submitted
+	// draft, including every uncommitted first submission, still revalidates its
+	// pinned ruleset before the repository can attempt a commit.
+	if draft.State != DraftStateSubmitted {
+		if err := s.rulesets.RevalidatePinnedChessRaiders(ctx, draft.RulesetVersion); err != nil {
+			return matchupscontract.SubmitDraftOutcome{}, err
+		}
 	}
 	result, err := s.drafts.SubmitDraft(ctx, DraftSubmitCommand{
 		CommandID:                string(command.Metadata.CommandID),
@@ -340,6 +351,20 @@ func opaqueAggregateVersion(version int64) matchupscontract.AggregateVersion {
 
 func opaqueContentRevision(revision int64) matchupscontract.ContentRevision {
 	return matchupscontract.ContentRevision(fmt.Sprintf("r%d", revision))
+}
+
+// milestoneOneFixedKnockoutCapability projects the generic contract helper
+// onto the only format control this delivery slice can edit. Later slices may
+// advertise further helper options, but clients must not infer them now.
+func milestoneOneFixedKnockoutCapability() (matchupscontract.FormatCapability, error) {
+	capability := matchupscontract.FixedKnockoutFormatCapability()
+	for _, option := range capability.CapacityOptions {
+		if option.Rounds == 2 && option.Capacity == 4 {
+			capability.CapacityOptions = []matchupscontract.FormatCapacityOption{option}
+			return capability, nil
+		}
+	}
+	return matchupscontract.FormatCapability{}, ErrInvalidDraft
 }
 
 func translateDraftPatch(patch matchupscontract.DraftPatch) (DraftPatch, error) {
@@ -519,11 +544,18 @@ func competitionStateToContract(status CompetitionStatus) matchupscontract.Compe
 }
 
 func mapDraftApplicationError(err error) error {
+	// Application entrypoints call this only after resolving current authority.
+	// Therefore a typed stale error may reveal the current opaque version here;
+	// callers that fail authority receive ErrNotFound before this mapper runs.
+	var staleVersion *DraftStaleVersionError
+	if errors.As(err, &staleVersion) {
+		return &matchupscontract.StaleVersionError{
+			CurrentAggregateVersion: opaqueAggregateVersion(staleVersion.CurrentVersion()),
+		}
+	}
 	switch {
 	case errors.Is(err, ErrDraftNotFound), errors.Is(err, ErrDraftUnauthorized):
 		return matchupscontract.ErrNotFound
-	case errors.Is(err, ErrDraftStaleVersion):
-		return matchupscontract.ErrStaleVersion
 	case errors.Is(err, ErrCommandConflict):
 		return matchupscontract.ErrCommandConflict
 	case errors.Is(err, ErrDraftExpired):

@@ -2,6 +2,7 @@ package matchupscontracttest
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -209,6 +210,21 @@ func TestDraftContractCarriesDistinctProjectionVersions(t *testing.T) {
 		if !strings.Contains(string(encoded), field) {
 			t.Fatalf("update JSON %q does not contain %s", encoded, field)
 		}
+	}
+}
+
+func TestStaleVersionErrorCarriesOnlyAnOpaqueRetryVersion(t *testing.T) {
+	err := &matchupscontract.StaleVersionError{CurrentAggregateVersion: "v7"}
+	if !errors.Is(err, matchupscontract.ErrStaleVersion) {
+		t.Fatalf("typed stale error does not unwrap ErrStaleVersion: %v", err)
+	}
+	var typed *matchupscontract.StaleVersionError
+	if !errors.As(err, &typed) || typed.CurrentAggregateVersion != "v7" {
+		t.Fatalf("typed stale error = %+v", typed)
+	}
+	field, ok := reflect.TypeOf(matchupscontract.StaleVersionError{}).FieldByName("CurrentAggregateVersion")
+	if !ok || field.Type != reflect.TypeOf(matchupscontract.AggregateVersion("")) {
+		t.Fatalf("stale version detail is not opaque AggregateVersion: %+v", field)
 	}
 }
 
