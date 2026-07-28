@@ -16,6 +16,7 @@ type reconstructedDraft struct {
 	contentRevision  int64
 	lastMutation     time.Time
 	expiresAt        time.Time
+	expiredAt        time.Time
 }
 
 func validateDraftAggregate(d *Draft) error {
@@ -120,12 +121,16 @@ func validateDraftAggregate(d *Draft) error {
 	}
 
 	if d.State == DraftStateExpired {
-		if reconstructed.state != DraftStateActive {
+		if reconstructed.state != DraftStateActive || d.ExpiredAt.IsZero() ||
+			d.ExpiredAt.Before(reconstructed.expiresAt) {
 			return ErrInvalidDraft
 		}
 		reconstructed.state = DraftStateExpired
 		reconstructed.aggregateVersion++
 		reconstructed.contentRevision++
+		reconstructed.expiredAt = d.ExpiredAt
+	} else if !d.ExpiredAt.IsZero() {
+		return ErrInvalidDraft
 	}
 
 	if d.Content != reconstructed.content ||
@@ -134,7 +139,8 @@ func validateDraftAggregate(d *Draft) error {
 		d.AggregateVersion != reconstructed.aggregateVersion ||
 		d.ContentRevision != reconstructed.contentRevision ||
 		!d.LastMutation.Equal(reconstructed.lastMutation) ||
-		!d.ExpiresAt.Equal(reconstructed.expiresAt) {
+		!d.ExpiresAt.Equal(reconstructed.expiresAt) ||
+		!d.ExpiredAt.Equal(reconstructed.expiredAt) {
 		return ErrInvalidDraft
 	}
 	return nil

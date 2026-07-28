@@ -102,6 +102,7 @@ type Draft struct {
 	CreatedAt        time.Time                      `json:"createdAt"`
 	LastMutation     time.Time                      `json:"lastMutation"`
 	ExpiresAt        time.Time                      `json:"expiresAt"`
+	ExpiredAt        time.Time                      `json:"expiredAt,omitempty"`
 	CommandReceipts  map[string]DraftCommandReceipt `json:"commandReceipts,omitempty"`
 }
 
@@ -274,6 +275,7 @@ func (d *Draft) ExpireIfDue(now time.Time) bool {
 	d.State = DraftStateExpired
 	d.AggregateVersion++
 	d.ContentRevision++
+	d.ExpiredAt = now.UTC()
 	return true
 }
 

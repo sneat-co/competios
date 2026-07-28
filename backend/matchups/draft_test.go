@@ -137,7 +137,8 @@ func TestDraftUpdateReplayAndExpiryVersions(t *testing.T) {
 		t.Fatalf("replay at expiry error = %v, want ErrDraftExpired", err)
 	}
 	if draft.State != DraftStateExpired || draft.AggregateVersion != version+1 ||
-		draft.ContentRevision != revision+1 || !draft.ExpiresAt.Equal(expiry) {
+		draft.ContentRevision != revision+1 || !draft.ExpiresAt.Equal(expiry) ||
+		!draft.ExpiredAt.Equal(expiry) {
 		t.Fatalf("expiry before replay = %+v", draft)
 	}
 	if err := draft.Validate(); err != nil {
@@ -371,6 +372,9 @@ func TestDraftExpiryIsAtomicBoundaryMutationAndCannotRevive(t *testing.T) {
 	if draft.AggregateVersion != 2 || draft.ContentRevision != 2 || !draft.ExpiresAt.Equal(deadline) {
 		t.Fatalf("expiry versions/deadline = %d/%d/%s", draft.AggregateVersion, draft.ContentRevision, draft.ExpiresAt)
 	}
+	if !draft.ExpiredAt.Equal(deadline) {
+		t.Fatalf("ExpiredAt = %s, want boundary %s", draft.ExpiredAt, deadline)
+	}
 	version, revision := draft.AggregateVersion, draft.ContentRevision
 	command := DraftUpdateCommand{
 		CommandID:                "race-after-expiry",
@@ -397,9 +401,69 @@ func TestDraftExpiryIsAtomicBoundaryMutationAndCannotRevive(t *testing.T) {
 		t.Fatalf("unauthorised expiry error = %v, want concealed not-found", err)
 	}
 	if unauthorisedDraft.State != DraftStateExpired || unauthorisedDraft.AggregateVersion != 2 ||
-		unauthorisedDraft.ContentRevision != 2 {
+		unauthorisedDraft.ContentRevision != 2 ||
+		!unauthorisedDraft.ExpiredAt.Equal(unauthorisedDraft.ExpiresAt) {
 		t.Fatalf("unauthorised repository operation did not apply expiry: %+v", unauthorisedDraft)
 	}
+}
+
+func TestDraftExpiredAtAuditValidation(t *testing.T) {
+	t.Run("exact boundary in equivalent timezone", func(t *testing.T) {
+		draft, _, _ := draftTestFixture(t)
+		deadline := draft.ExpiresAt
+		equivalentBoundary := deadline.In(time.FixedZone("UTC-9", -9*3600))
+		if !draft.ExpireIfDue(equivalentBoundary) {
+			t.Fatal("exact-boundary expiry did not apply")
+		}
+		draft.ExpiredAt = equivalentBoundary
+		if !draft.ExpiredAt.Equal(deadline) {
+			t.Fatalf("timestamps are not equal instants: %s/%s", draft.ExpiredAt, deadline)
+		}
+		if err := draft.Validate(); err != nil {
+			t.Fatalf("exact-boundary ExpiredAt rejected: %v", err)
+		}
+	})
+
+	t.Run("late first access", func(t *testing.T) {
+		draft, _, _ := draftTestFixture(t)
+		late := draft.ExpiresAt.Add(7 * 24 * time.Hour)
+		if !draft.ExpireIfDue(late) {
+			t.Fatal("late expiry did not apply")
+		}
+		if !draft.ExpiredAt.Equal(late) {
+			t.Fatalf("ExpiredAt = %s, want %s", draft.ExpiredAt, late)
+		}
+		if err := draft.Validate(); err != nil {
+			t.Fatalf("late ExpiredAt rejected: %v", err)
+		}
+	})
+
+	t.Run("missing", func(t *testing.T) {
+		draft, _, _ := draftTestFixture(t)
+		draft.ExpireIfDue(draft.ExpiresAt)
+		draft.ExpiredAt = time.Time{}
+		if err := draft.Validate(); !errors.Is(err, ErrInvalidDraft) {
+			t.Fatalf("missing ExpiredAt error = %v", err)
+		}
+	})
+
+	t.Run("before deadline", func(t *testing.T) {
+		draft, _, _ := draftTestFixture(t)
+		deadline := draft.ExpiresAt
+		draft.ExpireIfDue(deadline)
+		draft.ExpiredAt = deadline.Add(-time.Nanosecond)
+		if err := draft.Validate(); !errors.Is(err, ErrInvalidDraft) {
+			t.Fatalf("early ExpiredAt error = %v", err)
+		}
+	})
+
+	t.Run("present on active draft", func(t *testing.T) {
+		draft, _, _ := draftTestFixture(t)
+		draft.ExpiredAt = draft.ExpiresAt
+		if err := draft.Validate(); !errors.Is(err, ErrInvalidDraft) {
+			t.Fatalf("active ExpiredAt error = %v", err)
+		}
+	})
 }
 
 func TestDraftAbandonAndSubmittedDraftsAreImmutable(t *testing.T) {
@@ -476,7 +540,7 @@ func TestDraftPreparationMapsTermsAndStableID(t *testing.T) {
 	}
 }
 
-func TestDraftS0PatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
+func TestCoreDraftPatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
 	draft, principal, now := draftTestFixture(t)
 	participantKind := ParticipantKindIndividual
 	format := Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 3}
@@ -509,7 +573,7 @@ func TestDraftS0PatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
 				t.Fatalf("error = %v, want ErrInvalidDraft", err)
 			}
 			if draft.AggregateVersion != 1 || draft.ContentRevision != 1 || len(draft.CommandReceipts) != 0 {
-				t.Fatal("forbidden S0 patch mutated draft")
+				t.Fatal("forbidden core draft patch mutated draft")
 			}
 		})
 	}
@@ -543,10 +607,10 @@ func TestDraftS0PatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
 	command.CommandID = "allowed-fields"
 	command.Patch = DraftPatch{Title: &title, Visibility: &visibility, EnrollmentPolicy: &policy}
 	if _, err := draft.Update(command, now.Add(time.Hour)); err != nil {
-		t.Fatalf("allowed S0 patch error = %v", err)
+		t.Fatalf("allowed core draft patch error = %v", err)
 	}
 	if draft.Content.Title != title || draft.Content.Visibility != visibility ||
 		draft.Content.EnrollmentPolicy != policy {
-		t.Fatalf("allowed S0 patch content = %+v", draft.Content)
+		t.Fatalf("allowed core draft patch content = %+v", draft.Content)
 	}
 }
