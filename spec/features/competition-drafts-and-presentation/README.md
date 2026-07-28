@@ -153,6 +153,11 @@ command conflict or current-version detail. A provisional principal is
 authorised only for its own pre-submit draft. A caller who lost access cannot
 use an old command ID to recover a protected outcome.
 
+Deterministic expiry is evaluated after current authorisation and before
+receipt replay. Once `now >= expiresAt`, expiry wins: even an otherwise
+identical historical retry returns the expired outcome and cannot revive or
+extend the draft.
+
 The repository contract provides explicit atomic operations:
 
 - `StartOrResumeDraft`, covering the active slot, draft and command receipt;
@@ -294,7 +299,9 @@ The Feature is delivered as reviewable vertical slices:
 1. Milestone 1 — core authenticated draft lifecycle:
    start/resume, read, list, update, abandon, deterministic expiry and atomic
    submit into exactly one competition, with approved defaults/capabilities and
-   owner projections;
+   owner projections. Its editable fields are title, visibility and enrolment
+   policy; later fields remain representable in the versioned contract but are
+   absent from advertised capabilities and fail closed;
 2. Milestone 2 — additional drafts and atomic primary-slot switching;
 3. Milestone 3 — provisional Telegram ownership, account/Space claim and atomic
    claim-and-submit without anonymous application accounts;
@@ -389,8 +396,12 @@ the new version without copying chat state.
 ### AC4 — Idempotent and conflict-safe updates
 
 **Given** a draft update or final submission succeeds
-**When** the same command and payload are retried
+**When** the same command and payload are retried before deterministic expiry
 **Then** MatchUps returns the original semantic outcome.
+
+**When** the same command is retried at or after `expiresAt`
+**Then** authorised expiry is committed first and the stale outcome is not
+returned as current state.
 
 **When** the command ID is reused with another payload or expected version
 **Then** MatchUps rejects it without mutation.

@@ -1,5 +1,10 @@
 package matchupscontract
 
+import (
+	"errors"
+	"fmt"
+)
+
 type EconomicMode string
 
 const (
@@ -21,8 +26,9 @@ type FormatSelection struct {
 }
 
 type FormatCapacityOption struct {
-	Rounds   uint8  `json:"rounds"`
-	Capacity uint16 `json:"capacity"`
+	Rounds   uint8                   `json:"rounds"`
+	Capacity uint16                  `json:"capacity"`
+	Stages   []FormatStageCapability `json:"stages"`
 }
 
 // QualificationDestination maps one qualifier from one source contest to a
@@ -72,7 +78,12 @@ func FixedKnockoutFormatCapability() FormatCapability {
 	options := make([]FormatCapacityOption, 0, 8)
 	for rounds := uint8(1); rounds <= 8; rounds++ {
 		capacity, _ := FixedKnockoutCapacity(rounds)
-		options = append(options, FormatCapacityOption{Rounds: rounds, Capacity: capacity})
+		stages, _ := FixedKnockoutStages(rounds)
+		options = append(options, FormatCapacityOption{
+			Rounds:   rounds,
+			Capacity: capacity,
+			Stages:   stages,
+		})
 	}
 	return FormatCapability{
 		TemplateID:                 FormatTemplateFixedKnockout,
@@ -80,41 +91,154 @@ func FixedKnockoutFormatCapability() FormatCapability {
 		ParticipantCountPerContest: 2,
 		AdvancementCountPerContest: 1,
 		CapacityOptions:            options,
-		Stages: []FormatStageCapability{{
-			StageID:                    StageID("knockout"),
-			ParticipantCountPerContest: 2,
-			AdvancementCountPerContest: 1,
-		}},
 	}
 }
 
+// FixedKnockoutStages returns the complete zero-based topology for one approved
+// round count. SourceContest, QualifierIndex, TargetContest and TargetSlot use
+// the same zero-based convention as the MatchUps domain graph.
+func FixedKnockoutStages(rounds uint8) ([]FormatStageCapability, bool) {
+	if _, valid := FixedKnockoutCapacity(rounds); !valid {
+		return nil, false
+	}
+	stages := make([]FormatStageCapability, rounds)
+	for stageIndex := uint8(0); stageIndex < rounds; stageIndex++ {
+		contestCount := uint16(1) << (rounds - stageIndex - 1)
+		stage := FormatStageCapability{
+			StageID:                    StageID(fmt.Sprintf("round-%d", stageIndex)),
+			ContestCount:               contestCount,
+			ParticipantCountPerContest: 2,
+			AdvancementCountPerContest: 1,
+		}
+		if stageIndex+1 < rounds {
+			stage.QualificationDestinations = make(
+				[]QualificationDestination,
+				0,
+				contestCount,
+			)
+			for sourceContest := uint16(0); sourceContest < contestCount; sourceContest++ {
+				stage.QualificationDestinations = append(
+					stage.QualificationDestinations,
+					QualificationDestination{
+						DestinationID: DestinationID(fmt.Sprintf(
+							"round-%d-contest-%d-qualifier-0",
+							stageIndex,
+							sourceContest,
+						)),
+						SourceContest:  sourceContest,
+						QualifierIndex: 0,
+						TargetStageID:  StageID(fmt.Sprintf("round-%d", stageIndex+1)),
+						TargetContest:  sourceContest / 2,
+						TargetSlot:     uint8(sourceContest % 2),
+					},
+				)
+			}
+		}
+		stages[stageIndex] = stage
+	}
+	return stages, true
+}
+
 func Preferans9FormatCapability() FormatCapability {
+	stages := []FormatStageCapability{
+		{
+			StageID:                    StageID("semifinal"),
+			ContestCount:               3,
+			ParticipantCountPerContest: 3,
+			AdvancementCountPerContest: 1,
+			QualificationDestinations: []QualificationDestination{
+				{DestinationID: DestinationID("final-slot-0"), SourceContest: 0, QualifierIndex: 0, TargetStageID: StageID("final"), TargetContest: 0, TargetSlot: 0},
+				{DestinationID: DestinationID("final-slot-1"), SourceContest: 1, QualifierIndex: 0, TargetStageID: StageID("final"), TargetContest: 0, TargetSlot: 1},
+				{DestinationID: DestinationID("final-slot-2"), SourceContest: 2, QualifierIndex: 0, TargetStageID: StageID("final"), TargetContest: 0, TargetSlot: 2},
+			},
+		},
+		{
+			StageID:                    StageID("final"),
+			ContestCount:               1,
+			ParticipantCountPerContest: 3,
+			AdvancementCountPerContest: 1,
+		},
+	}
 	return FormatCapability{
 		TemplateID:                 FormatTemplatePreferans9,
 		DisplayName:                "Preferans 9",
 		ParticipantCountPerContest: 3,
 		AdvancementCountPerContest: 1,
-		CapacityOptions:            []FormatCapacityOption{{Capacity: 9}},
-		Stages: []FormatStageCapability{
-			{
-				StageID:                    StageID("semifinal"),
-				ContestCount:               3,
-				ParticipantCountPerContest: 3,
-				AdvancementCountPerContest: 1,
-				QualificationDestinations: []QualificationDestination{
-					{DestinationID: DestinationID("final-slot-1"), SourceContest: 1, QualifierIndex: 1, TargetStageID: StageID("final"), TargetContest: 1, TargetSlot: 1},
-					{DestinationID: DestinationID("final-slot-2"), SourceContest: 2, QualifierIndex: 1, TargetStageID: StageID("final"), TargetContest: 1, TargetSlot: 2},
-					{DestinationID: DestinationID("final-slot-3"), SourceContest: 3, QualifierIndex: 1, TargetStageID: StageID("final"), TargetContest: 1, TargetSlot: 3},
-				},
-			},
-			{
-				StageID:                    StageID("final"),
-				ContestCount:               1,
-				ParticipantCountPerContest: 3,
-				AdvancementCountPerContest: 1,
-			},
-		},
+		CapacityOptions:            []FormatCapacityOption{{Capacity: 9, Stages: stages}},
+		Stages:                     stages,
 	}
+}
+
+var ErrInvalidFormatCapability = errors.New("matchups contract: invalid format capability")
+
+// ValidateFormatStages validates an approved adapter descriptor. It does not
+// expose a user-editable graph: callers select only a published template and
+// its bounded parameters.
+func ValidateFormatStages(stages []FormatStageCapability) error {
+	if len(stages) == 0 {
+		return ErrInvalidFormatCapability
+	}
+	stageIndexes := make(map[StageID]int, len(stages))
+	for index, stage := range stages {
+		if stage.StageID == "" || stage.ContestCount == 0 ||
+			stage.ParticipantCountPerContest < 2 ||
+			stage.AdvancementCountPerContest == 0 ||
+			stage.AdvancementCountPerContest > stage.ParticipantCountPerContest {
+			return ErrInvalidFormatCapability
+		}
+		if _, duplicate := stageIndexes[stage.StageID]; duplicate {
+			return ErrInvalidFormatCapability
+		}
+		stageIndexes[stage.StageID] = index
+	}
+	targetSlots := make(map[string]struct{})
+	incomingByStage := make(map[StageID]int)
+	sourceQualifiers := make(map[string]struct{})
+	for sourceStageIndex, stage := range stages {
+		for _, destination := range stage.QualificationDestinations {
+			targetStageIndex, exists := stageIndexes[destination.TargetStageID]
+			if destination.DestinationID == "" || !exists ||
+				targetStageIndex <= sourceStageIndex ||
+				destination.SourceContest >= stage.ContestCount ||
+				destination.QualifierIndex >= stage.AdvancementCountPerContest {
+				return ErrInvalidFormatCapability
+			}
+			target := stages[targetStageIndex]
+			if destination.TargetContest >= target.ContestCount ||
+				destination.TargetSlot >= target.ParticipantCountPerContest {
+				return ErrInvalidFormatCapability
+			}
+			targetKey := fmt.Sprintf(
+				"%s:%d:%d",
+				destination.TargetStageID,
+				destination.TargetContest,
+				destination.TargetSlot,
+			)
+			if _, duplicate := targetSlots[targetKey]; duplicate {
+				return ErrInvalidFormatCapability
+			}
+			targetSlots[targetKey] = struct{}{}
+			sourceKey := fmt.Sprintf(
+				"%s:%d:%d",
+				stage.StageID,
+				destination.SourceContest,
+				destination.QualifierIndex,
+			)
+			if _, duplicate := sourceQualifiers[sourceKey]; duplicate {
+				return ErrInvalidFormatCapability
+			}
+			sourceQualifiers[sourceKey] = struct{}{}
+			incomingByStage[destination.TargetStageID]++
+		}
+	}
+	for index := 1; index < len(stages); index++ {
+		stage := stages[index]
+		requiredIncoming := int(stage.ContestCount) * int(stage.ParticipantCountPerContest)
+		if incomingByStage[stage.StageID] != requiredIncoming {
+			return ErrInvalidFormatCapability
+		}
+	}
+	return nil
 }
 
 type RulesetCapability struct {

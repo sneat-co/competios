@@ -34,6 +34,14 @@ func TestDraftContractHelpersExposeBoundedFormatsAndDefaults(t *testing.T) {
 	if knockout.CapacityOptions[0].Capacity != 2 || knockout.CapacityOptions[7].Capacity != 256 {
 		t.Fatalf("knockout capacities = %+v", knockout.CapacityOptions)
 	}
+	for _, option := range knockout.CapacityOptions {
+		if err := matchupscontract.ValidateFormatStages(option.Stages); err != nil {
+			t.Fatalf("invalid %d-round knockout topology: %v", option.Rounds, err)
+		}
+		if len(option.Stages) != int(option.Rounds) {
+			t.Fatalf("%d-round topology has %d stages", option.Rounds, len(option.Stages))
+		}
+	}
 
 	preferans := matchupscontract.Preferans9FormatCapability()
 	if len(preferans.Stages) != 2 || preferans.Stages[0].ContestCount != 3 ||
@@ -48,13 +56,17 @@ func TestDraftContractHelpersExposeBoundedFormatsAndDefaults(t *testing.T) {
 	seen := make(map[matchupscontract.DestinationID]bool, len(destinations))
 	for index, destination := range destinations {
 		if seen[destination.DestinationID] ||
-			destination.SourceContest != uint16(index+1) ||
-			destination.QualifierIndex != 1 ||
+			destination.SourceContest != uint16(index) ||
+			destination.QualifierIndex != 0 ||
 			destination.TargetStageID != "final" ||
-			destination.TargetSlot != uint8(index+1) {
+			destination.TargetContest != 0 ||
+			destination.TargetSlot != uint8(index) {
 			t.Fatalf("Preferans 9 destination = %+v", destination)
 		}
 		seen[destination.DestinationID] = true
+	}
+	if err := matchupscontract.ValidateFormatStages(preferans.Stages); err != nil {
+		t.Fatalf("invalid Preferans 9 topology: %v", err)
 	}
 	generic := matchupscontract.FormatCapability{
 		TemplateID:                 "n-player-fixture",
@@ -66,9 +78,14 @@ func TestDraftContractHelpersExposeBoundedFormatsAndDefaults(t *testing.T) {
 			ParticipantCountPerContest: 4,
 			AdvancementCountPerContest: 2,
 			QualificationDestinations: []matchupscontract.QualificationDestination{
-				{DestinationID: "fixture-slot-1", SourceContest: 1, QualifierIndex: 1, TargetStageID: "next", TargetContest: 1, TargetSlot: 1},
-				{DestinationID: "fixture-slot-2", SourceContest: 1, QualifierIndex: 2, TargetStageID: "next", TargetContest: 1, TargetSlot: 2},
+				{DestinationID: "fixture-slot-0", SourceContest: 0, QualifierIndex: 0, TargetStageID: "next", TargetContest: 0, TargetSlot: 0},
+				{DestinationID: "fixture-slot-1", SourceContest: 0, QualifierIndex: 1, TargetStageID: "next", TargetContest: 0, TargetSlot: 1},
 			},
+		}, {
+			StageID:                    "next",
+			ContestCount:               1,
+			ParticipantCountPerContest: 2,
+			AdvancementCountPerContest: 1,
 		}},
 	}
 	firstDestination := generic.Stages[0].QualificationDestinations[0]
@@ -78,6 +95,9 @@ func TestDraftContractHelpersExposeBoundedFormatsAndDefaults(t *testing.T) {
 		firstDestination.QualifierIndex == secondDestination.QualifierIndex ||
 		firstDestination.TargetSlot == secondDestination.TargetSlot {
 		t.Fatalf("generic N-player capability = %+v", generic)
+	}
+	if err := matchupscontract.ValidateFormatStages(generic.Stages); err != nil {
+		t.Fatalf("invalid generic N-player topology: %v", err)
 	}
 	parametersType := reflect.TypeOf(matchupscontract.FormatParameters{})
 	for _, forbidden := range []string{"ParticipantCount", "AdvancementCount"} {
