@@ -1,6 +1,10 @@
 package matchups
 
-import "time"
+import (
+	"time"
+
+	"github.com/sneat-co/matchups/backend/matchupscontract"
+)
 
 type lockLineupsCommandPayload struct {
 	ContestID ContestID        `json:"contestID"`
@@ -288,17 +292,76 @@ func (c *Competition) startContest(
 	if now.Before(contest.Scheduling.ConfirmedStartAt) {
 		return StartContestOutcome{}, ErrInvalidSchedule
 	}
-	contest.Status = ContestStatusStarted
-	contest.StartedAt = now
-	contest.Revision++
-	if c.Status == CompetitionStatusLocked {
-		c.Status = CompetitionStatusActive
-	}
+	c.markContestStarted(contest, now)
 	outcome := StartContestOutcome{ContestID: contestID, StartedAt: now}
 	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
 		return StartContestOutcome{}, err
 	}
 	return outcome, nil
+}
+
+func (c *Competition) acknowledgeContestStart(
+	commandID string,
+	start matchupscontract.ContestStart,
+) (StartContestOutcome, error) {
+	const action = "acknowledge-contest-start"
+	hash, processed, err := c.checkCommand(commandID, action, start)
+	if err != nil {
+		return StartContestOutcome{}, err
+	}
+	if processed != nil {
+		outcome, err := replayOutcome[StartContestOutcome](processed)
+		outcome.Replayed = true
+		return outcome, err
+	}
+	if start.ID == "" ||
+		start.CompetitionID != matchupscontract.CompetitionID(c.ID) ||
+		start.ContestID == "" ||
+		start.GameAdapterID == "" ||
+		start.GameInstanceID == "" ||
+		start.StartedAt.IsZero() {
+		return StartContestOutcome{}, ErrInvalidCommand
+	}
+	contest := findContestInStages(c.Stages, ContestID(start.ContestID))
+	if contest == nil {
+		return StartContestOutcome{}, ErrContestNotFound
+	}
+	if contest.Status == ContestStatusStarted {
+		return StartContestOutcome{}, ErrContestAlreadyStarted
+	}
+	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) {
+		return StartContestOutcome{}, ErrContestNotReady
+	}
+	if contest.Scheduling.Status != SchedulingStatusConfirmed {
+		return StartContestOutcome{}, ErrScheduleNotConfirmed
+	}
+	if len(contest.Lineups) != len(contest.Slots) {
+		return StartContestOutcome{}, ErrInvalidLineup
+	}
+	if contest.GameBinding == nil ||
+		start.GameAdapterID != contest.GameBinding.AdapterID ||
+		start.GameInstanceID != contest.GameBinding.GameInstanceID {
+		return StartContestOutcome{}, ErrInvalidCommand
+	}
+	if start.StartedAt.Before(contest.Scheduling.ConfirmedStartAt) {
+		return StartContestOutcome{}, ErrInvalidSchedule
+	}
+	contest.ContestStartID = start.ID
+	c.markContestStarted(contest, start.StartedAt)
+	outcome := StartContestOutcome{ContestID: contest.ID, StartedAt: start.StartedAt}
+	if err := c.recordCommand(commandID, action, hash, outcome, start.StartedAt); err != nil {
+		return StartContestOutcome{}, err
+	}
+	return outcome, nil
+}
+
+func (c *Competition) markContestStarted(contest *Contest, startedAt time.Time) {
+	contest.Status = ContestStatusStarted
+	contest.StartedAt = startedAt
+	contest.Revision++
+	if c.Status == CompetitionStatusLocked {
+		c.Status = CompetitionStatusActive
+	}
 }
 
 func (c *Competition) validateAndCloneLineups(

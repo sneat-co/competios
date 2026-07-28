@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/sneat-co/matchups/backend/matchupscontract"
 )
 
 func TestScheduleConfirmAndLockImmutableLineups(t *testing.T) {
@@ -68,6 +70,81 @@ func TestScheduleConfirmAndLockImmutableLineups(t *testing.T) {
 	}
 	if _, err := competition.startContest("start-again", contest.ID, startsAt.Add(time.Hour)); !errors.Is(err, ErrContestAlreadyStarted) {
 		t.Fatalf("second startContest() error = %v, want ErrContestAlreadyStarted", err)
+	}
+}
+
+func TestAcknowledgedContestStartVerifiesBindingAndSchedule(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+		Kind:           FormatKindFixedKnockout,
+		KnockoutRounds: 1,
+	})
+	enrollEntries(t, competition, 2)
+	lockWithAdminOrder(t, competition)
+	contest := &competition.Stages[0].Contests[0]
+	startsAt := testNow.Add(time.Hour)
+	intent := SchedulingIntent{
+		ContestID:      contest.ID,
+		WindowStartsAt: testNow,
+		WindowEndsAt:   testNow.Add(2 * time.Hour),
+		DeadlineAt:     testNow.Add(90 * time.Minute),
+	}
+	if _, err := competition.requestScheduling("schedule", intent, "togethered-1", testNow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := competition.confirmSchedule("confirm", contest.ID, startsAt, testNow); err != nil {
+		t.Fatal(err)
+	}
+	lineups := []LineupSnapshot{
+		{EntryID: contest.Slots[0].EntryID, Members: []RosterMember{{UserID: string(competition.findEntry(contest.Slots[0].EntryID).ParticipantID)}}},
+		{EntryID: contest.Slots[1].EntryID, Members: []RosterMember{{UserID: string(competition.findEntry(contest.Slots[1].EntryID).ParticipantID)}}},
+	}
+	if _, err := competition.lockLineups("lineups", contest.ID, lineups, testNow); err != nil {
+		t.Fatal(err)
+	}
+	contest.GameBinding = &GameBinding{
+		AdapterID:       "chess-raiders",
+		GameInstanceID:  "game-1",
+		LaunchCommandID: "launch-1",
+		LaunchedAt:      testNow,
+	}
+	start := matchupscontract.ContestStart{
+		ID:             "start-1",
+		CompetitionID:  matchupscontract.CompetitionID(competition.ID),
+		ContestID:      matchupscontract.ContestID(contest.ID),
+		GameAdapterID:  "chess-raiders",
+		GameInstanceID: "game-1",
+		StartedAt:      startsAt,
+	}
+	tooEarly := start
+	tooEarly.StartedAt = startsAt.Add(-time.Nanosecond)
+	if _, err := competition.acknowledgeContestStart("start-early", tooEarly); !errors.Is(err, ErrInvalidSchedule) {
+		t.Fatalf("early acknowledged start error = %v, want ErrInvalidSchedule", err)
+	}
+	wrongAdapter := start
+	wrongAdapter.GameAdapterID = "forged"
+	if _, err := competition.acknowledgeContestStart("start-wrong-adapter", wrongAdapter); !errors.Is(err, ErrInvalidCommand) {
+		t.Fatalf("mismatched adapter error = %v, want ErrInvalidCommand", err)
+	}
+	unknown := start
+	unknown.ContestID = "unknown"
+	if _, err := competition.acknowledgeContestStart("start-unknown", unknown); !errors.Is(err, ErrContestNotFound) {
+		t.Fatalf("unknown contest error = %v, want ErrContestNotFound", err)
+	}
+	outcome, err := competition.acknowledgeContestStart("start", start)
+	if err != nil || outcome.ContestID != contest.ID || outcome.StartedAt != startsAt {
+		t.Fatalf("acknowledgeContestStart() = %+v, %v", outcome, err)
+	}
+	if contest.ContestStartID != start.ID || contest.Status != ContestStatusStarted {
+		t.Fatalf("stored contest start = %+v", contest)
+	}
+	replay, err := competition.acknowledgeContestStart("start", start)
+	if err != nil || !replay.Replayed || replay.StartedAt != startsAt {
+		t.Fatalf("acknowledgeContestStart() replay = %+v, %v", replay, err)
+	}
+	conflict := start
+	conflict.GameInstanceID = "different-game"
+	if _, err := competition.acknowledgeContestStart("start", conflict); !errors.Is(err, ErrCommandConflict) {
+		t.Fatalf("conflicting acknowledged start error = %v, want ErrCommandConflict", err)
 	}
 }
 

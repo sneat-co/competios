@@ -11,6 +11,7 @@ import (
 
 type GameLauncherFactory func() matchupscontract.GameLauncher
 type ResultSinkFactory func() matchupscontract.ResultSink
+type ContestStartSinkFactory func() matchupscontract.ContestStartSink
 
 func CheckGameLauncher(factory GameLauncherFactory) []error {
 	return CheckGameLauncherWithRequest(factory, launchFixture())
@@ -68,6 +69,44 @@ func CheckGameLauncherWithRequest(
 
 func CheckResultSink(factory ResultSinkFactory) []error {
 	return CheckResultSinkWithResult(factory, "result-command", resultFixture())
+}
+
+func CheckContestStartSink(factory ContestStartSinkFactory) []error {
+	return CheckContestStartSinkWithStart(factory, "start-command", contestStartFixture())
+}
+
+func CheckContestStartSinkWithStart(
+	factory ContestStartSinkFactory,
+	commandID string,
+	start matchupscontract.ContestStart,
+) []error {
+	ctx := context.Background()
+	sink := factory()
+	first, err := sink.SubmitContestStart(ctx, commandID, start)
+	if err != nil {
+		return []error{fmt.Errorf("first contest start: %w", err)}
+	}
+	if first.Status != matchupscontract.ContestStartAcknowledgementAccepted {
+		return []error{fmt.Errorf("first contest start acknowledgement = %+v", first)}
+	}
+	replay, err := sink.SubmitContestStart(ctx, commandID, start)
+	var violations []error
+	if err != nil {
+		violations = append(violations, fmt.Errorf("contest start replay: %w", err))
+	} else if replay.Status != matchupscontract.ContestStartAcknowledgementReplayed {
+		violations = append(violations, fmt.Errorf(
+			"contest start replay acknowledgement = %+v", replay,
+		))
+	}
+	conflict := start
+	conflict.GameInstanceID = "different-game"
+	if _, err := sink.SubmitContestStart(ctx, commandID, conflict); !errors.Is(err, matchupscontract.ErrCommandConflict) {
+		violations = append(violations, fmt.Errorf(
+			"conflicting contest start error = %v, want ErrCommandConflict",
+			err,
+		))
+	}
+	return violations
 }
 
 func CheckResultSinkWithResult(
@@ -168,5 +207,16 @@ func resultFixture() matchupscontract.OrderedResult {
 			{EntryID: "black", Rank: 2, Status: matchupscontract.PlacementStatusFinished},
 		},
 		CompletedAt: time.Date(2026, 7, 27, 13, 0, 0, 0, time.UTC),
+	}
+}
+
+func contestStartFixture() matchupscontract.ContestStart {
+	return matchupscontract.ContestStart{
+		ID:             "start",
+		CompetitionID:  "cup",
+		ContestID:      "contest",
+		GameAdapterID:  "chess-raiders",
+		GameInstanceID: "game-1",
+		StartedAt:      time.Date(2026, 7, 27, 12, 30, 0, 0, time.UTC),
 	}
 }

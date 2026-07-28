@@ -405,17 +405,18 @@ func (s *Service) LockLineups(
 	return outcome, err
 }
 
-func (s *Service) StartContest(
+// acknowledgeContestStart atomically records an actual game start after the
+// integration adapter has authenticated the delivering game source. It remains
+// package-private so application callers cannot bypass ContestStartSinkAdapter.
+func (s *Service) acknowledgeContestStart(
 	ctx context.Context,
-	competitionID CompetitionID,
 	commandID string,
-	contestID ContestID,
-	now time.Time,
+	start matchupscontract.ContestStart,
 ) (StartContestOutcome, error) {
 	var outcome StartContestOutcome
-	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+	_, err := s.repository.Update(ctx, CompetitionID(start.CompetitionID), func(competition *Competition) error {
 		var updateErr error
-		outcome, updateErr = competition.startContest(commandID, contestID, now)
+		outcome, updateErr = competition.acknowledgeContestStart(commandID, start)
 		return updateErr
 	})
 	return outcome, err

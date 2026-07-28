@@ -49,6 +49,19 @@ type ResultAuthorizer interface {
 	) error
 }
 
+// ContestStartAuthorizer authenticates the configured game source that is
+// delivering an actual-play attestation. The adapter must call it before
+// returning a replay, so a former or forged source cannot retrieve outcomes
+// merely by reusing a durable command ID.
+type ContestStartAuthorizer interface {
+	AuthorizeContestStart(
+		ctx context.Context,
+		competition Competition,
+		contest Contest,
+		start matchupscontract.ContestStart,
+	) error
+}
+
 type RulesetValidator interface {
 	ValidateCompetition(ctx context.Context, ruleset RulesetRef) error
 	ValidateEntry(ctx context.Context, ruleset RulesetRef, entry Entry) error

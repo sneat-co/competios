@@ -192,23 +192,24 @@ type AdjudicationInput struct {
 }
 
 type Contest struct {
-	ID                ContestID                  `json:"id"`
-	StageIndex        int                        `json:"stageIndex"`
-	Index             int                        `json:"index"`
-	Slots             []Slot                     `json:"slots"`
-	AdvanceCount      int                        `json:"advanceCount"`
-	Destinations      []QualificationDestination `json:"destinations,omitempty"`
-	Status            ContestStatus              `json:"status"`
-	Results           []OrderedResult            `json:"results,omitempty"`
-	EffectiveResultID ResultID                   `json:"effectiveResultID,omitempty"`
-	Revision          int64                      `json:"revision"`
-	Scheduling        SchedulingDetails          `json:"scheduling"`
-	Lineups           []LineupSnapshot           `json:"lineups,omitempty"`
-	Adjudications     []Adjudication             `json:"adjudications,omitempty"`
-	StartedAt         time.Time                  `json:"startedAt,omitempty"`
-	GameBinding       *GameBinding               `json:"gameBinding,omitempty"`
-	PendingGameLaunch *PendingGameLaunch         `json:"pendingGameLaunch,omitempty"`
-	PendingScheduling *PendingSchedulingRequest  `json:"pendingScheduling,omitempty"`
+	ID                ContestID                       `json:"id"`
+	StageIndex        int                             `json:"stageIndex"`
+	Index             int                             `json:"index"`
+	Slots             []Slot                          `json:"slots"`
+	AdvanceCount      int                             `json:"advanceCount"`
+	Destinations      []QualificationDestination      `json:"destinations,omitempty"`
+	Status            ContestStatus                   `json:"status"`
+	Results           []OrderedResult                 `json:"results,omitempty"`
+	EffectiveResultID ResultID                        `json:"effectiveResultID,omitempty"`
+	Revision          int64                           `json:"revision"`
+	Scheduling        SchedulingDetails               `json:"scheduling"`
+	Lineups           []LineupSnapshot                `json:"lineups,omitempty"`
+	Adjudications     []Adjudication                  `json:"adjudications,omitempty"`
+	ContestStartID    matchupscontract.ContestStartID `json:"contestStartID,omitempty"`
+	StartedAt         time.Time                       `json:"startedAt,omitempty"`
+	GameBinding       *GameBinding                    `json:"gameBinding,omitempty"`
+	PendingGameLaunch *PendingGameLaunch              `json:"pendingGameLaunch,omitempty"`
+	PendingScheduling *PendingSchedulingRequest       `json:"pendingScheduling,omitempty"`
 }
 
 type PendingSchedulingRequest struct {

@@ -33,6 +33,18 @@ func (invalidResultSink) SubmitResult(
 	}, nil
 }
 
+type invalidContestStartSink struct{}
+
+func (invalidContestStartSink) SubmitContestStart(
+	context.Context,
+	string,
+	matchupscontract.ContestStart,
+) (matchupscontract.ContestStartAcknowledgement, error) {
+	return matchupscontract.ContestStartAcknowledgement{
+		Status: matchupscontract.ContestStartAcknowledgementAccepted,
+	}, nil
+}
+
 type conformingLauncher struct {
 	mu           sync.Mutex
 	fingerprints map[string][]byte
@@ -72,6 +84,42 @@ type conformingResultSink struct {
 	mu          sync.Mutex
 	commandID   string
 	fingerprint []byte
+}
+
+type conformingContestStartSink struct {
+	mu          sync.Mutex
+	commandID   string
+	fingerprint []byte
+}
+
+func (f *conformingContestStartSink) SubmitContestStart(
+	_ context.Context,
+	commandID string,
+	start matchupscontract.ContestStart,
+) (matchupscontract.ContestStartAcknowledgement, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fingerprint, err := json.Marshal(start)
+	if err != nil {
+		return matchupscontract.ContestStartAcknowledgement{}, err
+	}
+	if f.fingerprint != nil {
+		if f.commandID != commandID || !bytes.Equal(f.fingerprint, fingerprint) {
+			return matchupscontract.ContestStartAcknowledgement{}, matchupscontract.ErrCommandConflict
+		}
+		return matchupscontract.ContestStartAcknowledgement{
+			Status: matchupscontract.ContestStartAcknowledgementReplayed,
+		}, nil
+	}
+	if start.ID == "" || start.CompetitionID != "cup" || start.ContestID != "contest" ||
+		start.GameAdapterID != "chess-raiders" || start.GameInstanceID != "game-1" || start.StartedAt.IsZero() {
+		return matchupscontract.ContestStartAcknowledgement{}, errors.New("invalid contest start")
+	}
+	f.commandID = commandID
+	f.fingerprint = fingerprint
+	return matchupscontract.ContestStartAcknowledgement{
+		Status: matchupscontract.ContestStartAcknowledgementAccepted,
+	}, nil
 }
 
 func (f *conformingResultSink) SubmitResult(
@@ -125,6 +173,15 @@ func TestResultSinkConformanceAcceptsReferenceFake(t *testing.T) {
 	}
 }
 
+func TestContestStartSinkConformanceAcceptsReferenceFake(t *testing.T) {
+	violations := CheckContestStartSink(func() matchupscontract.ContestStartSink {
+		return &conformingContestStartSink{}
+	})
+	if len(violations) != 0 {
+		t.Fatalf("conforming contest start sink violations: %v", violations)
+	}
+}
+
 func TestGameLauncherConformanceRejectsInvalidImplementation(t *testing.T) {
 	violations := CheckGameLauncher(func() matchupscontract.GameLauncher {
 		return invalidLauncher{}
@@ -140,5 +197,14 @@ func TestResultSinkConformanceRejectsInvalidImplementation(t *testing.T) {
 	})
 	if len(violations) < 2 {
 		t.Fatalf("invalid sink produced %d violations, want at least 2: %v", len(violations), violations)
+	}
+}
+
+func TestContestStartSinkConformanceRejectsUnsafeImplementation(t *testing.T) {
+	violations := CheckContestStartSink(func() matchupscontract.ContestStartSink {
+		return invalidContestStartSink{}
+	})
+	if len(violations) < 2 {
+		t.Fatalf("invalid contest start sink produced %d violations, want at least 2: %v", len(violations), violations)
 	}
 }

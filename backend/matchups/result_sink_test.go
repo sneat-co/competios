@@ -192,13 +192,18 @@ func buildResultSinkWithRulesets(
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = service.StartContest(
-		ctx,
-		competition.ID,
-		"start",
-		contest.ID,
-		startsAt,
-	); err != nil {
+	startSink := matchups.ContestStartSinkAdapter{
+		Service:    service,
+		Authorizer: &fakeContestStartAuthorizer{},
+	}
+	if _, err = startSink.SubmitContestStart(ctx, "start", matchupscontract.ContestStart{
+		ID:             "start",
+		CompetitionID:  matchupscontract.CompetitionID(competition.ID),
+		ContestID:      matchupscontract.ContestID(contest.ID),
+		GameAdapterID:  "chess-raiders",
+		GameInstanceID: "game-1",
+		StartedAt:      startsAt,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	result := matchupscontract.OrderedResult{

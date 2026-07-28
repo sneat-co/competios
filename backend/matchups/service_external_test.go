@@ -451,6 +451,7 @@ func TestServiceDrivesCompleteIndividualContestLifecycle(t *testing.T) {
 	scheduling := &fakeScheduling{}
 	launcher := &fakeGameLauncher{}
 	resultAuthorizer := &fakeResultAuthorizer{}
+	startAuthorizer := &fakeContestStartAuthorizer{}
 	service, err := matchups.NewService(
 		repository,
 		&fakeEnrollmentAuthorizer{},
@@ -733,14 +734,19 @@ func TestServiceDrivesCompleteIndividualContestLifecycle(t *testing.T) {
 			err,
 		)
 	}
-	if _, err := service.StartContest(
-		ctx,
-		competition.ID,
-		"start",
-		contest.ID,
-		serviceTestNow,
-	); err != nil {
-		t.Fatalf("StartContest() error = %v", err)
+	startSink := matchups.ContestStartSinkAdapter{
+		Service:    service,
+		Authorizer: startAuthorizer,
+	}
+	if _, err := startSink.SubmitContestStart(ctx, "start", matchupscontract.ContestStart{
+		ID:             "start-1",
+		CompetitionID:  matchupscontract.CompetitionID(competition.ID),
+		ContestID:      matchupscontract.ContestID(contest.ID),
+		GameAdapterID:  "chess-raiders",
+		GameInstanceID: "game-1",
+		StartedAt:      serviceTestNow,
+	}); err != nil {
+		t.Fatalf("SubmitContestStart() error = %v", err)
 	}
 	result := matchups.OrderedResult{
 		ID:             "result-1",

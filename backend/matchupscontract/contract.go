@@ -12,6 +12,7 @@ type CompetitionID string
 type ContestID string
 type EntryID string
 type ResultID string
+type ContestStartID string
 
 type LineupMember struct {
 	UserID string `json:"userID"`
@@ -40,6 +41,40 @@ type LaunchOutcome struct {
 
 type GameLauncher interface {
 	LaunchContest(ctx context.Context, request LaunchRequest) (LaunchOutcome, error)
+}
+
+// ContestStart is the immutable game-side attestation that a scheduled contest
+// actually entered play. GameAdapterID and GameInstanceID identify the trusted
+// configured game adapter and the exact game instance bound at launch.
+type ContestStart struct {
+	ID             ContestStartID `json:"id"`
+	CompetitionID  CompetitionID  `json:"competitionID"`
+	ContestID      ContestID      `json:"contestID"`
+	GameAdapterID  string         `json:"gameAdapterID"`
+	GameInstanceID string         `json:"gameInstanceID"`
+	StartedAt      time.Time      `json:"startedAt"`
+}
+
+type ContestStartAcknowledgementStatus string
+
+const (
+	ContestStartAcknowledgementAccepted ContestStartAcknowledgementStatus = "accepted"
+	ContestStartAcknowledgementReplayed ContestStartAcknowledgementStatus = "replayed"
+)
+
+type ContestStartAcknowledgement struct {
+	Status ContestStartAcknowledgementStatus `json:"status"`
+}
+
+// ContestStartSink accepts durable, idempotent actual-play attestations from
+// a configured game adapter. commandID is a durable delivery command and must
+// reject reuse with a payload different from start.
+type ContestStartSink interface {
+	SubmitContestStart(
+		ctx context.Context,
+		commandID string,
+		start ContestStart,
+	) (ContestStartAcknowledgement, error)
 }
 
 type PlacementStatus string

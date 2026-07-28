@@ -111,6 +111,15 @@ the competition before reserving the launch. Result submission also passes a
 required source-authorisation port before ruleset validation, allowing the host
 to authenticate the delivering game service against the stored binding.
 
+A game-bound contest transitions to `started` only when the configured game
+source delivers an authenticated, durable `ContestStartSink` attestation. It
+contains a stable start ID, the competition and contest IDs, the bound adapter
+and game-instance identities, and the actual start time. MatchUps authorises
+the source, verifies the immutable game binding and confirmed schedule, and
+atomically accepts or replays that attestation. Schedule confirmation, launch,
+administrative actions and public application APIs cannot mark actual play as
+started; they must not bypass the game-source boundary.
+
 If a tie crosses a qualification cutoff, progression remains unresolved until
 the game reports a tie-break result, a replay completes, or an authorised
 adjudication resolves it. MatchUps never chooses a qualifier arbitrarily.
@@ -349,7 +358,19 @@ reservations are released idempotently, and no platform fee is created.
 **Then** MatchUps marks it `awaiting-adjudication` without selecting a winner or
 qualifier.
 
-### AC9 — Authoritative result boundary
+### AC9 — Authoritative game lifecycle boundary
+
+**Given** a scheduled contest bound to a game instance
+**When** the configured game source delivers its authenticated actual-start
+attestation
+**Then** MatchUps verifies the stored adapter, game instance and confirmed
+schedule, records the durable start identity exactly once, and returns an
+accepted or replayed acknowledgement.
+
+**Given** any non-game-source caller, including a schedule, launch or
+administrative workflow
+**When** it attempts to mark that bound contest as actually started
+**Then** MatchUps rejects the attempt without changing the contest lifecycle.
 
 **Given** a game adapter submits a valid ordered result for the pinned ruleset  
 **When** MatchUps accepts it idempotently  
