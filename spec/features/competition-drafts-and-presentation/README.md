@@ -1,0 +1,507 @@
+---
+format: https://specscore.md/feature-specification
+status: Approved
+---
+
+# Feature: Competition drafts and presentation API
+
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=request-change) |
+**Status:** Approved
+**Source Ideas:** —
+
+## Summary
+
+Provide durable resumable competition drafts, authorised projections and surface-neutral commands for Telegram wizards and Mini Apps.
+
+## Problem
+
+Telegram wizards and Mini Apps need to edit and resume the same competition
+without storing authoritative business state in a chat record or importing the
+MatchUps implementation package. The current published contract covers game
+launch and result delivery only. It does not expose durable drafts, authorised
+application commands, format capabilities or redacted projections.
+
+Without this boundary, each client would duplicate domain validation, trust raw
+Telegram identifiers, create partial competitions on intermediate button
+clicks, or couple itself to MatchUps repositories. Switching surfaces midway
+through a wizard would either lose progress or require copying mutable state
+between Telegram and a Mini App.
+
+## Behavior
+
+### Contract boundary
+
+MatchUps publishes a narrow, versioned application contract from its contract
+package. Sneat Bots, Mini Apps and host adapters import that contract only;
+they never import MatchUps repositories, domain aggregates or persistence
+implementations.
+
+The contract exposes:
+
+- durable draft commands and projections;
+- approved game/ruleset/format capabilities;
+- competition, entry, waitlist, contest and bracket projections;
+- surface-neutral participation and organiser commands needed by the free
+  competition lifecycle.
+
+The host supplies a trusted principal and Space context. A principal is one of:
+
+- an authenticated application actor;
+- a provisional Telegram principal derived from a server-validated bot profile
+  and Telegram user identity, without creating an anonymous application
+  account;
+- explicitly anonymous/read-only.
+
+Caller DTOs never assert roles, ownership or team authority. MatchUps resolves
+authority through configured actor/Space and team-authority ports before
+returning or mutating data. Anonymous principals may read public projections
+only. A provisional Telegram principal may create and edit only its own
+pre-submit drafts; it cannot submit a competition or access protected
+competition/team projections. An unlisted, missing or unauthorised resource
+returns the same not-found response so the API does not become an existence
+oracle.
+
+Telegram continuation tokens, Mini App `initData` validation and chat-record
+storage remain surface/host responsibilities. They resolve to an authenticated
+actor or provisional Telegram principal plus an opaque draft or competition
+reference before invoking MatchUps. MatchUps does not accept a Telegram chat ID
+as authorisation evidence.
+
+### Durable drafts
+
+A draft is authoritative MatchUps data with:
+
+- stable draft ID, opaque version and lifecycle state;
+- authenticated owner and owning Space derived from trusted context, or a
+  provisional owner reference before account linking;
+- game and pinned ruleset version;
+- title, participant kind, visibility and enrolment policy;
+- approved format template and parameters;
+- seeding and scheduling policy;
+- declared service/economic mode.
+
+The initial economic mode is `free`. Gold commitments and paid participant
+eligibility are capability-gated dependent Features and cannot be selected
+until their providers are configured.
+
+Draft states are `active`, `submitted`, `abandoned` and `expired`. Active
+drafts remain editable. Submitted drafts are immutable and retain their
+competition ID. Abandoning a draft never deletes its command history.
+
+Before account linking, the provisional owner reference is keyed by bot profile
+and validated Telegram user; its intended Space may come from a trusted chat
+mapping but remains unclaimed and unauthorised. At submit, sign-in is required.
+One atomic claim operation binds the draft to the authenticated actor and an
+authorised personal/organisation Space, revalidates every selection and
+provider attestation, closes the provisional resume slot, and submits the
+competition. A failed claim preserves the provisional draft unchanged.
+
+If the authenticated actor already has another primary active draft for the
+target Space/game tuple, `ClaimAndSubmitDraft` preserves that slot and draft.
+The newly claimed draft is submitted history, not an active replacement. If no
+primary exists, the operation still does not point an active slot at the now
+submitted draft; the actor's next normal start creates a new active draft.
+
+The normal `New competition` action resumes the primary active draft for the
+same principal, intended/owning Space context and game. The repository owns one
+atomic active slot for that tuple; concurrent normal starts with different
+command IDs must resolve to the same slot and draft. The provisional and
+authenticated slots are distinct: the atomic ownership claim closes the
+provisional slot and preserves any existing authenticated primary slot.
+
+An explicit `Create another draft` command creates a distinct draft through an
+atomic `CreateAdditionalDraft` operation covering the draft and command
+receipt. Additional drafts never replace or move the primary resume slot merely
+because they are created or edited. Clients reach them through `Other drafts`;
+making one primary requires a separate explicit idempotent command. Submitted,
+abandoned and expired drafts are never silently reused.
+
+The first slice sets `expiresAt` to 30 days after the latest successful draft
+mutation. A successful edit extends it by 30 days. Read-only access does not.
+Expiry becomes effective at `now >= expiresAt` inside the same repository
+operation that reads or mutates the draft; a background sweep is only cleanup.
+A command that loses a race with expiry cannot revive the draft and must start
+or explicitly copy into a new one.
+
+Chat records store only navigation state such as draft ID, stage, menu and last
+rendered revision. Every authoritative selection is reloaded from MatchUps.
+This lets Telegram and a Mini App alternate on the same draft at any stage.
+
+### Commands and consistency
+
+Every mutation carries a durable business command ID, expected draft or
+competition version and canonical payload. Its receipt fingerprint binds the
+trusted principal subject, context, action, target aggregate, expected version
+and canonical payload. For an authenticated principal the subject/context are
+application actor and trusted Space. For a provisional principal they are bot
+profile, validated Telegram user and intended Space/chat context; that context
+does not assert Space authority. MatchUps persists that fingerprint and
+semantic outcome:
+
+- an identical retry returns the original semantic outcome;
+- reuse with another payload fails closed;
+- a stale expected version returns the current opaque version without applying
+  a partial update.
+
+Current principal authorisation always runs before returning a receipt replay,
+command conflict or current-version detail. A provisional principal is
+authorised only for its own pre-submit draft. A caller who lost access cannot
+use an old command ID to recover a protected outcome.
+
+The repository contract provides explicit atomic operations:
+
+- `StartOrResumeDraft`, covering the active slot, draft and command receipt;
+- `CreateAdditionalDraft`, covering the additional draft and command receipt;
+- `MakePrimaryDraft`, covering both affected slots/drafts and its receipt;
+- ordinary draft/competition mutation, covering aggregate and receipt;
+- `ClaimAndSubmitDraft`, covering provisional/authenticated ownership, resume
+  slot, draft, competition and receipt (`SubmitDraft` is the already-linked
+  specialization).
+
+Draft submission validates the complete immutable terms and uses
+`SubmitDraft` to create the competition in the same transaction that marks the
+draft `submitted`. No competition record exists while the user moves between
+wizard steps. A repeated final confirmation returns the same competition ID.
+Repository conformance injects failure before each write, before commit and
+after commit to prove retry recovery and absence of partial records.
+
+Format, ruleset, roster and economic capabilities are loaded before submission
+through trusted configured providers. Mutable provider decisions return a
+durable attestation containing provider identity, subject, decision and
+revision/expiry. The commit atomically binds that attestation and rejects an
+obsolete revision; otherwise the operation uses a durable reserve/call/bind
+protocol. A validation result that is merely observed before the transaction
+is insufficient. No network call occurs inside a repository transaction.
+
+### Approved format capabilities
+
+The presentation contract describes only approved templates and their bounded
+parameters:
+
+- fixed knockout: 1–8 rounds, deriving capacity 2, 4, 8, 16, 32, 64, 128 or
+  256;
+- Preferans 9: three three-player semifinals advancing one each to a
+  three-player final.
+
+Each format descriptor represents participant count per contest, advancement
+count and stable qualification destinations. This supports future Poker,
+Preferans and GreedGame templates without assuming two players or one
+qualifier. Contract conformance includes an N-player fixture that advances at
+least two entrants to distinct destination slots. An arbitrary graph editor is
+not exposed in the first slice. Advanced format controls appear only when the
+selected game adapter advertises the matching capability.
+
+### Enrolment workflow
+
+The application boundary adds the enrolment lifecycle that the current core
+does not yet model. Entry states are:
+
+- `invited`;
+- `awaiting-team-acceptance`;
+- `awaiting-organiser-approval`;
+- `enrolled` or `waitlisted`;
+- `rejected`;
+- `withdrawn`.
+
+Transitions are explicit, authorised and append an audit record with command,
+trusted actor, prior/new state and timestamp:
+
+| From | Command and authority | To / capacity outcome |
+|---|---|---|
+| none | organiser invites an individual | `invited` |
+| none | organiser invites a Team Space | `awaiting-team-acceptance` with invitation reference |
+| none, `rejected`, `withdrawn` | individual requests under `open` | `enrolled` if capacity exists, otherwise `waitlisted` |
+| none, `rejected`, `withdrawn` | individual requests under `approval-required` | `awaiting-organiser-approval` |
+| none, `rejected`, `withdrawn` | user requests a Team Space under `open` or `approval-required` | `awaiting-team-acceptance` |
+| `invited` | invited individual accepts | `enrolled` if capacity exists, otherwise `waitlisted` |
+| `awaiting-team-acceptance` | trusted captain/manager accepts | `awaiting-organiser-approval` when required; otherwise `enrolled` or `waitlisted` by capacity |
+| `awaiting-organiser-approval` | organiser approves | `enrolled` if capacity exists, otherwise `waitlisted` |
+| `awaiting-team-acceptance`, `awaiting-organiser-approval` | organiser rejects or revokes invitation | `rejected` |
+| `invited`, any awaiting state, `enrolled`, `waitlisted` | participant/team authority withdraws | `withdrawn` |
+
+Open enrolment may progress from a valid request/team acceptance directly to
+`enrolled` or `waitlisted`. Approval-required enrolment waits for an organiser
+decision. Invite-only enrolment requires an invitation and, for Team Spaces,
+trusted team acceptance; the invitation itself is the organiser approval.
+Direct individual or team requests under `invite-only` have no transition and
+fail closed.
+Reapplication from `rejected` or `withdrawn` creates a new audited attempt and
+is allowed only while enrolment remains open. Pre-lock withdrawal from
+`enrolled` promotes the next eligible waitlisted entry through the existing
+atomic policy; post-lock withdrawal enters the existing forfeit/adjudication
+flow. Every other source/command pair fails closed.
+
+Surface team commands contain only the requested Team Space and selected member
+references. A configured team-authority port resolves the actor's authority,
+evidence timestamp and immutable roster snapshot. Caller-supplied roles,
+evidence, acceptance timestamps or roster snapshots do not exist in the
+published command types. Team discovery and roster projections are themselves
+authorised and redacted.
+
+### Defaults and progressive disclosure
+
+The initial Chess Raiders default is a free four-Team-Space Cup:
+
+- title `Chess Raiders Cup`;
+- current approved ruleset;
+- team participants, including teams of one;
+- two knockout rounds and four entries;
+- random seeding;
+- public visibility with approval-required enrolment;
+- scheduling after the draw.
+
+Clients may override these values before submission. Common values are in the
+primary projection; manual seeding, larger formats, invite-only access and
+other uncommon policies are marked as advanced capabilities so clients can
+place them under `More` or `Advanced` without inventing product policy.
+
+### Authorised projections
+
+Projections are purpose-specific and redacted. Draft owner views may include
+editable selections and validation errors. Public competition cards contain
+only published terms, capacity, enrolment status and bracket progress. Organiser
+views additionally contain approval queues, waitlist position, scheduling
+state and authorised actions. Team views contain only roster information the
+actor may manage.
+
+Queries return two explicitly distinct opaque values:
+
+- `aggregateVersion`, used for mutation preconditions and deterministic
+  business command IDs;
+- `contentRevision`, used only to avoid overwriting a newer Telegram or Mini
+  App card.
+
+Continuation/Mini App launch tokens identify and authorise a resource, then
+load its latest projection. They never pin a screen to an obsolete aggregate
+version. A projection never exposes internal command receipts, authority
+evidence, wallet account identifiers or another team's private roster.
+
+### First vertical slice
+
+The first implementation publishes and persists:
+
+1. start/resume, create-another, read, list, update, abandon and submit draft;
+2. approved format/ruleset capabilities and the free four-team Chess Raiders
+   defaults;
+3. competition summary, entry/approval/waitlist and bracket projections;
+4. the new audited enrolment state machine, followed by withdraw, lock
+   enrolment and seed commands backed by the existing competition engine.
+
+Scheduling, launch and result projections reuse the existing competition
+lifecycle. The first capability response advertises `free` only. Gold
+economics, paid verification, service fees and Telegram Stars service payment
+are four distinct future capabilities. Coins are never a competition
+commitment; Stars pay only for an eligible service and never mint Gold or
+Coins. Crafted, unknown or unavailable economic modes fail closed. Clients
+must hide an unavailable capability rather than render a control that fails
+later.
+
+## Implementation Plan
+
+1. Publish surface-neutral draft, command, capability and projection types in
+   the MatchUps contract package.
+2. Extend the domain with the audited enrolment state machine and trusted
+   team-authority translation boundary.
+3. Add atomic active-slot, aggregate+receipt and submit-draft operations to the
+   repository contract, memory adapter and shared failure-injection conformance
+   suite.
+4. Implement provisional-principal draft ownership, authenticated ownership
+   claim, authorised draft lifecycle, provider-attestation binding and atomic
+   submit-to-competition.
+5. Adapt enrolment, lock, seeding and competition queries behind the
+   application contract with purpose-specific redaction.
+6. Add crash-boundary, conflict, stale-version, authority-loss, expiry,
+   N-player/multiple-qualifier and cross-surface conformance tests before
+   wiring any Telegram client.
+
+## Dependencies
+
+- competitions
+
+The free first slice has no hard money dependency. The separately specified
+`competition-gold-economy` and `paid-participant-eligibility` Features are
+future capability providers referenced by name only and do not gate this
+Feature.
+
+## Acceptance Criteria
+
+### AC1 — Resume without duplicate records
+
+**Given** an actor has one active Chess Raiders competition draft
+**When** Telegram or a Mini App invokes normal start/resume repeatedly
+**Then** MatchUps returns the same draft ID and no competition is created.
+
+**When** two normal starts with distinct command IDs race
+**Then** the atomic active slot still returns one draft to both callers.
+
+**Given** that draft was submitted, abandoned or expired
+**When** the actor starts again
+**Then** MatchUps creates a new active draft rather than reusing the closed one.
+
+### AC2 — Explicit additional draft
+
+**Given** an actor already has an active draft
+**When** `Create another draft` is confirmed with a distinct durable command ID
+**Then** a second draft is created and both appear in the actor's authorised
+draft list, while the normal resume slot still points to the original primary
+draft.
+
+**When** the actor explicitly makes the additional draft primary
+**Then** one atomic operation moves the slot, and retries return the same
+outcome without losing either draft.
+
+### AC3 — Cross-surface continuity
+
+**Given** Telegram stores only the draft ID, stage and rendered revision
+**When** the same authenticated actor opens the draft in a Mini App and edits
+it
+**Then** Telegram can reload the same authoritative draft and continue from
+the new version without copying chat state.
+
+**Then** both projections expose `aggregateVersion` for mutation and a separate
+`contentRevision` for rendering, and a launch token loads the latest values.
+
+### AC4 — Idempotent and conflict-safe updates
+
+**Given** a draft update or final submission succeeds
+**When** the same command and payload are retried
+**Then** MatchUps returns the original semantic outcome.
+
+**When** the command ID is reused with another payload or expected version
+**Then** MatchUps rejects it without mutation.
+
+**Given** the original actor has lost Space access
+**When** the identical command is replayed
+**Then** MatchUps reauthorises first and does not reveal the prior protected
+outcome, conflict details or current version.
+
+### AC5 — Atomic final creation
+
+**Given** a complete valid draft
+**When** final submission commits
+**Then** exactly one competition is created and the draft becomes submitted in
+the same transaction.
+
+**Given** the draft has a provisional Telegram owner
+**When** the user signs in and submits
+**Then** `ClaimAndSubmitDraft` atomically binds the authenticated actor and
+authorised Space, closes the provisional resume slot, revalidates the draft and
+creates exactly one competition without replacing an existing authenticated
+primary draft.
+
+**Given** a process failure before commit
+**When** submission retries
+**Then** neither a partial competition nor a second competition exists.
+
+Repository conformance injects failure before provisional-slot removal,
+ownership binding, authenticated-slot read/preservation, draft write,
+competition write, receipt write, commit and response-after-commit. Every retry
+converges to one submitted draft, one competition, one semantic receipt, no
+provisional slot and the unchanged pre-existing authenticated primary slot.
+
+### AC6 — Trusted authority
+
+**Given** a caller supplies another Space, role or team reference in a command
+**When** trusted actor/Space or team-authority ports do not authorise it
+**Then** MatchUps returns no protected projection and applies no mutation.
+
+**Given** a crafted team command attempts to include role, evidence, acceptance
+time or roster snapshot fields
+**Then** those fields are not representable by the contract and trusted team
+discovery/authority supplies the stored snapshot.
+
+**Given** a provider capability or authority changes after validation but before
+commit
+**Then** the bound attestation revision fails closed or reserve/call/bind
+reconciles it; a stale pre-transaction observation cannot commit.
+
+### AC7 — Bounded approved formats
+
+**Given** fixed knockout is selected
+**When** the actor chooses 1–8 rounds
+**Then** capacity is derived as 2–256 and cannot be supplied inconsistently.
+
+**Given** Preferans 9 is selected
+**Then** the projection describes three entrants per semifinal, one qualifier
+per semifinal and three finalists without reducing the format to binary games.
+
+**Given** a generic approved N-player descriptor
+**When** one contest advances at least two entrants
+**Then** the projection preserves participant count, advancement count and
+distinct qualification destinations without inventing a binary winner.
+
+### AC8 — Defaults remain editable
+
+**Given** a new Chess Raiders draft
+**Then** it contains the approved free four-team, two-round defaults.
+
+**When** the actor changes an allowed value before submission
+**Then** the override persists and is visible from both surfaces.
+
+### AC9 — Capability-gated money features
+
+**Given** Gold economics, paid verification, service-fee or Telegram Stars
+service-payment providers are unavailable
+**When** capabilities are queried
+**Then** those options are absent and a crafted draft update selecting them
+fails closed.
+
+**Then** the first slice advertises `free` only; Coins cannot be selected for a
+competition commitment, and no Stars payment can credit Gold or Coins.
+
+### AC10 — Redacted projections
+
+**Given** public, participant, team-manager and organiser actors view one
+competition
+**Then** each receives only its authorised projection and available actions,
+while command receipts, private rosters and wallet internals remain hidden.
+
+**Given** an anonymous principal
+**Then** it may read a public projection only, and missing, unlisted and
+unauthorised IDs are indistinguishable.
+
+### AC11 — Audited enrolment lifecycle
+
+**Given** approval-required team enrolment
+**When** a team request is accepted by trusted team authority and then approved
+by an authorised organiser
+**Then** the append-only history records each state transition before the entry
+becomes enrolled or waitlisted.
+
+**Given** forged authority or an invalid transition
+**Then** no state changes and no caller-supplied evidence is persisted.
+
+The transition conformance suite covers every row in the specified graph,
+capacity-to-waitlist outcomes, reapplication, pre-lock promotion and post-lock
+forfeit/adjudication routing.
+
+### AC12 — Deterministic expiry
+
+**Given** an active draft has not been successfully mutated for 30 days
+**When** `now >= expiresAt`
+**Then** it is expired atomically and cannot be revived by a racing stale
+command.
+
+**Given** a successful mutation before expiry
+**Then** `expiresAt` advances by 30 days; reads alone do not extend it.
+
+### AC13 — Fill before sign-in
+
+**Given** a server-validated Telegram user without a linked application account
+**When** the user fills a competition draft
+**Then** MatchUps stores it under a provisional owner/slot without creating an
+anonymous application account or claiming a Space.
+
+**When** another Telegram user or bot profile presents that draft ID
+**Then** access fails closed, and a failed sign-in/Space claim preserves the
+original draft for a later retry.
+
+## Open Questions
+
+- Should organiser-editable title and visibility remain mutable after
+  competition creation but before the first enrolment? The first slice keeps
+  submitted terms immutable and directs changes through a new draft to avoid
+  surprising participants.
+
+---
+*This document follows the https://specscore.md/feature-specification*
