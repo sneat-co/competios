@@ -291,17 +291,17 @@ evidence, wallet account identifiers or another team's private roster.
 
 The Feature is delivered as reviewable vertical slices:
 
-1. S0 — authenticated-owner, free Chess Raiders draft lifecycle:
+1. Milestone 1 — core authenticated draft lifecycle:
    start/resume, read, list, update, abandon, deterministic expiry and atomic
    submit into exactly one competition, with approved defaults/capabilities and
    owner projections;
-2. S1 — explicit additional drafts and atomic primary-slot switching;
-3. S2 — provisional Telegram ownership, account/Space claim and atomic
+2. Milestone 2 — additional drafts and atomic primary-slot switching;
+3. Milestone 3 — provisional Telegram ownership, account/Space claim and atomic
    claim-and-submit without anonymous application accounts;
-4. S3 — purpose-specific competition, entry, approval, waitlist and bracket
+4. Milestone 4 — purpose-specific competition, entry, approval, waitlist and bracket
    projections plus the audited enrolment lifecycle, withdrawal, lock and
    seeding commands;
-5. S4 — provider-attestation binding and capability extension points for
+5. Milestone 5 — provider-attestation binding and capability extension points for
    separately delivered economic and paid-eligibility Features.
 
 Each slice runs the shared repository and application conformance suites before
@@ -326,7 +326,7 @@ later.
 3. Add atomic active-slot, aggregate+receipt and submit-draft operations to the
    repository contract, memory adapter, DALgo adapter and shared
    failure-injection conformance suite.
-4. Expose the authorised S0 application service and owner projections, then
+4. Expose the authorised core-draft application service and owner projections, then
    prove atomic submit-to-competition and cross-surface continuity.
 5. Add explicit additional drafts/primary switching, followed by provisional
    ownership and the authenticated ownership-claim transaction.
