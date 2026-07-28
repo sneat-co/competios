@@ -123,6 +123,11 @@ operation that reads or mutates the draft; a background sweep is only cleanup.
 A command that loses a race with expiry cannot revive the draft and must start
 or explicitly copy into a new one.
 
+Expiry is a successful lifecycle mutation: it increments `aggregateVersion`
+and changes `contentRevision` because the projected state and available actions
+changed. An idempotent command replay is not a new mutation and changes
+neither value nor `expiresAt`.
+
 Chat records store only navigation state such as draft ID, stage, menu and last
 rendered revision. Every authoritative selection is reloaded from MatchUps.
 This lets Telegram and a Mini App alternate on the same draft at any stage.
@@ -271,21 +276,37 @@ Queries return two explicitly distinct opaque values:
 - `contentRevision`, used only to avoid overwriting a newer Telegram or Mini
   App card.
 
+`aggregateVersion` increments for every committed business mutation, including
+automatic expiry. `contentRevision` changes whenever projection-visible
+content, state or available actions change; it is opaque and must not be used
+as a mutation precondition. Persisting or replaying a receipt without a new
+business mutation changes neither value.
+
 Continuation/Mini App launch tokens identify and authorise a resource, then
 load its latest projection. They never pin a screen to an obsolete aggregate
 version. A projection never exposes internal command receipts, authority
 evidence, wallet account identifiers or another team's private roster.
 
-### First vertical slice
+### Delivery slices
 
-The first implementation publishes and persists:
+The Feature is delivered as reviewable vertical slices:
 
-1. start/resume, create-another, read, list, update, abandon and submit draft;
-2. approved format/ruleset capabilities and the free four-team Chess Raiders
-   defaults;
-3. competition summary, entry/approval/waitlist and bracket projections;
-4. the new audited enrolment state machine, followed by withdraw, lock
-   enrolment and seed commands backed by the existing competition engine.
+1. S0 — authenticated-owner, free Chess Raiders draft lifecycle:
+   start/resume, read, list, update, abandon, deterministic expiry and atomic
+   submit into exactly one competition, with approved defaults/capabilities and
+   owner projections;
+2. S1 — explicit additional drafts and atomic primary-slot switching;
+3. S2 — provisional Telegram ownership, account/Space claim and atomic
+   claim-and-submit without anonymous application accounts;
+4. S3 — purpose-specific competition, entry, approval, waitlist and bracket
+   projections plus the audited enrolment lifecycle, withdrawal, lock and
+   seeding commands;
+5. S4 — provider-attestation binding and capability extension points for
+   separately delivered economic and paid-eligibility Features.
+
+Each slice runs the shared repository and application conformance suites before
+the next surface is wired. A slice may be published independently but the
+Feature remains `Implementing` until all acceptance criteria below pass.
 
 Scheduling, launch and result projections reuse the existing competition
 lifecycle. The first capability response advertises `free` only. Gold
@@ -300,17 +321,21 @@ later.
 
 1. Publish surface-neutral draft, command, capability and projection types in
    the MatchUps contract package.
-2. Extend the domain with the audited enrolment state machine and trusted
-   team-authority translation boundary.
+2. Implement and validate the authenticated free draft aggregate, canonical
+   principal/context-bound receipts and exact expiry/version semantics.
 3. Add atomic active-slot, aggregate+receipt and submit-draft operations to the
-   repository contract, memory adapter and shared failure-injection conformance
-   suite.
-4. Implement provisional-principal draft ownership, authenticated ownership
-   claim, authorised draft lifecycle, provider-attestation binding and atomic
-   submit-to-competition.
-5. Adapt enrolment, lock, seeding and competition queries behind the
-   application contract with purpose-specific redaction.
-6. Add crash-boundary, conflict, stale-version, authority-loss, expiry,
+   repository contract, memory adapter, DALgo adapter and shared
+   failure-injection conformance suite.
+4. Expose the authorised S0 application service and owner projections, then
+   prove atomic submit-to-competition and cross-surface continuity.
+5. Add explicit additional drafts/primary switching, followed by provisional
+   ownership and the authenticated ownership-claim transaction.
+6. Extend the domain with the audited enrolment state machine and trusted
+   team-authority translation boundary; adapt enrolment, lock, seeding and
+   competition queries behind purpose-specific projections.
+7. Bind mutable provider attestations and publish only configured dependent
+   capabilities.
+8. Add crash-boundary, conflict, stale-version, authority-loss, expiry,
    N-player/multiple-qualifier and cross-surface conformance tests before
    wiring any Telegram client.
 
