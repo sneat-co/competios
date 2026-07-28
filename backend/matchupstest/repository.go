@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/sneat-co/matchups/backend/matchups"
@@ -15,7 +16,34 @@ func CheckRepository(factory RepositoryFactory) []error {
 	ctx := context.Background()
 	var violations []error
 	repository := factory()
+	if err := repository.Create(ctx, nil); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		violations = append(violations, fmt.Errorf(
+			"nil create error = %v, want ErrInvalidCompetition",
+			err,
+		))
+	}
 	competition := contractCompetition()
+	malformed := &matchups.Competition{ID: "malformed"}
+	if err := repository.Create(ctx, malformed); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		violations = append(violations, fmt.Errorf(
+			"malformed create error = %v, want ErrInvalidCompetition",
+			err,
+		))
+	}
+	unsafeID := contractCompetition()
+	unsafeID.ID = "a%2Fb"
+	if err := repository.Create(ctx, unsafeID); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		violations = append(violations, fmt.Errorf(
+			"unsafe-ID create error = %v, want ErrInvalidCompetition",
+			err,
+		))
+	}
+	if _, err := repository.Get(ctx, unsafeID.ID); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		violations = append(violations, fmt.Errorf(
+			"unsafe-ID get error = %v, want ErrInvalidCompetition",
+			err,
+		))
+	}
 
 	if err := repository.Create(ctx, competition); err != nil {
 		return []error{fmt.Errorf("create competition: %w", err)}
@@ -89,6 +117,65 @@ func CheckRepository(factory RepositoryFactory) []error {
 			err,
 		))
 	}
+	if _, err := repository.Update(ctx, competition.ID, nil); !errors.Is(err, matchups.ErrInvalidCommand) {
+		violations = append(violations, fmt.Errorf(
+			"nil update callback error = %v, want ErrInvalidCommand",
+			err,
+		))
+	}
+	if result, err := repository.Update(ctx, competition.ID, func(candidate *matchups.Competition) error {
+		candidate.ID = "changed-by-callback"
+		return nil
+	}); !errors.Is(err, matchups.ErrInvalidCompetition) || result != nil {
+		violations = append(violations, fmt.Errorf(
+			"identity-changing update = (%v, %v), want (nil, ErrInvalidCompetition)",
+			result,
+			err,
+		))
+	}
+	afterIdentityChange, err := repository.Get(ctx, competition.ID)
+	if err != nil {
+		violations = append(violations, fmt.Errorf("get after identity-changing update: %w", err))
+	} else if afterIdentityChange.ID != competition.ID {
+		violations = append(violations, fmt.Errorf(
+			"identity-changing update stored ID %q under key %q",
+			afterIdentityChange.ID,
+			competition.ID,
+		))
+	}
+
+	raceCompetition := contractCompetition()
+	raceCompetition.ID = "repository-create-race"
+	const concurrentCreates = 32
+	var createWaitGroup sync.WaitGroup
+	createErrors := make(chan error, concurrentCreates)
+	for range concurrentCreates {
+		createWaitGroup.Add(1)
+		go func() {
+			defer createWaitGroup.Done()
+			createErrors <- repository.Create(ctx, raceCompetition)
+		}()
+	}
+	createWaitGroup.Wait()
+	close(createErrors)
+	created := 0
+	for createErr := range createErrors {
+		switch {
+		case createErr == nil:
+			created++
+		case errors.Is(createErr, matchups.ErrCompetitionAlreadyExists):
+		default:
+			// Serializable stores may surface bounded transaction-abort errors
+			// under same-document contention. The caller can retry them; the
+			// repository invariant is that at most one create commits.
+		}
+	}
+	if created != 1 {
+		violations = append(violations, fmt.Errorf(
+			"concurrent creates produced %d successful creates, want exactly 1",
+			created,
+		))
+	}
 
 	const concurrentUpdates = 32
 	beforeConcurrent, err := repository.Get(ctx, competition.ID)
@@ -103,7 +190,7 @@ func CheckRepository(factory RepositoryFactory) []error {
 		go func() {
 			defer waitGroup.Done()
 			_, updateErr := repository.Update(ctx, competition.ID, func(candidate *matchups.Competition) error {
-				candidate.Version++
+				candidate.Name += "x"
 				return nil
 			})
 			updateErrors <- updateErr
@@ -111,18 +198,22 @@ func CheckRepository(factory RepositoryFactory) []error {
 	}
 	waitGroup.Wait()
 	close(updateErrors)
+	successfulUpdates := 0
 	for updateErr := range updateErrors {
-		if updateErr != nil {
-			violations = append(violations, fmt.Errorf("concurrent update: %w", updateErr))
+		if updateErr == nil {
+			successfulUpdates++
 		}
+	}
+	if successfulUpdates == 0 {
+		violations = append(violations, errors.New("all concurrent updates failed"))
 	}
 	afterConcurrent, err := repository.Get(ctx, competition.ID)
 	if err != nil {
 		violations = append(violations, fmt.Errorf("get after concurrent updates: %w", err))
-	} else if want := beforeConcurrent.Version + concurrentUpdates; afterConcurrent.Version != want {
+	} else if want := beforeConcurrent.Name + strings.Repeat("x", successfulUpdates); afterConcurrent.Name != want {
 		violations = append(violations, fmt.Errorf(
-			"concurrent updates produced version %d, want %d; updates were not serializable",
-			afterConcurrent.Version,
+			"concurrent updates produced name %q, want %q; updates were not serializable",
+			afterConcurrent.Name,
 			want,
 		))
 	}

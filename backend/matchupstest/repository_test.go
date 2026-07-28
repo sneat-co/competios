@@ -36,6 +36,9 @@ func (r *unsafeRepository) Update(
 ) (*matchups.Competition, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if update == nil {
+		return nil, matchups.ErrInvalidCommand
+	}
 	return r.competition, update(r.competition)
 }
 

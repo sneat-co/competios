@@ -30,7 +30,7 @@ func (c *Competition) reserveScheduling(
 	now time.Time,
 ) (SchedulingOutcome, bool, error) {
 	const action = "request-scheduling"
-	hash, processed, err := c.checkCommand(commandID, action, intent)
+	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
 	if err != nil {
 		return SchedulingOutcome{}, false, err
 	}
@@ -38,6 +38,9 @@ func (c *Competition) reserveScheduling(
 		outcome, err := replayOutcome[SchedulingOutcome](processed)
 		outcome.Replayed = true
 		return outcome, true, err
+	}
+	if err := c.checkPendingCommand(commandID, action, hash, intent.ContestID); err != nil {
+		return SchedulingOutcome{}, false, err
 	}
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
 		return SchedulingOutcome{}, false, ErrCompetitionNotLocked
@@ -64,14 +67,15 @@ func (c *Competition) reserveScheduling(
 		}
 		return SchedulingOutcome{}, false, nil
 	}
-	contest.PendingScheduling = &PendingSchedulingRequest{
-		CommandID:   commandID,
-		PayloadHash: hash,
-		Intent:      intent,
-		RequestedAt: now,
-	}
 	contest.Revision++
 	c.Version++
+	contest.PendingScheduling = &PendingSchedulingRequest{
+		CommandID:                commandID,
+		PayloadHash:              hash,
+		Intent:                   intent,
+		ReservedAggregateVersion: c.Version,
+		RequestedAt:              now,
+	}
 	return SchedulingOutcome{}, false, nil
 }
 
@@ -82,7 +86,7 @@ func (c *Competition) bindScheduling(
 	now time.Time,
 ) (SchedulingOutcome, error) {
 	const action = "request-scheduling"
-	hash, processed, err := c.checkCommand(commandID, action, intent)
+	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
 	if err != nil {
 		return SchedulingOutcome{}, err
 	}
@@ -90,6 +94,9 @@ func (c *Competition) bindScheduling(
 		outcome, err := replayOutcome[SchedulingOutcome](processed)
 		outcome.Replayed = true
 		return outcome, err
+	}
+	if err := c.checkPendingCommand(commandID, action, hash, intent.ContestID); err != nil {
+		return SchedulingOutcome{}, err
 	}
 	contest := findContestInStages(c.Stages, intent.ContestID)
 	if contest == nil {
@@ -121,7 +128,14 @@ func (c *Competition) bindScheduling(
 		ContestID: intent.ContestID,
 		Status:    SchedulingStatusNegotiating,
 	}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+	if err := c.recordReservedCommand(
+		commandID,
+		action,
+		hash,
+		outcome,
+		pending.ReservedAggregateVersion,
+		now,
+	); err != nil {
 		return SchedulingOutcome{}, err
 	}
 	return outcome, nil
@@ -153,6 +167,10 @@ func (c *Competition) confirmSchedule(
 	}
 	if contest.Scheduling.Status != SchedulingStatusNegotiating {
 		return SchedulingOutcome{}, ErrScheduleNotNegotiating
+	}
+	if contest.Status != ContestStatusReady ||
+		c.hasPostLockWithdrawalForContest(contest.ID) {
+		return SchedulingOutcome{}, ErrContestNotReady
 	}
 	if !now.Before(contest.Scheduling.DeadlineAt) {
 		return SchedulingOutcome{}, ErrInvalidSchedule
@@ -280,6 +298,9 @@ func (c *Competition) startContest(
 	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) {
 		return StartContestOutcome{}, ErrContestNotReady
 	}
+	if len(contest.StartAttestations) != 0 {
+		return StartContestOutcome{}, ErrInvalidCommand
+	}
 	if contest.Scheduling.Status != SchedulingStatusConfirmed {
 		return StartContestOutcome{}, ErrScheduleNotConfirmed
 	}
@@ -326,6 +347,9 @@ func (c *Competition) acknowledgeContestStart(
 	if contest == nil {
 		return StartContestOutcome{}, ErrContestNotFound
 	}
+	if c.contestStartIDExists(start.ID) {
+		return StartContestOutcome{}, ErrCommandConflict
+	}
 	if contest.Status == ContestStatusStarted {
 		return StartContestOutcome{}, ErrContestAlreadyStarted
 	}
@@ -347,12 +371,31 @@ func (c *Competition) acknowledgeContestStart(
 		return StartContestOutcome{}, ErrInvalidSchedule
 	}
 	contest.ContestStartID = start.ID
+	contest.StartAttestations = append(
+		contest.StartAttestations,
+		ContestStartAttestation{CommandID: commandID, Start: start},
+	)
 	c.markContestStarted(contest, start.StartedAt)
 	outcome := StartContestOutcome{ContestID: contest.ID, StartedAt: start.StartedAt}
 	if err := c.recordCommand(commandID, action, hash, outcome, start.StartedAt); err != nil {
 		return StartContestOutcome{}, err
 	}
 	return outcome, nil
+}
+
+func (c *Competition) contestStartIDExists(
+	startID matchupscontract.ContestStartID,
+) bool {
+	for stageIndex := range c.Stages {
+		for contestIndex := range c.Stages[stageIndex].Contests {
+			for _, attestation := range c.Stages[stageIndex].Contests[contestIndex].StartAttestations {
+				if attestation.Start.ID == startID {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (c *Competition) markContestStarted(contest *Contest, startedAt time.Time) {

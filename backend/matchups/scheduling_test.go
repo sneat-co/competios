@@ -194,6 +194,50 @@ func TestSchedulingDeadlineFailsClosedIntoAdjudication(t *testing.T) {
 	}
 }
 
+func TestScheduleConfirmationRejectsPostLockWithdrawal(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+		Kind:           FormatKindFixedKnockout,
+		KnockoutRounds: 1,
+	})
+	enrollEntries(t, competition, 2)
+	lockWithAdminOrder(t, competition)
+	contest := &competition.Stages[0].Contests[0]
+	intent := SchedulingIntent{
+		ContestID:      contest.ID,
+		WindowStartsAt: testNow.Add(2 * time.Hour),
+		WindowEndsAt:   testNow.Add(4 * time.Hour),
+		DeadlineAt:     testNow.Add(3 * time.Hour),
+	}
+	if _, err := competition.requestScheduling(
+		"schedule-before-withdrawal",
+		intent,
+		"schedule-request",
+		testNow.Add(time.Hour),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := competition.withdraw(
+		"withdraw-during-negotiation",
+		"entry-1",
+		testNow.Add(90*time.Minute),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := competition.confirmSchedule(
+		"confirm-after-withdrawal",
+		contest.ID,
+		testNow.Add(2*time.Hour+30*time.Minute),
+		testNow.Add(2*time.Hour),
+	); !errors.Is(err, ErrContestNotReady) {
+		t.Fatalf("confirm after withdrawal error = %v, want ErrContestNotReady", err)
+	}
+	if contest.Status != ContestStatusAwaitingAdjudication ||
+		contest.Scheduling.Status != SchedulingStatusNegotiating {
+		t.Fatalf("contest changed after rejected confirmation: %+v", contest)
+	}
+	assertCompetitionValid(t, competition)
+}
+
 func TestLineupRejectsIneligibleRosterMemberWithoutMutation(t *testing.T) {
 	competition := newTestCompetition(t, ParticipantKindTeam, Format{
 		Kind:           FormatKindFixedKnockout,
@@ -228,5 +272,63 @@ func TestLineupRejectsIneligibleRosterMemberWithoutMutation(t *testing.T) {
 	}
 	if len(contest.Lineups) != 0 {
 		t.Fatalf("lineups mutated after rejection: %+v", contest.Lineups)
+	}
+}
+
+func TestGameInstanceCannotBeSharedAcrossContests(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+		Kind:           FormatKindFixedKnockout,
+		KnockoutRounds: 2,
+	})
+	enrollEntries(t, competition, 4)
+	lockWithAdminOrder(t, competition)
+	first := &competition.Stages[0].Contests[0]
+	second := &competition.Stages[0].Contests[1]
+
+	firstRequest := prepareContestForLaunch(t, competition, first)
+	if _, err := competition.bindGame(
+		"launch-"+string(first.ID),
+		"test-game",
+		firstRequest,
+		matchupscontract.LaunchOutcome{GameInstanceID: "shared-game"},
+		testNow.Add(-time.Minute),
+	); err != nil {
+		t.Fatal(err)
+	}
+	secondRequest := prepareContestForLaunch(t, competition, second)
+	if _, err := competition.bindGame(
+		"launch-"+string(second.ID),
+		"test-game",
+		secondRequest,
+		matchupscontract.LaunchOutcome{GameInstanceID: "shared-game"},
+		testNow.Add(-time.Minute),
+	); !errors.Is(err, ErrCommandConflict) {
+		t.Fatalf("shared game instance error = %v, want ErrCommandConflict", err)
+	}
+	if _, err := competition.bindGame(
+		"launch-"+string(second.ID),
+		"test-game",
+		secondRequest,
+		matchupscontract.LaunchOutcome{GameInstanceID: "second-game"},
+		testNow.Add(-time.Minute),
+	); err != nil {
+		t.Fatal(err)
+	}
+	assertCompetitionValid(t, competition)
+
+	duplicatePersistedBinding, err := CloneCompetition(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicatePersistedBinding.Stages[0].Contests[1].GameBinding.GameInstanceID = "shared-game"
+	launchCommandID := "launch-" + string(second.ID)
+	processed := duplicatePersistedBinding.ProcessedCommands[launchCommandID]
+	processed.Outcome = []byte(
+		`{"Replayed":false,"ContestID":"` + string(second.ID) +
+			`","AdapterID":"test-game","GameInstanceID":"shared-game"}`,
+	)
+	duplicatePersistedBinding.ProcessedCommands[launchCommandID] = processed
+	if err := duplicatePersistedBinding.Validate(); !errors.Is(err, ErrInvalidCompetition) {
+		t.Fatalf("duplicate persisted game instance Validate() error = %v, want ErrInvalidCompetition", err)
 	}
 }

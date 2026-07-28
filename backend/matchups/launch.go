@@ -23,7 +23,7 @@ func (c *Competition) reserveGameLaunch(
 ) (LaunchContestOutcome, bool, error) {
 	const action = "launch-contest"
 	payload := launchCommandPayload{AdapterID: adapterID, Request: request}
-	hash, processed, err := c.checkCommand(commandID, action, payload)
+	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
 	if err != nil {
 		return LaunchContestOutcome{}, false, err
 	}
@@ -31,6 +31,14 @@ func (c *Competition) reserveGameLaunch(
 		outcome, err := replayOutcome[LaunchContestOutcome](processed)
 		outcome.Replayed = true
 		return outcome, true, err
+	}
+	if err := c.checkPendingCommand(
+		commandID,
+		action,
+		hash,
+		ContestID(request.ContestID),
+	); err != nil {
+		return LaunchContestOutcome{}, false, err
 	}
 	contest := findContestInStages(c.Stages, ContestID(request.ContestID))
 	if contest == nil {
@@ -59,15 +67,16 @@ func (c *Competition) reserveGameLaunch(
 		}
 		return LaunchContestOutcome{}, false, nil
 	}
-	contest.PendingGameLaunch = &PendingGameLaunch{
-		CommandID:   commandID,
-		AdapterID:   adapterID,
-		PayloadHash: hash,
-		Request:     cloneLaunchRequest(request),
-		RequestedAt: now,
-	}
 	contest.Revision++
 	c.Version++
+	contest.PendingGameLaunch = &PendingGameLaunch{
+		CommandID:                commandID,
+		AdapterID:                adapterID,
+		PayloadHash:              hash,
+		Request:                  cloneLaunchRequest(request),
+		ReservedAggregateVersion: c.Version,
+		RequestedAt:              now,
+	}
 	return LaunchContestOutcome{}, false, nil
 }
 
@@ -79,7 +88,7 @@ func (c *Competition) bindGame(
 ) (LaunchContestOutcome, error) {
 	const action = "launch-contest"
 	payload := launchCommandPayload{AdapterID: adapterID, Request: request}
-	hash, processed, err := c.checkCommand(commandID, action, payload)
+	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
 	if err != nil {
 		return LaunchContestOutcome{}, err
 	}
@@ -87,6 +96,14 @@ func (c *Competition) bindGame(
 		outcome, err := replayOutcome[LaunchContestOutcome](processed)
 		outcome.Replayed = true
 		return outcome, err
+	}
+	if err := c.checkPendingCommand(
+		commandID,
+		action,
+		hash,
+		ContestID(request.ContestID),
+	); err != nil {
+		return LaunchContestOutcome{}, err
 	}
 	contest := findContestInStages(c.Stages, ContestID(request.ContestID))
 	if contest == nil {
@@ -110,6 +127,9 @@ func (c *Competition) bindGame(
 	if launch.GameInstanceID == "" {
 		return LaunchContestOutcome{}, ErrInvalidCommand
 	}
+	if c.gameInstanceAlreadyUsed(contest.ID, adapterID, launch.GameInstanceID) {
+		return LaunchContestOutcome{}, ErrCommandConflict
+	}
 	pending := contest.PendingGameLaunch
 	if pending == nil ||
 		pending.CommandID != commandID ||
@@ -127,11 +147,46 @@ func (c *Competition) bindGame(
 	}
 	contest.PendingGameLaunch = nil
 	contest.Revision++
-	outcome := LaunchContestOutcome{GameInstanceID: launch.GameInstanceID}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+	outcome := LaunchContestOutcome{
+		ContestID:      contest.ID,
+		AdapterID:      adapterID,
+		GameInstanceID: launch.GameInstanceID,
+	}
+	if err := c.recordReservedCommand(
+		commandID,
+		action,
+		hash,
+		outcome,
+		pending.ReservedAggregateVersion,
+		now,
+	); err != nil {
 		return LaunchContestOutcome{}, err
 	}
 	return outcome, nil
+}
+
+func (c *Competition) gameInstanceAlreadyUsed(
+	targetContestID ContestID,
+	adapterID, gameInstanceID string,
+) bool {
+	for stageIndex := range c.Stages {
+		for contestIndex := range c.Stages[stageIndex].Contests {
+			contest := &c.Stages[stageIndex].Contests[contestIndex]
+			if contest.ID != targetContestID &&
+				contest.GameBinding != nil &&
+				contest.GameBinding.AdapterID == adapterID &&
+				contest.GameBinding.GameInstanceID == gameInstanceID {
+				return true
+			}
+			for _, result := range contest.Results {
+				if result.GameAdapterID == adapterID &&
+					result.GameInstanceID == gameInstanceID {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func validateLaunchRequest(
@@ -146,7 +201,7 @@ func validateLaunchRequest(
 		request.ContestID != matchupscontract.ContestID(contest.ID) ||
 		request.GameID != competition.GameID ||
 		request.RulesetVersion != competition.RulesetVersion ||
-		request.StartsAt != contest.Scheduling.ConfirmedStartAt ||
+		!request.StartsAt.Equal(contest.Scheduling.ConfirmedStartAt) ||
 		!assignmentsMatchContest(contest, request.Assignments) {
 		return ErrInvalidCommand
 	}

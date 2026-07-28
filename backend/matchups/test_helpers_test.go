@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/sneat-co/matchups/backend/matchupscontract"
 )
 
 var testNow = time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
@@ -108,6 +110,32 @@ func finishedResult(id ResultID, contest *Contest, ranks ...int) OrderedResult {
 
 func prepareContestForPlay(t *testing.T, competition *Competition, contest *Contest) {
 	t.Helper()
+	request := prepareContestForLaunch(t, competition, contest)
+	prefix := string(contest.ID)
+	if _, err := competition.bindGame(
+		"launch-"+prefix,
+		"test-game",
+		request,
+		matchupscontract.LaunchOutcome{GameInstanceID: "game-" + prefix},
+		testNow.Add(-time.Minute),
+	); err != nil {
+		t.Fatalf("bindGame(%s) error = %v", contest.ID, err)
+	}
+	if _, err := competition.startContest(
+		"start-"+prefix,
+		contest.ID,
+		testNow,
+	); err != nil {
+		t.Fatalf("startContest(%s) error = %v", contest.ID, err)
+	}
+}
+
+func prepareContestForLaunch(
+	t *testing.T,
+	competition *Competition,
+	contest *Contest,
+) matchupscontract.LaunchRequest {
+	t.Helper()
 	prefix := string(contest.ID)
 	intent := SchedulingIntent{
 		ContestID:      contest.ID,
@@ -154,17 +182,34 @@ func prepareContestForPlay(t *testing.T, competition *Competition, contest *Cont
 	); err != nil {
 		t.Fatalf("lockLineups(%s) error = %v", contest.ID, err)
 	}
-	contest.GameBinding = &GameBinding{
-		AdapterID:       "test-game",
-		GameInstanceID:  "game-" + prefix,
-		LaunchCommandID: "launch-" + prefix,
-		LaunchedAt:      testNow.Add(-time.Minute),
+	assignmentInputs := make([]SideAssignmentInput, len(contest.Slots))
+	for index, slot := range contest.Slots {
+		assignmentInputs[index] = SideAssignmentInput{
+			EntryID: slot.EntryID,
+			Side:    fmt.Sprintf("side-%d", index+1),
+		}
 	}
-	if _, err := competition.startContest(
-		"start-"+prefix,
-		contest.ID,
-		testNow,
-	); err != nil {
-		t.Fatalf("startContest(%s) error = %v", contest.ID, err)
+	request, err := buildLaunchRequest(
+		*competition,
+		*contest,
+		"launch-"+prefix,
+		assignmentInputs,
+	)
+	if err != nil {
+		t.Fatalf("buildLaunchRequest(%s) error = %v", contest.ID, err)
 	}
+	if _, completed, err := competition.reserveGameLaunch(
+		"launch-"+prefix,
+		"test-game",
+		request,
+		testNow.Add(-time.Minute),
+	); err != nil || completed {
+		t.Fatalf(
+			"reserveGameLaunch(%s) = completed=%v, err=%v",
+			contest.ID,
+			completed,
+			err,
+		)
+	}
+	return request
 }

@@ -19,8 +19,8 @@ func New() *Repository {
 }
 
 func (r *Repository) Create(_ context.Context, competition *matchups.Competition) error {
-	if competition == nil || competition.ID == "" {
-		return matchups.ErrInvalidCompetition
+	if err := competition.Validate(); err != nil {
+		return err
 	}
 	clone, err := matchups.CloneCompetition(competition)
 	if err != nil {
@@ -39,6 +39,9 @@ func (r *Repository) Get(
 	_ context.Context,
 	competitionID matchups.CompetitionID,
 ) (*matchups.Competition, error) {
+	if err := matchups.ValidateCompetitionID(competitionID); err != nil {
+		return nil, err
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	competition, exists := r.competitions[competitionID]
@@ -56,6 +59,9 @@ func (r *Repository) Update(
 	if update == nil {
 		return nil, matchups.ErrInvalidCommand
 	}
+	if err := matchups.ValidateCompetitionID(competitionID); err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	stored, exists := r.competitions[competitionID]
@@ -67,6 +73,12 @@ func (r *Repository) Update(
 		return nil, err
 	}
 	if err := update(candidate); err != nil {
+		return nil, err
+	}
+	if candidate.ID != competitionID {
+		return nil, matchups.ErrInvalidCompetition
+	}
+	if err := candidate.Validate(); err != nil {
 		return nil, err
 	}
 	committed, err := matchups.CloneCompetition(candidate)

@@ -34,5 +34,6 @@ var (
 	ErrCommandConflict          = errors.New("matchups: command ID reused with a different payload")
 	ErrInvalidAdjudication      = errors.New("matchups: invalid adjudication")
 	ErrEntryAlreadyWithdrawn    = errors.New("matchups: entry already withdrawn")
+	ErrWithdrawalConflict       = errors.New("matchups: withdrawal conflicts with an unresolved withdrawal")
 	ErrExternalOperationPending = errors.New("matchups: external operation is pending")
 )

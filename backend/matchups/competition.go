@@ -3,39 +3,11 @@ package matchups
 import "time"
 
 func NewCompetition(input NewCompetitionInput) (*Competition, error) {
-	if input.ID == "" ||
-		input.Name == "" ||
-		input.OwnerSpaceID == "" ||
-		input.GameID == "" ||
-		input.RulesetVersion == "" ||
-		input.CreatedAt.IsZero() {
-		return nil, ErrInvalidCompetition
-	}
-	if input.ParticipantKind != ParticipantKindIndividual &&
-		input.ParticipantKind != ParticipantKindTeam {
-		return nil, ErrInvalidCompetition
-	}
-	if input.Visibility != VisibilityPublic && input.Visibility != VisibilityUnlisted {
-		return nil, ErrInvalidCompetition
-	}
-	switch input.EnrollmentPolicy {
-	case EnrollmentPolicyOpen, EnrollmentPolicyApprovalRequired, EnrollmentPolicyInviteOnly:
-	default:
-		return nil, ErrInvalidCompetition
-	}
-	if _, err := input.Format.RequiredEntries(); err != nil {
+	if err := validateCompetitionInput(input); err != nil {
 		return nil, err
-	}
-	if input.ParticipantKind == ParticipantKindTeam &&
-		(input.RosterPolicy.MinTeamMembers < 1 ||
-			input.RosterPolicy.MaxTeamMembers < input.RosterPolicy.MinTeamMembers) {
-		return nil, ErrInvalidCompetition
 	}
 	if input.PostLockWithdrawalPolicy == "" {
 		input.PostLockWithdrawalPolicy = PostLockWithdrawalPolicyForfeit
-	}
-	if input.PostLockWithdrawalPolicy != PostLockWithdrawalPolicyForfeit {
-		return nil, ErrInvalidCompetition
 	}
 
 	return &Competition{
@@ -55,6 +27,44 @@ func NewCompetition(input NewCompetitionInput) (*Competition, error) {
 		ProcessedCommands:        make(map[string]ProcessedCommand),
 		CreatedAt:                input.CreatedAt,
 	}, nil
+}
+
+func validateCompetitionInput(input NewCompetitionInput) error {
+	if ValidateCompetitionID(input.ID) != nil ||
+		input.Name == "" ||
+		input.OwnerSpaceID == "" ||
+		input.GameID == "" ||
+		input.RulesetVersion == "" ||
+		input.CreatedAt.IsZero() {
+		return ErrInvalidCompetition
+	}
+	if input.ParticipantKind != ParticipantKindIndividual &&
+		input.ParticipantKind != ParticipantKindTeam {
+		return ErrInvalidCompetition
+	}
+	if input.Visibility != VisibilityPublic && input.Visibility != VisibilityUnlisted {
+		return ErrInvalidCompetition
+	}
+	switch input.EnrollmentPolicy {
+	case EnrollmentPolicyOpen, EnrollmentPolicyApprovalRequired, EnrollmentPolicyInviteOnly:
+	default:
+		return ErrInvalidCompetition
+	}
+	if _, err := input.Format.RequiredEntries(); err != nil {
+		return err
+	}
+	if input.ParticipantKind == ParticipantKindTeam &&
+		(input.RosterPolicy.MinTeamMembers < 1 ||
+			input.RosterPolicy.MaxTeamMembers < input.RosterPolicy.MinTeamMembers) {
+		return ErrInvalidCompetition
+	}
+	if input.PostLockWithdrawalPolicy == "" {
+		input.PostLockWithdrawalPolicy = PostLockWithdrawalPolicyForfeit
+	}
+	if input.PostLockWithdrawalPolicy != PostLockWithdrawalPolicyForfeit {
+		return ErrInvalidCompetition
+	}
+	return nil
 }
 
 func (c *Competition) enroll(commandID string, entry Entry, now time.Time) (EnrollOutcome, error) {
@@ -116,9 +126,10 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 				outcome.PromotedEntryID = promoted.ID
 			}
 			c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
-				CommandID:     commandID,
-				EntrySnapshot: withdrawn,
-				WithdrawnAt:   now,
+				CommandID:       commandID,
+				EntrySnapshot:   withdrawn,
+				PromotedEntryID: outcome.PromotedEntryID,
+				WithdrawnAt:     now,
 			})
 			if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
 				return WithdrawalOutcome{}, err
@@ -179,13 +190,19 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 	if len(affected) == 0 {
 		return WithdrawalOutcome{}, ErrContestNotFound
 	}
+	for _, withdrawal := range c.Withdrawals {
+		if !withdrawal.PostLock {
+			continue
+		}
+		for _, contest := range affected {
+			for _, affectedContestID := range withdrawal.AwaitingAdjudicationContestIDs {
+				if affectedContestID == contest.ID {
+					return WithdrawalOutcome{}, ErrWithdrawalConflict
+				}
+			}
+		}
+	}
 	c.Entries[index].WithdrawnAt = now
-	c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
-		CommandID:     commandID,
-		EntrySnapshot: cloneEntry(c.Entries[index]),
-		PostLock:      true,
-		WithdrawnAt:   now,
-	})
 	outcome := WithdrawalOutcome{PostLock: true}
 	for _, contest := range affected {
 		contest.Status = ContestStatusAwaitingAdjudication
@@ -195,6 +212,13 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 			contest.ID,
 		)
 	}
+	c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
+		CommandID:                      commandID,
+		EntrySnapshot:                  cloneEntry(c.Entries[index]),
+		PostLock:                       true,
+		AwaitingAdjudicationContestIDs: append([]ContestID(nil), outcome.AwaitingAdjudicationContestIDs...),
+		WithdrawnAt:                    now,
+	})
 	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
 		return WithdrawalOutcome{}, err
 	}
@@ -319,10 +343,6 @@ func (c *Competition) validateEntry(entry Entry) error {
 		}
 	}
 	return nil
-}
-
-func (c *Competition) entryIsWaitlisted(entryID EntryID) bool {
-	return entryIndex(c.Waitlist, entryID) >= 0
 }
 
 func entryIndex(entries []Entry, entryID EntryID) int {

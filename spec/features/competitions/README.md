@@ -99,11 +99,14 @@ the pinned ruleset contract, computes qualifiers using the stage's advancement
 policy and fills the mapped qualification slots. A contest may produce zero,
 one or many qualifiers.
 
-Every submitted game result attests the immutable game-adapter ID and
-game-instance ID recorded by contest launch. A result from another game fails
-closed. A tie-break result carries the result ID it supersedes; both records
-remain append-only and the newer one becomes effective only when the contest is
-awaiting a tie-break.
+Every submitted game result attests the immutable game-adapter ID,
+game-instance ID and launch command recorded by contest launch. The durable
+launch receipt identifies the exact contest and adapter, so replay history
+cannot be detached from its original game. A result from another game fails
+closed. Adapter/game-instance identity is unique to one contest throughout a
+competition. A tie-break result carries the result ID it supersedes; both
+records remain append-only, timestamps are monotonic, and the newer one becomes
+effective only when the contest is awaiting a tie-break.
 
 The launch caller cannot choose the adapter identity. MatchUps derives it from
 the trusted configured game-launch port and verifies that port's game ID against
@@ -116,9 +119,14 @@ source delivers an authenticated, durable `ContestStartSink` attestation. It
 contains a stable start ID, the competition and contest IDs, the bound adapter
 and game-instance identities, and the actual start time. MatchUps authorises
 the source, verifies the immutable game binding and confirmed schedule, and
-atomically accepts or replays that attestation. Schedule confirmation, launch,
-administrative actions and public application APIs cannot mark actual play as
-started; they must not bypass the game-source boundary.
+atomically accepts or replays that attestation. Start attestations remain
+append-only across game replay; delivery command IDs and game-side start IDs
+are unique within the competition aggregate and receipt-correlated. Their
+durable identities are therefore `(CompetitionID, CommandID)` and
+`(CompetitionID, StartID)`, matching the repository transaction boundary.
+Schedule confirmation, launch, administrative actions and public application
+APIs cannot mark actual play as started; they must not bypass the game-source
+boundary.
 
 If a tie crosses a qualification cutoff, progression remains unresolved until
 the game reports a tie-break result, a replay completes, or an authorised
@@ -142,6 +150,31 @@ source; a qualifier cannot fill multiple destinations unless the approved
 template explicitly declares that fan-out; and the same entry cannot occupy
 two slots in one contest. Persisted references use stable contest identifiers;
 array indexes may be derived projection details but are not durable identity.
+
+### Persistence and transaction boundary
+
+The owning MatchUps backend ships both the repository contract and its
+production DALgo implementation. A competition is one aggregate transaction
+boundary: create is insert-only, reads return isolated snapshots, and every
+update runs as one serializable read-write transaction. Callback failure leaves
+the stored aggregate unchanged; concurrent successful updates cannot lose a
+committed transition.
+
+The persisted envelope carries an explicit schema version in a manifest plus
+bounded, checksummed `json+gzip` payload chunks. The chunks preserve one
+aggregate transaction while keeping every document below Firestore's one-MiB
+limit at the supported 256-entry/eight-round scale. Unsupported future schema
+versions fail closed. The repository conformance suite runs against the
+in-memory implementation on every test run and against the DALgo Firestore
+adapter in CI using a credential-free Firestore emulator. CI also validates the
+adapter's supported DALgo version, exact public Firestore manifest/chunk paths
+and field shapes.
+
+Competition IDs are opaque MatchUps identities of 1–128 ASCII letters, digits,
+hyphens or underscores. Every repository rejects empty, ambiguous or
+storage-unsafe IDs before constructing a database key. Decoded aggregates are
+revalidated against the current schema-v1 domain invariants; a matching ID and
+schema number alone are not sufficient.
 
 ### Seeding, enrolment lock and waitlist
 
@@ -172,7 +205,15 @@ An authorised administrator then appends the forfeit decision. Two-participant
 contests derive the other entry as rank one. Contests with more participants
 require the administrator to supply the complete audited ordered placements,
 including the withdrawn entry with `forfeited` status, so MatchUps never
-guesses the order of the remaining players.
+guesses the order of the remaining players. A forfeited or otherwise
+non-finishing placement cannot occupy a qualification slot.
+
+The initial policy supports one unresolved post-lock withdrawal per contest. A
+later withdrawal affecting the same contest fails with an explicit conflict
+before mutating the aggregate; multi-withdrawal resolution requires a future
+published policy. Both direct schedule confirmation and scheduling
+adjudication reject a withdrawal-associated contest, preventing an old
+schedule from bypassing the forfeit workflow.
 
 If exact capacity is not reached by lock, the competition does not start. All
 entry-value reservations and the organiser contribution are released
@@ -402,6 +443,18 @@ Every real game adapter and fake used by tests MUST run a shared result-adapter
 conformance suite, including a negative implementation proving the suite rejects
 invalid ordering, unknown participants, duplicate ranks where forbidden and
 replayed result IDs with conflicting payloads.
+
+### AC13 — Durable repository parity
+
+**Given** the same repository conformance suite is run against the in-memory
+implementation and the production DALgo Firestore adapter through its emulator
+
+**When** it exercises duplicate creation, isolated reads, rollback and
+concurrent updates
+
+**Then** both adapters preserve the same aggregate semantics, the production
+adapter stores a versioned envelope, and unsupported persisted schema versions
+fail closed.
 
 ## Open Questions
 

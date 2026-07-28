@@ -253,12 +253,25 @@ func (s *Service) RequestScheduling(
 	if err != nil {
 		return SchedulingOutcome{}, err
 	}
-	if _, processed, err := current.checkCommand(commandID, "request-scheduling", intent); err != nil {
+	hash, processed, err := current.checkReservedCommand(
+		commandID,
+		"request-scheduling",
+		intent,
+	)
+	if err != nil {
 		return SchedulingOutcome{}, err
 	} else if processed != nil {
 		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
 		outcome.Replayed = true
 		return outcome, replayErr
+	}
+	if err := current.checkPendingCommand(
+		commandID,
+		"request-scheduling",
+		hash,
+		contestID,
+	); err != nil {
+		return SchedulingOutcome{}, err
 	}
 	contest := findContestInStages(current.Stages, contestID)
 	if contest == nil {
@@ -447,12 +460,21 @@ func (s *Service) LaunchContest(
 		return LaunchContestOutcome{}, err
 	}
 	payload := launchCommandPayload{AdapterID: adapterID, Request: request}
-	if _, processed, err := current.checkCommand(commandID, "launch-contest", payload); err != nil {
+	hash, processed, err := current.checkReservedCommand(commandID, "launch-contest", payload)
+	if err != nil {
 		return LaunchContestOutcome{}, err
 	} else if processed != nil {
 		outcome, replayErr := replayOutcome[LaunchContestOutcome](processed)
 		outcome.Replayed = true
 		return outcome, replayErr
+	}
+	if err := current.checkPendingCommand(
+		commandID,
+		"launch-contest",
+		hash,
+		contestID,
+	); err != nil {
+		return LaunchContestOutcome{}, err
 	}
 
 	var reservedOutcome LaunchContestOutcome
@@ -504,9 +526,14 @@ func (s *Service) SubmitResult(
 	if err != nil {
 		return SubmitResultOutcome{}, err
 	}
-	if _, processed, err := current.checkCommand(commandID, "submit-result", result); err != nil {
+	payload := canonicalSubmitResultCommandPayload(result)
+	if _, processed, err := current.checkCommand(commandID, "submit-result", payload); err != nil {
 		return SubmitResultOutcome{}, err
 	} else if processed != nil {
+		if result.SubmittedAtDefaulted &&
+			!result.SubmittedAt.Equal(processed.ProcessedAt) {
+			return SubmitResultOutcome{}, ErrCommandConflict
+		}
 		outcome, replayErr := replayOutcome[SubmitResultOutcome](processed)
 		outcome.Replayed = true
 		return outcome, replayErr

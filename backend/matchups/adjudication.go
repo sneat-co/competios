@@ -50,7 +50,8 @@ func (c *Competition) adjudicate(
 	}
 	switch input.Action {
 	case AdjudicationActionForfeit:
-		if input.ForfeitedEntryID == "" || !contestSlotsResolved(contest) {
+		if input.ForfeitedEntryID == "" || !contestSlotsResolved(contest) ||
+			!c.forfeitMatchesPostLockWithdrawal(contest.ID, input.ForfeitedEntryID) {
 			return AdjudicationOutcome{}, ErrInvalidAdjudication
 		}
 		placements := append([]Placement(nil), input.Placements...)
@@ -85,6 +86,7 @@ func (c *Competition) adjudicate(
 	case AdjudicationActionConfirm:
 		if contest.Status != ContestStatusAwaitingAdjudication ||
 			contest.Scheduling.Status != SchedulingStatusAwaitingAdjudication ||
+			c.hasPostLockWithdrawalForContest(contest.ID) ||
 			input.ConfirmedStartAt.IsZero() ||
 			input.ConfirmedStartAt.Before(contest.Scheduling.WindowStartsAt) ||
 			input.ConfirmedStartAt.After(contest.Scheduling.WindowEndsAt) {
@@ -99,7 +101,9 @@ func (c *Competition) adjudicate(
 	case AdjudicationActionReplay:
 		if contest.Status != ContestStatusAwaitingTiebreak ||
 			contest.Scheduling.Status != SchedulingStatusConfirmed ||
-			contest.GameBinding == nil {
+			contest.GameBinding == nil ||
+			len(contest.Results) == 0 ||
+			!now.After(contest.Results[len(contest.Results)-1].SubmittedAt) {
 			return AdjudicationOutcome{}, ErrInvalidAdjudication
 		}
 		contest.Status = ContestStatusReady
@@ -125,6 +129,61 @@ func (c *Competition) adjudicate(
 	return outcome, nil
 }
 
+func (c *Competition) forfeitMatchesPostLockWithdrawal(
+	contestID ContestID,
+	forfeitedEntryID EntryID,
+) bool {
+	associatedWithdrawals := 0
+	matchesForfeitedEntry := false
+	for _, withdrawal := range c.Withdrawals {
+		if !withdrawal.PostLock {
+			continue
+		}
+		for _, affectedContestID := range withdrawal.AwaitingAdjudicationContestIDs {
+			if affectedContestID != contestID {
+				continue
+			}
+			associatedWithdrawals++
+			if withdrawal.EntrySnapshot.ID == forfeitedEntryID {
+				matchesForfeitedEntry = true
+			}
+		}
+	}
+	return associatedWithdrawals == 0 ||
+		(associatedWithdrawals == 1 && matchesForfeitedEntry)
+}
+
+func (c *Competition) hasPostLockWithdrawalForContest(contestID ContestID) bool {
+	for _, withdrawal := range c.Withdrawals {
+		if !withdrawal.PostLock {
+			continue
+		}
+		for _, affectedContestID := range withdrawal.AwaitingAdjudicationContestIDs {
+			if affectedContestID == contestID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *Competition) hasPostLockWithdrawalForContestAt(
+	contestID ContestID,
+	at time.Time,
+) bool {
+	for _, withdrawal := range c.Withdrawals {
+		if !withdrawal.PostLock || withdrawal.WithdrawnAt.After(at) {
+			continue
+		}
+		for _, affectedContestID := range withdrawal.AwaitingAdjudicationContestIDs {
+			if affectedContestID == contestID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func validAdjudicatedPlacements(
 	contest *Contest,
 	forfeitedEntryID EntryID,
@@ -140,10 +199,14 @@ func validAdjudicatedPlacements(
 	}
 	previousRank := 0
 	sawForfeit := false
-	for _, placement := range placements {
+	for index, placement := range placements {
 		if placement.Rank < 1 ||
 			placement.Rank < previousRank ||
 			!validPlacementStatus(placement.Status) {
+			return false
+		}
+		if index < contest.AdvanceCount &&
+			placement.Status != PlacementStatusFinished {
 			return false
 		}
 		previousRank = placement.Rank
@@ -152,7 +215,8 @@ func validAdjudicatedPlacements(
 		}
 		delete(expected, placement.EntryID)
 		if placement.EntryID == forfeitedEntryID {
-			if placement.Status != PlacementStatusForfeited {
+			if placement.Status != PlacementStatusForfeited ||
+				index < contest.AdvanceCount {
 				return false
 			}
 			sawForfeit = true

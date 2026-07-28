@@ -58,7 +58,9 @@ jobs:
           fi
 
   backend:
-    needs: architecture
+    needs:
+      - architecture
+      - firestore-repository
     uses: strongo/cicd/.github/workflows/workflow.yml@v1
     permissions:
       contents: write
@@ -71,3 +73,53 @@ jobs:
       tag_prefix: backend/v
       # Measured at 78.4% for the first core milestone; this floor may only increase.
       min_test_coverage_percent: 78.0
+
+  firestore-repository:
+    name: Firestore repository conformance
+    needs: architecture
+    runs-on: ubuntu-latest
+    env:
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_PROJECT_ID: matchups-ci
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: cloud-firestore-emulator
+
+      - name: Start Firestore emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud emulators firestore start \
+            --host-port="$FIRESTORE_EMULATOR_HOST" \
+            --quiet \
+            >"$RUNNER_TEMP/firestore-emulator.log" 2>&1 &
+
+          for _ in {1..30}; do
+            if curl --silent --output /dev/null "http://$FIRESTORE_EMULATOR_HOST/"; then
+              exit 0
+            fi
+            sleep 1
+          done
+
+          cat "$RUNNER_TEMP/firestore-emulator.log"
+          exit 1
+
+      - name: Run repository conformance against Firestore
+        working-directory: backend
+        run: >
+          go test -race -count=1
+          ./dal4matchups
+          -run '^TestFirestoreEmulatorRepositoryConformance$'

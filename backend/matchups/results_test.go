@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestResultRejectedBeforeContestStarts(t *testing.T) {
@@ -112,13 +113,49 @@ func TestTieAcrossCutoffWaitsForSupersedingTiebreak(t *testing.T) {
 		t.Fatal("competition completed across unresolved cutoff tie")
 	}
 
+	secondTie := finishedResult("second-tie", contest, 1, 1)
+	secondTie.SupersedesResultID = tied.ID
+	secondTie.SubmittedAt = testNow.Add(-time.Minute)
+	if _, err := competition.submitResult(
+		"backdated-second-tie-command",
+		secondTie,
+		testNow,
+	); !errors.Is(err, ErrInvalidResult) {
+		t.Fatalf("backdated second tie error = %v, want ErrInvalidResult", err)
+	}
+	secondTie.SubmittedAt = testNow
+	outcome, err = competition.submitResult("second-tie-command", secondTie, testNow)
+	if err != nil {
+		t.Fatalf("second tied SubmitResult() error = %v", err)
+	}
+	if !outcome.AwaitingTiebreak || contest.EffectiveResultID != secondTie.ID {
+		t.Fatalf("second tie outcome/contest = %+v/%+v", outcome, contest)
+	}
+	backdatedHistory, err := CloneCompetition(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backdatedHistory.Stages[0].Contests[0].Results[1].SubmittedAt =
+		testNow.Add(-time.Minute)
+	if err := backdatedHistory.Validate(); !errors.Is(err, ErrInvalidCompetition) {
+		t.Fatalf("backdated result history Validate() error = %v, want ErrInvalidCompetition", err)
+	}
+	staleEffective, err := CloneCompetition(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleEffective.Stages[0].Contests[0].EffectiveResultID = tied.ID
+	if err := staleEffective.Validate(); !errors.Is(err, ErrInvalidCompetition) {
+		t.Fatalf("stale effective result Validate() error = %v, want ErrInvalidCompetition", err)
+	}
+
 	resolved := finishedResult("resolved", contest, 1, 2)
-	resolved.SupersedesResultID = tied.ID
+	resolved.SupersedesResultID = secondTie.ID
 	outcome, err = competition.submitResult("resolved-command", resolved, testNow)
 	if err != nil {
 		t.Fatalf("resolved SubmitResult() error = %v", err)
 	}
-	if !outcome.CompetitionEnded || len(contest.Results) != 2 ||
+	if !outcome.CompetitionEnded || len(contest.Results) != 3 ||
 		contest.Results[0].ID != tied.ID ||
 		contest.EffectiveResultID != resolved.ID {
 		t.Fatalf("resolved outcome/contest = %+v/%+v", outcome, contest)
@@ -153,6 +190,34 @@ func TestResultInputIsCopiedAndReplayReturnsOriginalSemanticOutcome(t *testing.T
 		!reflect.DeepEqual(replay.AdvancedEntryIDs, outcome.AdvancedEntryIDs) {
 		t.Fatalf("replay = %+v, original = %+v", replay, outcome)
 	}
+	durableReplay, err := competition.submitResult(
+		"result-command",
+		contest.Results[0],
+		testNow.AddDate(0, 0, 2),
+	)
+	if err != nil || !durableReplay.Replayed ||
+		!reflect.DeepEqual(durableReplay.AdvancedEntryIDs, outcome.AdvancedEntryIDs) {
+		t.Fatalf("durable result replay = %+v, %v", durableReplay, err)
+	}
+	mutatedDurableResult := contest.Results[0]
+	mutatedDurableResult.SubmittedAt =
+		mutatedDurableResult.SubmittedAt.Add(time.Minute)
+	if _, err := competition.submitResult(
+		"result-command",
+		mutatedDurableResult,
+		testNow.AddDate(0, 0, 3),
+	); !errors.Is(err, ErrCommandConflict) {
+		t.Fatalf("mutated durable timestamp error = %v, want ErrCommandConflict", err)
+	}
+	mutatedHistory, err := CloneCompetition(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutatedHistory.Stages[0].Contests[0].Results[0].SubmittedAt =
+		mutatedHistory.Stages[0].Contests[0].Results[0].SubmittedAt.Add(time.Minute)
+	if err := mutatedHistory.Validate(); !errors.Is(err, ErrInvalidCompetition) {
+		t.Fatalf("mutated durable timestamp Validate() error = %v, want ErrInvalidCompetition", err)
+	}
 }
 
 func TestInvalidResultDoesNotPartiallyProgress(t *testing.T) {
@@ -169,6 +234,15 @@ func TestInvalidResultDoesNotPartiallyProgress(t *testing.T) {
 	versionBefore := competition.Version
 	if _, err := competition.submitResult("bad-command", result, testNow); !errors.Is(err, ErrInvalidResult) {
 		t.Fatalf("SubmitResult() error = %v, want ErrInvalidResult", err)
+	}
+	nonFinishingQualifier := finishedResult("non-finishing-qualifier", contest)
+	nonFinishingQualifier.Placements[0].Status = PlacementStatusForfeited
+	if _, err := competition.submitResult(
+		"non-finishing-qualifier-command",
+		nonFinishingQualifier,
+		testNow,
+	); !errors.Is(err, ErrInvalidResult) {
+		t.Fatalf("non-finishing qualifier error = %v, want ErrInvalidResult", err)
 	}
 	final := competition.Stages[1].Contests[0]
 	if contest.Status != ContestStatusStarted || final.Slots[0].EntryID != "" ||

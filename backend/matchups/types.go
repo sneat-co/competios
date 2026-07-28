@@ -205,6 +205,7 @@ type Contest struct {
 	Scheduling        SchedulingDetails               `json:"scheduling"`
 	Lineups           []LineupSnapshot                `json:"lineups,omitempty"`
 	Adjudications     []Adjudication                  `json:"adjudications,omitempty"`
+	StartAttestations []ContestStartAttestation       `json:"startAttestations,omitempty"`
 	ContestStartID    matchupscontract.ContestStartID `json:"contestStartID,omitempty"`
 	StartedAt         time.Time                       `json:"startedAt,omitempty"`
 	GameBinding       *GameBinding                    `json:"gameBinding,omitempty"`
@@ -212,19 +213,26 @@ type Contest struct {
 	PendingScheduling *PendingSchedulingRequest       `json:"pendingScheduling,omitempty"`
 }
 
+type ContestStartAttestation struct {
+	CommandID string                        `json:"commandID"`
+	Start     matchupscontract.ContestStart `json:"start"`
+}
+
 type PendingSchedulingRequest struct {
-	CommandID   string           `json:"commandID"`
-	PayloadHash string           `json:"payloadHash"`
-	Intent      SchedulingIntent `json:"intent"`
-	RequestedAt time.Time        `json:"requestedAt"`
+	CommandID                string           `json:"commandID"`
+	PayloadHash              string           `json:"payloadHash"`
+	Intent                   SchedulingIntent `json:"intent"`
+	ReservedAggregateVersion int64            `json:"reservedAggregateVersion"`
+	RequestedAt              time.Time        `json:"requestedAt"`
 }
 
 type PendingGameLaunch struct {
-	CommandID   string                         `json:"commandID"`
-	AdapterID   string                         `json:"adapterID"`
-	PayloadHash string                         `json:"payloadHash"`
-	Request     matchupscontract.LaunchRequest `json:"request"`
-	RequestedAt time.Time                      `json:"requestedAt"`
+	CommandID                string                         `json:"commandID"`
+	AdapterID                string                         `json:"adapterID"`
+	PayloadHash              string                         `json:"payloadHash"`
+	Request                  matchupscontract.LaunchRequest `json:"request"`
+	ReservedAggregateVersion int64                          `json:"reservedAggregateVersion"`
+	RequestedAt              time.Time                      `json:"requestedAt"`
 }
 
 type GameBinding struct {
@@ -257,22 +265,28 @@ type Placement struct {
 }
 
 type OrderedResult struct {
-	ID                 ResultID    `json:"id"`
-	ContestID          ContestID   `json:"contestID"`
-	RulesetVersion     string      `json:"rulesetVersion"`
-	GameAdapterID      string      `json:"gameAdapterID"`
-	GameInstanceID     string      `json:"gameInstanceID"`
-	SupersedesResultID ResultID    `json:"supersedesResultID,omitempty"`
-	Placements         []Placement `json:"placements"`
-	SubmittedAt        time.Time   `json:"submittedAt"`
+	ID                   ResultID            `json:"id"`
+	ContestID            ContestID           `json:"contestID"`
+	RulesetVersion       string              `json:"rulesetVersion"`
+	GameAdapterID        string              `json:"gameAdapterID"`
+	GameInstanceID       string              `json:"gameInstanceID"`
+	LaunchCommandID      string              `json:"launchCommandID"`
+	SubmitCommandID      string              `json:"submitCommandID"`
+	SupersedesResultID   ResultID            `json:"supersedesResultID,omitempty"`
+	Placements           []Placement         `json:"placements"`
+	SubmittedAt          time.Time           `json:"submittedAt"`
+	SubmittedAtDefaulted bool                `json:"submittedAtDefaulted,omitempty"`
+	Outcome              SubmitResultOutcome `json:"outcome"`
 }
 
 type ProcessedCommand struct {
-	Action           string          `json:"action"`
-	PayloadHash      string          `json:"payloadHash"`
-	Outcome          json.RawMessage `json:"outcome"`
-	AggregateVersion int64           `json:"aggregateVersion"`
-	ProcessedAt      time.Time       `json:"processedAt"`
+	Action                   string          `json:"action"`
+	PayloadHash              string          `json:"payloadHash"`
+	Outcome                  json.RawMessage `json:"outcome"`
+	PreviousAggregateVersion int64           `json:"previousAggregateVersion"`
+	ReservedAggregateVersion int64           `json:"reservedAggregateVersion,omitempty"`
+	AggregateVersion         int64           `json:"aggregateVersion"`
+	ProcessedAt              time.Time       `json:"processedAt"`
 }
 
 type RosterPolicy struct {
@@ -291,11 +305,13 @@ type SeedingSnapshot struct {
 }
 
 type WithdrawalRecord struct {
-	CommandID     string    `json:"commandID"`
-	EntrySnapshot Entry     `json:"entrySnapshot"`
-	WasWaitlisted bool      `json:"wasWaitlisted,omitempty"`
-	PostLock      bool      `json:"postLock,omitempty"`
-	WithdrawnAt   time.Time `json:"withdrawnAt"`
+	CommandID                      string      `json:"commandID"`
+	EntrySnapshot                  Entry       `json:"entrySnapshot"`
+	WasWaitlisted                  bool        `json:"wasWaitlisted,omitempty"`
+	PostLock                       bool        `json:"postLock,omitempty"`
+	PromotedEntryID                EntryID     `json:"promotedEntryID,omitempty"`
+	AwaitingAdjudicationContestIDs []ContestID `json:"awaitingAdjudicationContestIDs,omitempty"`
+	WithdrawnAt                    time.Time   `json:"withdrawnAt"`
 }
 
 type Competition struct {
@@ -391,6 +407,8 @@ type StartContestOutcome struct {
 
 type LaunchContestOutcome struct {
 	Replayed       bool
+	ContestID      ContestID
+	AdapterID      string
 	GameInstanceID string
 }
 

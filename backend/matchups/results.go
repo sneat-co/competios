@@ -5,20 +5,62 @@ import (
 	"time"
 )
 
+type submitResultCommandPayload struct {
+	ID                 ResultID    `json:"id"`
+	ContestID          ContestID   `json:"contestID"`
+	RulesetVersion     string      `json:"rulesetVersion"`
+	GameAdapterID      string      `json:"gameAdapterID"`
+	GameInstanceID     string      `json:"gameInstanceID"`
+	SupersedesResultID ResultID    `json:"supersedesResultID,omitempty"`
+	Placements         []Placement `json:"placements"`
+	SubmittedAt        time.Time   `json:"submittedAt,omitempty"`
+}
+
+func canonicalSubmitResultCommandPayload(result OrderedResult) submitResultCommandPayload {
+	submittedAt := result.SubmittedAt
+	if result.SubmittedAtDefaulted {
+		submittedAt = time.Time{}
+	}
+	return submitResultCommandPayload{
+		ID:                 result.ID,
+		ContestID:          result.ContestID,
+		RulesetVersion:     result.RulesetVersion,
+		GameAdapterID:      result.GameAdapterID,
+		GameInstanceID:     result.GameInstanceID,
+		SupersedesResultID: result.SupersedesResultID,
+		Placements:         append([]Placement(nil), result.Placements...),
+		SubmittedAt:        submittedAt,
+	}
+}
+
 func (c *Competition) submitResult(
 	commandID string,
 	result OrderedResult,
 	now time.Time,
 ) (SubmitResultOutcome, error) {
 	const action = "submit-result"
-	hash, processed, err := c.checkCommand(commandID, action, result)
+	payload := canonicalSubmitResultCommandPayload(result)
+	hash, processed, err := c.checkCommand(commandID, action, payload)
 	if err != nil {
 		return SubmitResultOutcome{}, err
 	}
 	if processed != nil {
+		if result.SubmittedAtDefaulted &&
+			!result.SubmittedAt.Equal(processed.ProcessedAt) {
+			return SubmitResultOutcome{}, ErrCommandConflict
+		}
 		outcome, err := replayOutcome[SubmitResultOutcome](processed)
 		outcome.Replayed = true
 		return outcome, err
+	}
+	if result.SubmitCommandID != "" ||
+		result.LaunchCommandID != "" ||
+		result.SubmittedAtDefaulted ||
+		result.Outcome.Replayed ||
+		result.Outcome.AwaitingTiebreak ||
+		len(result.Outcome.AdvancedEntryIDs) != 0 ||
+		result.Outcome.CompetitionEnded {
+		return SubmitResultOutcome{}, ErrInvalidResult
 	}
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
 		return SubmitResultOutcome{}, ErrCompetitionNotLocked
@@ -36,11 +78,23 @@ func (c *Competition) submitResult(
 	if contest.Status != ContestStatusStarted && contest.Status != ContestStatusAwaitingTiebreak {
 		return SubmitResultOutcome{}, ErrContestNotStarted
 	}
-	if err := c.validateResult(contest, result); err != nil {
-		return SubmitResultOutcome{}, err
-	}
 	if result.SubmittedAt.IsZero() {
 		result.SubmittedAt = now
+		result.SubmittedAtDefaulted = true
+	}
+	if result.SubmitCommandID != "" && result.SubmitCommandID != commandID {
+		return SubmitResultOutcome{}, ErrInvalidResult
+	}
+	result.SubmitCommandID = commandID
+	if contest.GameBinding != nil {
+		if result.LaunchCommandID != "" &&
+			result.LaunchCommandID != contest.GameBinding.LaunchCommandID {
+			return SubmitResultOutcome{}, ErrInvalidResult
+		}
+		result.LaunchCommandID = contest.GameBinding.LaunchCommandID
+	}
+	if err := c.validateResult(contest, result); err != nil {
+		return SubmitResultOutcome{}, err
 	}
 	result.Placements = append([]Placement(nil), result.Placements...)
 	ordered := orderedPlacements(result.Placements)
@@ -50,6 +104,8 @@ func (c *Competition) submitResult(
 		contest.Status = ContestStatusAwaitingTiebreak
 		contest.Revision++
 		outcome := SubmitResultOutcome{AwaitingTiebreak: true}
+		result.Outcome = outcome
+		contest.Results[len(contest.Results)-1] = result
 		if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
 			return SubmitResultOutcome{}, err
 		}
@@ -60,6 +116,7 @@ func (c *Competition) submitResult(
 	if err != nil {
 		return SubmitResultOutcome{}, err
 	}
+	result.Outcome = outcome
 	contest.Results = append(contest.Results, result)
 	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
 		return SubmitResultOutcome{}, err
@@ -101,12 +158,20 @@ func (c *Competition) validateResult(contest *Contest, result OrderedResult) err
 	if result.ID == "" ||
 		result.ContestID != contest.ID ||
 		result.RulesetVersion != c.RulesetVersion ||
+		result.SubmittedAt.IsZero() ||
+		result.SubmittedAt.Before(contest.StartedAt) ||
 		contest.GameBinding == nil ||
+		result.SubmitCommandID == "" ||
+		result.LaunchCommandID != contest.GameBinding.LaunchCommandID ||
 		result.GameAdapterID != contest.GameBinding.AdapterID ||
 		result.GameInstanceID != contest.GameBinding.GameInstanceID ||
 		len(result.Placements) != len(contest.Slots) ||
 		contest.AdvanceCount < 1 ||
 		contest.AdvanceCount > len(contest.Slots) {
+		return ErrInvalidResult
+	}
+	if len(contest.Results) > 0 &&
+		result.SubmittedAt.Before(contest.Results[len(contest.Results)-1].SubmittedAt) {
 		return ErrInvalidResult
 	}
 	if contest.Status == ContestStatusAwaitingTiebreak {
@@ -128,8 +193,12 @@ func (c *Competition) validateResult(contest *Contest, result OrderedResult) err
 		expected[slot.EntryID] = struct{}{}
 	}
 	previousRank := 0
-	for _, placement := range result.Placements {
+	for index, placement := range result.Placements {
 		if placement.EntryID == "" || placement.Rank < 1 || !validPlacementStatus(placement.Status) {
+			return ErrInvalidResult
+		}
+		if index < contest.AdvanceCount &&
+			placement.Status != PlacementStatusFinished {
 			return ErrInvalidResult
 		}
 		if previousRank > placement.Rank {
