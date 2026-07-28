@@ -46,8 +46,12 @@ func TestDraftContractHelpersExposeBoundedFormatsAndDefaults(t *testing.T) {
 		t.Fatalf("Preferans 9 destinations = %+v", destinations)
 	}
 	seen := make(map[matchupscontract.DestinationID]bool, len(destinations))
-	for _, destination := range destinations {
-		if seen[destination.DestinationID] || destination.TargetStageID != "final" || destination.TargetSlot == 0 {
+	for index, destination := range destinations {
+		if seen[destination.DestinationID] ||
+			destination.SourceContest != uint16(index+1) ||
+			destination.QualifierIndex != 1 ||
+			destination.TargetStageID != "final" ||
+			destination.TargetSlot != uint8(index+1) {
 			t.Fatalf("Preferans 9 destination = %+v", destination)
 		}
 		seen[destination.DestinationID] = true
@@ -62,14 +66,24 @@ func TestDraftContractHelpersExposeBoundedFormatsAndDefaults(t *testing.T) {
 			ParticipantCountPerContest: 4,
 			AdvancementCountPerContest: 2,
 			QualificationDestinations: []matchupscontract.QualificationDestination{
-				{DestinationID: "fixture-slot-1", TargetStageID: "next", TargetContest: 1, TargetSlot: 1},
-				{DestinationID: "fixture-slot-2", TargetStageID: "next", TargetContest: 1, TargetSlot: 2},
+				{DestinationID: "fixture-slot-1", SourceContest: 1, QualifierIndex: 1, TargetStageID: "next", TargetContest: 1, TargetSlot: 1},
+				{DestinationID: "fixture-slot-2", SourceContest: 1, QualifierIndex: 2, TargetStageID: "next", TargetContest: 1, TargetSlot: 2},
 			},
 		}},
 	}
+	firstDestination := generic.Stages[0].QualificationDestinations[0]
+	secondDestination := generic.Stages[0].QualificationDestinations[1]
 	if generic.Stages[0].AdvancementCountPerContest < 2 ||
-		generic.Stages[0].QualificationDestinations[0].DestinationID == generic.Stages[0].QualificationDestinations[1].DestinationID {
+		firstDestination.SourceContest != secondDestination.SourceContest ||
+		firstDestination.QualifierIndex == secondDestination.QualifierIndex ||
+		firstDestination.TargetSlot == secondDestination.TargetSlot {
 		t.Fatalf("generic N-player capability = %+v", generic)
+	}
+	parametersType := reflect.TypeOf(matchupscontract.FormatParameters{})
+	for _, forbidden := range []string{"ParticipantCount", "AdvancementCount"} {
+		if _, exists := parametersType.FieldByName(forbidden); exists {
+			t.Fatalf("FormatParameters accepts caller-supplied %s", forbidden)
+		}
 	}
 
 	defaults := matchupscontract.DefaultChessRaidersDraftContent("current")
@@ -78,9 +92,61 @@ func TestDraftContractHelpersExposeBoundedFormatsAndDefaults(t *testing.T) {
 		defaults.Format.Parameters.Rounds != 2 || defaults.EconomicMode != matchupscontract.EconomicModeFree {
 		t.Fatalf("Chess Raiders defaults = %+v", defaults)
 	}
-	freeOnly := matchupscontract.FreeOnlyEconomicCapabilities()
+	freeOnly := matchupscontract.FreeOnlyEconomicModeCapabilities()
 	if len(freeOnly) != 1 || freeOnly[0].Mode != matchupscontract.EconomicModeFree {
-		t.Fatalf("free-only capabilities = %+v", freeOnly)
+		t.Fatalf("free-only economic modes = %+v", freeOnly)
+	}
+	serviceCapabilities := []matchupscontract.CapabilityDescriptor{
+		matchupscontract.PaidParticipantEligibilityCapability(),
+		matchupscontract.ServiceFeeCapability(),
+		matchupscontract.TelegramStarsServicePaymentCapability(),
+	}
+	ids := make(map[matchupscontract.CapabilityID]bool, len(serviceCapabilities))
+	categories := make(map[matchupscontract.CapabilityCategory]bool, len(serviceCapabilities))
+	for _, capability := range serviceCapabilities {
+		if ids[capability.ID] || categories[capability.Category] {
+			t.Fatalf("service capabilities are not distinct: %+v", serviceCapabilities)
+		}
+		ids[capability.ID] = true
+		categories[capability.Category] = true
+	}
+	starsJSON, err := json.Marshal(matchupscontract.TelegramStarsServicePaymentCapability())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stars := matchupscontract.TelegramStarsServicePaymentCapability()
+	if stars.Category != matchupscontract.CapabilityCategoryServicePayment {
+		t.Fatalf("Stars capability is not a service payment: %+v", stars)
+	}
+	starsType := reflect.TypeOf(stars)
+	for _, forbidden := range []string{"EconomicMode", "Currency", "Mint"} {
+		if _, exists := starsType.FieldByName(forbidden); exists {
+			t.Fatalf("Stars capability can select or mint value through %s", forbidden)
+		}
+	}
+	baselineJSON, err := json.Marshal(matchupscontract.CapabilitiesProjection{EconomicModes: freeOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lowerBaseline := strings.ToLower(string(baselineJSON))
+	if strings.Contains(lowerBaseline, "gold-commitment") ||
+		strings.Contains(lowerBaseline, "coin") {
+		t.Fatalf("free baseline advertises non-free value: %s", baselineJSON)
+	}
+	starsProjectionJSON, err := json.Marshal(matchupscontract.CapabilitiesProjection{
+		EconomicModes:     freeOnly,
+		GatedCapabilities: []matchupscontract.CapabilityDescriptor{stars},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lowerStarsProjection := strings.ToLower(string(starsProjectionJSON))
+	if !strings.Contains(lowerStarsProjection, `"gatedcapabilities"`) ||
+		strings.Contains(lowerStarsProjection, "gold-commitment") ||
+		strings.Contains(lowerStarsProjection, "coin") ||
+		strings.Contains(strings.ToLower(string(starsJSON)), "gold") ||
+		strings.Contains(strings.ToLower(string(starsJSON)), "coin") {
+		t.Fatalf("Stars capability is not service-only: %s", starsProjectionJSON)
 	}
 }
 
@@ -142,16 +208,30 @@ func TestDraftContractPrincipalAndCommandShapesDoNotExposeSurfaceAuthority(t *te
 		reflect.TypeOf(matchupscontract.CallerContext{}),
 		reflect.TypeOf(matchupscontract.CommandMetadata{}),
 		reflect.TypeOf(matchupscontract.StartOrResumeDraftCommand{}),
+		reflect.TypeOf(matchupscontract.CreateAdditionalDraftCommand{}),
+		reflect.TypeOf(matchupscontract.MakePrimaryDraftCommand{}),
 		reflect.TypeOf(matchupscontract.UpdateDraftCommand{}),
+		reflect.TypeOf(matchupscontract.AbandonDraftCommand{}),
+		reflect.TypeOf(matchupscontract.SubmitDraftCommand{}),
 		reflect.TypeOf(matchupscontract.ClaimAndSubmitDraftCommand{}),
 		reflect.TypeOf(matchupscontract.InviteEntryCommand{}),
 		reflect.TypeOf(matchupscontract.RequestEntryCommand{}),
+		reflect.TypeOf(matchupscontract.AcceptEntryCommand{}),
+		reflect.TypeOf(matchupscontract.ApproveEntryCommand{}),
+		reflect.TypeOf(matchupscontract.RejectEntryCommand{}),
+		reflect.TypeOf(matchupscontract.RevokeInvitationCommand{}),
+		reflect.TypeOf(matchupscontract.WithdrawEntryCommand{}),
+		reflect.TypeOf(matchupscontract.LockEnrolmentCommand{}),
 		reflect.TypeOf(matchupscontract.SeedCompetitionCommand{}),
 		reflect.TypeOf(matchupscontract.DraftOutcome{}),
 		reflect.TypeOf(matchupscontract.CompetitionProjection{}),
 	}
 	for _, typ := range types {
 		assertNoForbiddenFields(t, typ, map[reflect.Type]bool{})
+	}
+	claimType := reflect.TypeOf(matchupscontract.ClaimAndSubmitDraftCommand{})
+	if _, exists := claimType.FieldByName("ProvisionalPrincipal"); exists {
+		t.Fatal("claim-and-submit accepts a caller-supplied provisional principal")
 	}
 }
 
@@ -168,7 +248,7 @@ func assertNoForbiddenFields(t *testing.T, typ reflect.Type, visited map[reflect
 	for index := 0; index < typ.NumField(); index++ {
 		field := typ.Field(index)
 		name := strings.ToLower(field.Name)
-		for _, forbidden := range []string{"chat", "role", "evidence", "wallet", "receipt"} {
+		for _, forbidden := range []string{"authority", "chat", "role", "evidence", "wallet", "receipt"} {
 			if strings.Contains(name, forbidden) {
 				t.Fatalf("%s exposes forbidden field %q", typ, field.Name)
 			}
@@ -182,7 +262,7 @@ func TestDraftApplicationDeclaresAllFirstSliceAndLifecycleOperations(t *testing.
 	want := []string{
 		"GetCapabilities", "StartOrResumeDraft", "CreateAdditionalDraft", "MakePrimaryDraft",
 		"GetDraft", "ListDrafts", "UpdateDraft", "AbandonDraft", "SubmitDraft", "ClaimAndSubmitDraft",
-		"GetCompetition", "ListEntries", "GetEntry", "InviteEntry", "RequestEntry", "AcceptEntry",
+		"GetCompetition", "ListEntries", "GetEntry", "GetTeamRoster", "InviteEntry", "RequestEntry", "AcceptEntry",
 		"ApproveEntry", "RejectEntry", "RevokeInvitation", "WithdrawEntry", "LockEnrolment", "SeedCompetition",
 	}
 	methods := make(map[string]bool, typeName.NumMethod())
