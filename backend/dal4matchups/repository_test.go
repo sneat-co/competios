@@ -99,6 +99,115 @@ func TestDraftStorageShapeAndTamperFailsClosed(t *testing.T) {
 	}
 }
 
+func TestStartReceiptPinsActiveDraftRuleset(t *testing.T) {
+	ctx := context.Background()
+	db := dalgo2memory.NewDB()
+	repository := New(db)
+	principal := matchups.DraftPrincipal{Subject: "ruleset-owner", SpaceID: "ruleset-space"}
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	first := matchups.StartOrResumeDraftCommand{
+		CommandID:      "ruleset-first",
+		Principal:      principal,
+		GameID:         "chess-raiders",
+		RulesetVersion: "pinned-v1",
+		DraftID:        "ruleset-primary",
+	}
+	if _, err := repository.StartOrResumeDraft(ctx, first, now); err != nil {
+		t.Fatal(err)
+	}
+	resume := matchups.StartOrResumeDraftCommand{
+		CommandID:      "ruleset-resume",
+		Principal:      principal,
+		GameID:         "chess-raiders",
+		RulesetVersion: "provider-v2",
+		DraftID:        "ruleset-unused-candidate",
+	}
+	outcome, err := repository.StartOrResumeDraft(ctx, resume, now.Add(time.Minute))
+	if err != nil || outcome.DraftID != first.DraftID {
+		t.Fatalf("resume outcome = %+v, %v", outcome, err)
+	}
+	resume.RulesetVersion = "provider-v3"
+	replayed, err := repository.StartOrResumeDraft(ctx, resume, now.Add(2*time.Minute))
+	if err != nil || !replayed.Replayed || replayed.DraftID != first.DraftID {
+		t.Fatalf("ruleset-race replay = %+v, %v", replayed, err)
+	}
+	var receipt *matchups.DraftStartReceipt
+	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		var loadErr error
+		receipt, _, loadErr = loadDraftStartReceipt(ctx, tx, principal, resume.GameID, resume.CommandID)
+		return loadErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	canonical := resume
+	canonical.RulesetVersion = first.RulesetVersion
+	if receipt == nil || matchups.ValidateDraftStartReceipt(canonical, *receipt) != nil {
+		t.Fatalf("stored receipt is not pinned to active ruleset: %+v", receipt)
+	}
+}
+
+func TestDraftOwnerIndexPreservesHistoryBeyondOnePage(t *testing.T) {
+	ctx := context.Background()
+	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+	repository := New(db)
+	principal := matchups.DraftPrincipal{Subject: "paged-owner", SpaceID: "paged-space"}
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	const closedDrafts = maxDraftsPerOwnerPage + 17
+	for index := range closedDrafts {
+		start := matchups.StartOrResumeDraftCommand{
+			CommandID:      fmt.Sprintf("paged-start-%02d", index),
+			Principal:      principal,
+			GameID:         "chess-raiders",
+			RulesetVersion: "v1",
+			DraftID:        matchups.DraftID(fmt.Sprintf("paged-draft-%02d", index)),
+		}
+		startedAt := now.Add(time.Duration(index) * time.Hour)
+		if _, err := repository.StartOrResumeDraft(ctx, start, startedAt); err != nil {
+			t.Fatalf("start %d: %v", index, err)
+		}
+		if _, err := repository.AbandonDraft(ctx, matchups.DraftAbandonCommand{
+			CommandID:                fmt.Sprintf("paged-abandon-%02d", index),
+			Principal:                principal,
+			Target:                   start.DraftID,
+			ExpectedAggregateVersion: 1,
+		}, startedAt.Add(time.Minute)); err != nil {
+			t.Fatalf("abandon %d: %v", index, err)
+		}
+	}
+	active := matchups.StartOrResumeDraftCommand{
+		CommandID:      "paged-active-start",
+		Principal:      principal,
+		GameID:         "chess-raiders",
+		RulesetVersion: "v1",
+		DraftID:        "paged-active-draft",
+	}
+	if _, err := repository.StartOrResumeDraft(ctx, active, now.Add(closedDrafts*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	drafts, err := repository.ListDrafts(ctx, principal, now.Add(closedDrafts*time.Hour+time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(drafts), closedDrafts+1; got != want {
+		t.Fatalf("ListDrafts() count = %d, want all %d historical drafts", got, want)
+	}
+	var index persistedDraftOwnerIndex
+	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		var exists bool
+		var loadErr error
+		index, exists, loadErr = loadDraftOwnerIndex(ctx, tx, principal)
+		if loadErr == nil && !exists {
+			return errors.New("owner index not found")
+		}
+		return loadErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if index.PageCount < 2 || index.DraftCount != int64(closedDrafts+1) {
+		t.Fatalf("paged owner index = %+v", index)
+	}
+}
+
 func TestDraftTransactionRollbackThenRetry(t *testing.T) {
 	ctx := context.Background()
 	injected := errors.New("rollback before draft write")

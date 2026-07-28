@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -26,12 +27,15 @@ const (
 	draftSlotsCollection         = "draftSlots"
 	draftStartReceiptsCollection = "draftStartReceipts"
 	draftOwnersCollection        = "draftOwners"
+	draftOwnerPagesCollection    = "pages"
 	draftPayloadSchemaVersion    = 1
+	draftOwnerSchemaVersion      = 1
 	draftPayloadEncoding         = "json+gzip"
 	persistedDraftChunkSize      = 192 * 1024
 	maxPersistedDraftChunks      = 8
 	maxDraftJSONBytes            = 2 * 1024 * 1024
-	maxDraftsPerOwner            = 32
+	maxDraftsPerOwnerPage        = 24
+	maxOwnerListRetries          = 4
 	beforeDraftWrite             = "before-write:draft"
 	beforePrimarySlotWrite       = "before-write:primary-slot"
 	beforeStartReceiptWrite      = "before-write:start-receipt"
@@ -60,6 +64,7 @@ type persistedDraftRecord struct {
 	OwnerSubject string           `json:"ownerSubject" firestore:"ownerSubject"`
 	OwnerSpaceID matchups.SpaceID `json:"ownerSpaceID" firestore:"ownerSpaceID"`
 	GameID       string           `json:"gameID" firestore:"gameID"`
+	OwnerPage    int              `json:"ownerPage" firestore:"ownerPage"`
 }
 
 type persistedDraftSlot struct {
@@ -78,15 +83,26 @@ type persistedDraftStartReceipt struct {
 }
 
 type persistedDraftOwnerIndex struct {
+	SchemaVersion int              `json:"schemaVersion" firestore:"schemaVersion"`
+	Subject       string           `json:"subject" firestore:"subject"`
+	SpaceID       matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
+	PageCount     int              `json:"pageCount" firestore:"pageCount"`
+	DraftCount    int64            `json:"draftCount" firestore:"draftCount"`
+	Revision      int64            `json:"revision" firestore:"revision"`
+}
+
+type persistedDraftOwnerPage struct {
 	persistedDraftPayload
-	Subject string           `json:"subject" firestore:"subject"`
-	SpaceID matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
+	Subject    string           `json:"subject" firestore:"subject"`
+	SpaceID    matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
+	PageNumber int              `json:"pageNumber" firestore:"pageNumber"`
 }
 
 type persistedDraftRecordEntry = record.DataWithID[string, *persistedDraftRecord]
 type persistedDraftSlotEntry = record.DataWithID[string, *persistedDraftSlot]
 type persistedDraftStartReceiptEntry = record.DataWithID[string, *persistedDraftStartReceipt]
 type persistedDraftOwnerIndexEntry = record.DataWithID[string, *persistedDraftOwnerIndex]
+type persistedDraftOwnerPageEntry = record.DataWithID[string, *persistedDraftOwnerPage]
 type persistedDraftChunkEntry = record.DataWithID[string, *persistedDraftChunk]
 
 func hashedDraftStorageID(parts ...string) string {
@@ -129,8 +145,20 @@ func draftOwnerIndexKey(principal matchups.DraftPrincipal) *record.Key {
 		hashedDraftStorageID("owner", principal.Subject, string(principal.SpaceID)))
 }
 
-func draftOwnerIndexChunkKey(principal matchups.DraftPrincipal, index int) *record.Key {
-	return record.NewKeyWithParentAndID(draftOwnerIndexKey(principal), chunksCollection, fmt.Sprintf("%06d", index))
+func draftOwnerPageKey(principal matchups.DraftPrincipal, pageNumber int) *record.Key {
+	return record.NewKeyWithParentAndID(
+		draftOwnerIndexKey(principal),
+		draftOwnerPagesCollection,
+		fmt.Sprintf("%06d", pageNumber),
+	)
+}
+
+func draftOwnerPageChunkKey(principal matchups.DraftPrincipal, pageNumber, index int) *record.Key {
+	return record.NewKeyWithParentAndID(
+		draftOwnerPageKey(principal, pageNumber),
+		chunksCollection,
+		fmt.Sprintf("%06d", index),
+	)
 }
 
 func newPersistedDraftEntry(id matchups.DraftID) persistedDraftRecordEntry {
@@ -147,6 +175,14 @@ func newPersistedDraftStartReceiptEntry(principal matchups.DraftPrincipal, gameI
 
 func newPersistedDraftOwnerIndexEntry(principal matchups.DraftPrincipal) persistedDraftOwnerIndexEntry {
 	return record.NewDataWithID(hashedDraftStorageID("owner", principal.Subject, string(principal.SpaceID)), draftOwnerIndexKey(principal), new(persistedDraftOwnerIndex))
+}
+
+func newPersistedDraftOwnerPageEntry(principal matchups.DraftPrincipal, pageNumber int) persistedDraftOwnerPageEntry {
+	return record.NewDataWithID(
+		fmt.Sprintf("%06d", pageNumber),
+		draftOwnerPageKey(principal, pageNumber),
+		new(persistedDraftOwnerPage),
+	)
 }
 
 func encodeDraftPayload(value any, maxJSONBytes int) (persistedDraftPayload, [][]byte, error) {
@@ -245,7 +281,7 @@ func loadDraft(ctx context.Context, getter competitionGetter, id matchups.DraftI
 		return nil, persistedDraftRecord{}, err
 	}
 	persisted := *entry.Data
-	if persisted.DraftID != id {
+	if persisted.DraftID != id || persisted.OwnerPage < 0 {
 		return nil, persistedDraftRecord{}, matchups.ErrInvalidDraft
 	}
 	chunks, err := getDraftChunks(ctx, getter, func(index int) *record.Key { return draftChildKey(id, chunksCollection, index) }, persisted.ChunkCount)
@@ -298,33 +334,69 @@ func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, princi
 	return &receipt, persisted, nil
 }
 
-func loadDraftOwnerIndex(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal) ([]matchups.DraftID, persistedDraftOwnerIndex, bool, error) {
+func loadDraftOwnerIndex(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal) (persistedDraftOwnerIndex, bool, error) {
 	entry := newPersistedDraftOwnerIndexEntry(principal)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
-			return nil, persistedDraftOwnerIndex{}, false, nil
+			return persistedDraftOwnerIndex{}, false, nil
 		}
-		return nil, persistedDraftOwnerIndex{}, false, err
+		return persistedDraftOwnerIndex{}, false, err
 	}
 	persisted := *entry.Data
-	if persisted.Subject != principal.Subject || persisted.SpaceID != principal.SpaceID {
-		return nil, persistedDraftOwnerIndex{}, false, matchups.ErrInvalidDraft
+	if persisted.SchemaVersion != draftOwnerSchemaVersion ||
+		persisted.Subject != principal.Subject ||
+		persisted.SpaceID != principal.SpaceID ||
+		persisted.PageCount < 1 ||
+		persisted.DraftCount < 1 ||
+		persisted.Revision < 1 ||
+		persisted.DraftCount > int64(persisted.PageCount)*int64(maxDraftsPerOwnerPage) ||
+		persisted.DraftCount <= int64(persisted.PageCount-1)*int64(maxDraftsPerOwnerPage) {
+		return persistedDraftOwnerIndex{}, false, matchups.ErrInvalidDraft
 	}
-	chunks, err := getDraftChunks(ctx, getter, func(index int) *record.Key { return draftOwnerIndexChunkKey(principal, index) }, persisted.ChunkCount)
+	return persisted, true, nil
+}
+
+func loadDraftOwnerPage(
+	ctx context.Context,
+	getter competitionGetter,
+	principal matchups.DraftPrincipal,
+	pageNumber int,
+) ([]matchups.DraftID, persistedDraftOwnerPage, bool, error) {
+	if pageNumber < 0 {
+		return nil, persistedDraftOwnerPage{}, false, matchups.ErrInvalidDraft
+	}
+	entry := newPersistedDraftOwnerPageEntry(principal, pageNumber)
+	if err := getter.Get(ctx, entry.Record); err != nil {
+		if record.IsNotFound(err) {
+			return nil, persistedDraftOwnerPage{}, false, nil
+		}
+		return nil, persistedDraftOwnerPage{}, false, err
+	}
+	persisted := *entry.Data
+	if persisted.Subject != principal.Subject ||
+		persisted.SpaceID != principal.SpaceID ||
+		persisted.PageNumber != pageNumber {
+		return nil, persistedDraftOwnerPage{}, false, matchups.ErrInvalidDraft
+	}
+	chunks, err := getDraftChunks(ctx, getter, func(index int) *record.Key {
+		return draftOwnerPageChunkKey(principal, pageNumber, index)
+	}, persisted.ChunkCount)
 	if err != nil {
-		return nil, persistedDraftOwnerIndex{}, false, err
+		return nil, persistedDraftOwnerPage{}, false, err
 	}
 	var ids []matchups.DraftID
-	if err := decodeDraftPayload(persisted.persistedDraftPayload, chunks, 64*1024, &ids); err != nil || len(ids) > maxDraftsPerOwner {
-		return nil, persistedDraftOwnerIndex{}, false, matchups.ErrInvalidDraft
+	if err := decodeDraftPayload(persisted.persistedDraftPayload, chunks, 64*1024, &ids); err != nil ||
+		len(ids) < 1 ||
+		len(ids) > maxDraftsPerOwnerPage {
+		return nil, persistedDraftOwnerPage{}, false, matchups.ErrInvalidDraft
 	}
 	seen := make(map[matchups.DraftID]struct{}, len(ids))
 	for _, id := range ids {
 		if matchups.ValidateDraftID(id) != nil {
-			return nil, persistedDraftOwnerIndex{}, false, matchups.ErrInvalidDraft
+			return nil, persistedDraftOwnerPage{}, false, matchups.ErrInvalidDraft
 		}
 		if _, exists := seen[id]; exists {
-			return nil, persistedDraftOwnerIndex{}, false, matchups.ErrInvalidDraft
+			return nil, persistedDraftOwnerPage{}, false, matchups.ErrInvalidDraft
 		}
 		seen[id] = struct{}{}
 	}
@@ -358,6 +430,16 @@ func (r *Repository) preflightDraftWrites(points ...string) error {
 	return nil
 }
 
+// finishDraftResponse runs the uncertain-response hook after the database has
+// confirmed commit. A simulated lost response takes precedence over a semantic
+// post-commit error; a retry then observes the already-committed state.
+func (r *Repository) finishDraftResponse(postCommitErr error) error {
+	if err := r.failDraft(responseAfterCommit); err != nil {
+		return err
+	}
+	return postCommitErr
+}
+
 func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *matchups.Draft, previous persistedDraftRecord, hasPrevious bool, hook func(string) error) error {
 	manifest, chunks, err := encodeDraftPayload(draft, maxDraftJSONBytes)
 	if err != nil {
@@ -366,6 +448,7 @@ func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *matchup
 	entry := newPersistedDraftEntry(draft.ID)
 	entry.Data.persistedDraftPayload = manifest
 	entry.Data.DraftID, entry.Data.OwnerSubject, entry.Data.OwnerSpaceID, entry.Data.GameID = draft.ID, draft.OwnerSubject, draft.OwnerSpaceID, draft.GameID
+	entry.Data.OwnerPage = previous.OwnerPage
 	if err := hook(beforeDraftWrite); err != nil {
 		return err
 	}
@@ -427,31 +510,54 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 	return nil
 }
 
-func writeDraftOwnerIndex(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, ids []matchups.DraftID, previous persistedDraftOwnerIndex, hasPrevious bool) error {
+func writeDraftOwnerPage(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	principal matchups.DraftPrincipal,
+	pageNumber int,
+	ids []matchups.DraftID,
+	previous persistedDraftOwnerPage,
+	hasPrevious bool,
+) error {
 	manifest, chunks, err := encodeDraftPayload(ids, 64*1024)
 	if err != nil {
 		return err
 	}
-	entry := newPersistedDraftOwnerIndexEntry(principal)
+	entry := newPersistedDraftOwnerPageEntry(principal, pageNumber)
 	entry.Data.persistedDraftPayload = manifest
-	entry.Data.Subject, entry.Data.SpaceID = principal.Subject, principal.SpaceID
+	entry.Data.Subject, entry.Data.SpaceID, entry.Data.PageNumber = principal.Subject, principal.SpaceID, pageNumber
 	if err := tx.Set(ctx, entry.Record); err != nil {
 		return err
 	}
 	for index, data := range chunks {
-		chunk := record.NewDataWithID(fmt.Sprintf("%06d", index), draftOwnerIndexChunkKey(principal, index), &persistedDraftChunk{Data: data})
+		chunk := record.NewDataWithID(
+			fmt.Sprintf("%06d", index),
+			draftOwnerPageChunkKey(principal, pageNumber, index),
+			&persistedDraftChunk{Data: data},
+		)
 		if err := tx.Set(ctx, chunk.Record); err != nil {
 			return err
 		}
 	}
 	if hasPrevious {
 		for index := len(chunks); index < previous.ChunkCount; index++ {
-			if err := tx.Delete(ctx, draftOwnerIndexChunkKey(principal, index)); err != nil {
+			if err := tx.Delete(ctx, draftOwnerPageChunkKey(principal, pageNumber, index)); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func writeDraftOwnerIndex(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	principal matchups.DraftPrincipal,
+	index persistedDraftOwnerIndex,
+) error {
+	entry := newPersistedDraftOwnerIndexEntry(principal)
+	*entry.Data = index
+	return tx.Set(ctx, entry.Record)
 }
 
 func validDraftCall(principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time) error {
@@ -465,6 +571,30 @@ func ownsDraft(principal matchups.DraftPrincipal, draft *matchups.Draft) bool {
 	return draft != nil && draft.OwnerSubject == principal.Subject && draft.OwnerSpaceID == principal.SpaceID
 }
 
+func ownerPageExpectedCount(index persistedDraftOwnerIndex, pageNumber int) int {
+	if pageNumber < 0 || pageNumber >= index.PageCount {
+		return 0
+	}
+	if pageNumber < index.PageCount-1 {
+		return maxDraftsPerOwnerPage
+	}
+	return int(index.DraftCount) - (index.PageCount-1)*maxDraftsPerOwnerPage
+}
+
+func draftIDInPage(ids []matchups.DraftID, id matchups.DraftID) bool {
+	for _, candidate := range ids {
+		if candidate == id {
+			return true
+		}
+	}
+	return false
+}
+
+func canonicalStartCommand(command matchups.StartOrResumeDraftCommand, draft *matchups.Draft) matchups.StartOrResumeDraftCommand {
+	command.RulesetVersion = draft.RulesetVersion
+	return command
+}
+
 func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.StartOrResumeDraftCommand, now time.Time) (outcome matchups.StartOrResumeDraftOutcome, err error) {
 	if now.IsZero() || matchups.ValidateStartOrResumeDraftCommand(command) != nil {
 		return outcome, matchups.ErrInvalidDraftCommand
@@ -472,14 +602,21 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 	if r == nil || r.DB == nil {
 		return outcome, matchups.ErrPortNotConfigured
 	}
+	var postCommitErr error
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		outcome = matchups.StartOrResumeDraftOutcome{}
+		postCommitErr = nil
 		receipt, _, err := loadDraftStartReceipt(ctx, tx, command.Principal, command.GameID, command.CommandID)
 		if err != nil {
 			return err
 		}
 		if receipt != nil {
 			draft, previous, err := loadDraft(ctx, tx, receipt.Outcome.DraftID)
-			if err != nil || !ownsDraft(command.Principal, draft) || draft.GameID != command.GameID || matchups.ValidateDraftStartReceipt(command, *receipt) != nil {
+			if err != nil || !ownsDraft(command.Principal, draft) || draft.GameID != command.GameID {
+				return matchups.ErrCommandConflict
+			}
+			canonicalCommand := canonicalStartCommand(command, draft)
+			if matchups.ValidateDraftStartReceipt(canonicalCommand, *receipt) != nil {
 				return matchups.ErrCommandConflict
 			}
 			if draft.ExpireIfDue(now) {
@@ -498,10 +635,12 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 						return err
 					}
 				}
-				return matchups.ErrDraftExpired
+				postCommitErr = matchups.ErrDraftExpired
+				return nil
 			}
 			if draft.State == matchups.DraftStateExpired {
-				return matchups.ErrDraftExpired
+				postCommitErr = matchups.ErrDraftExpired
+				return nil
 			}
 			outcome = receipt.Outcome
 			outcome.Replayed = true
@@ -527,19 +666,19 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 		if candidateErr != nil && candidateErr != matchups.ErrDraftNotFound {
 			return candidateErr
 		}
-		ids, ownerPersisted, hasOwner, err := loadDraftOwnerIndex(ctx, tx, command.Principal)
+		ownerIndex, hasOwner, err := loadDraftOwnerIndex(ctx, tx, command.Principal)
 		if err != nil {
 			return err
 		}
 		if current != nil {
-			indexed := false
-			for _, id := range ids {
-				if id == current.ID {
-					indexed = true
-					break
-				}
+			currentPage, _, found, err := loadDraftOwnerPage(ctx, tx, command.Principal, currentPersisted.OwnerPage)
+			if err != nil {
+				return err
 			}
-			if !hasOwner || !indexed {
+			if !hasOwner || !found ||
+				currentPersisted.OwnerPage >= ownerIndex.PageCount ||
+				len(currentPage) != ownerPageExpectedCount(ownerIndex, currentPersisted.OwnerPage) ||
+				!draftIDInPage(currentPage, current.ID) {
 				return matchups.ErrInvalidDraft
 			}
 		}
@@ -549,13 +688,44 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 			if err := r.preflightDraftWrites(beforeStartReceiptWrite, beforeCommit); err != nil {
 				return err
 			}
-			return r.persistStart(ctx, tx, command, current, now)
+			return r.persistStart(ctx, tx, canonicalStartCommand(command, current), current, now)
 		}
 		if candidate != nil {
 			return matchups.ErrInvalidDraft
 		}
-		if len(ids) >= maxDraftsPerOwner {
-			return matchups.ErrInvalidDraft
+
+		pageNumber := 0
+		var pageIDs []matchups.DraftID
+		var ownerPage persistedDraftOwnerPage
+		var hasOwnerPage bool
+		if hasOwner {
+			pageNumber = ownerIndex.PageCount - 1
+			pageIDs, ownerPage, hasOwnerPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
+			if err != nil {
+				return err
+			}
+			if !hasOwnerPage || len(pageIDs) != ownerPageExpectedCount(ownerIndex, pageNumber) {
+				return matchups.ErrInvalidDraft
+			}
+			if len(pageIDs) == maxDraftsPerOwnerPage {
+				pageNumber++
+				pageIDs, ownerPage, hasOwnerPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
+				if err != nil {
+					return err
+				}
+				if hasOwnerPage {
+					return matchups.ErrInvalidDraft
+				}
+				pageIDs = nil
+			}
+		} else {
+			pageIDs, ownerPage, hasOwnerPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
+			if err != nil {
+				return err
+			}
+			if hasOwnerPage {
+				return matchups.ErrInvalidDraft
+			}
 		}
 		created, err := matchups.NewDraft(matchups.NewDraftInput{ID: command.DraftID, OwnerSubject: command.Principal.Subject, OwnerSpaceID: command.Principal.SpaceID, GameID: command.GameID, RulesetVersion: command.RulesetVersion, CreatedAt: now.UTC()})
 		if err != nil {
@@ -574,23 +744,42 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 				return err
 			}
 		}
-		if err := writeDraft(ctx, tx, created, persistedDraftRecord{}, false, noDraftHook); err != nil {
+		if err := writeDraft(ctx, tx, created, persistedDraftRecord{OwnerPage: pageNumber}, false, noDraftHook); err != nil {
 			return err
 		}
 		if err := writeDraftSlot(ctx, tx, command.Principal, command.GameID, created.ID, noDraftHook); err != nil {
 			return err
 		}
-		ids = append(ids, created.ID)
-		if err := writeDraftOwnerIndex(ctx, tx, command.Principal, ids, ownerPersisted, hasOwner); err != nil {
+		pageIDs = append(pageIDs, created.ID)
+		if err := writeDraftOwnerPage(ctx, tx, command.Principal, pageNumber, pageIDs, ownerPage, hasOwnerPage); err != nil {
+			return err
+		}
+		if !hasOwner {
+			ownerIndex = persistedDraftOwnerIndex{
+				SchemaVersion: draftOwnerSchemaVersion,
+				Subject:       command.Principal.Subject,
+				SpaceID:       command.Principal.SpaceID,
+				PageCount:     1,
+				DraftCount:    1,
+				Revision:      1,
+			}
+		} else {
+			if pageNumber == ownerIndex.PageCount {
+				ownerIndex.PageCount++
+			}
+			ownerIndex.DraftCount++
+			ownerIndex.Revision++
+		}
+		if err := writeDraftOwnerIndex(ctx, tx, command.Principal, ownerIndex); err != nil {
 			return err
 		}
 		outcome = draftStartOutcome(created)
-		return r.persistStart(ctx, tx, command, created, now)
+		return r.persistStart(ctx, tx, canonicalStartCommand(command, created), created, now)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
-	if err := r.failDraft(responseAfterCommit); err != nil {
+	if err := r.finishDraftResponse(postCommitErr); err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
 	return outcome, nil
@@ -673,10 +862,89 @@ func (r *Repository) ListDrafts(ctx context.Context, principal matchups.DraftPri
 	if r == nil || r.DB == nil {
 		return nil, matchups.ErrPortNotConfigured
 	}
+
+	for attempt := 0; attempt < maxOwnerListRetries; attempt++ {
+		snapshot, exists, err := r.readDraftOwnerIndex(ctx, principal)
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			return []*matchups.Draft{}, nil
+		}
+		candidate := make([]*matchups.Draft, 0, int(snapshot.DraftCount))
+		seen := make(map[matchups.DraftID]struct{}, int(snapshot.DraftCount))
+		restart := false
+		for pageNumber := 0; pageNumber < snapshot.PageCount; pageNumber++ {
+			page, pageErr := r.listDraftOwnerPage(ctx, principal, now, snapshot, pageNumber)
+			if errors.Is(pageErr, errDraftOwnerIndexChanged) {
+				restart = true
+				break
+			}
+			if pageErr != nil {
+				return nil, pageErr
+			}
+			for _, draft := range page {
+				if _, duplicate := seen[draft.ID]; duplicate {
+					return nil, matchups.ErrInvalidDraft
+				}
+				seen[draft.ID] = struct{}{}
+				candidate = append(candidate, draft)
+			}
+		}
+		if restart {
+			continue
+		}
+		current, currentExists, err := r.readDraftOwnerIndex(ctx, principal)
+		if err != nil {
+			return nil, err
+		}
+		if !currentExists || current != snapshot || int64(len(candidate)) != snapshot.DraftCount {
+			continue
+		}
+		sort.Slice(candidate, func(i, j int) bool { return candidate[i].ID < candidate[j].ID })
+		if err := r.failDraft(responseAfterCommit); err != nil {
+			return nil, err
+		}
+		return candidate, nil
+	}
+	return nil, fmt.Errorf("list drafts: %w", errDraftOwnerIndexChanged)
+}
+
+var errDraftOwnerIndexChanged = errors.New("draft owner index changed during listing")
+
+func (r *Repository) readDraftOwnerIndex(
+	ctx context.Context,
+	principal matchups.DraftPrincipal,
+) (index persistedDraftOwnerIndex, exists bool, err error) {
+	err = r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		var loadErr error
+		index, exists, loadErr = loadDraftOwnerIndex(ctx, tx, principal)
+		return loadErr
+	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	return index, exists, err
+}
+
+func (r *Repository) listDraftOwnerPage(
+	ctx context.Context,
+	principal matchups.DraftPrincipal,
+	now time.Time,
+	snapshot persistedDraftOwnerIndex,
+	pageNumber int,
+) (result []*matchups.Draft, err error) {
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		ids, _, _, err := loadDraftOwnerIndex(ctx, tx, principal)
+		current, exists, err := loadDraftOwnerIndex(ctx, tx, principal)
 		if err != nil {
 			return err
+		}
+		if !exists || current != snapshot {
+			return errDraftOwnerIndexChanged
+		}
+		ids, _, found, err := loadDraftOwnerPage(ctx, tx, principal, pageNumber)
+		if err != nil {
+			return err
+		}
+		if !found || len(ids) != ownerPageExpectedCount(snapshot, pageNumber) {
+			return matchups.ErrInvalidDraft
 		}
 		type loaded struct {
 			draft     *matchups.Draft
@@ -689,14 +957,14 @@ func (r *Repository) ListDrafts(ctx context.Context, principal matchups.DraftPri
 			if err != nil {
 				return err
 			}
-			if !ownsDraft(principal, draft) {
+			if !ownsDraft(principal, draft) || persisted.OwnerPage != pageNumber {
 				return matchups.ErrInvalidDraft
 			}
 			slot, err := loadDraftSlot(ctx, tx, principal, draft.GameID)
 			if err != nil {
 				return err
 			}
-			loadedDrafts = append(loadedDrafts, loaded{draft, persisted, slot})
+			loadedDrafts = append(loadedDrafts, loaded{draft: draft, persisted: persisted, slot: slot})
 		}
 		toExpire := make([]loaded, 0, len(loadedDrafts))
 		for _, value := range loadedDrafts {
@@ -727,13 +995,9 @@ func (r *Repository) ListDrafts(ctx context.Context, principal matchups.DraftPri
 			}
 			result = append(result, clone)
 		}
-		sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
-		return nil, err
-	}
-	if err := r.failDraft(responseAfterCommit); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -756,7 +1020,10 @@ func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftPr
 	if r == nil || r.DB == nil {
 		return outcome, matchups.ErrPortNotConfigured
 	}
+	var postCommitErr error
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		outcome = matchups.DraftMutationOutcome{}
+		postCommitErr = nil
 		draft, previous, err := loadDraft(ctx, tx, id)
 		if err != nil {
 			return err
@@ -784,6 +1051,8 @@ func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftPr
 						return err
 					}
 				}
+				postCommitErr = mutationErr
+				return nil
 			}
 			return mutationErr
 		}
@@ -803,7 +1072,7 @@ func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftPr
 	if err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	}
-	if err := r.failDraft(responseAfterCommit); err != nil {
+	if err := r.finishDraftResponse(postCommitErr); err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	}
 	return outcome, nil
@@ -816,7 +1085,10 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 	if r == nil || r.DB == nil {
 		return outcome, matchups.ErrPortNotConfigured
 	}
+	var postCommitErr error
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		outcome = matchups.DraftSubmissionOutcome{}
+		postCommitErr = nil
 		draft, previous, err := loadDraft(ctx, tx, command.Target)
 		if err != nil {
 			return err
@@ -843,6 +1115,8 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 						return err
 					}
 				}
+				postCommitErr = submitErr
+				return nil
 			}
 			return submitErr
 		}
@@ -897,7 +1171,7 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 	if err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
-	if err := r.failDraft(responseAfterCommit); err != nil {
+	if err := r.finishDraftResponse(postCommitErr); err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
 	return outcome, nil
