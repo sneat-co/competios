@@ -111,6 +111,57 @@ func TestDraftCreationAndIDsFailClosed(t *testing.T) {
 	}
 }
 
+func TestDraftGenesisRejectsIndependentImmutableFieldRewrites(t *testing.T) {
+	draft, _, _ := draftTestFixture(t)
+	tests := []struct {
+		name   string
+		mutate func(*Draft)
+	}{
+		{"id", func(d *Draft) { d.ID = "other-draft" }},
+		{"owner-subject", func(d *Draft) { d.OwnerSubject = "other-owner" }},
+		{"owner-space", func(d *Draft) { d.OwnerSpaceID = "other-space" }},
+		{"game", func(d *Draft) { d.GameID = "other-game" }},
+		{"ruleset", func(d *Draft) { d.RulesetVersion = "other-rules" }},
+		{"created-at", func(d *Draft) { d.CreatedAt = d.CreatedAt.Add(time.Second) }},
+		{"default-content", func(d *Draft) { d.Genesis.DefaultContent.Title = "rewritten default" }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			candidate, err := CloneDraft(draft)
+			if err != nil {
+				t.Fatal(err)
+			}
+			test.mutate(candidate)
+			if err := candidate.Validate(); !errors.Is(err, ErrInvalidDraft) {
+				t.Fatalf("immutable rewrite validation error = %v, want ErrInvalidDraft", err)
+			}
+		})
+	}
+}
+
+func TestDraftCommandsRejectClockBeforeCreationOrLastMutation(t *testing.T) {
+	draft, principal, now := draftTestFixture(t)
+	beforeCreation := updateTitleCommand(principal, draft, "before-creation", "blocked")
+	if _, err := draft.Update(beforeCreation, now.Add(-time.Nanosecond)); !errors.Is(err, ErrInvalidDraftCommand) {
+		t.Fatalf("before creation command error = %v", err)
+	}
+	if draft.AggregateVersion != 1 || draft.Content.Title == "blocked" {
+		t.Fatal("before creation command mutated draft")
+	}
+	first := updateTitleCommand(principal, draft, "first", "first")
+	if _, err := draft.Update(first, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	beforeLastMutation := updateTitleCommand(principal, draft, "before-last", "blocked again")
+	beforeLastMutation.ExpectedAggregateVersion = draft.AggregateVersion
+	if _, err := draft.Update(beforeLastMutation, draft.LastMutation.Add(-time.Nanosecond)); !errors.Is(err, ErrInvalidDraftCommand) {
+		t.Fatalf("before last mutation command error = %v", err)
+	}
+	if draft.AggregateVersion != 2 || draft.Content.Title != "first" {
+		t.Fatal("before last mutation command mutated draft")
+	}
+}
+
 func TestDraftUpdateReplayAndExpiryVersions(t *testing.T) {
 	draft, principal, now := draftTestFixture(t)
 	oldExpiry := draft.ExpiresAt
@@ -400,10 +451,9 @@ func TestDraftExpiryIsAtomicBoundaryMutationAndCannotRevive(t *testing.T) {
 	if _, err := unauthorisedDraft.Update(unauthorised, unauthorisedDraft.ExpiresAt); !errors.Is(err, ErrDraftNotFound) {
 		t.Fatalf("unauthorised expiry error = %v, want concealed not-found", err)
 	}
-	if unauthorisedDraft.State != DraftStateExpired || unauthorisedDraft.AggregateVersion != 2 ||
-		unauthorisedDraft.ContentRevision != 2 ||
-		!unauthorisedDraft.ExpiredAt.Equal(unauthorisedDraft.ExpiresAt) {
-		t.Fatalf("unauthorised repository operation did not apply expiry: %+v", unauthorisedDraft)
+	if unauthorisedDraft.State != DraftStateActive || unauthorisedDraft.AggregateVersion != 1 ||
+		unauthorisedDraft.ContentRevision != 1 || !unauthorisedDraft.ExpiredAt.IsZero() {
+		t.Fatalf("unauthorised access mutated draft lifecycle: %+v", unauthorisedDraft)
 	}
 }
 

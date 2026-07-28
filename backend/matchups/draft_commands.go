@@ -27,7 +27,7 @@ type draftCommandEnvelope struct {
 // target and version in addition to the action and canonical payload. This is
 // stronger than the competition aggregate's historical payload-only hash.
 func DraftCommandFingerprint(principal DraftPrincipal, action string, target DraftID, expectedVersion int64, payload any) (string, error) {
-	if principal.Subject == "" || principal.SpaceID == "" || action == "" ||
+	if ValidateDraftPrincipal(principal) != nil || action == "" ||
 		ValidateDraftID(target) != nil || expectedVersion < 1 {
 		return "", ErrInvalidDraftCommand
 	}
@@ -69,16 +69,19 @@ func (d *Draft) checkDraftCommand(commandID string, principal DraftPrincipal, ta
 	if now.IsZero() {
 		return "", nil, nil, ErrInvalidDraftCommand
 	}
-	expiredNow := d.ExpireIfDue(now)
-	// Authorisation still precedes replay, conflict, expiry and stale-version
-	// details, while the lifecycle transition itself applies to every access.
+	// Authorisation must precede every lifecycle mutation. A caller that cannot
+	// see a draft cannot use an expiry boundary to mutate it.
 	if principal.Subject != d.OwnerSubject || principal.SpaceID != d.OwnerSpaceID {
 		return "", nil, nil, ErrDraftNotFound
 	}
+	if now.Before(d.CreatedAt) || now.Before(d.LastMutation) {
+		return "", nil, nil, ErrInvalidDraftCommand
+	}
+	expiredNow := d.ExpireIfDue(now)
 	if expiredNow || d.State == DraftStateExpired {
 		return "", nil, nil, ErrDraftExpired
 	}
-	if ValidateDraftCommandID(commandID) != nil || ValidateDraftID(target) != nil ||
+	if ValidateDraftPrincipal(principal) != nil || ValidateDraftCommandID(commandID) != nil || ValidateDraftID(target) != nil ||
 		target != d.ID || expectedVersion < 1 {
 		return "", nil, nil, ErrInvalidDraftCommand
 	}

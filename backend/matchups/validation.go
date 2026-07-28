@@ -1181,7 +1181,34 @@ func validateProcessedOutcome(
 	switch action {
 	case "create-competition":
 		var outcome CreateCompetitionOutcome
-		return decodeOutcome(raw, &outcome, "Replayed", "CompetitionID") && !outcome.Replayed && outcome.CompetitionID == c.ID
+		input := NewCompetitionInput{
+			ID:                       c.ID,
+			Name:                     c.Name,
+			OwnerSpaceID:             c.OwnerSpaceID,
+			LeagueSpaceID:            c.LeagueSpaceID,
+			GameID:                   c.GameID,
+			RulesetVersion:           c.RulesetVersion,
+			ParticipantKind:          c.ParticipantKind,
+			Visibility:               c.Visibility,
+			EnrollmentPolicy:         c.EnrollmentPolicy,
+			Format:                   c.Format,
+			RosterPolicy:             c.RosterPolicy,
+			PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
+			CreatedAt:                c.CreatedAt,
+		}
+		processed, exists := c.ProcessedCommands[commandID]
+		hash, err := commandPayloadHash("create-competition", input)
+		// The original public create command permits an omitted withdrawal policy
+		// and normalizes it in NewCompetition. Accept that canonical pre-default
+		// payload too; both forms describe the same immutable competition.
+		inputBeforeDefault := input
+		inputBeforeDefault.PostLockWithdrawalPolicy = ""
+		beforeDefaultHash, beforeDefaultErr := commandPayloadHash("create-competition", inputBeforeDefault)
+		return exists && err == nil && (processed.PayloadHash == hash ||
+			(beforeDefaultErr == nil && processed.PayloadHash == beforeDefaultHash)) &&
+			processed.PreviousAggregateVersion == 0 && processed.AggregateVersion == 1 &&
+			processed.ProcessedAt.Equal(c.CreatedAt) &&
+			decodeOutcome(raw, &outcome, "Replayed", "CompetitionID") && !outcome.Replayed && outcome.CompetitionID == c.ID
 	case "enroll":
 		var outcome EnrollOutcome
 		return decodeOutcome(raw, &outcome, "Replayed", "Waitlisted") && !outcome.Replayed

@@ -20,10 +20,21 @@ type reconstructedDraft struct {
 }
 
 func validateDraftAggregate(d *Draft) error {
-	if d == nil || ValidateDraftID(d.ID) != nil || d.OwnerSubject == "" || d.OwnerSpaceID == "" ||
-		d.GameID != chessRaidersGameID || d.RulesetVersion == "" ||
+	if d == nil || ValidateDraftID(d.ID) != nil ||
+		ValidateDraftPrincipal(DraftPrincipal{Subject: d.OwnerSubject, SpaceID: d.OwnerSpaceID}) != nil ||
+		d.GameID != chessRaidersGameID || validateDraftRulesetVersion(d.RulesetVersion) != nil ||
 		d.AggregateVersion < 1 || d.ContentRevision < 1 ||
 		d.CreatedAt.IsZero() || d.LastMutation.IsZero() || d.ExpiresAt.IsZero() {
+		return ErrInvalidDraft
+	}
+	if d.Genesis.ID != d.ID || d.Genesis.OwnerSubject != d.OwnerSubject ||
+		d.Genesis.OwnerSpaceID != d.OwnerSpaceID || d.Genesis.GameID != d.GameID ||
+		d.Genesis.RulesetVersion != d.RulesetVersion || !d.Genesis.CreatedAt.Equal(d.CreatedAt) ||
+		d.Genesis.DefaultContent != defaultChessRaidersDraftContent() ||
+		ValidateDraftID(d.Genesis.ID) != nil ||
+		ValidateDraftPrincipal(DraftPrincipal{Subject: d.Genesis.OwnerSubject, SpaceID: d.Genesis.OwnerSpaceID}) != nil ||
+		d.Genesis.GameID != chessRaidersGameID || validateDraftRulesetVersion(d.Genesis.RulesetVersion) != nil ||
+		d.Genesis.CreatedAt.IsZero() {
 		return ErrInvalidDraft
 	}
 

@@ -85,10 +85,24 @@ type NewDraftInput struct {
 	CreatedAt      time.Time
 }
 
+// DraftGenesis is the immutable creation snapshot. It makes accidental
+// persistence rewrites of identity, ownership, pinned ruleset or the approved
+// defaults detectable even when a later aggregate state is otherwise valid.
+type DraftGenesis struct {
+	ID             DraftID      `json:"id"`
+	OwnerSubject   string       `json:"ownerSubject"`
+	OwnerSpaceID   SpaceID      `json:"ownerSpaceID"`
+	GameID         string       `json:"gameID"`
+	RulesetVersion string       `json:"rulesetVersion"`
+	CreatedAt      time.Time    `json:"createdAt"`
+	DefaultContent DraftContent `json:"defaultContent"`
+}
+
 // Draft is the authoritative, surface-neutral aggregate for a resumable
 // competition. CommandReceipts are durable domain state and are not a public
 // projection.
 type Draft struct {
+	Genesis          DraftGenesis                   `json:"genesis"`
 	ID               DraftID                        `json:"id"`
 	OwnerSubject     string                         `json:"ownerSubject"`
 	OwnerSpaceID     SpaceID                        `json:"ownerSpaceID"`
@@ -181,13 +195,24 @@ func (e *DraftStaleVersionError) CurrentVersion() int64 {
 }
 
 func NewDraft(input NewDraftInput) (*Draft, error) {
-	if input.GameID != chessRaidersGameID {
+	if input.GameID != chessRaidersGameID ||
+		ValidateDraftPrincipal(DraftPrincipal{Subject: input.OwnerSubject, SpaceID: input.OwnerSpaceID}) != nil ||
+		validateDraftRulesetVersion(input.RulesetVersion) != nil {
 		return nil, ErrInvalidDraft
 	}
 	if input.CreatedAt.IsZero() {
 		return nil, ErrInvalidDraft
 	}
 	draft := &Draft{
+		Genesis: DraftGenesis{
+			ID:             input.ID,
+			OwnerSubject:   input.OwnerSubject,
+			OwnerSpaceID:   input.OwnerSpaceID,
+			GameID:         input.GameID,
+			RulesetVersion: input.RulesetVersion,
+			CreatedAt:      input.CreatedAt.UTC(),
+			DefaultContent: defaultChessRaidersDraftContent(),
+		},
 		ID:               input.ID,
 		OwnerSubject:     input.OwnerSubject,
 		OwnerSpaceID:     input.OwnerSpaceID,
