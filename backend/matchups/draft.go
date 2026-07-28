@@ -13,6 +13,8 @@ const (
 	draftExpiry              = 30 * 24 * time.Hour
 	chessRaidersGameID       = "chess-raiders"
 	defaultChessRaidersTitle = "Chess Raiders Cup"
+	maxDraftIDLength         = 128
+	maxDraftCommandIDLength  = 128
 )
 
 var (
@@ -97,6 +99,7 @@ type Draft struct {
 	CompetitionID    CompetitionID                  `json:"competitionID,omitempty"`
 	AggregateVersion int64                          `json:"aggregateVersion"`
 	ContentRevision  int64                          `json:"contentRevision"`
+	CreatedAt        time.Time                      `json:"createdAt"`
 	LastMutation     time.Time                      `json:"lastMutation"`
 	ExpiresAt        time.Time                      `json:"expiresAt"`
 	CommandReceipts  map[string]DraftCommandReceipt `json:"commandReceipts,omitempty"`
@@ -120,6 +123,7 @@ type DraftCommandReceipt struct {
 	Action                   string               `json:"action"`
 	Target                   DraftID              `json:"target"`
 	ExpectedAggregateVersion int64                `json:"expectedAggregateVersion"`
+	CanonicalPayload         json.RawMessage      `json:"canonicalPayload"`
 	Outcome                  DraftMutationOutcome `json:"outcome"`
 	ProcessedAt              time.Time            `json:"processedAt"`
 }
@@ -176,32 +180,23 @@ func (e *DraftStaleVersionError) CurrentVersion() int64 {
 }
 
 func NewDraft(input NewDraftInput) (*Draft, error) {
-	if input.GameID == "" {
+	if input.GameID != chessRaidersGameID {
 		return nil, ErrInvalidDraft
 	}
 	if input.CreatedAt.IsZero() {
 		return nil, ErrInvalidDraft
 	}
 	draft := &Draft{
-		ID:             input.ID,
-		OwnerSubject:   input.OwnerSubject,
-		OwnerSpaceID:   input.OwnerSpaceID,
-		GameID:         input.GameID,
-		RulesetVersion: input.RulesetVersion,
-		Content: DraftContent{
-			Title:            defaultChessRaidersTitle,
-			ParticipantKind:  ParticipantKindTeam,
-			Visibility:       VisibilityPublic,
-			EnrollmentPolicy: EnrollmentPolicyApprovalRequired,
-			Format:           Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2},
-			RosterPolicy:     RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 1},
-			SeedingPolicy:    DraftSeedingPolicyRandom,
-			SchedulingPolicy: DraftSchedulingPolicyAfterDraw,
-			EconomicMode:     EconomicModeFree,
-		},
+		ID:               input.ID,
+		OwnerSubject:     input.OwnerSubject,
+		OwnerSpaceID:     input.OwnerSpaceID,
+		GameID:           input.GameID,
+		RulesetVersion:   input.RulesetVersion,
+		Content:          defaultChessRaidersDraftContent(),
 		State:            DraftStateActive,
 		AggregateVersion: 1,
 		ContentRevision:  1,
+		CreatedAt:        input.CreatedAt.UTC(),
 		LastMutation:     input.CreatedAt.UTC(),
 		ExpiresAt:        input.CreatedAt.UTC().Add(draftExpiry),
 		CommandReceipts:  make(map[string]DraftCommandReceipt),
@@ -212,6 +207,20 @@ func NewDraft(input NewDraftInput) (*Draft, error) {
 	return draft, nil
 }
 
+func defaultChessRaidersDraftContent() DraftContent {
+	return DraftContent{
+		Title:            defaultChessRaidersTitle,
+		ParticipantKind:  ParticipantKindTeam,
+		Visibility:       VisibilityPublic,
+		EnrollmentPolicy: EnrollmentPolicyApprovalRequired,
+		Format:           Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2},
+		RosterPolicy:     RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 8},
+		SeedingPolicy:    DraftSeedingPolicyRandom,
+		SchedulingPolicy: DraftSchedulingPolicyAfterDraw,
+		EconomicMode:     EconomicModeFree,
+	}
+}
+
 func NewChessRaidersDraft(input NewDraftInput) (*Draft, error) {
 	if input.GameID == "" {
 		input.GameID = chessRaidersGameID
@@ -220,34 +229,7 @@ func NewChessRaidersDraft(input NewDraftInput) (*Draft, error) {
 }
 
 func (d *Draft) Validate() error {
-	if d == nil || d.ID == "" || d.OwnerSubject == "" || d.OwnerSpaceID == "" ||
-		d.GameID == "" || d.RulesetVersion == "" || d.AggregateVersion < 1 ||
-		d.ContentRevision < 1 || d.LastMutation.IsZero() || d.ExpiresAt.IsZero() {
-		return ErrInvalidDraft
-	}
-	if d.State != DraftStateActive && d.State != DraftStateSubmitted &&
-		d.State != DraftStateAbandoned && d.State != DraftStateExpired {
-		return ErrInvalidDraft
-	}
-	if d.State == DraftStateSubmitted {
-		if d.CompetitionID == "" || ValidateCompetitionID(d.CompetitionID) != nil {
-			return ErrInvalidDraft
-		}
-	} else if d.CompetitionID != "" {
-		return ErrInvalidDraft
-	}
-	if err := validateDraftContent(d.Content); err != nil {
-		return err
-	}
-	for commandID, receipt := range d.CommandReceipts {
-		if commandID == "" || receipt.CommandID != commandID || receipt.Fingerprint == "" ||
-			receipt.Action == "" || receipt.Target != d.ID || receipt.ExpectedAggregateVersion < 1 ||
-			receipt.Outcome.DraftID != d.ID || receipt.Outcome.AggregateVersion < 1 ||
-			receipt.Outcome.ContentRevision < 1 || receipt.ProcessedAt.IsZero() {
-			return ErrInvalidDraft
-		}
-	}
-	return nil
+	return validateDraftAggregate(d)
 }
 
 func validateDraftContent(content DraftContent) error {
@@ -329,4 +311,34 @@ func DraftCompetitionID(id DraftID) CompetitionID {
 	return CompetitionID("competition-draft-" + hex.EncodeToString(sum[:]))
 }
 
-func draftExpiryDuration() time.Duration { return draftExpiry }
+func ValidateDraftID(id DraftID) error {
+	if !validSafeID(string(id), maxDraftIDLength) {
+		return ErrInvalidDraft
+	}
+	return nil
+}
+
+func ValidateDraftCommandID(id string) error {
+	if !validSafeID(id, maxDraftCommandIDLength) {
+		return ErrInvalidDraftCommand
+	}
+	return nil
+}
+
+func validSafeID(value string, maxLength int) bool {
+	if len(value) == 0 || len(value) > maxLength {
+		return false
+	}
+	for i := range len(value) {
+		ch := value[i]
+		if (ch >= 'a' && ch <= 'z') ||
+			(ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') ||
+			ch == '-' ||
+			ch == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}

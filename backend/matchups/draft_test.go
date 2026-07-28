@@ -3,6 +3,7 @@ package matchups
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,17 +44,74 @@ func TestNewChessRaidersDraftHasEditableFreeDefaults(t *testing.T) {
 	if draft.Content.Title != defaultChessRaidersTitle ||
 		draft.Content.ParticipantKind != ParticipantKindTeam ||
 		draft.Content.Format != (Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2}) ||
+		draft.Content.RosterPolicy != (RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 8}) ||
 		draft.Content.Visibility != VisibilityPublic ||
 		draft.Content.EnrollmentPolicy != EnrollmentPolicyApprovalRequired ||
 		draft.Content.EconomicMode != EconomicModeFree {
 		t.Fatalf("defaults = %+v", draft.Content)
 	}
-	if !draft.ExpiresAt.Equal(now.UTC().Add(draftExpiry)) || draft.AggregateVersion != 1 || draft.ContentRevision != 1 {
+	if !draft.CreatedAt.Equal(now) || !draft.LastMutation.Equal(now) ||
+		!draft.ExpiresAt.Equal(now.Add(draftExpiry)) ||
+		draft.AggregateVersion != 1 || draft.ContentRevision != 1 {
 		t.Fatalf("versions/expiry = %d/%d %s", draft.AggregateVersion, draft.ContentRevision, draft.ExpiresAt)
 	}
 }
 
-func TestDraftUpdateVersionsExpiryAndReplay(t *testing.T) {
+func TestDraftCreationAndIDsFailClosed(t *testing.T) {
+	_, principal, now := draftTestFixture(t)
+	for _, gameID := range []string{"", "preferans", "chess_raiders"} {
+		t.Run("game-"+gameID, func(t *testing.T) {
+			_, err := NewDraft(NewDraftInput{
+				ID:             "safe-draft",
+				OwnerSubject:   principal.Subject,
+				OwnerSpaceID:   principal.SpaceID,
+				GameID:         gameID,
+				RulesetVersion: "rules-v1",
+				CreatedAt:      now,
+			})
+			if !errors.Is(err, ErrInvalidDraft) {
+				t.Fatalf("NewDraft game %q error = %v", gameID, err)
+			}
+		})
+	}
+	if _, err := NewChessRaidersDraft(NewDraftInput{
+		ID:             "wrong-game",
+		OwnerSubject:   principal.Subject,
+		OwnerSpaceID:   principal.SpaceID,
+		GameID:         "preferans",
+		RulesetVersion: "rules-v1",
+		CreatedAt:      now,
+	}); !errors.Is(err, ErrInvalidDraft) {
+		t.Fatalf("NewChessRaidersDraft explicit wrong game error = %v", err)
+	}
+	for _, id := range []DraftID{"bad/id", "has space", DraftID(strings.Repeat("a", maxDraftIDLength+1))} {
+		t.Run("id-"+string(id[:min(len(id), 12)]), func(t *testing.T) {
+			_, err := NewChessRaidersDraft(NewDraftInput{
+				ID:             id,
+				OwnerSubject:   principal.Subject,
+				OwnerSpaceID:   principal.SpaceID,
+				RulesetVersion: "rules-v1",
+				CreatedAt:      now,
+			})
+			if !errors.Is(err, ErrInvalidDraft) {
+				t.Fatalf("NewChessRaidersDraft ID %q error = %v", id, err)
+			}
+		})
+	}
+
+	draft, principal, _ := draftTestFixture(t)
+	for _, commandID := range []string{"bad/command", strings.Repeat("c", maxDraftCommandIDLength+1)} {
+		command := updateTitleCommand(principal, draft, commandID, "blocked")
+		if _, err := draft.Update(command, now.Add(time.Hour)); !errors.Is(err, ErrInvalidDraftCommand) {
+			t.Fatalf("unsafe command ID %q error = %v", commandID, err)
+		}
+	}
+	if draft.AggregateVersion != 1 || len(draft.CommandReceipts) != 0 {
+		t.Fatal("unsafe command ID mutated draft")
+	}
+}
+
+func TestDraftUpdateReplayAndExpiryVersions(t *testing.T) {
 	draft, principal, now := draftTestFixture(t)
 	oldExpiry := draft.ExpiresAt
 	title := "Raiders Friday"
@@ -67,13 +125,23 @@ func TestDraftUpdateVersionsExpiryAndReplay(t *testing.T) {
 		t.Fatalf("mutation = %+v draft=%+v", outcome, draft)
 	}
 	version, revision, expiry := draft.AggregateVersion, draft.ContentRevision, draft.ExpiresAt
-	replay, err := draft.Update(command, now.Add(90*24*time.Hour))
+	replay, err := draft.Update(command, now.Add(30*24*time.Hour))
 	if err != nil || !replay.Replayed || replay.AggregateVersion != version || replay.ContentRevision != revision ||
 		!draft.ExpiresAt.Equal(expiry) || draft.AggregateVersion != version {
 		t.Fatalf("replay = %+v err=%v draft=%+v", replay, err, draft)
 	}
 	if oldExpiry.Equal(draft.ExpiresAt) {
 		t.Fatal("successful mutation did not advance expiry")
+	}
+	if _, err := draft.Update(command, expiry.In(time.FixedZone("UTC-7", -7*3600))); !errors.Is(err, ErrDraftExpired) {
+		t.Fatalf("replay at expiry error = %v, want ErrDraftExpired", err)
+	}
+	if draft.State != DraftStateExpired || draft.AggregateVersion != version+1 ||
+		draft.ContentRevision != revision+1 || !draft.ExpiresAt.Equal(expiry) {
+		t.Fatalf("expiry before replay = %+v", draft)
+	}
+	if err := draft.Validate(); err != nil {
+		t.Fatalf("expired draft validation: %v", err)
 	}
 }
 
@@ -126,6 +194,136 @@ func mustDraftFingerprint(t *testing.T, principal DraftPrincipal, action, target
 }
 
 func stringPointer(value string) *string { return &value }
+
+func TestDraftValidateReconstructsReceiptsAndRejectsTampering(t *testing.T) {
+	draft, principal, now := draftTestFixture(t)
+	if _, err := draft.Update(updateTitleCommand(principal, draft, "receipt-a", "First"), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	visibility := VisibilityUnlisted
+	if _, err := draft.Update(DraftUpdateCommand{
+		CommandID:                "receipt-b",
+		Principal:                principal,
+		Target:                   draft.ID,
+		ExpectedAggregateVersion: draft.AggregateVersion,
+		Patch:                    DraftPatch{Visibility: &visibility},
+	}, now.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := draft.Validate(); err != nil {
+		t.Fatalf("valid receipt history rejected: %v", err)
+	}
+
+	tampering := []struct {
+		name   string
+		mutate func(*Draft)
+	}{
+		{"fingerprint", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Fingerprint = strings.Repeat("0", 64)
+			})
+		}},
+		{"payload", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.CanonicalPayload = []byte(`{"title":"tampered"}`)
+			})
+		}},
+		{"action", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Action = draftActionSubmit
+			})
+		}},
+		{"target", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Target = "other-draft"
+			})
+		}},
+		{"expected-version", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.ExpectedAggregateVersion++
+			})
+		}},
+		{"outcome-aggregate-version", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Outcome.AggregateVersion++
+			})
+		}},
+		{"outcome-content-revision", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Outcome.ContentRevision++
+			})
+		}},
+		{"outcome-state", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Outcome.State = DraftStateAbandoned
+			})
+		}},
+		{"outcome-competition", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Outcome.CompetitionID = "forged-competition"
+			})
+		}},
+		{"outcome-expiry", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.Outcome.ExpiresAt = receipt.Outcome.ExpiresAt.Add(time.Second)
+			})
+		}},
+		{"processed-at", func(d *Draft) {
+			mutateDraftReceipt(d, "receipt-a", func(receipt *DraftCommandReceipt) {
+				receipt.ProcessedAt = d.CreatedAt.Add(-time.Second)
+			})
+		}},
+		{"duplicate-version-occupancy", func(d *Draft) {
+			first := d.CommandReceipts["receipt-a"]
+			mutateDraftReceipt(d, "receipt-b", func(receipt *DraftCommandReceipt) {
+				receipt.Outcome.AggregateVersion = first.Outcome.AggregateVersion
+			})
+		}},
+		{"current-version", func(d *Draft) {
+			d.AggregateVersion++
+		}},
+		{"current-state", func(d *Draft) {
+			d.State = DraftStateSubmitted
+			d.CompetitionID = DraftCompetitionID(d.ID)
+		}},
+	}
+	for _, test := range tampering {
+		t.Run(test.name, func(t *testing.T) {
+			tampered, err := CloneDraft(draft)
+			if err != nil {
+				t.Fatal(err)
+			}
+			test.mutate(tampered)
+			if err := tampered.Validate(); !errors.Is(err, ErrInvalidDraft) {
+				t.Fatalf("Validate() error = %v, want ErrInvalidDraft", err)
+			}
+		})
+	}
+}
+
+func TestDraftValidateComparesTimestampInstantsAcrossTimezones(t *testing.T) {
+	draft, principal, now := draftTestFixture(t)
+	if _, err := draft.Update(updateTitleCommand(principal, draft, "timezone", "Timezone Cup"), now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	otherZone := time.FixedZone("UTC-8", -8*3600)
+	draft.CreatedAt = draft.CreatedAt.In(otherZone)
+	draft.LastMutation = draft.LastMutation.In(otherZone)
+	draft.ExpiresAt = draft.ExpiresAt.In(otherZone)
+	mutateDraftReceipt(draft, "timezone", func(receipt *DraftCommandReceipt) {
+		receipt.ProcessedAt = receipt.ProcessedAt.In(otherZone)
+		receipt.Outcome.ExpiresAt = receipt.Outcome.ExpiresAt.In(otherZone)
+	})
+	if err := draft.Validate(); err != nil {
+		t.Fatalf("equal timestamp instants rejected: %v", err)
+	}
+}
+
+func mutateDraftReceipt(draft *Draft, commandID string, mutate func(*DraftCommandReceipt)) {
+	receipt := draft.CommandReceipts[commandID]
+	mutate(&receipt)
+	draft.CommandReceipts[commandID] = receipt
+}
 
 func TestDraftCommandConflictStaleAndAuthorityAreFailClosed(t *testing.T) {
 	draft, principal, now := draftTestFixture(t)
@@ -187,6 +385,21 @@ func TestDraftExpiryIsAtomicBoundaryMutationAndCannotRevive(t *testing.T) {
 	if draft.State != DraftStateExpired || draft.AggregateVersion != version || draft.ContentRevision != revision || draft.Content.Title == "revived" {
 		t.Fatal("expired draft was revived")
 	}
+
+	unauthorisedDraft, _, _ := draftTestFixture(t)
+	unauthorised := updateTitleCommand(
+		DraftPrincipal{Subject: "other", SpaceID: principal.SpaceID},
+		unauthorisedDraft,
+		"unauthorised-at-expiry",
+		"blocked",
+	)
+	if _, err := unauthorisedDraft.Update(unauthorised, unauthorisedDraft.ExpiresAt); !errors.Is(err, ErrDraftNotFound) {
+		t.Fatalf("unauthorised expiry error = %v, want concealed not-found", err)
+	}
+	if unauthorisedDraft.State != DraftStateExpired || unauthorisedDraft.AggregateVersion != 2 ||
+		unauthorisedDraft.ContentRevision != 2 {
+		t.Fatalf("unauthorised repository operation did not apply expiry: %+v", unauthorisedDraft)
+	}
 }
 
 func TestDraftAbandonAndSubmittedDraftsAreImmutable(t *testing.T) {
@@ -202,6 +415,9 @@ func TestDraftAbandonAndSubmittedDraftsAreImmutable(t *testing.T) {
 	}
 	if draft.AggregateVersion != version || draft.ContentRevision != revision {
 		t.Fatal("abandoned draft mutated")
+	}
+	if err := draft.Validate(); err != nil {
+		t.Fatalf("abandoned draft validation: %v", err)
 	}
 
 	submitted, principal, now := draftTestFixture(t)
@@ -222,6 +438,9 @@ func TestDraftAbandonAndSubmittedDraftsAreImmutable(t *testing.T) {
 	closedUpdate.ExpectedAggregateVersion = submitted.AggregateVersion
 	if _, err := submitted.Update(closedUpdate, now.Add(3*time.Hour)); !errors.Is(err, ErrDraftClosed) {
 		t.Fatalf("submitted update err = %v", err)
+	}
+	if err := submitted.Validate(); err != nil {
+		t.Fatalf("submitted draft validation: %v", err)
 	}
 }
 
@@ -257,8 +476,44 @@ func TestDraftPreparationMapsTermsAndStableID(t *testing.T) {
 	}
 }
 
-func TestDraftRejectsUnavailableEconomicModesAndInvalidPolicies(t *testing.T) {
+func TestDraftS0PatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
 	draft, principal, now := draftTestFixture(t)
+	participantKind := ParticipantKindIndividual
+	format := Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 3}
+	roster := RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 8}
+	seeding := DraftSeedingPolicy("manual")
+	scheduling := DraftSchedulingPolicy("manual")
+	free := EconomicModeFree
+	forbidden := []struct {
+		name  string
+		patch DraftPatch
+	}{
+		{"empty", DraftPatch{}},
+		{"participant", DraftPatch{ParticipantKind: &participantKind}},
+		{"format", DraftPatch{Format: &format}},
+		{"roster", DraftPatch{RosterPolicy: &roster}},
+		{"seeding", DraftPatch{SeedingPolicy: &seeding}},
+		{"scheduling", DraftPatch{SchedulingPolicy: &scheduling}},
+		{"free-economic", DraftPatch{EconomicMode: &free}},
+	}
+	for i, test := range forbidden {
+		t.Run(test.name, func(t *testing.T) {
+			command := DraftUpdateCommand{
+				CommandID:                "forbidden-" + string(rune('a'+i)),
+				Principal:                principal,
+				Target:                   draft.ID,
+				ExpectedAggregateVersion: draft.AggregateVersion,
+				Patch:                    test.patch,
+			}
+			if _, err := draft.Update(command, now.Add(time.Hour)); !errors.Is(err, ErrInvalidDraft) {
+				t.Fatalf("error = %v, want ErrInvalidDraft", err)
+			}
+			if draft.AggregateVersion != 1 || draft.ContentRevision != 1 || len(draft.CommandReceipts) != 0 {
+				t.Fatal("forbidden S0 patch mutated draft")
+			}
+		})
+	}
+
 	gold := EconomicMode("gold")
 	command := DraftUpdateCommand{
 		CommandID:                "gold",
@@ -273,11 +528,25 @@ func TestDraftRejectsUnavailableEconomicModesAndInvalidPolicies(t *testing.T) {
 	if draft.AggregateVersion != 1 || draft.Content.EconomicMode != EconomicModeFree {
 		t.Fatal("unavailable economic mode mutated draft")
 	}
+
 	badPolicy := EnrollmentPolicy("crafted-policy")
 	command.CommandID = "bad-policy"
 	command.ExpectedAggregateVersion = draft.AggregateVersion
 	command.Patch = DraftPatch{EnrollmentPolicy: &badPolicy}
 	if _, err := draft.Update(command, now); !errors.Is(err, ErrInvalidDraft) {
 		t.Fatalf("policy err = %v", err)
+	}
+
+	title := "Open Raiders"
+	visibility := VisibilityUnlisted
+	policy := EnrollmentPolicyOpen
+	command.CommandID = "allowed-fields"
+	command.Patch = DraftPatch{Title: &title, Visibility: &visibility, EnrollmentPolicy: &policy}
+	if _, err := draft.Update(command, now.Add(time.Hour)); err != nil {
+		t.Fatalf("allowed S0 patch error = %v", err)
+	}
+	if draft.Content.Title != title || draft.Content.Visibility != visibility ||
+		draft.Content.EnrollmentPolicy != policy {
+		t.Fatalf("allowed S0 patch content = %+v", draft.Content)
 	}
 }
