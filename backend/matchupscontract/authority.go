@@ -34,6 +34,7 @@ type ParticipantID string
 var (
 	ErrNotFound          = errors.New("matchups contract: resource not found")
 	ErrStaleVersion      = errors.New("matchups contract: stale aggregate version")
+	ErrDraftExpired      = errors.New("matchups contract: draft has expired")
 	ErrInvalidTransition = errors.New("matchups contract: invalid lifecycle transition")
 )
 

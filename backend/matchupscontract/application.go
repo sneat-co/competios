@@ -48,33 +48,17 @@ type CompetitionOutcome struct {
 	Replayed    bool                  `json:"replayed,omitempty"`
 }
 
-// DraftApplication is the surface-neutral application boundary. Host
-// surfaces provide CallerContext and a requested projection purpose. The
-// application authorises the principal independently before returning fields
-// and actions.
+// DraftApplication is the Milestone 1 surface-neutral authenticated draft
+// boundary. Host surfaces provide CallerContext; the application authorises
+// it independently before every protected operation. Later competition,
+// enrolment and provisional-ownership APIs deliberately live in separate
+// narrow interfaces when their delivery slices exist.
 type DraftApplication interface {
 	GetCapabilities(context.Context, CapabilitiesRequest) (CapabilitiesProjection, error)
 	StartOrResumeDraft(context.Context, StartOrResumeDraftCommand) (DraftOutcome, error)
-	CreateAdditionalDraft(context.Context, CreateAdditionalDraftCommand) (DraftOutcome, error)
-	MakePrimaryDraft(context.Context, MakePrimaryDraftCommand) (DraftOutcome, error)
 	GetDraft(context.Context, GetDraftRequest) (DraftProjection, error)
 	ListDrafts(context.Context, ListDraftsRequest) (DraftListProjection, error)
 	UpdateDraft(context.Context, UpdateDraftCommand) (DraftOutcome, error)
 	AbandonDraft(context.Context, AbandonDraftCommand) (DraftOutcome, error)
 	SubmitDraft(context.Context, SubmitDraftCommand) (SubmitDraftOutcome, error)
-	ClaimAndSubmitDraft(context.Context, ClaimAndSubmitDraftCommand) (SubmitDraftOutcome, error)
-
-	GetCompetition(context.Context, GetCompetitionRequest) (CompetitionProjection, error)
-	ListEntries(context.Context, EntryListRequest) ([]EntryProjection, error)
-	GetEntry(context.Context, GetEntryRequest) (EntryProjection, error)
-	GetTeamRoster(context.Context, GetTeamRosterRequest) (TeamRosterProjection, error)
-	InviteEntry(context.Context, InviteEntryCommand) (EntryOutcome, error)
-	RequestEntry(context.Context, RequestEntryCommand) (EntryOutcome, error)
-	AcceptEntry(context.Context, AcceptEntryCommand) (EntryOutcome, error)
-	ApproveEntry(context.Context, ApproveEntryCommand) (EntryOutcome, error)
-	RejectEntry(context.Context, RejectEntryCommand) (EntryOutcome, error)
-	RevokeInvitation(context.Context, RevokeInvitationCommand) (EntryOutcome, error)
-	WithdrawEntry(context.Context, WithdrawEntryCommand) (EntryOutcome, error)
-	LockEnrolment(context.Context, LockEnrolmentCommand) (CompetitionOutcome, error)
-	SeedCompetition(context.Context, SeedCompetitionCommand) (CompetitionOutcome, error)
 }

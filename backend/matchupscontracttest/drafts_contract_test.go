@@ -277,13 +277,10 @@ func assertNoForbiddenFields(t *testing.T, typ reflect.Type, visited map[reflect
 	}
 }
 
-func TestDraftApplicationDeclaresAllFirstSliceAndLifecycleOperations(t *testing.T) {
+func TestDraftApplicationDeclaresOnlyMilestoneOneOperations(t *testing.T) {
 	typeName := reflect.TypeOf((*matchupscontract.DraftApplication)(nil)).Elem()
 	want := []string{
-		"GetCapabilities", "StartOrResumeDraft", "CreateAdditionalDraft", "MakePrimaryDraft",
-		"GetDraft", "ListDrafts", "UpdateDraft", "AbandonDraft", "SubmitDraft", "ClaimAndSubmitDraft",
-		"GetCompetition", "ListEntries", "GetEntry", "GetTeamRoster", "InviteEntry", "RequestEntry", "AcceptEntry",
-		"ApproveEntry", "RejectEntry", "RevokeInvitation", "WithdrawEntry", "LockEnrolment", "SeedCompetition",
+		"GetCapabilities", "StartOrResumeDraft", "GetDraft", "ListDrafts", "UpdateDraft", "AbandonDraft", "SubmitDraft",
 	}
 	methods := make(map[string]bool, typeName.NumMethod())
 	for index := 0; index < typeName.NumMethod(); index++ {
@@ -293,5 +290,8 @@ func TestDraftApplicationDeclaresAllFirstSliceAndLifecycleOperations(t *testing.
 		if !methods[method] {
 			t.Errorf("DraftApplication is missing %s", method)
 		}
+	}
+	if typeName.NumMethod() != len(want) {
+		t.Errorf("DraftApplication has %d methods, want only the %d Milestone 1 methods", typeName.NumMethod(), len(want))
 	}
 }
