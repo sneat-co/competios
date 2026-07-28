@@ -76,9 +76,6 @@ func draftOwnerPageManifestSetPoint() string { return beforeWrite("owner-page-ma
 func draftOwnerPageChunkSetPoint(index int) string {
 	return beforeIndexedWrite("owner-page-chunk", "set", index)
 }
-func draftOwnerPageChunkDeletePoint(index int) string {
-	return beforeIndexedWrite("owner-page-chunk", "delete", index)
-}
 func draftOwnerIndexSetPoint() string        { return beforeWrite("owner-index", "set") }
 func competitionManifestInsertPoint() string { return beforeWrite("competition-manifest", "insert") }
 func competitionChunkInsertPoint(index int) string {
@@ -629,16 +626,13 @@ func writeDraftOwnerPage(
 			return err
 		}
 	}
-	if hasPrevious {
-		for index := len(chunks); index < previous.ChunkCount; index++ {
-			if err := hook(draftOwnerPageChunkDeletePoint(index)); err != nil {
-				return err
-			}
-			if err := tx.Delete(ctx, draftOwnerPageChunkKey(principal, pageNumber, index)); err != nil {
-				return err
-			}
-		}
-	}
+	// Owner pages have a single reachable physical chunk. A valid page holds at
+	// most maxDraftsPerOwnerPage safe draft IDs, while its encoded JSON is capped
+	// at 64 KiB and a persistence chunk is 192 KiB. Consequently a valid prior
+	// page cannot have a stale chunk to delete; advertising such a hook would
+	// claim an impossible public aggregate boundary.
+	_ = previous
+	_ = hasPrevious
 	return nil
 }
 

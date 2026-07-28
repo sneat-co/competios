@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sneat-co/matchups/backend/matchups"
+	"github.com/sneat-co/matchups/backend/memoryrepo"
 )
 
 // unsafeDraftRepository deliberately persists a submitted draft before its
@@ -104,5 +105,19 @@ func TestDraftRepositoryConformanceRejectsUnsafeImplementation(t *testing.T) {
 	})
 	if len(violations) < 3 {
 		t.Fatalf("unsafe draft repository produced %d violations, want at least 3: %v", len(violations), violations)
+	}
+}
+
+func TestDraftRepositoryConformanceAcceptsMemoryImplementation(t *testing.T) {
+	violations := CheckDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		return memoryrepo.NewWithDraftFailureHook(func(point memoryrepo.DraftFailurePoint) error {
+			if hook == nil {
+				return nil
+			}
+			return hook(string(point))
+		})
+	})
+	if len(violations) != 0 {
+		t.Fatalf("memory draft repository violations = %v", violations)
 	}
 }

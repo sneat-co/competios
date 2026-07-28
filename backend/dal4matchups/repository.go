@@ -38,8 +38,9 @@ func New(db dal.DB) *Repository {
 	return &Repository{DB: db}
 }
 
-// NewWithDraftFailureHook exists only for deterministic repository
-// conformance. Production composition must use New.
+// NewWithDraftFailureHook exists only for deterministic physical-write
+// conformance. It covers both draft workflows and ordinary competition
+// Create/Update persistence. Production composition must use New.
 func NewWithDraftFailureHook(db dal.DB, hook func(string) error) *Repository {
 	return &Repository{DB: db, draftFailureHook: hook}
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sneat-co/matchups/backend/matchups"
+	"github.com/sneat-co/matchups/backend/memoryrepo"
 )
 
 type unsafeRepository struct {
@@ -48,5 +49,12 @@ func TestRepositoryConformanceRejectsUnsafeImplementation(t *testing.T) {
 	})
 	if len(violations) < 3 {
 		t.Fatalf("unsafe repository produced %d violations, want at least 3: %v", len(violations), violations)
+	}
+}
+
+func TestRepositoryConformanceAcceptsMemoryImplementation(t *testing.T) {
+	violations := CheckRepository(func() matchups.Repository { return memoryrepo.New() })
+	if len(violations) != 0 {
+		t.Fatalf("memory repository violations = %v", violations)
 	}
 }

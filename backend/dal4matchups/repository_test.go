@@ -348,7 +348,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		draftSlotSetPoint(), draftSlotDeletePoint(),
 		draftReceiptManifestSetPoint(), draftReceiptChunkSetPoint(0),
 		submittedCompetitionManifestSetPoint(), submittedCompetitionChunkSetPoint(0),
-		draftOwnerPageManifestSetPoint(), draftOwnerPageChunkSetPoint(0), draftOwnerPageChunkDeletePoint(1),
+		draftOwnerPageManifestSetPoint(), draftOwnerPageChunkSetPoint(0),
 		draftOwnerIndexSetPoint(),
 	} {
 		if !seen[point] {

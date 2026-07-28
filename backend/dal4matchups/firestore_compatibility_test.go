@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo2firestore"
 	"github.com/sneat-co/matchups/backend/matchups"
 	"github.com/sneat-co/matchups/backend/matchupstest"
@@ -146,4 +147,7 @@ func TestFirestoreEmulatorRepositoryConformance(t *testing.T) {
 	}) {
 		t.Error(violation)
 	}
+	runPhysicalWriteRollbackConformance(t, func() dal.DB {
+		return dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient())
+	})
 }

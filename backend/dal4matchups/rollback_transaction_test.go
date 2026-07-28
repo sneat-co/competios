@@ -45,6 +45,13 @@ func (tx *rollbackOnCallbackErrorTx) Set(_ context.Context, value record.Record)
 	return nil
 }
 
+func (tx *rollbackOnCallbackErrorTx) Insert(_ context.Context, value record.Record, options ...dal.InsertOption) error {
+	tx.writes = append(tx.writes, func(ctx context.Context) error {
+		return tx.ReadwriteTransaction.Insert(ctx, value, options...)
+	})
+	return nil
+}
+
 func (tx *rollbackOnCallbackErrorTx) Delete(_ context.Context, key *record.Key) error {
 	tx.writes = append(tx.writes, func(ctx context.Context) error {
 		return tx.ReadwriteTransaction.Delete(ctx, key)
