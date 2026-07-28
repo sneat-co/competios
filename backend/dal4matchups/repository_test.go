@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,152 @@ func TestRepositoryConformance(t *testing.T) {
 		return New(dalgo2memory.NewDB())
 	}) {
 		t.Error(violation)
+	}
+}
+
+func TestDraftRepositoryConformance(t *testing.T) {
+	for _, violation := range matchupstest.CheckDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		return NewWithDraftFailureHook(dalgo2memory.NewDB(), hook)
+	}) {
+		t.Error(violation)
+	}
+}
+
+func TestDraftPayloadRoundTripsAcrossChunks(t *testing.T) {
+	createdAt := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
+	draft, err := matchups.NewChessRaidersDraft(matchups.NewDraftInput{
+		ID: "chunked-draft", OwnerSubject: "owner", OwnerSpaceID: "space", RulesetVersion: "v1", CreatedAt: createdAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := matchups.DraftPrincipal{Subject: "owner", SpaceID: "space"}
+	for index := range 1_200 {
+		title := deterministicText(index, 180)
+		if _, err := draft.Update(matchups.DraftUpdateCommand{
+			CommandID: fmt.Sprintf("payload-%04d", index), Principal: principal, Target: draft.ID,
+			ExpectedAggregateVersion: draft.AggregateVersion, Patch: matchups.DraftPatch{Title: &title},
+		}, createdAt.Add(time.Duration(index+1)*time.Second)); err != nil {
+			t.Fatalf("update %d: %v", index, err)
+		}
+	}
+	manifest, chunks, err := encodeDraftPayload(draft, maxDraftJSONBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.ChunkCount < 2 || len(chunks) != manifest.ChunkCount {
+		t.Fatalf("draft chunks = %d/%d, want multiple", len(chunks), manifest.ChunkCount)
+	}
+	var decoded matchups.Draft
+	if err := decodeDraftPayload(manifest, chunks, maxDraftJSONBytes, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := decoded.Validate(); err != nil {
+		t.Fatalf("decoded draft validation: %v", err)
+	}
+	if !reflect.DeepEqual(&decoded, draft) {
+		t.Fatal("multi-chunk draft did not round trip")
+	}
+}
+
+func TestDraftStorageShapeAndTamperFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	db := dalgo2memory.NewDB()
+	repository := New(db)
+	principal := matchups.DraftPrincipal{Subject: "storage-owner", SpaceID: "storage-space"}
+	command := matchups.StartOrResumeDraftCommand{CommandID: "storage-start", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "storage-draft"}
+	if _, err := repository.StartOrResumeDraft(ctx, command, time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fmt.Sprint(draftKey(command.DraftID).ID), hashedDraftStorageID("draft", string(command.DraftID)); got != want {
+		t.Fatalf("draft storage ID = %q, want safe hash %q", got, want)
+	}
+	entry := newPersistedDraftEntry(command.DraftID)
+	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if err := tx.Get(ctx, entry.Record); err != nil {
+			return err
+		}
+		if entry.Data.DraftID != command.DraftID || entry.Data.OwnerSubject != principal.Subject || entry.Data.OwnerSpaceID != principal.SpaceID || entry.Data.GameID != command.GameID {
+			return fmt.Errorf("stored natural key = %+v", entry.Data)
+		}
+		entry.Data.OwnerSubject = "tampered-owner"
+		return tx.Set(ctx, entry.Record)
+	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.GetDraft(ctx, principal, command.DraftID, time.Date(2026, 7, 28, 13, 0, 0, 0, time.UTC)); !errors.Is(err, matchups.ErrInvalidDraft) {
+		t.Fatalf("tampered GetDraft error = %v, want ErrInvalidDraft", err)
+	}
+}
+
+func TestDraftTransactionRollbackThenRetry(t *testing.T) {
+	ctx := context.Background()
+	injected := errors.New("rollback before draft write")
+	fail := true
+	repository := NewWithDraftFailureHook(dalgo2memory.NewDB(), func(point string) error {
+		if fail && point == beforeDraftWrite {
+			return injected
+		}
+		return nil
+	})
+	principal := matchups.DraftPrincipal{Subject: "rollback-owner", SpaceID: "rollback-space"}
+	command := matchups.StartOrResumeDraftCommand{CommandID: "rollback-start", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "rollback-draft"}
+	if _, err := repository.StartOrResumeDraft(ctx, command, time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)); !errors.Is(err, injected) {
+		t.Fatalf("injected start error = %v", err)
+	}
+	fail = false
+	outcome, err := repository.StartOrResumeDraft(ctx, command, time.Date(2026, 7, 28, 12, 1, 0, 0, time.UTC))
+	if err != nil || outcome.Replayed || outcome.DraftID != command.DraftID {
+		t.Fatalf("retry outcome = %+v, %v", outcome, err)
+	}
+	drafts, err := repository.ListDrafts(ctx, principal, time.Date(2026, 7, 28, 12, 1, 0, 0, time.UTC))
+	if err != nil || len(drafts) != 1 || drafts[0].ID != command.DraftID {
+		t.Fatalf("rollback/retry drafts = %+v, %v", drafts, err)
+	}
+}
+
+func TestDraftContentionCommitsOnePrimaryDraft(t *testing.T) {
+	ctx := context.Background()
+	repository := New(dalgo2memory.NewDB())
+	principal := matchups.DraftPrincipal{Subject: "contention-owner", SpaceID: "contention-space"}
+	const contenders = 32
+	results := make(chan matchups.StartOrResumeDraftOutcome, contenders)
+	errors := make(chan error, contenders)
+	var wait sync.WaitGroup
+	for index := range contenders {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			outcome, err := repository.StartOrResumeDraft(ctx, matchups.StartOrResumeDraftCommand{CommandID: fmt.Sprintf("contention-%d", index), Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: matchups.DraftID(fmt.Sprintf("contention-candidate-%d", index))}, time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC))
+			if err != nil {
+				errors <- err
+				return
+			}
+			results <- outcome
+		}(index)
+	}
+	wait.Wait()
+	close(results)
+	close(errors)
+	successfulCommits := 0
+	var committedDraftID matchups.DraftID
+	for outcome := range results {
+		successfulCommits++
+		if committedDraftID == "" {
+			committedDraftID = outcome.DraftID
+		} else if committedDraftID != outcome.DraftID {
+			t.Fatalf("contenders committed %q and %q", committedDraftID, outcome.DraftID)
+		}
+	}
+	for err := range errors {
+		t.Errorf("contention start: %v", err)
+	}
+	if successfulCommits == 0 {
+		t.Fatal("no contention command committed")
+	}
+	drafts, err := repository.ListDrafts(ctx, principal, time.Date(2026, 7, 28, 12, 1, 0, 0, time.UTC))
+	if err != nil || len(drafts) != 1 || drafts[0].ID != committedDraftID {
+		t.Fatalf("committed primary drafts = %+v, %v", drafts, err)
 	}
 }
 

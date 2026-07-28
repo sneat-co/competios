@@ -66,6 +66,27 @@ func TestFirestoreAdapterStorageShape(t *testing.T) {
 	}
 }
 
+func TestFirestoreAdapterDraftStorageShape(t *testing.T) {
+	principal := matchups.DraftPrincipal{Subject: "draft-owner", SpaceID: "draft-space"}
+	draftID := matchups.DraftID("draft-id")
+	if got, want := dalgo2firestore.PathFromKey(draftKey(draftID)), "ext/matchups/drafts/"+hashedDraftStorageID("draft", string(draftID)); got != want {
+		t.Fatalf("Firestore draft path = %q, want %q", got, want)
+	}
+	if got, want := dalgo2firestore.PathFromKey(draftSlotKey(principal, "chess-raiders")), "ext/matchups/draftSlots/"+hashedDraftStorageID("slot", principal.Subject, string(principal.SpaceID), "chess-raiders"); got != want {
+		t.Fatalf("Firestore primary-slot path = %q, want %q", got, want)
+	}
+	if got, want := dalgo2firestore.PathFromKey(draftStartReceiptKey(principal, "chess-raiders", "command")), "ext/matchups/draftStartReceipts/"+hashedDraftStorageID("start-receipt", principal.Subject, string(principal.SpaceID), "chess-raiders", "command"); got != want {
+		t.Fatalf("Firestore receipt path = %q, want %q", got, want)
+	}
+	manifestType := reflect.TypeFor[persistedDraftRecord]()
+	for _, field := range []struct{ name, tag string }{{"DraftID", "draftID"}, {"OwnerSubject", "ownerSubject"}, {"OwnerSpaceID", "ownerSpaceID"}, {"GameID", "gameID"}} {
+		structField, ok := manifestType.FieldByName(field.name)
+		if !ok || structField.Tag.Get("firestore") != field.tag {
+			t.Fatalf("Firestore draft field %s tag = %q, want %q", field.name, structField.Tag.Get("firestore"), field.tag)
+		}
+	}
+}
+
 // TestFirestoreEmulatorRepositoryConformance runs the identical repository
 // contract against the actual DALgo Firestore adapter when CI provides a
 // Firebase/Firestore emulator. The emulator uses FIRESTORE_EMULATOR_HOST, so
@@ -94,6 +115,11 @@ func TestFirestoreEmulatorRepositoryConformance(t *testing.T) {
 	})
 	for _, violation := range matchupstest.CheckRepository(func() matchups.Repository {
 		return New(dalgo2firestore.NewDatabase("matchups-firestore-emulator", client))
+	}) {
+		t.Error(violation)
+	}
+	for _, violation := range matchupstest.CheckDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		return NewWithDraftFailureHook(dalgo2firestore.NewDatabase("matchups-firestore-emulator", client), hook)
 	}) {
 		t.Error(violation)
 	}

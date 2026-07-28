@@ -29,14 +29,24 @@ const (
 
 // Repository is the production MatchUps repository backed by a DALgo database.
 type Repository struct {
-	DB dal.DB
+	DB               dal.DB
+	draftFailureHook func(string) error
 }
 
 func New(db dal.DB) *Repository {
 	return &Repository{DB: db}
 }
 
-var _ matchups.Repository = (*Repository)(nil)
+// NewWithDraftFailureHook exists only for deterministic repository
+// conformance. Production composition must use New.
+func NewWithDraftFailureHook(db dal.DB, hook func(string) error) *Repository {
+	return &Repository{DB: db, draftFailureHook: hook}
+}
+
+var (
+	_ matchups.Repository      = (*Repository)(nil)
+	_ matchups.DraftRepository = (*Repository)(nil)
+)
 
 // persistedCompetitionRecord is the atomic manifest for bounded child chunks.
 // A competition can legitimately exceed Firestore's one-MiB document limit at
