@@ -90,6 +90,9 @@ func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *test
 	if _, err := repository.Get(ctx, submitted.CompetitionID); !errors.Is(err, matchups.ErrInvalidCompetition) {
 		t.Fatalf("Get() error = %v, want ErrInvalidCompetition", err)
 	}
+	if _, err := repository.Update(ctx, submitted.CompetitionID, func(*matchups.Competition) error { return nil }); !errors.Is(err, matchups.ErrInvalidCompetition) {
+		t.Fatalf("Update() error = %v, want ErrInvalidCompetition", err)
+	}
 }
 
 func TestDraftPayloadRoundTripsAcrossChunks(t *testing.T) {
@@ -273,7 +276,7 @@ func TestDraftTransactionRollbackThenRetry(t *testing.T) {
 	injected := errors.New("rollback before draft write")
 	fail := true
 	repository := NewWithDraftFailureHook(dalgo2memory.NewDB(), func(point string) error {
-		if fail && point == beforeDraftWrite {
+		if fail && point == draftManifestSetPoint() {
 			return injected
 		}
 		return nil
@@ -291,6 +294,66 @@ func TestDraftTransactionRollbackThenRetry(t *testing.T) {
 	drafts, err := repository.ListDrafts(ctx, principal, time.Date(2026, 7, 28, 12, 1, 0, 0, time.UTC))
 	if err != nil || len(drafts) != 1 || drafts[0].ID != command.DraftID {
 		t.Fatalf("rollback/retry drafts = %+v, %v", drafts, err)
+	}
+}
+
+func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
+	ctx := context.Background()
+	var points []string
+	repository := NewWithDraftFailureHook(dalgo2memory.NewDB(), func(point string) error {
+		points = append(points, point)
+		return nil
+	})
+	principal := matchups.DraftPrincipal{Subject: "hook-owner", SpaceID: "hook-space"}
+	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
+	draft, err := matchups.NewChessRaidersDraft(matchups.NewDraftInput{
+		ID: "hook-draft", OwnerSubject: principal.Subject, OwnerSpaceID: principal.SpaceID,
+		RulesetVersion: "v1", CreatedAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	competition := testCompetition(t)
+	if err := repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
+			return err
+		}
+		if err := writeDraftSlot(ctx, tx, principal, draft.GameID, draft.ID, repository.failDraft); err != nil {
+			return err
+		}
+		if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, repository.failDraft); err != nil {
+			return err
+		}
+		receipt := matchups.DraftStartReceipt{CommandID: "hook-receipt", Fingerprint: "receipt", CanonicalPayload: []byte(`{}`), Outcome: matchups.StartOrResumeDraftOutcome{DraftID: draft.ID}, ProcessedAt: now}
+		if err := writeDraftStartReceipt(ctx, tx, principal, draft.GameID, receipt, repository.failDraft); err != nil {
+			return err
+		}
+		if err := writeSubmittedCompetition(ctx, tx, draft.ID, competition, repository.failDraft); err != nil {
+			return err
+		}
+		if err := writeDraftOwnerPage(ctx, tx, principal, 0, []matchups.DraftID{draft.ID}, persistedDraftOwnerPage{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
+			return err
+		}
+		return writeDraftOwnerIndex(ctx, tx, principal, persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := make(map[string]bool, len(points))
+	for _, point := range points {
+		seen[point] = true
+	}
+	for _, point := range []string{
+		draftManifestSetPoint(), draftChunkSetPoint(0), draftChunkDeletePoint(1),
+		draftSlotSetPoint(), draftSlotDeletePoint(),
+		draftReceiptManifestSetPoint(), draftReceiptChunkSetPoint(0),
+		submittedCompetitionManifestSetPoint(), submittedCompetitionChunkSetPoint(0),
+		draftOwnerPageManifestSetPoint(), draftOwnerPageChunkSetPoint(0), draftOwnerPageChunkDeletePoint(1),
+		draftOwnerIndexSetPoint(),
+	} {
+		if !seen[point] {
+			t.Errorf("physical write did not emit failure point %q; got %v", point, points)
+		}
 	}
 }
 

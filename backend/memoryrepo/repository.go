@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,10 +40,11 @@ type draftReceiptKey struct {
 }
 
 type repositoryState struct {
-	competitions  map[matchups.CompetitionID]*matchups.Competition
-	drafts        map[matchups.DraftID]*matchups.Draft
-	primaryDrafts map[draftSlotKey]matchups.DraftID
-	startReceipts map[draftReceiptKey]matchups.DraftStartReceipt
+	competitions            map[matchups.CompetitionID]*matchups.Competition
+	drafts                  map[matchups.DraftID]*matchups.Draft
+	competitionSourceDrafts map[matchups.CompetitionID]matchups.DraftID
+	primaryDrafts           map[draftSlotKey]matchups.DraftID
+	startReceipts           map[draftReceiptKey]matchups.DraftStartReceipt
 }
 
 type Repository struct {
@@ -56,10 +58,11 @@ func New() *Repository { return NewWithDraftFailureHook(nil) }
 func NewWithDraftFailureHook(hook DraftFailureHook) *Repository {
 	return &Repository{
 		state: repositoryState{
-			competitions:  make(map[matchups.CompetitionID]*matchups.Competition),
-			drafts:        make(map[matchups.DraftID]*matchups.Draft),
-			primaryDrafts: make(map[draftSlotKey]matchups.DraftID),
-			startReceipts: make(map[draftReceiptKey]matchups.DraftStartReceipt),
+			competitions:            make(map[matchups.CompetitionID]*matchups.Competition),
+			drafts:                  make(map[matchups.DraftID]*matchups.Draft),
+			competitionSourceDrafts: make(map[matchups.CompetitionID]matchups.DraftID),
+			primaryDrafts:           make(map[draftSlotKey]matchups.DraftID),
+			startReceipts:           make(map[draftReceiptKey]matchups.DraftStartReceipt),
 		},
 		hook: hook,
 	}
@@ -95,12 +98,8 @@ func (r *Repository) Get(
 	if !exists {
 		return nil, matchups.ErrCompetitionNotFound
 	}
-	for _, draft := range r.state.drafts {
-		if draft != nil && draft.State == matchups.DraftStateSubmitted && draft.CompetitionID == competitionID {
-			if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
-				return nil, err
-			}
-		}
+	if err := validateCompetitionSource(r.state, competitionID, competition); err != nil {
+		return nil, err
 	}
 	return matchups.CloneCompetition(competition)
 }
@@ -122,6 +121,9 @@ func (r *Repository) Update(
 	if !exists {
 		return nil, matchups.ErrCompetitionNotFound
 	}
+	if err := validateCompetitionSource(r.state, competitionID, stored); err != nil {
+		return nil, err
+	}
 	candidate, err := matchups.CloneCompetition(stored)
 	if err != nil {
 		return nil, err
@@ -133,6 +135,9 @@ func (r *Repository) Update(
 		return nil, matchups.ErrInvalidCompetition
 	}
 	if err := candidate.Validate(); err != nil {
+		return nil, err
+	}
+	if err := validateCompetitionSource(r.state, competitionID, candidate); err != nil {
 		return nil, err
 	}
 	committed, err := matchups.CloneCompetition(candidate)
@@ -457,6 +462,7 @@ func (r *Repository) SubmitDraft(
 		return matchups.DraftSubmissionOutcome{}, err
 	}
 	state.competitions[competition.ID] = competition
+	state.competitionSourceDrafts[competition.ID] = draft.ID
 	appendWrite(&writes, DraftFailureBeforeDraftWrite)
 	appendWrite(&writes, DraftFailureBeforeCompetitionWrite)
 	clearPrimarySlot(state, draft, &writes)
@@ -524,10 +530,11 @@ func appendWrite(writes *[]DraftFailurePoint, point DraftFailurePoint) {
 
 func cloneState(source repositoryState) (repositoryState, error) {
 	state := repositoryState{
-		competitions:  make(map[matchups.CompetitionID]*matchups.Competition, len(source.competitions)),
-		drafts:        make(map[matchups.DraftID]*matchups.Draft, len(source.drafts)),
-		primaryDrafts: make(map[draftSlotKey]matchups.DraftID, len(source.primaryDrafts)),
-		startReceipts: make(map[draftReceiptKey]matchups.DraftStartReceipt, len(source.startReceipts)),
+		competitions:            make(map[matchups.CompetitionID]*matchups.Competition, len(source.competitions)),
+		drafts:                  make(map[matchups.DraftID]*matchups.Draft, len(source.drafts)),
+		competitionSourceDrafts: make(map[matchups.CompetitionID]matchups.DraftID, len(source.competitionSourceDrafts)),
+		primaryDrafts:           make(map[draftSlotKey]matchups.DraftID, len(source.primaryDrafts)),
+		startReceipts:           make(map[draftReceiptKey]matchups.DraftStartReceipt, len(source.startReceipts)),
 	}
 	for id, competition := range source.competitions {
 		clone, err := matchups.CloneCompetition(competition)
@@ -543,6 +550,9 @@ func cloneState(source repositoryState) (repositoryState, error) {
 		}
 		state.drafts[id] = clone
 	}
+	for competitionID, draftID := range source.competitionSourceDrafts {
+		state.competitionSourceDrafts[competitionID] = draftID
+	}
 	for key, draftID := range source.primaryDrafts {
 		state.primaryDrafts[key] = draftID
 	}
@@ -554,20 +564,20 @@ func cloneState(source repositoryState) (repositoryState, error) {
 }
 
 func validateState(state repositoryState) error {
-	for _, competition := range state.competitions {
+	for competitionID, competition := range state.competitions {
 		if competition == nil || competition.Validate() != nil {
 			return matchups.ErrInvalidCompetition
+		}
+		if err := validateCompetitionSource(state, competitionID, competition); err != nil {
+			return err
 		}
 	}
 	for _, draft := range state.drafts {
 		if draft == nil || draft.Validate() != nil {
 			return matchups.ErrInvalidDraft
 		}
-		if draft.State == matchups.DraftStateSubmitted {
-			competition := state.competitions[draft.CompetitionID]
-			if matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition) != nil {
-				return matchups.ErrInvalidCompetition
-			}
+		if draft.State == matchups.DraftStateSubmitted && state.competitionSourceDrafts[draft.CompetitionID] != draft.ID {
+			return matchups.ErrInvalidCompetition
 		}
 	}
 	for slot, draftID := range state.primaryDrafts {
@@ -587,6 +597,27 @@ func validateState(state repositoryState) error {
 			validateReceipt(command, receipt, state.drafts) != nil {
 			return matchups.ErrInvalidDraft
 		}
+	}
+	return nil
+}
+
+// validateCompetitionSource proves the durable submission join before a
+// draft-derived competition can be observed or changed. Ordinary legacy
+// Create records have no source draft; deterministic draft competition IDs do.
+func validateCompetitionSource(state repositoryState, competitionID matchups.CompetitionID, competition *matchups.Competition) error {
+	draftID, linked := state.competitionSourceDrafts[competitionID]
+	if !linked {
+		if strings.HasPrefix(string(competitionID), "competition-draft-") {
+			return matchups.ErrInvalidCompetition
+		}
+		return nil
+	}
+	if matchups.ValidateDraftID(draftID) != nil {
+		return matchups.ErrInvalidCompetition
+	}
+	draft := state.drafts[draftID]
+	if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
+		return matchups.ErrInvalidCompetition
 	}
 	return nil
 }

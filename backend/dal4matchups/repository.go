@@ -282,6 +282,32 @@ func loadCompetition(
 	return competition, persisted, err
 }
 
+// validateCompetitionSource proves the durable join for competitions created
+// by SubmitDraft. A missing, malformed, deleted, or non-submitted source draft
+// is never treated as a readable or mutable competition.
+func validateCompetitionSource(
+	ctx context.Context,
+	getter competitionGetter,
+	competitionID matchups.CompetitionID,
+	competition *matchups.Competition,
+	persisted persistedCompetitionRecord,
+) error {
+	if persisted.SourceDraftID == "" {
+		if strings.HasPrefix(string(competitionID), "competition-draft-") {
+			return matchups.ErrInvalidCompetition
+		}
+		return nil // Ordinary Repository.Create records predate draft submission.
+	}
+	draft, _, err := loadDraft(ctx, getter, persisted.SourceDraftID)
+	if err != nil {
+		return matchups.ErrInvalidCompetition
+	}
+	if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
+		return matchups.ErrInvalidCompetition
+	}
+	return nil
+}
+
 func (r *Repository) Create(ctx context.Context, competition *matchups.Competition) error {
 	persisted, chunks, err := encodeCompetition(competition)
 	if err != nil {
@@ -302,19 +328,28 @@ func (r *Repository) Create(ctx context.Context, competition *matchups.Competiti
 		} else if !record.IsNotFound(getErr) {
 			return getErr
 		}
+		if err := r.failDraft(competitionManifestInsertPoint()); err != nil {
+			return err
+		}
 		if err := tx.Insert(ctx, entry.Record); err != nil {
 			return err
 		}
 		for index, data := range chunks {
 			chunkEntry := newPersistedCompetitionChunkEntry(competition.ID, index)
 			chunkEntry.Data.Data = data
+			if err := r.failDraft(competitionChunkInsertPoint(index)); err != nil {
+				return err
+			}
 			if err := tx.Insert(ctx, chunkEntry.Record); err != nil {
 				return err
 			}
 		}
-		return nil
+		return r.finishDraftCommit()
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return err
+	if err != nil {
+		return err
+	}
+	return r.finishDraftResponse(nil)
 }
 
 func (r *Repository) Get(
@@ -332,14 +367,10 @@ func (r *Repository) Get(
 		var loadErr error
 		var persisted persistedCompetitionRecord
 		competition, persisted, loadErr = loadCompetition(ctx, tx, competitionID)
-		if loadErr != nil || persisted.SourceDraftID == "" {
+		if loadErr != nil {
 			return loadErr
 		}
-		draft, _, draftErr := loadDraft(ctx, tx, persisted.SourceDraftID)
-		if draftErr != nil {
-			return matchups.ErrInvalidCompetition
-		}
-		return matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition)
+		return validateCompetitionSource(ctx, tx, competitionID, competition, persisted)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
 		return nil, err
@@ -366,6 +397,9 @@ func (r *Repository) Update(
 		if err != nil {
 			return err
 		}
+		if err := validateCompetitionSource(ctx, tx, competitionID, competition, previous); err != nil {
+			return err
+		}
 		if err := update(competition); err != nil {
 			return err
 		}
@@ -376,6 +410,9 @@ func (r *Repository) Update(
 				competitionID,
 			)
 		}
+		if err := validateCompetitionSource(ctx, tx, competitionID, competition, previous); err != nil {
+			return err
+		}
 		persisted, chunks, err := encodeCompetition(competition)
 		if err != nil {
 			return err
@@ -383,28 +420,40 @@ func (r *Repository) Update(
 		entry := newPersistedCompetitionEntry(competitionID)
 		persisted.SourceDraftID = previous.SourceDraftID
 		*entry.Data = persisted
+		if err := r.failDraft(submittedCompetitionManifestSetPoint()); err != nil {
+			return err
+		}
 		if err := tx.Set(ctx, entry.Record); err != nil {
 			return err
 		}
 		for index, data := range chunks {
 			chunkEntry := newPersistedCompetitionChunkEntry(competitionID, index)
 			chunkEntry.Data.Data = data
+			if err := r.failDraft(submittedCompetitionChunkSetPoint(index)); err != nil {
+				return err
+			}
 			if err := tx.Set(ctx, chunkEntry.Record); err != nil {
 				return err
 			}
 		}
 		for index := len(chunks); index < previous.ChunkCount; index++ {
+			if err := r.failDraft(competitionChunkDeletePoint(index)); err != nil {
+				return err
+			}
 			if err := tx.Delete(ctx, competitionChunkKey(competitionID, index)); err != nil {
 				return err
 			}
 		}
 		result = competition
-		return nil
+		return r.finishDraftCommit()
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
 		// The callback can finish before an adapter commits its transaction.
 		// Never expose that provisional aggregate when the enclosing transaction
 		// (including a Firestore commit) reports a failure.
+		return nil, err
+	}
+	if err := r.finishDraftResponse(nil); err != nil {
 		return nil, err
 	}
 	return result, nil

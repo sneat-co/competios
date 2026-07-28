@@ -39,15 +39,51 @@ const (
 	maxDraftsPerOwnerPage        = 24
 	maxOwnerListRetries          = 4
 	maxDraftTransactionRetries   = 24
-	beforeDraftWrite             = "before-write:draft"
-	beforePrimarySlotWrite       = "before-write:primary-slot"
-	beforeStartReceiptWrite      = "before-write:start-receipt"
-	beforeCompetitionWrite       = "before-write:competition"
-	beforeOwnerPageWrite         = "before-write:owner-page"
-	beforeOwnerIndexWrite        = "before-write:owner-index"
 	beforeCommit                 = "before-commit"
 	responseAfterCommit          = "response-after-commit"
 )
+
+// Failure point names identify the exact physical transactional operation.
+// Indexed chunk points stay stable across retries and make conformance able to
+// fail after an earlier staged write instead of only at logical boundaries.
+func beforeWrite(recordKind, operation string) string {
+	return "before-write:" + recordKind + ":" + operation
+}
+
+func beforeIndexedWrite(recordKind, operation string, index int) string {
+	return fmt.Sprintf("before-write:%s:%s:%06d", recordKind, operation, index)
+}
+
+func draftManifestSetPoint() string       { return beforeWrite("draft-manifest", "set") }
+func draftChunkSetPoint(index int) string { return beforeIndexedWrite("draft-chunk", "set", index) }
+func draftChunkDeletePoint(index int) string {
+	return beforeIndexedWrite("draft-chunk", "delete", index)
+}
+func draftSlotSetPoint() string            { return beforeWrite("primary-slot", "set") }
+func draftSlotDeletePoint() string         { return beforeWrite("primary-slot", "delete") }
+func draftReceiptManifestSetPoint() string { return beforeWrite("start-receipt-manifest", "set") }
+func draftReceiptChunkSetPoint(index int) string {
+	return beforeIndexedWrite("start-receipt-chunk", "set", index)
+}
+func submittedCompetitionManifestSetPoint() string { return beforeWrite("competition-manifest", "set") }
+func submittedCompetitionChunkSetPoint(index int) string {
+	return beforeIndexedWrite("competition-chunk", "set", index)
+}
+func competitionChunkDeletePoint(index int) string {
+	return beforeIndexedWrite("competition-chunk", "delete", index)
+}
+func draftOwnerPageManifestSetPoint() string { return beforeWrite("owner-page-manifest", "set") }
+func draftOwnerPageChunkSetPoint(index int) string {
+	return beforeIndexedWrite("owner-page-chunk", "set", index)
+}
+func draftOwnerPageChunkDeletePoint(index int) string {
+	return beforeIndexedWrite("owner-page-chunk", "delete", index)
+}
+func draftOwnerIndexSetPoint() string        { return beforeWrite("owner-index", "set") }
+func competitionManifestInsertPoint() string { return beforeWrite("competition-manifest", "insert") }
+func competitionChunkInsertPoint(index int) string {
+	return beforeIndexedWrite("competition-chunk", "insert", index)
+}
 
 type persistedDraftPayload struct {
 	SchemaVersion int    `json:"schemaVersion" firestore:"schemaVersion"`
@@ -460,7 +496,7 @@ func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *matchup
 	entry.Data.persistedDraftPayload = manifest
 	entry.Data.DraftID, entry.Data.OwnerSubject, entry.Data.OwnerSpaceID, entry.Data.GameID = draft.ID, draft.OwnerSubject, draft.OwnerSpaceID, draft.GameID
 	entry.Data.OwnerPage = previous.OwnerPage
-	if err := hook(beforeDraftWrite); err != nil {
+	if err := hook(draftManifestSetPoint()); err != nil {
 		return err
 	}
 	if err := tx.Set(ctx, entry.Record); err != nil {
@@ -468,12 +504,18 @@ func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *matchup
 	}
 	for index, data := range chunks {
 		chunk := record.NewDataWithID(fmt.Sprintf("%06d", index), draftChildKey(draft.ID, chunksCollection, index), &persistedDraftChunk{Data: data})
+		if err := hook(draftChunkSetPoint(index)); err != nil {
+			return err
+		}
 		if err := tx.Set(ctx, chunk.Record); err != nil {
 			return err
 		}
 	}
 	if hasPrevious {
 		for index := len(chunks); index < previous.ChunkCount; index++ {
+			if err := hook(draftChunkDeletePoint(index)); err != nil {
+				return err
+			}
 			if err := tx.Delete(ctx, draftChildKey(draft.ID, chunksCollection, index)); err != nil {
 				return err
 			}
@@ -483,7 +525,7 @@ func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *matchup
 }
 
 func writeDraftSlot(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, gameID string, id matchups.DraftID, hook func(string) error) error {
-	if err := hook(beforePrimarySlotWrite); err != nil {
+	if err := hook(draftSlotSetPoint()); err != nil {
 		return err
 	}
 	entry := newPersistedDraftSlotEntry(principal, gameID)
@@ -492,7 +534,7 @@ func writeDraftSlot(ctx context.Context, tx dal.ReadwriteTransaction, principal 
 }
 
 func deleteDraftSlot(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, gameID string, hook func(string) error) error {
-	if err := hook(beforePrimarySlotWrite); err != nil {
+	if err := hook(draftSlotDeletePoint()); err != nil {
 		return err
 	}
 	return tx.Delete(ctx, draftSlotKey(principal, gameID))
@@ -503,7 +545,7 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 	if err != nil {
 		return err
 	}
-	if err := hook(beforeStartReceiptWrite); err != nil {
+	if err := hook(draftReceiptManifestSetPoint()); err != nil {
 		return err
 	}
 	entry := newPersistedDraftStartReceiptEntry(principal, gameID, receipt.CommandID)
@@ -514,6 +556,9 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 	}
 	for index, data := range chunks {
 		chunk := record.NewDataWithID(fmt.Sprintf("%06d", index), draftStartReceiptChunkKey(principal, gameID, receipt.CommandID, index), &persistedDraftChunk{Data: data})
+		if err := hook(draftReceiptChunkSetPoint(index)); err != nil {
+			return err
+		}
 		if err := tx.Set(ctx, chunk.Record); err != nil {
 			return err
 		}
@@ -522,9 +567,6 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 }
 
 func writeSubmittedCompetition(ctx context.Context, tx dal.ReadwriteTransaction, draftID matchups.DraftID, competition *matchups.Competition, hook func(string) error) error {
-	if err := hook(beforeCompetitionWrite); err != nil {
-		return err
-	}
 	persisted, chunks, err := encodeCompetition(competition)
 	if err != nil {
 		return err
@@ -532,12 +574,18 @@ func writeSubmittedCompetition(ctx context.Context, tx dal.ReadwriteTransaction,
 	persisted.SourceDraftID = draftID
 	entry := newPersistedCompetitionEntry(competition.ID)
 	*entry.Data = persisted
+	if err := hook(submittedCompetitionManifestSetPoint()); err != nil {
+		return err
+	}
 	if err := tx.Set(ctx, entry.Record); err != nil {
 		return err
 	}
 	for index, data := range chunks {
 		chunk := newPersistedCompetitionChunkEntry(competition.ID, index)
 		chunk.Data.Data = data
+		if err := hook(submittedCompetitionChunkSetPoint(index)); err != nil {
+			return err
+		}
 		if err := tx.Set(ctx, chunk.Record); err != nil {
 			return err
 		}
@@ -559,7 +607,7 @@ func writeDraftOwnerPage(
 	if err != nil {
 		return err
 	}
-	if err := hook(beforeOwnerPageWrite); err != nil {
+	if err := hook(draftOwnerPageManifestSetPoint()); err != nil {
 		return err
 	}
 	entry := newPersistedDraftOwnerPageEntry(principal, pageNumber)
@@ -574,12 +622,18 @@ func writeDraftOwnerPage(
 			draftOwnerPageChunkKey(principal, pageNumber, index),
 			&persistedDraftChunk{Data: data},
 		)
+		if err := hook(draftOwnerPageChunkSetPoint(index)); err != nil {
+			return err
+		}
 		if err := tx.Set(ctx, chunk.Record); err != nil {
 			return err
 		}
 	}
 	if hasPrevious {
 		for index := len(chunks); index < previous.ChunkCount; index++ {
+			if err := hook(draftOwnerPageChunkDeletePoint(index)); err != nil {
+				return err
+			}
 			if err := tx.Delete(ctx, draftOwnerPageChunkKey(principal, pageNumber, index)); err != nil {
 				return err
 			}
@@ -595,7 +649,7 @@ func writeDraftOwnerIndex(
 	index persistedDraftOwnerIndex,
 	hook func(string) error,
 ) error {
-	if err := hook(beforeOwnerIndexWrite); err != nil {
+	if err := hook(draftOwnerIndexSetPoint()); err != nil {
 		return err
 	}
 	entry := newPersistedDraftOwnerIndexEntry(principal)

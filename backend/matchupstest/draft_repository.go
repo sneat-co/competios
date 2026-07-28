@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -12,18 +11,14 @@ import (
 )
 
 const (
-	beforeDraftWrite        = "before-write:draft"
-	beforePrimarySlotWrite  = "before-write:primary-slot"
-	beforeStartReceiptWrite = "before-write:start-receipt"
-	beforeCompetitionWrite  = "before-write:competition"
-	beforeCommit            = "before-commit"
-	responseAfterCommit     = "response-after-commit"
+	beforeCommit        = "before-commit"
+	responseAfterCommit = "response-after-commit"
 )
 
 // DraftRepositoryFactory supplies an optional deterministic fault hook. The
-// hook is invoked before every logical write, before commit, and after a
-// durable commit but before the response. Adapters map these names to their
-// own test-only crash boundaries; production instances leave it nil.
+// hook is invoked before every physical transactional write, before commit,
+// and after a durable commit but before the response. Point names are owned by
+// the adapter; conformance discovers and injects every point it actually emits.
 type DraftRepositoryFactory func(func(string) error) matchups.DraftRepository
 
 // CheckDraftRepository maps the Milestone 1 repository requirements directly:
@@ -261,10 +256,13 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal matchups.Dr
 
 func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.DraftPrincipal, now time.Time, failure error) []error {
 	var violations []error
-	startPoints := []string{beforeDraftWrite, beforePrimarySlotWrite, beforeStartReceiptWrite, beforeCommit, responseAfterCommit}
+	startPoints, startDiscoveryErr := discoverStartFaultPoints(factory, principal, now)
+	if startDiscoveryErr != nil {
+		return []error{startDiscoveryErr}
+	}
 	for _, point := range startPoints {
 		point := point
-		pointID := strings.ReplaceAll(point, ":", "-")
+		pointID := faultPointID(point)
 		var target string
 		var seen []string
 		repository := factory(func(actual string) error {
@@ -284,6 +282,9 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 			violations = append(violations, err)
 		}
 		target = ""
+		if drafts, listErr := repository.ListDrafts(context.Background(), principal, now.Add(time.Minute)); listErr != nil || len(drafts) != boolCount(point == responseAfterCommit) {
+			violations = append(violations, fmt.Errorf("start fault %s partial state before retry = %+v, %v", point, drafts, listErr))
+		}
 		retried, retryErr := repository.StartOrResumeDraft(context.Background(), command, now.Add(time.Minute))
 		if retryErr != nil || retried.DraftID == "" || (point == responseAfterCommit && !retried.Replayed) ||
 			(point != responseAfterCommit && retried.Replayed) {
@@ -295,10 +296,13 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 		}
 	}
 
-	submitPoints := []string{beforeDraftWrite, beforeCompetitionWrite, beforePrimarySlotWrite, beforeCommit, responseAfterCommit}
+	submitPoints, submitDiscoveryErr := discoverSubmitFaultPoints(factory, principal, now)
+	if submitDiscoveryErr != nil {
+		return append(violations, submitDiscoveryErr)
+	}
 	for _, point := range submitPoints {
 		point := point
-		pointID := strings.ReplaceAll(point, ":", "-")
+		pointID := faultPointID(point)
 		var target string
 		var seen []string
 		repository := factory(func(actual string) error {
@@ -328,13 +332,22 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal matchups.Draft
 			violations = append(violations, err)
 		}
 		target = ""
+		draft, draftErr := repository.GetDraft(context.Background(), principal, start.DraftID, now.Add(time.Hour))
+		competition, competitionErr := competitionRepository.Get(context.Background(), matchups.DraftCompetitionID(start.DraftID))
+		if point == responseAfterCommit {
+			if draftErr != nil || draft == nil || draft.State != matchups.DraftStateSubmitted || competitionErr != nil || competition == nil {
+				violations = append(violations, fmt.Errorf("submit fault %s did not commit before lost response: draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
+			}
+		} else if draftErr != nil || draft == nil || draft.State != matchups.DraftStateActive || !errors.Is(competitionErr, matchups.ErrCompetitionNotFound) {
+			violations = append(violations, fmt.Errorf("submit fault %s left partial state before retry: draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
+		}
 		retried, retryErr := repository.SubmitDraft(context.Background(), submit, now.Add(2*time.Hour))
 		if retryErr != nil || retried.CompetitionID != matchups.DraftCompetitionID(start.DraftID) ||
 			(point == responseAfterCommit && !retried.Replayed) || (point != responseAfterCommit && retried.Replayed) {
 			violations = append(violations, fmt.Errorf("submit recovery %s = %+v, %v", point, retried, retryErr))
 		}
-		draft, draftErr := repository.GetDraft(context.Background(), principal, start.DraftID, now.Add(2*time.Hour))
-		competition, competitionErr := competitionRepository.Get(context.Background(), matchups.DraftCompetitionID(start.DraftID))
+		draft, draftErr = repository.GetDraft(context.Background(), principal, start.DraftID, now.Add(2*time.Hour))
+		competition, competitionErr = competitionRepository.Get(context.Background(), matchups.DraftCompetitionID(start.DraftID))
 		if draftErr != nil || draft == nil || draft.State != matchups.DraftStateSubmitted ||
 			competitionErr != nil || competition == nil || competition.Validate() != nil {
 			violations = append(violations, fmt.Errorf("AC5 submit recovery %s draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
@@ -353,31 +366,81 @@ func checkFaultTrace(operation, target string, seen []string) error {
 	if len(seen) == 0 || seen[len(seen)-1] != target {
 		return fmt.Errorf("%s fault %s trace = %v", operation, target, seen)
 	}
-	wants := []string{target}
-	switch operation + ":" + target {
-	case "start:" + beforePrimarySlotWrite:
-		wants = []string{beforeDraftWrite, beforePrimarySlotWrite}
-	case "start:" + beforeStartReceiptWrite:
-		wants = []string{beforeDraftWrite, beforePrimarySlotWrite, beforeStartReceiptWrite}
-	case "start:" + beforeCommit:
-		wants = []string{beforeDraftWrite, beforePrimarySlotWrite, beforeStartReceiptWrite, beforeCommit}
-	case "submit:" + beforeCompetitionWrite:
-		wants = []string{beforeDraftWrite, beforeCompetitionWrite}
-	case "submit:" + beforePrimarySlotWrite:
-		wants = []string{beforeDraftWrite, beforeCompetitionWrite, beforePrimarySlotWrite}
-	case "submit:" + beforeCommit:
-		wants = []string{beforeDraftWrite, beforeCompetitionWrite, beforePrimarySlotWrite, beforeCommit}
+	return nil
+}
+
+func discoverStartFaultPoints(factory DraftRepositoryFactory, principal matchups.DraftPrincipal, now time.Time) ([]string, error) {
+	var seen []string
+	repository := factory(func(point string) error { seen = append(seen, point); return nil })
+	if _, err := repository.StartOrResumeDraft(context.Background(), startCommand(principal, "discover-start", "discover-start-draft"), now); err != nil {
+		return nil, fmt.Errorf("discover start fault points: %w", err)
 	}
-	position := 0
-	for _, actual := range seen {
-		if position < len(wants) && actual == wants[position] {
-			position++
+	return validateDiscoveredFaultPoints("start", uniqueFaultPoints(seen))
+}
+
+func discoverSubmitFaultPoints(factory DraftRepositoryFactory, principal matchups.DraftPrincipal, now time.Time) ([]string, error) {
+	var seen []string
+	repository := factory(func(point string) error { seen = append(seen, point); return nil })
+	start := startCommand(principal, "discover-submit-start", "discover-submit-draft")
+	if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
+		return nil, fmt.Errorf("discover submit seed: %w", err)
+	}
+	seen = nil
+	if _, err := repository.SubmitDraft(context.Background(), matchups.DraftSubmitCommand{CommandID: "discover-submit", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}, now.Add(time.Hour)); err != nil {
+		return nil, fmt.Errorf("discover submit fault points: %w", err)
+	}
+	return validateDiscoveredFaultPoints("submit", uniqueFaultPoints(seen))
+}
+
+func validateDiscoveredFaultPoints(operation string, points []string) ([]string, error) {
+	hasWrite, hasCommit := false, false
+	for _, point := range points {
+		if len(point) >= len("before-write:") && point[:len("before-write:")] == "before-write:" {
+			hasWrite = true
+		}
+		if point == beforeCommit {
+			hasCommit = true
 		}
 	}
-	if position != len(wants) {
-		return fmt.Errorf("%s fault %s did not stage required write sequence %v: %v", operation, target, wants, seen)
+	if !hasWrite || !hasCommit {
+		return nil, fmt.Errorf("%s fault discovery omitted physical write or commit point: %v", operation, points)
 	}
-	return nil
+	return points, nil
+}
+
+func uniqueFaultPoints(seen []string) []string {
+	points := make([]string, 0, len(seen)+1)
+	known := make(map[string]struct{}, len(seen))
+	for _, point := range seen {
+		if point == responseAfterCommit {
+			continue
+		}
+		if _, exists := known[point]; !exists {
+			known[point] = struct{}{}
+			points = append(points, point)
+		}
+	}
+	points = append(points, responseAfterCommit)
+	return points
+}
+
+func faultPointID(point string) string {
+	result := make([]rune, 0, len(point))
+	for _, value := range point {
+		if (value >= 'a' && value <= 'z') || (value >= '0' && value <= '9') {
+			result = append(result, value)
+		} else {
+			result = append(result, '-')
+		}
+	}
+	return string(result)
+}
+
+func boolCount(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }
 
 func startCommand(principal matchups.DraftPrincipal, commandID string, draftID matchups.DraftID) matchups.StartOrResumeDraftCommand {
