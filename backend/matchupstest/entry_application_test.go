@@ -19,3 +19,16 @@ func TestIndividualEnrollmentApplicationConformanceAcceptsMemoryRepository(
 		t.Fatalf("memory repository violations = %v", violations)
 	}
 }
+
+func TestManagedEnrollmentApplicationConformanceAcceptsMemoryRepository(
+	t *testing.T,
+) {
+	violations := CheckManagedEnrollmentApplication(
+		func() matchups.Repository {
+			return memoryrepo.New()
+		},
+	)
+	if len(violations) != 0 {
+		t.Fatalf("managed memory repository violations = %v", violations)
+	}
+}

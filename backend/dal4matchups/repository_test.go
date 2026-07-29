@@ -49,6 +49,16 @@ func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
 	}
 }
 
+func TestManagedEnrollmentApplicationConformance(t *testing.T) {
+	for _, violation := range matchupstest.CheckManagedEnrollmentApplication(
+		func() matchups.Repository {
+			return New(dalgo2memory.NewDB())
+		},
+	) {
+		t.Error(violation)
+	}
+}
+
 func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
 	ctx := context.Background()
 	injected := errors.New("physical write must not run")
