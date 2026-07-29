@@ -132,7 +132,7 @@ func (c *Competition) Validate() error {
 			return ErrInvalidCompetition
 		}
 	}
-	if !c.validateProcessedCommands() {
+	if !c.validateProcessedCommands() || !c.validateManagedEntryAttempts() {
 		return ErrInvalidCompetition
 	}
 	return nil
@@ -190,6 +190,17 @@ func (c *Competition) validateWaitlistOrder() bool {
 			if outcome.Waitlisted &&
 				processed.AggregateVersion > enqueueVersions[entryID] {
 				enqueueVersions[entryID] = processed.AggregateVersion
+			}
+		case managedEntryActionRequest, managedEntryActionAccept,
+			managedEntryActionApprove:
+			var outcome ManagedEntryMutationOutcome
+			if json.Unmarshal(processed.Outcome, &outcome) != nil {
+				return false
+			}
+			if _, exists := waitlisted[outcome.Attempt.EntryID]; exists &&
+				outcome.Attempt.State == ManagedEntryStateWaitlisted &&
+				processed.AggregateVersion > enqueueVersions[outcome.Attempt.EntryID] {
+				enqueueVersions[outcome.Attempt.EntryID] = processed.AggregateVersion
 			}
 		}
 	}
@@ -322,6 +333,18 @@ func (c *Competition) validateWithdrawals() bool {
 					ActorUserID:              transition.ActorUserID,
 					AuthorityEvidenceID:      transition.AuthorityEvidenceID,
 				},
+			)
+		case managedEntryActionWithdraw:
+			var outcome ManagedEntryMutationOutcome
+			if json.Unmarshal(processed.Outcome, &outcome) != nil {
+				return false
+			}
+			payloadHash, err = commandPayloadHash(
+				managedEntryActionWithdraw,
+				managedMutationPayloadForOutcome(
+					processed.PreviousAggregateVersion,
+					outcome,
+				),
 			)
 		default:
 			return false
@@ -1249,6 +1272,10 @@ func validCommandAction(action string) bool {
 	switch action {
 	case "create-competition", "enroll", "withdraw",
 		entryActionRequestIndividual, entryActionWithdrawIndividual,
+		managedEntryActionInvite, managedEntryActionRequest,
+		managedEntryActionAccept, managedEntryActionApprove,
+		managedEntryActionReject, managedEntryActionRevoke,
+		managedEntryActionWithdraw,
 		"lock-enrollment", "submit-result",
 		"request-scheduling", "confirm-schedule", "mark-scheduling-deadline-missed",
 		"lock-lineups", "start-contest", "acknowledge-contest-start", "launch-contest",
@@ -1323,6 +1350,13 @@ func validateProcessedOutcome(
 		processed, exists := c.ProcessedCommands[commandID]
 		return exists &&
 			c.validateIndividualEntryMutationOutcome(commandID, action, processed, raw)
+	case managedEntryActionInvite, managedEntryActionRequest,
+		managedEntryActionAccept, managedEntryActionApprove,
+		managedEntryActionReject, managedEntryActionRevoke,
+		managedEntryActionWithdraw:
+		processed, exists := c.ProcessedCommands[commandID]
+		return exists &&
+			c.validateManagedEntryMutationOutcome(commandID, action, processed, raw)
 	case "lock-enrollment":
 		var outcome LockEnrollmentOutcome
 		required, err := c.Format.RequiredEntries()

@@ -314,6 +314,28 @@ type WithdrawalRecord struct {
 	WithdrawnAt                    time.Time   `json:"withdrawnAt"`
 }
 
+// ManagedEntryAttempt is the durable participation ledger introduced for
+// invitation, team acceptance, and organiser-managed enrolment. Entries and
+// Waitlist intentionally continue to contain accepted competitors only; an
+// attempt records the earlier and terminal states that are not competitors.
+//
+// ParticipantID is opaque. For a Team Space it is the canonical Team Space ID
+// supplied by the application authority, never a display name or a roster
+// inference. SelectedMembers are the requester-selected references, whereas
+// AcceptedEntry.Roster is the trusted immutable roster snapshot accepted by a
+// qualified team authority.
+type ManagedEntryAttempt struct {
+	EntryID             EntryID                  `json:"entryID"`
+	ParticipantID       ParticipantID            `json:"participantID"`
+	Kind                ParticipantKind          `json:"kind"`
+	Origin              ManagedEntryOrigin       `json:"origin"`
+	InvitationCommandID string                   `json:"invitationCommandID,omitempty"`
+	SelectedMembers     []RosterMember           `json:"selectedMembers,omitempty"`
+	AcceptedEntry       *Entry                   `json:"acceptedEntry,omitempty"`
+	State               ManagedEntryState        `json:"state"`
+	History             []ManagedEntryTransition `json:"history"`
+}
+
 type Competition struct {
 	ID                       CompetitionID               `json:"id"`
 	Name                     string                      `json:"name"`
@@ -331,6 +353,7 @@ type Competition struct {
 	Entries                  []Entry                     `json:"entries,omitempty"`
 	Waitlist                 []Entry                     `json:"waitlist,omitempty"`
 	Withdrawals              []WithdrawalRecord          `json:"withdrawals,omitempty"`
+	ManagedEntryAttempts     []ManagedEntryAttempt       `json:"managedEntryAttempts,omitempty"`
 	Stages                   []Stage                     `json:"stages,omitempty"`
 	ProcessedCommands        map[string]ProcessedCommand `json:"processedCommands,omitempty"`
 	Seeding                  *SeedingSnapshot            `json:"seeding,omitempty"`

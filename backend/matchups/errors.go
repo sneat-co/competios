@@ -38,3 +38,8 @@ var (
 	ErrWithdrawalConflict       = errors.New("matchups: withdrawal conflicts with an unresolved withdrawal")
 	ErrExternalOperationPending = errors.New("matchups: external operation is pending")
 )
+
+var (
+	ErrEntryTransitionNotAllowed    = errors.New("matchups: entry transition is not allowed")
+	ErrEnrollmentInvitationRequired = errors.New("matchups: enrolment requires an invitation")
+)
