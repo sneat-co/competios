@@ -325,7 +325,8 @@ trusted actor, prior/new state and timestamp:
 | `invited` | invited individual accepts | `enrolled` if capacity exists, otherwise `waitlisted` |
 | `awaiting-team-acceptance` | trusted captain/manager accepts | `awaiting-organiser-approval` when required; otherwise `enrolled` or `waitlisted` by capacity |
 | `awaiting-organiser-approval` | organiser approves | `enrolled` if capacity exists, otherwise `waitlisted` |
-| `awaiting-team-acceptance`, `awaiting-organiser-approval` | organiser rejects or revokes invitation | `rejected` |
+| `awaiting-organiser-approval` | organiser rejects a request | `rejected` |
+| `invited`, `awaiting-team-acceptance` created by an invitation | organiser revokes that invitation | `rejected` |
 | `invited`, any awaiting state, `enrolled`, `waitlisted` | participant/team authority withdraws | `withdrawn` |
 
 Open enrolment may progress from a valid request/team acceptance directly to
@@ -341,11 +342,22 @@ atomic policy; post-lock withdrawal enters the existing forfeit/adjudication
 flow. Every other source/command pair fails closed.
 
 Surface team commands contain only the requested Team Space and selected member
-references. A configured team-authority port resolves the actor's authority,
-evidence timestamp and immutable roster snapshot. Caller-supplied roles,
-evidence, acceptance timestamps or roster snapshots do not exist in the
-published command types. Team discovery and roster projections are themselves
-authorised and redacted.
+references. A direct Team Space request first requires the configured
+team-authority port to authorise the current actor to propose that Team; this
+does not accept or commit the Team. A later acceptance independently resolves
+current captain/manager authority, evidence timestamp and the immutable roster
+snapshot. An organiser invitation may name a Team Space without Team authority,
+but cannot enrol it until that independent Team acceptance succeeds.
+Caller-supplied roles, evidence, acceptance timestamps or roster snapshots do
+not exist in the published command types. Team discovery and roster
+projections are themselves authorised and redacted.
+
+M4b includes both individual and Team Space invitations. The opaque invitation
+reference is derived from and bound to the durable invite command ID, entry ID
+and participant; conflicting reuse fails closed. `RejectEntry` applies only to
+non-invitation attempts awaiting organiser approval. `RevokeInvitation`
+applies only to an invitation-origin attempt that has not enrolled. Neither
+command can substitute for the other.
 
 ### Defaults and progressive disclosure
 
@@ -427,7 +439,8 @@ machine:
   own entry projection;
 - M4b adds invitation, Team Space acceptance from trusted team-authority
   snapshots, organiser approval/rejection/revocation and reapplication for
-  approval-required and invite-only competitions;
+  approval-required and invite-only competitions. It also adds the smallest
+  authorised organiser queue needed to discover and act on pending entry IDs;
 - M4c adds separately authorised enrolment lock, manual/random seeding, bracket
   projections and the complete public/participant/team-manager/organiser
   projection matrix.
@@ -445,6 +458,12 @@ reader/writer everywhere, and only then wires and opens the new participation
 capability. A rollback first closes and drains competition writes; mixed M3/M4
 competition traffic is unsupported. No host composition may expose M4a before
 this release check passes.
+
+M4b repeats that same closed-gate rollout between M4a and M4b binaries because
+it adds persisted attempt records and command actions that M4a cannot validate.
+The M4b reader/writer is deployed everywhere before invitation, Team Space or
+organiser-action capabilities are wired. A binary rollback likewise closes and
+drains competition traffic before restoring M4a.
 
 Each slice runs the shared repository and application conformance suites before
 the next surface is wired. A slice may be published independently but the
@@ -671,6 +690,23 @@ authority evidence. Public reads expose counts and published terms only;
 participant reads expose only that participant's current entry and audited
 history. Approval-required, invite-only, Team Space, organiser-action,
 post-lock, lock and seeding commands remain unavailable until M4b/M4c.
+
+M4b proves individual and Team Space invitations, approval-required individual
+and Team attempts, independent Team acceptance and reapplication before lock.
+An organiser can read only a minimal authorised queue containing the pending
+entry identity, participant reference, state and available actions. A
+participant or authorised Team manager can read only its own attempt and
+history. Public projections continue to expose counts rather than pending
+identities, and another Team's proposed members, accepted roster and authority
+evidence remain hidden. The complete organiser and Team-manager projection
+matrix remains M4c scope.
+
+For Team Space requests, proposal authority and acceptance authority are
+separate current checks. Acceptance stores the canonical Team Space ID,
+captain/manager role, evidence revision, acceptance time and immutable roster
+returned by the trusted port. Teams of one are valid when the competition's
+roster bounds permit them. A revoked authority cannot retrieve an old protected
+receipt merely by replaying its command.
 
 ### AC12 — Deterministic expiry
 
