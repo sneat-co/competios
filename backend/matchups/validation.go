@@ -67,7 +67,10 @@ func (c *Competition) Validate() error {
 	}
 
 	requiredEntries, err := c.Format.RequiredEntries()
-	if err != nil || !c.validateEntries() || !c.validateWithdrawals() {
+	if err != nil ||
+		!c.validateEntries() ||
+		!c.validateWaitlistOrder() ||
+		!c.validateWithdrawals() {
 		return ErrInvalidCompetition
 	}
 
@@ -149,6 +152,58 @@ func (c *Competition) hasActivatedContest() bool {
 	return false
 }
 
+func (c *Competition) validateWaitlistOrder() bool {
+	waitlisted := make(map[EntryID]struct{}, len(c.Waitlist))
+	legacyHashes := make(map[string]EntryID, len(c.Waitlist))
+	for _, entry := range c.Waitlist {
+		waitlisted[entry.ID] = struct{}{}
+		hash, err := commandPayloadHash("enroll", entry)
+		if err != nil {
+			return false
+		}
+		legacyHashes[hash] = entry.ID
+	}
+	enqueueVersions := make(map[EntryID]int64, len(c.Waitlist))
+	for _, processed := range c.ProcessedCommands {
+		switch processed.Action {
+		case entryActionRequestIndividual:
+			var outcome IndividualEntryMutationOutcome
+			if json.Unmarshal(processed.Outcome, &outcome) != nil {
+				return false
+			}
+			if _, exists := waitlisted[outcome.Entry.EntryID]; exists &&
+				outcome.Entry.State == EntryLifecycleWaitlisted &&
+				processed.AggregateVersion >
+					enqueueVersions[outcome.Entry.EntryID] {
+				enqueueVersions[outcome.Entry.EntryID] =
+					processed.AggregateVersion
+			}
+		case "enroll":
+			entryID, exists := legacyHashes[processed.PayloadHash]
+			if !exists {
+				continue
+			}
+			var outcome EnrollOutcome
+			if json.Unmarshal(processed.Outcome, &outcome) != nil {
+				return false
+			}
+			if outcome.Waitlisted &&
+				processed.AggregateVersion > enqueueVersions[entryID] {
+				enqueueVersions[entryID] = processed.AggregateVersion
+			}
+		}
+	}
+	var previousEnqueueVersion int64
+	for _, entry := range c.Waitlist {
+		enqueueVersion := enqueueVersions[entry.ID]
+		if enqueueVersion <= previousEnqueueVersion {
+			return false
+		}
+		previousEnqueueVersion = enqueueVersion
+	}
+	return true
+}
+
 func entriesContainWithdrawal(entries []Entry) bool {
 	for _, entry := range entries {
 		if !entry.WithdrawnAt.IsZero() {
@@ -161,6 +216,15 @@ func entriesContainWithdrawal(entries []Entry) bool {
 func (c *Competition) validateEntries() bool {
 	entryIDs := make(map[EntryID]struct{}, len(c.Entries)+len(c.Waitlist))
 	participantIDs := make(map[ParticipantID]struct{}, len(c.Entries)+len(c.Waitlist))
+	historicalParticipants := make(map[EntryID]ParticipantID, len(c.Withdrawals))
+	for _, withdrawal := range c.Withdrawals {
+		entry := withdrawal.EntrySnapshot
+		if participantID, exists := historicalParticipants[entry.ID]; exists &&
+			participantID != entry.ParticipantID {
+			return false
+		}
+		historicalParticipants[entry.ID] = entry.ParticipantID
+	}
 	rosterMembers := make(map[string]struct{})
 	for _, entries := range [][]Entry{c.Entries, c.Waitlist} {
 		for _, entry := range entries {
@@ -168,6 +232,10 @@ func (c *Competition) validateEntries() bool {
 				return false
 			}
 			if _, duplicate := entryIDs[entry.ID]; duplicate {
+				return false
+			}
+			if participantID, exists := historicalParticipants[entry.ID]; exists &&
+				participantID != entry.ParticipantID {
 				return false
 			}
 			entryIDs[entry.ID] = struct{}{}
@@ -230,10 +298,34 @@ func (c *Competition) validateWithdrawals() bool {
 		}
 		commands[withdrawal.CommandID] = struct{}{}
 		processed, exists := c.ProcessedCommands[withdrawal.CommandID]
-		if !exists || processed.Action != "withdraw" {
+		if !exists {
 			return false
 		}
-		payloadHash, err := commandPayloadHash("withdraw", withdrawal.EntrySnapshot.ID)
+		var payloadHash string
+		var err error
+		switch processed.Action {
+		case "withdraw":
+			payloadHash, err = commandPayloadHash("withdraw", withdrawal.EntrySnapshot.ID)
+		case entryActionWithdrawIndividual:
+			var outcome IndividualEntryMutationOutcome
+			if json.Unmarshal(processed.Outcome, &outcome) != nil ||
+				len(outcome.Entry.History) == 0 {
+				return false
+			}
+			transition := outcome.Entry.History[len(outcome.Entry.History)-1]
+			payloadHash, err = commandPayloadHash(
+				entryActionWithdrawIndividual,
+				individualEntryCommandPayload{
+					ExpectedAggregateVersion: processed.PreviousAggregateVersion,
+					EntryID:                  withdrawal.EntrySnapshot.ID,
+					ParticipantID:            withdrawal.EntrySnapshot.ParticipantID,
+					ActorUserID:              transition.ActorUserID,
+					AuthorityEvidenceID:      transition.AuthorityEvidenceID,
+				},
+			)
+		default:
+			return false
+		}
 		if err != nil || processed.PayloadHash != payloadHash ||
 			!processed.ProcessedAt.Equal(withdrawal.WithdrawnAt) {
 			return false
@@ -1155,7 +1247,9 @@ func (c *Competition) validateProcessedCommands() bool {
 
 func validCommandAction(action string) bool {
 	switch action {
-	case "create-competition", "enroll", "withdraw", "lock-enrollment", "submit-result",
+	case "create-competition", "enroll", "withdraw",
+		entryActionRequestIndividual, entryActionWithdrawIndividual,
+		"lock-enrollment", "submit-result",
 		"request-scheduling", "confirm-schedule", "mark-scheduling-deadline-missed",
 		"lock-lineups", "start-contest", "acknowledge-contest-start", "launch-contest",
 		"adjudicate-contest":
@@ -1225,6 +1319,10 @@ func validateProcessedOutcome(
 				withdrawal.AwaitingAdjudicationContestIDs,
 			) &&
 			validContestIDs(c, outcome.AwaitingAdjudicationContestIDs)
+	case entryActionRequestIndividual, entryActionWithdrawIndividual:
+		processed, exists := c.ProcessedCommands[commandID]
+		return exists &&
+			c.validateIndividualEntryMutationOutcome(commandID, action, processed, raw)
 	case "lock-enrollment":
 		var outcome LockEnrollmentOutcome
 		required, err := c.Format.RequiredEntries()

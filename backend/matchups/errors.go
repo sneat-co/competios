@@ -9,6 +9,7 @@ var (
 	ErrInvalidResult            = errors.New("matchups: invalid result")
 	ErrInvalidCommand           = errors.New("matchups: invalid command")
 	ErrInvalidSeeding           = errors.New("matchups: invalid seeding")
+	ErrCompetitionStaleVersion  = errors.New("matchups: stale competition version")
 	ErrCompetitionNotFound      = errors.New("matchups: competition not found")
 	ErrCompetitionAlreadyExists = errors.New("matchups: competition already exists")
 	ErrCompetitionNotEnrolling  = errors.New("matchups: competition is not enrolling")

@@ -15,14 +15,163 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/matchups/backend/matchups"
+	"github.com/sneat-co/matchups/backend/matchupscontract"
 	"github.com/sneat-co/matchups/backend/matchupstest"
 )
+
+type fixedIndividualEnrollmentAuthority struct{}
+
+func (fixedIndividualEnrollmentAuthority) ResolveIndividualEnrollmentIdentity(
+	context.Context,
+	matchupscontract.CallerContext,
+) (matchups.IndividualEnrollmentIdentity, error) {
+	return matchups.IndividualEnrollmentIdentity{
+		UserID:     "replay-user",
+		EvidenceID: "replay-evidence",
+	}, nil
+}
 
 func TestRepositoryConformance(t *testing.T) {
 	for _, violation := range matchupstest.CheckRepository(func() matchups.Repository {
 		return New(dalgo2memory.NewDB())
 	}) {
 		t.Error(violation)
+	}
+}
+
+func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
+	for _, violation := range matchupstest.CheckIndividualEnrollmentApplication(
+		func() matchups.Repository {
+			return New(dalgo2memory.NewDB())
+		},
+	) {
+		t.Error(violation)
+	}
+}
+
+func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
+	ctx := context.Background()
+	injected := errors.New("physical write must not run")
+	armed := false
+	repository := NewWithDraftFailureHook(
+		rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()},
+		func(point string) error {
+			if armed && strings.HasPrefix(point, "before-write:competition-") {
+				return injected
+			}
+			return nil
+		},
+	)
+	competition, err := matchups.NewCompetitionFromDraftSubmission(
+		matchups.NewCompetitionInput{
+			ID:               "noop-update-cup",
+			Name:             "No-op update cup",
+			OwnerSpaceID:     "owner-space",
+			GameID:           "chess-raiders",
+			RulesetVersion:   "v1",
+			ParticipantKind:  matchups.ParticipantKindIndividual,
+			Visibility:       matchups.VisibilityPublic,
+			EnrollmentPolicy: matchups.EnrollmentPolicyOpen,
+			Format: matchups.Format{
+				Kind:           matchups.FormatKindFixedKnockout,
+				KnockoutRounds: 1,
+			},
+			CreatedAt: time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC),
+		},
+		"submit-noop-update-cup",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Create(ctx, competition); err != nil {
+		t.Fatal(err)
+	}
+	armed = true
+	result, err := repository.Update(
+		ctx,
+		competition.ID,
+		func(*matchups.Competition) error {
+			return nil
+		},
+	)
+	if err != nil || result == nil || result.Version != competition.Version {
+		t.Fatalf("no-op update = %#v, %v", result, err)
+	}
+}
+
+func TestIndividualEnrollmentReplaySurvivesArmedPhysicalWriteFailure(t *testing.T) {
+	ctx := context.Background()
+	injected := errors.New("physical replay write")
+	armed := false
+	repository := NewWithDraftFailureHook(
+		rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()},
+		func(point string) error {
+			if armed && strings.HasPrefix(point, "before-write:competition-") {
+				return injected
+			}
+			return nil
+		},
+	)
+	competition, err := matchups.NewCompetitionFromDraftSubmission(
+		matchups.NewCompetitionInput{
+			ID:               "physical-replay-cup",
+			Name:             "Physical replay cup",
+			OwnerSpaceID:     "owner-space",
+			GameID:           "chess-raiders",
+			RulesetVersion:   "v1",
+			ParticipantKind:  matchups.ParticipantKindIndividual,
+			Visibility:       matchups.VisibilityPublic,
+			EnrollmentPolicy: matchups.EnrollmentPolicyOpen,
+			Format: matchups.Format{
+				Kind:           matchups.FormatKindFixedKnockout,
+				KnockoutRounds: 1,
+			},
+			CreatedAt: time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC),
+		},
+		"submit-physical-replay-cup",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Create(ctx, competition); err != nil {
+		t.Fatal(err)
+	}
+	service, err := matchups.NewIndividualEnrollmentApplicationService(
+		repository,
+		fixedIndividualEnrollmentAuthority{},
+		func() time.Time {
+			return time.Date(2026, 7, 29, 13, 0, 0, 0, time.UTC)
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := matchupscontract.RequestEntryCommand{
+		EntryCommandBase: matchupscontract.EntryCommandBase{
+			Caller: matchupscontract.CallerContext{
+				Principal: matchupscontract.NewAuthenticatedPrincipal(
+					"replay-actor",
+				),
+			},
+			CompetitionID: matchupscontract.CompetitionID(competition.ID),
+			EntryID:       "physical-replay-entry",
+			Metadata: matchupscontract.CommandMetadata{
+				CommandID:                "physical-replay-request",
+				ExpectedAggregateVersion: "v1",
+			},
+		},
+		Participant: matchupscontract.ParticipantReference{
+			Kind:   matchupscontract.ParticipantIndividual,
+			UserID: "replay-user",
+		},
+	}
+	if _, err := service.RequestEntry(ctx, command); err != nil {
+		t.Fatal(err)
+	}
+	armed = true
+	replayed, err := service.RequestEntry(ctx, command)
+	if err != nil || !replayed.Replayed {
+		t.Fatalf("physical replay = %#v, %v", replayed, err)
 	}
 }
 

@@ -2,6 +2,7 @@ package memoryrepo
 
 import (
 	"context"
+	"reflect"
 	"sort"
 	"sync"
 	"time"
@@ -171,6 +172,9 @@ func (r *Repository) Update(
 	}
 	if err := validateCompetitionSource(r.state, competitionID, candidate); err != nil {
 		return nil, err
+	}
+	if reflect.DeepEqual(candidate, stored) {
+		return matchups.CloneCompetition(candidate)
 	}
 	committed, err := matchups.CloneCompetition(candidate)
 	if err != nil {

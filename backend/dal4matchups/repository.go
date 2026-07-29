@@ -441,6 +441,14 @@ func (r *Repository) Update(
 		if err != nil {
 			return err
 		}
+		if persisted.SchemaVersion == previous.SchemaVersion &&
+			persisted.Encoding == previous.Encoding &&
+			persisted.ChunkCount == previous.ChunkCount &&
+			persisted.PayloadSize == previous.PayloadSize &&
+			persisted.PayloadSHA256 == previous.PayloadSHA256 {
+			result = competition
+			return nil
+		}
 		entry := newPersistedCompetitionEntry(competitionID)
 		persisted.SourceDraftID = previous.SourceDraftID
 		*entry.Data = persisted

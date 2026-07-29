@@ -48,6 +48,16 @@ type CompetitionOutcome struct {
 	Replayed    bool                  `json:"replayed,omitempty"`
 }
 
+// IndividualEnrollmentApplication is the additive M4a application capability
+// for individual competition enrolment. It deliberately remains independent
+// of the released draft application interfaces.
+type IndividualEnrollmentApplication interface {
+	GetCompetition(context.Context, GetCompetitionRequest) (CompetitionProjection, error)
+	GetEntry(context.Context, GetEntryRequest) (EntryProjection, error)
+	RequestEntry(context.Context, RequestEntryCommand) (EntryOutcome, error)
+	WithdrawEntry(context.Context, WithdrawEntryCommand) (EntryOutcome, error)
+}
+
 // DraftApplication is the Milestone 1 surface-neutral authenticated draft
 // boundary. Host surfaces provide CallerContext; the application authorises
 // it independently before every protected operation. Later competition,

@@ -21,6 +21,16 @@ func TestRepositoryConformance(t *testing.T) {
 	}
 }
 
+func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
+	for _, violation := range matchupstest.CheckIndividualEnrollmentApplication(
+		func() matchups.Repository {
+			return New()
+		},
+	) {
+		t.Error(violation)
+	}
+}
+
 func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *testing.T) {
 	ctx := context.Background()
 	repository := New()

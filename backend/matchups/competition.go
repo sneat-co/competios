@@ -314,6 +314,12 @@ func (c *Competition) validateEntry(entry Entry) error {
 			return ErrDuplicateParticipant
 		}
 	}
+	for _, withdrawal := range c.Withdrawals {
+		if withdrawal.EntrySnapshot.ID == entry.ID &&
+			withdrawal.EntrySnapshot.ParticipantID != entry.ParticipantID {
+			return ErrDuplicateParticipant
+		}
+	}
 
 	rosterIDs := make(map[string]struct{}, len(entry.Roster))
 	for _, member := range entry.Roster {

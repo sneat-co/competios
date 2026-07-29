@@ -418,6 +418,34 @@ The Feature is delivered as reviewable vertical slices:
 5. Milestone 5 — provider-attestation binding and capability extension points for
    separately delivered economic and paid-eligibility Features.
 
+Milestone 4 is delivered without widening one review into the full state
+machine:
+
+- M4a adds authenticated individual requests for an `open` competition,
+  enrolled/waitlisted placement, participant withdrawal, deterministic
+  pre-lock waitlist promotion, public competition cards and the participant's
+  own entry projection;
+- M4b adds invitation, Team Space acceptance from trusted team-authority
+  snapshots, organiser approval/rejection/revocation and reapplication for
+  approval-required and invite-only competitions;
+- M4c adds separately authorised enrolment lock, manual/random seeding, bracket
+  projections and the complete public/participant/team-manager/organiser
+  projection matrix.
+
+Each sub-slice grows through a new narrow application capability. Existing
+application and repository interfaces and released aggregate data shapes remain
+source-compatible. Unsupported commands, policies and projection purposes fail
+closed until their owning sub-slice exists.
+
+M4a expands the persisted competition command vocabulary. An M3-or-older
+instance rejects those commands during aggregate validation and therefore
+MUST NOT serve competition reads or writes once M4a writes are enabled. Rollout
+closes the competition-write gate, drains requests and retries, deploys the M4a
+reader/writer everywhere, and only then wires and opens the new participation
+capability. A rollback first closes and drains competition writes; mixed M3/M4
+competition traffic is unsupported. No host composition may expose M4a before
+this release check passes.
+
 Each slice runs the shared repository and application conformance suites before
 the next surface is wired. A slice may be published independently but the
 Feature remains `Implementing` until all acceptance criteria below pass.
@@ -635,6 +663,15 @@ The transition conformance suite covers every row in the specified graph,
 capacity-to-waitlist outcomes, reapplication, pre-lock promotion and post-lock
 forfeit/adjudication routing.
 
+M4a proves the `open` individual subset first: a server-resolved individual may
+request only for itself, receives `enrolled` or `waitlisted` by current
+capacity, may withdraw before lock, and causes the oldest eligible waitlisted
+entry to be promoted atomically. The command stores no caller-authored role or
+authority evidence. Public reads expose counts and published terms only;
+participant reads expose only that participant's current entry and audited
+history. Approval-required, invite-only, Team Space, organiser-action,
+post-lock, lock and seeding commands remain unavailable until M4b/M4c.
+
 ### AC12 — Deterministic expiry
 
 **Given** an active draft has not been successfully mutated for 30 days
@@ -700,6 +737,16 @@ bucket or authenticated page search is the only valid proof of absence.
 **When** the M1 reader loads that command receipt
 **Then** it can decode and validate the unchanged flat M1 payload while safely
 ignoring additive M2 manifest metadata.
+
+**Given** M3-or-older instances can still receive competition traffic
+**When** the M4a participation capability is prepared
+**Then** the competition-write gate remains closed and no M4a enrolment command
+is accepted.
+
+**When** competition requests and retries are drained, the M4a reader/writer is
+deployed everywhere and the participation capability is wired
+**Then** competition writes may reopen; mixed M3/M4 competition traffic and an
+open-gate binary rollback fail the release checklist.
 
 ## Open Questions
 
