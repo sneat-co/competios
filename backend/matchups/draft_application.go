@@ -19,6 +19,9 @@ const chessRaidersContractGameID matchupscontract.GameID = "chess-raiders"
 // repositories; surface adapters import matchupscontract instead.
 type DraftApplicationService struct {
 	drafts       DraftRepository
+	multiDrafts  MultiDraftRepository
+	rulesetPins  DraftRulesetPinReader
+	results      DraftCommandResultReader
 	competitions Repository
 	authority    DraftAuthority
 	rulesets     DraftRulesetProvider
@@ -38,8 +41,23 @@ func NewDraftApplicationService(
 	if clock == nil {
 		clock = time.Now
 	}
+	var multiDrafts MultiDraftRepository
+	if capable, ok := drafts.(MultiDraftRepository); ok {
+		multiDrafts = capable
+	}
+	var rulesetPins DraftRulesetPinReader
+	if capable, ok := drafts.(DraftRulesetPinReader); ok {
+		rulesetPins = capable
+	}
+	var results DraftCommandResultReader
+	if capable, ok := drafts.(DraftCommandResultReader); ok {
+		results = capable
+	}
 	return &DraftApplicationService{
 		drafts:       drafts,
+		multiDrafts:  multiDrafts,
+		rulesetPins:  rulesetPins,
+		results:      results,
 		competitions: competitions,
 		authority:    authority,
 		rulesets:     rulesets,
@@ -48,6 +66,7 @@ func NewDraftApplicationService(
 }
 
 var _ matchupscontract.DraftApplication = (*DraftApplicationService)(nil)
+var _ matchupscontract.MultiDraftApplication = (*DraftApplicationService)(nil)
 
 func (s *DraftApplicationService) GetCapabilities(
 	ctx context.Context,
@@ -100,28 +119,51 @@ func (s *DraftApplicationService) StartOrResumeDraft(
 	}
 	now := s.now()
 	candidateID := deterministicDraftID(principal, command.GameID, command.Metadata.CommandID)
-	ownedDrafts, err := s.drafts.ListDrafts(ctx, principal, now)
-	if err != nil {
-		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
-	}
-	// A normal start first resumes the active primary for this game. Its pin
-	// must also canonicalize a different command's receipt, otherwise provider
-	// rotation makes that command's identical retry conflict. If no primary is
-	// active, retain this deterministic candidate's historical pin before
-	// consulting the provider.
 	rulesetVersion := ""
-	candidateRulesetVersion := ""
-	for _, draft := range ownedDrafts {
-		if draft.ID == candidateID {
-			candidateRulesetVersion = draft.RulesetVersion
-		}
-		if draft.GameID == string(command.GameID) && draft.State == DraftStateActive {
-			rulesetVersion = draft.RulesetVersion
-			break
+	// A command-keyed result lookup is a pure historical read. It covers the
+	// important case where a normal-start command resumed an existing primary,
+	// so its deterministic candidate was never created and cannot supply a pin.
+	if s.results != nil {
+		receipt, receiptErr := s.results.GetDraftCreationReceipt(
+			ctx,
+			principal,
+			string(command.GameID),
+			DraftCreationActionStartOrResume,
+			string(command.Metadata.CommandID),
+		)
+		if receiptErr == nil {
+			canonical, _, canonicalErr := DraftCreationCommandFromReceipt(string(command.GameID), receipt)
+			if canonicalErr != nil {
+				return matchupscontract.DraftOutcome{}, mapDraftApplicationError(canonicalErr)
+			}
+			rulesetVersion = canonical.RulesetVersion
+		} else if !errors.Is(receiptErr, ErrDraftNotFound) {
+			return matchupscontract.DraftOutcome{}, mapDraftApplicationError(receiptErr)
 		}
 	}
-	if rulesetVersion == "" {
-		rulesetVersion = candidateRulesetVersion
+	// Resolve the deterministic candidate through a pure historical-pin read.
+	// A durable replay must not list or lifecycle-project drafts before the
+	// repository command evaluates its own authority and expiry ordering.
+	if s.rulesetPins != nil {
+		pin, pinErr := s.rulesetPins.GetDraftRulesetPin(ctx, principal, candidateID)
+		if pinErr == nil {
+			rulesetVersion = pin
+		} else if !errors.Is(pinErr, ErrDraftNotFound) {
+			return matchupscontract.DraftOutcome{}, mapDraftApplicationError(pinErr)
+		}
+	}
+	// A new normal start resumes an active primary when one exists. M2 has a
+	// focused primary-slot read. An M1-only repository deliberately falls
+	// through to the provider and lets its atomic command canonicalise an
+	// existing primary or durable replay: the legacy ListDrafts surface
+	// lifecycle-projects expiry and is therefore not a safe command preflight.
+	if rulesetVersion == "" && s.multiDrafts != nil {
+		primary, primaryErr := s.multiDrafts.GetPrimaryDraft(ctx, principal, string(command.GameID), now)
+		if primaryErr == nil {
+			rulesetVersion = primary.RulesetVersion
+		} else if !errors.Is(primaryErr, ErrDraftNotFound) {
+			return matchupscontract.DraftOutcome{}, mapDraftApplicationError(primaryErr)
+		}
 	}
 	if rulesetVersion == "" {
 		approved, providerErr := s.rulesets.ApprovedChessRaiders(ctx)
@@ -143,11 +185,96 @@ func (s *DraftApplicationService) StartOrResumeDraft(
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, now)
+	draft, err := s.projectStartOutcome(ctx, principal, string(command.GameID), DraftCreationActionStartOrResume, string(command.Metadata.CommandID), result, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return matchupscontract.DraftOutcome{Draft: projectDraft(draft), Replayed: result.Replayed}, nil
+	return matchupscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
+}
+
+func (s *DraftApplicationService) CreateAdditionalDraft(ctx context.Context, command matchupscontract.CreateAdditionalDraftCommand) (matchupscontract.DraftOutcome, error) {
+	if s.multiDrafts == nil {
+		return matchupscontract.DraftOutcome{}, ErrPortNotConfigured
+	}
+	principal, err := s.resolveAuthenticated(ctx, command.Caller)
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, err
+	}
+	if command.GameID != chessRaidersContractGameID || command.Metadata.CommandID == "" {
+		return matchupscontract.DraftOutcome{}, matchupscontract.ErrInvalidTransition
+	}
+	now := s.now()
+	candidateID := deterministicAdditionalDraftID(principal, command.GameID, command.Metadata.CommandID)
+	rulesetVersion := ""
+	if s.results != nil {
+		receipt, receiptErr := s.results.GetDraftCreationReceipt(
+			ctx,
+			principal,
+			string(command.GameID),
+			DraftCreationActionAdditional,
+			string(command.Metadata.CommandID),
+		)
+		if receiptErr == nil {
+			canonical, _, canonicalErr := DraftCreationCommandFromReceipt(string(command.GameID), receipt)
+			if canonicalErr != nil {
+				return matchupscontract.DraftOutcome{}, mapDraftApplicationError(canonicalErr)
+			}
+			rulesetVersion = canonical.RulesetVersion
+		} else if !errors.Is(receiptErr, ErrDraftNotFound) {
+			return matchupscontract.DraftOutcome{}, mapDraftApplicationError(receiptErr)
+		}
+	}
+	// MultiDraftRepository includes the pure pin reader, so an exact replay
+	// reaches no lifecycle-projecting preflight operation.
+	pin, pinErr := s.rulesetPins.GetDraftRulesetPin(ctx, principal, candidateID)
+	if pinErr == nil {
+		rulesetVersion = pin
+	} else if !errors.Is(pinErr, ErrDraftNotFound) {
+		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(pinErr)
+	}
+	if rulesetVersion == "" {
+		approved, providerErr := s.rulesets.ApprovedChessRaiders(ctx)
+		if providerErr != nil {
+			return matchupscontract.DraftOutcome{}, providerErr
+		}
+		rulesetVersion = approved.Version
+	}
+	if strings.TrimSpace(rulesetVersion) == "" {
+		return matchupscontract.DraftOutcome{}, ErrInvalidDraft
+	}
+	result, err := s.multiDrafts.CreateAdditionalDraft(ctx, CreateAdditionalDraftCommand{CommandID: string(command.Metadata.CommandID), Principal: principal, GameID: string(command.GameID), RulesetVersion: rulesetVersion, DraftID: candidateID}, now)
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
+	}
+	draft, err := s.projectStartOutcome(ctx, principal, string(command.GameID), DraftCreationActionAdditional, string(command.Metadata.CommandID), result, now)
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
+	}
+	return matchupscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
+}
+
+func (s *DraftApplicationService) MakePrimaryDraft(ctx context.Context, command matchupscontract.MakePrimaryDraftCommand) (matchupscontract.DraftOutcome, error) {
+	if s.multiDrafts == nil {
+		return matchupscontract.DraftOutcome{}, ErrPortNotConfigured
+	}
+	principal, err := s.resolveAuthenticated(ctx, command.Caller)
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, err
+	}
+	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, err
+	}
+	now := s.now()
+	result, err := s.multiDrafts.MakePrimaryDraft(ctx, MakePrimaryDraftCommand{CommandID: string(command.Metadata.CommandID), Principal: principal, Target: DraftID(command.DraftID), ExpectedAggregateVersion: expected}, now)
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
+	}
+	draft, err := s.projectMutationOutcome(ctx, principal, DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
+	if err != nil {
+		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
+	}
+	return matchupscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
 func (s *DraftApplicationService) GetDraft(
@@ -182,18 +309,56 @@ func (s *DraftApplicationService) ListDrafts(
 	if err != nil {
 		return matchupscontract.DraftListProjection{}, mapDraftApplicationError(err)
 	}
+	primaryGameID := string(request.GameID)
+	if primaryGameID == "" {
+		primaryGameID = string(chessRaidersContractGameID)
+	}
+	primary, primaryErr := s.getPrimaryDraft(ctx, principal, primaryGameID, drafts, now)
+	if primaryErr != nil && !errors.Is(primaryErr, ErrDraftNotFound) {
+		return matchupscontract.DraftListProjection{}, mapDraftApplicationError(primaryErr)
+	}
 	projection := matchupscontract.DraftListProjection{Drafts: make([]matchupscontract.DraftProjection, 0, len(drafts))}
 	for _, draft := range drafts {
 		if request.GameID != "" && string(request.GameID) != draft.GameID {
 			continue
 		}
+		isPrimary := primary != nil && draft.ID == primary.ID
 		item := projectDraft(draft)
+		if draft.State == DraftStateActive && !isPrimary {
+			item.AvailableActions = append(item.AvailableActions, matchupscontract.DraftActionMakePrimary)
+		}
 		projection.Drafts = append(projection.Drafts, item)
-		if item.State == matchupscontract.DraftActive {
+		if isPrimary {
 			projection.PrimaryDraftID = item.DraftID
 		}
 	}
 	return projection, nil
+}
+
+func (s *DraftApplicationService) getPrimaryDraft(
+	ctx context.Context,
+	principal DraftPrincipal,
+	gameID string,
+	ownedDrafts []*Draft,
+	now time.Time,
+) (*Draft, error) {
+	if s.multiDrafts != nil {
+		return s.multiDrafts.GetPrimaryDraft(ctx, principal, gameID, now)
+	}
+	var primary *Draft
+	for _, draft := range ownedDrafts {
+		if draft == nil || draft.GameID != gameID || draft.State != DraftStateActive {
+			continue
+		}
+		if primary != nil {
+			return nil, ErrInvalidDraft
+		}
+		primary = draft
+	}
+	if primary == nil {
+		return nil, ErrDraftNotFound
+	}
+	return primary, nil
 }
 
 func (s *DraftApplicationService) UpdateDraft(
@@ -223,11 +388,11 @@ func (s *DraftApplicationService) UpdateDraft(
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, now)
+	draft, err := s.projectMutationOutcome(ctx, principal, DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return matchupscontract.DraftOutcome{Draft: projectDraft(draft), Replayed: result.Replayed}, nil
+	return matchupscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
 func (s *DraftApplicationService) AbandonDraft(
@@ -252,11 +417,11 @@ func (s *DraftApplicationService) AbandonDraft(
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	draft, err := s.drafts.GetDraft(ctx, principal, result.DraftID, now)
+	draft, err := s.projectMutationOutcome(ctx, principal, DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
 	if err != nil {
 		return matchupscontract.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return matchupscontract.DraftOutcome{Draft: projectDraft(draft), Replayed: result.Replayed}, nil
+	return matchupscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
 func (s *DraftApplicationService) SubmitDraft(
@@ -281,15 +446,23 @@ func (s *DraftApplicationService) SubmitDraft(
 	if draft.GameID != string(chessRaidersContractGameID) {
 		return matchupscontract.SubmitDraftOutcome{}, matchupscontract.ErrInvalidTransition
 	}
-	// A submitted draft proves the atomic submission and durable receipt already
-	// committed. Its authorised retry must reach that receipt even if the
-	// mutable provider later rotates or is unavailable. Every non-submitted
-	// draft, including every uncommitted first submission, still revalidates its
-	// pinned ruleset before the repository can attempt a commit.
-	if draft.State != DraftStateSubmitted {
+	// GetDraft projects an authorised expiry durably. Terminal lifecycle state
+	// is therefore authoritative and must be returned before consulting the
+	// mutable ruleset provider. A submitted draft may be an exact replay and
+	// must likewise reach its receipt during provider rotation or outage.
+	switch draft.State {
+	case DraftStateExpired:
+		return matchupscontract.SubmitDraftOutcome{}, matchupscontract.ErrDraftExpired
+	case DraftStateAbandoned:
+		return matchupscontract.SubmitDraftOutcome{}, matchupscontract.ErrInvalidTransition
+	case DraftStateActive:
 		if err := s.rulesets.RevalidatePinnedChessRaiders(ctx, draft.RulesetVersion); err != nil {
 			return matchupscontract.SubmitDraftOutcome{}, err
 		}
+	case DraftStateSubmitted:
+		// Repository receipt evaluation below is the authoritative replay gate.
+	default:
+		return matchupscontract.SubmitDraftOutcome{}, ErrInvalidDraft
 	}
 	result, err := s.drafts.SubmitDraft(ctx, DraftSubmitCommand{
 		CommandID:                string(command.Metadata.CommandID),
@@ -300,19 +473,105 @@ func (s *DraftApplicationService) SubmitDraft(
 	if err != nil {
 		return matchupscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
-	committedDraft, err := s.drafts.GetDraft(ctx, principal, result.Draft.DraftID, now)
+	committedDraft, err := s.projectMutationOutcome(ctx, principal, DraftID(command.DraftID), string(command.Metadata.CommandID), result.Draft, now)
 	if err != nil {
 		return matchupscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
-	competition, err := s.competitions.Get(ctx, result.CompetitionID)
-	if err != nil || competition.OwnerSpaceID != principal.SpaceID {
-		return matchupscontract.SubmitDraftOutcome{}, matchupscontract.ErrNotFound
+	competition, err := s.projectSubmissionCompetition(ctx, principal, DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
+	if err != nil {
+		return matchupscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
 	return matchupscontract.SubmitDraftOutcome{
-		Draft:       projectDraft(committedDraft),
-		Competition: projectCompetition(competition),
+		Draft:       committedDraft,
+		Competition: competition,
 		Replayed:    result.Replayed,
 	}, nil
+}
+
+// projectStartOutcome and projectMutationOutcome prefer the durable semantic
+// snapshot. Snapshot-less compatibility receipts are reconstructed from
+// immutable draft history; they must never load and project a later aggregate
+// state.
+func (s *DraftApplicationService) projectStartOutcome(ctx context.Context, principal DraftPrincipal, gameID string, action DraftCreationAction, commandID string, outcome StartOrResumeDraftOutcome, now time.Time) (matchupscontract.DraftProjection, error) {
+	if s.results != nil {
+		receipt, err := s.results.GetDraftCreationReceipt(ctx, principal, gameID, action, commandID)
+		if err != nil {
+			return matchupscontract.DraftProjection{}, err
+		}
+		if !sameStartOutcome(outcome, receipt.Receipt.Outcome) || receipt.Snapshot == nil {
+			return matchupscontract.DraftProjection{}, ErrInvalidDraft
+		}
+		return projectDraftSnapshot(receipt.Snapshot), nil
+	}
+	draft, err := s.drafts.GetDraft(ctx, principal, outcome.DraftID, now)
+	if err != nil {
+		return matchupscontract.DraftProjection{}, err
+	}
+	snapshot, err := ReconstructDraftStartOutcomeSnapshot(draft, outcome)
+	if err != nil {
+		return matchupscontract.DraftProjection{}, err
+	}
+	return projectDraftSnapshot(snapshot), nil
+}
+
+func (s *DraftApplicationService) projectMutationOutcome(ctx context.Context, principal DraftPrincipal, target DraftID, commandID string, outcome DraftMutationOutcome, now time.Time) (matchupscontract.DraftProjection, error) {
+	if s.results != nil {
+		result, err := s.results.GetDraftMutationResult(ctx, principal, target, commandID)
+		if err != nil {
+			return matchupscontract.DraftProjection{}, err
+		}
+		if !sameMutationOutcome(outcome, result.Outcome) || result.Snapshot == nil {
+			return matchupscontract.DraftProjection{}, ErrInvalidDraft
+		}
+		return projectDraftSnapshot(result.Snapshot), nil
+	}
+	draft, err := s.drafts.GetDraft(ctx, principal, outcome.DraftID, now)
+	if err != nil {
+		return matchupscontract.DraftProjection{}, err
+	}
+	snapshot, err := ReconstructDraftMutationOutcomeSnapshot(draft, outcome)
+	if err != nil {
+		return matchupscontract.DraftProjection{}, err
+	}
+	return projectDraftSnapshot(snapshot), nil
+}
+
+func (s *DraftApplicationService) projectSubmissionCompetition(ctx context.Context, principal DraftPrincipal, target DraftID, commandID string, outcome DraftSubmissionOutcome, now time.Time) (matchupscontract.CompetitionProjection, error) {
+	if s.results != nil {
+		result, err := s.results.GetDraftMutationResult(ctx, principal, target, commandID)
+		if err != nil {
+			return matchupscontract.CompetitionProjection{}, err
+		}
+		if !sameMutationOutcome(outcome.Draft, result.Outcome) || result.CompetitionSnapshot == nil || result.CompetitionSnapshot.OwnerSpaceID != principal.SpaceID {
+			return matchupscontract.CompetitionProjection{}, ErrInvalidDraft
+		}
+		return projectCompetitionSnapshot(result.CompetitionSnapshot), nil
+	}
+	draft, err := s.drafts.GetDraft(ctx, principal, outcome.Draft.DraftID, now)
+	if err != nil {
+		return matchupscontract.CompetitionProjection{}, err
+	}
+	snapshot, err := ReconstructDraftSubmissionCompetitionSnapshot(draft, outcome.Draft)
+	if err != nil || snapshot.OwnerSpaceID != principal.SpaceID {
+		return matchupscontract.CompetitionProjection{}, ErrInvalidDraft
+	}
+	return projectCompetitionSnapshot(snapshot), nil
+}
+
+func sameStartOutcome(returned, persisted StartOrResumeDraftOutcome) bool {
+	return returned.DraftID == persisted.DraftID &&
+		returned.AggregateVersion == persisted.AggregateVersion &&
+		returned.ContentRevision == persisted.ContentRevision &&
+		returned.ExpiresAt.Equal(persisted.ExpiresAt)
+}
+
+func sameMutationOutcome(returned, persisted DraftMutationOutcome) bool {
+	return returned.DraftID == persisted.DraftID &&
+		returned.State == persisted.State &&
+		returned.CompetitionID == persisted.CompetitionID &&
+		returned.AggregateVersion == persisted.AggregateVersion &&
+		returned.ContentRevision == persisted.ContentRevision &&
+		returned.ExpiresAt.Equal(persisted.ExpiresAt)
 }
 
 func (s *DraftApplicationService) resolveAuthenticated(ctx context.Context, caller matchupscontract.CallerContext) (DraftPrincipal, error) {
@@ -330,6 +589,11 @@ func deterministicDraftID(principal DraftPrincipal, gameID matchupscontract.Game
 	// command. A repository's primary-slot operation still decides whether an
 	// existing active draft wins a concurrent normal start.
 	sum := sha256.Sum256([]byte("matchups:draft-start:v1\x00" + principal.Subject + "\x00" + string(principal.SpaceID) + "\x00" + string(gameID) + "\x00" + string(commandID)))
+	return DraftID("draft-" + fmt.Sprintf("%x", sum[:]))
+}
+
+func deterministicAdditionalDraftID(principal DraftPrincipal, gameID matchupscontract.GameID, commandID matchupscontract.CommandID) DraftID {
+	sum := sha256.Sum256([]byte("matchups:draft-additional:v1\x00" + principal.Subject + "\x00" + string(principal.SpaceID) + "\x00" + string(gameID) + "\x00" + string(commandID)))
 	return DraftID("draft-" + fmt.Sprintf("%x", sum[:]))
 }
 
@@ -417,39 +681,74 @@ func projectDraft(draft *Draft) matchupscontract.DraftProjection {
 	return projection
 }
 
+func projectDraftSnapshot(snapshot *DraftOutcomeSnapshot) matchupscontract.DraftProjection {
+	if snapshot == nil {
+		return matchupscontract.DraftProjection{}
+	}
+	capacity, _ := snapshot.Content.Format.RequiredEntries()
+	projection := matchupscontract.DraftProjection{
+		DraftID:          matchupscontract.DraftID(snapshot.DraftID),
+		AggregateVersion: opaqueAggregateVersion(snapshot.AggregateVersion),
+		ContentRevision:  opaqueContentRevision(snapshot.ContentRevision),
+		State:            draftStateToContract(snapshot.State),
+		OwnerKind:        matchupscontract.PrincipalAuthenticated,
+		OwningSpaceID:    matchupscontract.SpaceID(snapshot.OwnerSpaceID),
+		Content:          projectDraftContentSnapshot(snapshot),
+		Capacity:         uint16(capacity),
+		CreatedAt:        snapshot.CreatedAt,
+		UpdatedAt:        snapshot.LastMutation,
+		ExpiresAt:        snapshot.ExpiresAt,
+	}
+	if snapshot.CompetitionID != "" {
+		projection.SubmittedCompetitionID = matchupscontract.CompetitionID(snapshot.CompetitionID)
+	}
+	if snapshot.State == DraftStateActive {
+		projection.AvailableActions = []matchupscontract.DraftAction{matchupscontract.DraftActionEdit, matchupscontract.DraftActionSubmit, matchupscontract.DraftActionAbandon}
+	}
+	return projection
+}
+
 func projectDraftContent(draft *Draft) matchupscontract.DraftContent {
+	return projectDraftContentFields(draft.Content, draft.GameID, draft.RulesetVersion)
+}
+
+func projectDraftContentSnapshot(snapshot *DraftOutcomeSnapshot) matchupscontract.DraftContent {
+	return projectDraftContentFields(snapshot.Content, snapshot.GameID, snapshot.RulesetVersion)
+}
+
+func projectDraftContentFields(content DraftContent, gameID, rulesetVersion string) matchupscontract.DraftContent {
 	return matchupscontract.DraftContent{
-		Title:            draft.Content.Title,
-		GameID:           matchupscontract.GameID(draft.GameID),
-		RulesetVersion:   matchupscontract.RulesetVersion(draft.RulesetVersion),
-		ParticipantKind:  participantKindToContract(draft.Content.ParticipantKind),
-		Visibility:       visibilityToContract(draft.Content.Visibility),
-		EnrolmentPolicy:  enrollmentPolicyToContract(draft.Content.EnrollmentPolicy),
-		Format:           formatToContract(draft.Content.Format),
+		Title:            content.Title,
+		GameID:           matchupscontract.GameID(gameID),
+		RulesetVersion:   matchupscontract.RulesetVersion(rulesetVersion),
+		ParticipantKind:  participantKindToContract(content.ParticipantKind),
+		Visibility:       visibilityToContract(content.Visibility),
+		EnrolmentPolicy:  enrollmentPolicyToContract(content.EnrollmentPolicy),
+		Format:           formatToContract(content.Format),
 		SeedingPolicy:    matchupscontract.SeedingRandom,
 		SchedulingPolicy: matchupscontract.SchedulingAfterDraw,
 		EconomicMode:     matchupscontract.EconomicModeFree,
 	}
 }
 
-func projectCompetition(competition *Competition) matchupscontract.CompetitionProjection {
-	capacity, _ := competition.Format.RequiredEntries()
+func projectCompetitionSnapshot(snapshot *CompetitionOutcomeSnapshot) matchupscontract.CompetitionProjection {
+	capacity, _ := snapshot.Format.RequiredEntries()
 	return matchupscontract.CompetitionProjection{
-		CompetitionID:    matchupscontract.CompetitionID(competition.ID),
-		AggregateVersion: opaqueAggregateVersion(competition.Version),
-		ContentRevision:  opaqueContentRevision(competition.Version),
-		State:            competitionStateToContract(competition.Status),
-		Title:            competition.Name,
-		GameID:           matchupscontract.GameID(competition.GameID),
-		RulesetVersion:   matchupscontract.RulesetVersion(competition.RulesetVersion),
-		ParticipantKind:  participantKindToContract(competition.ParticipantKind),
-		Visibility:       visibilityToContract(competition.Visibility),
-		EnrolmentPolicy:  enrollmentPolicyToContract(competition.EnrollmentPolicy),
-		Format:           formatToContract(competition.Format),
+		CompetitionID:    matchupscontract.CompetitionID(snapshot.CompetitionID),
+		AggregateVersion: opaqueAggregateVersion(snapshot.AggregateVersion),
+		ContentRevision:  opaqueContentRevision(snapshot.AggregateVersion),
+		State:            competitionStateToContract(snapshot.State),
+		Title:            snapshot.Title,
+		GameID:           matchupscontract.GameID(snapshot.GameID),
+		RulesetVersion:   matchupscontract.RulesetVersion(snapshot.RulesetVersion),
+		ParticipantKind:  participantKindToContract(snapshot.ParticipantKind),
+		Visibility:       visibilityToContract(snapshot.Visibility),
+		EnrolmentPolicy:  enrollmentPolicyToContract(snapshot.EnrollmentPolicy),
+		Format:           formatToContract(snapshot.Format),
 		Capacity:         uint16(capacity),
-		EnrolledCount:    uint16(len(competition.Entries)),
-		WaitlistedCount:  uint16(len(competition.Waitlist)),
-		EnrolmentLocked:  competition.Status != CompetitionStatusEnrolling,
+		EnrolledCount:    uint16(snapshot.EnrolledCount),
+		WaitlistedCount:  uint16(snapshot.WaitlistedCount),
+		EnrolmentLocked:  snapshot.State != CompetitionStatusEnrolling,
 	}
 }
 

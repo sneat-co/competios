@@ -62,3 +62,11 @@ type DraftApplication interface {
 	AbandonDraft(context.Context, AbandonDraftCommand) (DraftOutcome, error)
 	SubmitDraft(context.Context, SubmitDraftCommand) (SubmitDraftOutcome, error)
 }
+
+// MultiDraftApplication is the additive Milestone 2 application capability.
+// Milestone 1 hosts can continue depending on DraftApplication unchanged.
+type MultiDraftApplication interface {
+	DraftApplication
+	CreateAdditionalDraft(context.Context, CreateAdditionalDraftCommand) (DraftOutcome, error)
+	MakePrimaryDraft(context.Context, MakePrimaryDraftCommand) (DraftOutcome, error)
+}

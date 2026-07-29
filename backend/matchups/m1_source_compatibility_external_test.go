@@ -1,0 +1,263 @@
+package matchups_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/sneat-co/matchups/backend/matchups"
+	"github.com/sneat-co/matchups/backend/matchupscontract"
+	"github.com/sneat-co/matchups/backend/matchupstest"
+	"github.com/sneat-co/matchups/backend/memoryrepo"
+)
+
+// m1OnlyDraftRepository deliberately implements only the published Milestone 1
+// repository surface. Keeping this declaration in an external test package
+// catches accidental source breaks that same-package helpers can conceal.
+type m1OnlyDraftRepository struct {
+	delegate  matchups.DraftRepository
+	getErr    error
+	listErr   error
+	getCalls  *int
+	listCalls *int
+}
+
+func (r m1OnlyDraftRepository) StartOrResumeDraft(ctx context.Context, command matchups.StartOrResumeDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
+	return r.delegate.StartOrResumeDraft(ctx, command, now)
+}
+
+func (r m1OnlyDraftRepository) GetDraft(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time) (*matchups.Draft, error) {
+	if r.getCalls != nil {
+		(*r.getCalls)++
+	}
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
+	return r.delegate.GetDraft(ctx, principal, id, now)
+}
+
+func (r m1OnlyDraftRepository) ListDrafts(ctx context.Context, principal matchups.DraftPrincipal, now time.Time) ([]*matchups.Draft, error) {
+	if r.listCalls != nil {
+		(*r.listCalls)++
+	}
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
+	return r.delegate.ListDrafts(ctx, principal, now)
+}
+
+func (r m1OnlyDraftRepository) UpdateDraft(ctx context.Context, command matchups.DraftUpdateCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
+	return r.delegate.UpdateDraft(ctx, command, now)
+}
+
+func (r m1OnlyDraftRepository) AbandonDraft(ctx context.Context, command matchups.DraftAbandonCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
+	return r.delegate.AbandonDraft(ctx, command, now)
+}
+
+func (r m1OnlyDraftRepository) SubmitDraft(ctx context.Context, command matchups.DraftSubmitCommand, now time.Time) (matchups.DraftSubmissionOutcome, error) {
+	return r.delegate.SubmitDraft(ctx, command, now)
+}
+
+var _ matchups.DraftRepository = m1OnlyDraftRepository{}
+
+// TestMilestoneOnePositionalStructLiteralsCompile protects the exact exported
+// M1 struct layouts. External callers may use positional literals, so adding
+// even an optional response field is a source-breaking change.
+func TestMilestoneOnePositionalStructLiteralsCompile(t *testing.T) {
+	_ = matchups.StartOrResumeDraftOutcome{
+		false,
+		matchups.DraftID("m1-positional-start"),
+		1,
+		1,
+		time.Time{},
+	}
+	_ = matchups.DraftStartReceipt{
+		"m1-positional-start",
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		json.RawMessage(`{}`),
+		matchups.StartOrResumeDraftOutcome{},
+		time.Time{},
+	}
+	_ = matchups.DraftMutationOutcome{
+		false,
+		matchups.DraftID("m1-positional-mutation"),
+		matchups.DraftStateActive,
+		matchups.CompetitionID(""),
+		1,
+		1,
+		time.Time{},
+	}
+}
+
+type m1OnlyDraftApplication struct{}
+
+func (m1OnlyDraftApplication) GetCapabilities(context.Context, matchupscontract.CapabilitiesRequest) (matchupscontract.CapabilitiesProjection, error) {
+	return matchupscontract.CapabilitiesProjection{}, nil
+}
+
+func (m1OnlyDraftApplication) StartOrResumeDraft(context.Context, matchupscontract.StartOrResumeDraftCommand) (matchupscontract.DraftOutcome, error) {
+	return matchupscontract.DraftOutcome{}, nil
+}
+
+func (m1OnlyDraftApplication) GetDraft(context.Context, matchupscontract.GetDraftRequest) (matchupscontract.DraftProjection, error) {
+	return matchupscontract.DraftProjection{}, nil
+}
+
+func (m1OnlyDraftApplication) ListDrafts(context.Context, matchupscontract.ListDraftsRequest) (matchupscontract.DraftListProjection, error) {
+	return matchupscontract.DraftListProjection{}, nil
+}
+
+func (m1OnlyDraftApplication) UpdateDraft(context.Context, matchupscontract.UpdateDraftCommand) (matchupscontract.DraftOutcome, error) {
+	return matchupscontract.DraftOutcome{}, nil
+}
+
+func (m1OnlyDraftApplication) AbandonDraft(context.Context, matchupscontract.AbandonDraftCommand) (matchupscontract.DraftOutcome, error) {
+	return matchupscontract.DraftOutcome{}, nil
+}
+
+func (m1OnlyDraftApplication) SubmitDraft(context.Context, matchupscontract.SubmitDraftCommand) (matchupscontract.SubmitDraftOutcome, error) {
+	return matchupscontract.SubmitDraftOutcome{}, nil
+}
+
+var _ matchupscontract.DraftApplication = m1OnlyDraftApplication{}
+
+type m1OnlyRepositoryWithCompetition struct {
+	m1OnlyDraftRepository
+	matchups.Repository
+}
+
+func TestMilestoneOneOnlyDraftRepositoryConstructsAndRunsApplicationService(t *testing.T) {
+	repository := memoryrepo.New()
+	m1 := m1OnlyDraftRepository{delegate: repository}
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "m1-source-owner", SpaceID: "m1-source-space"}}
+	rulesets := &draftApplicationRulesets{version: "v1"}
+	now := time.Date(2026, time.July, 29, 14, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(m1, repository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatalf("construct Milestone 1 service with Milestone 1-only repository: %v", err)
+	}
+	outcome, err := service.StartOrResumeDraft(context.Background(), matchupscontract.StartOrResumeDraftCommand{
+		Caller:   authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{CommandID: "m1-source-start"},
+		GameID:   "chess-raiders",
+	})
+	if err != nil || outcome.Draft.DraftID == "" {
+		t.Fatalf("run Milestone 1 start through Milestone 1-only repository = %+v, %v", outcome, err)
+	}
+	if _, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{}); !errors.Is(err, matchups.ErrPortNotConfigured) {
+		t.Fatalf("Milestone 2 call through Milestone 1-only repository error = %v, want ErrPortNotConfigured", err)
+	}
+	for _, violation := range matchupstest.CheckDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		delegate := memoryrepo.NewWithDraftFailureHook(func(point memoryrepo.DraftFailurePoint) error {
+			if hook == nil {
+				return nil
+			}
+			return hook(string(point))
+		})
+		return m1OnlyRepositoryWithCompetition{
+			m1OnlyDraftRepository: m1OnlyDraftRepository{delegate: delegate},
+			Repository:            delegate,
+		}
+	}) {
+		t.Errorf("Milestone 1-only repository conformance: %v", violation)
+	}
+}
+
+func TestMilestoneOneOnlyReplaySkipsLifecycleListPreflight(t *testing.T) {
+	repository := memoryrepo.New()
+	getCalls, listCalls := 0, 0
+	m1 := m1OnlyDraftRepository{
+		delegate:  repository,
+		getCalls:  &getCalls,
+		listCalls: &listCalls,
+	}
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "m1-replay-owner", SpaceID: "m1-replay-space"}}
+	rulesets := &draftApplicationRulesets{version: "v1"}
+	now := time.Date(2026, time.July, 29, 15, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(m1, repository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartOrResumeDraft(context.Background(), matchupscontract.StartOrResumeDraftCommand{
+		Caller:   authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{CommandID: "m1-replay-primary"},
+		GameID:   "chess-raiders",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	replayCommand := matchupscontract.StartOrResumeDraftCommand{
+		Caller:   authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{CommandID: "m1-replay-resume"},
+		GameID:   "chess-raiders",
+	}
+	historical, err := service.StartOrResumeDraft(context.Background(), replayCommand)
+	if err != nil || historical.Replayed {
+		t.Fatalf("seed historical resumed start = %+v, %v", historical, err)
+	}
+
+	now = now.Add(time.Minute)
+	current, err := repository.CreateAdditionalDraft(context.Background(), matchups.CreateAdditionalDraftCommand{
+		CommandID:      "m1-replay-additional",
+		Principal:      authority.principal,
+		GameID:         "chess-raiders",
+		RulesetVersion: "v1",
+		DraftID:        "m1-replay-current",
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if _, err := repository.MakePrimaryDraft(context.Background(), matchups.MakePrimaryDraftCommand{
+		CommandID:                "m1-replay-switch",
+		Principal:                authority.principal,
+		Target:                   current.DraftID,
+		ExpectedAggregateVersion: current.AggregateVersion,
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	title := "keep historical replay target active"
+	historicalCurrent, err := repository.GetDraft(context.Background(), authority.principal, matchups.DraftID(historical.Draft.DraftID), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.UpdateDraft(context.Background(), matchups.DraftUpdateCommand{
+		CommandID:                "m1-replay-extend-history",
+		Principal:                authority.principal,
+		Target:                   matchups.DraftID(historical.Draft.DraftID),
+		ExpectedAggregateVersion: historicalCurrent.AggregateVersion,
+		Patch:                    matchups.DraftPatch{Title: &title},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+
+	now = current.ExpiresAt
+	beforeGets, beforeLists := getCalls, listCalls
+	m1.listErr = errors.New("lifecycle list preflight invoked")
+	// The service holds the M1 wrapper by value, so construct its armed replay
+	// view without exposing any M2 pure-reader capabilities.
+	service, err = matchups.NewDraftApplicationService(m1, repository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	rulesets.version = "provider-v2"
+	replayed, err := service.StartOrResumeDraft(context.Background(), replayCommand)
+	if err != nil || !replayed.Replayed || replayed.Draft.DraftID != historical.Draft.DraftID {
+		t.Fatalf("M1 historical replay = %+v, %v; want pinned %+v", replayed, err, historical)
+	}
+	if listCalls != beforeLists {
+		t.Fatalf("M1 replay invoked lifecycle list preflight: %d -> %d", beforeLists, listCalls)
+	}
+	// One GetDraft remains expected after the atomic replay solely to reconstruct
+	// the M1-compatible response snapshot.
+	if getCalls != beforeGets+1 {
+		t.Fatalf("M1 replay projection GetDraft calls = %d -> %d, want one", beforeGets, getCalls)
+	}
+	unrelated, err := repository.GetDraft(context.Background(), authority.principal, current.DraftID, current.ExpiresAt.Add(-time.Nanosecond))
+	if err != nil || unrelated.State != matchups.DraftStateActive {
+		t.Fatalf("historical replay lifecycle-mutated unrelated primary = %+v, %v", unrelated, err)
+	}
+}

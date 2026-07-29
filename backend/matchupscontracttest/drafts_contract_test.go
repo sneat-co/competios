@@ -293,7 +293,7 @@ func assertNoForbiddenFields(t *testing.T, typ reflect.Type, visited map[reflect
 	}
 }
 
-func TestDraftApplicationDeclaresOnlyMilestoneOneOperations(t *testing.T) {
+func TestDraftApplicationPreservesMilestoneOneOperations(t *testing.T) {
 	typeName := reflect.TypeOf((*matchupscontract.DraftApplication)(nil)).Elem()
 	want := []string{
 		"GetCapabilities", "StartOrResumeDraft", "GetDraft", "ListDrafts", "UpdateDraft", "AbandonDraft", "SubmitDraft",
@@ -308,6 +308,25 @@ func TestDraftApplicationDeclaresOnlyMilestoneOneOperations(t *testing.T) {
 		}
 	}
 	if typeName.NumMethod() != len(want) {
-		t.Errorf("DraftApplication has %d methods, want only the %d Milestone 1 methods", typeName.NumMethod(), len(want))
+		t.Errorf("DraftApplication has %d methods, want the %d Milestone 1 methods", typeName.NumMethod(), len(want))
+	}
+}
+
+func TestMultiDraftApplicationAddsMilestoneTwoOperations(t *testing.T) {
+	typeName := reflect.TypeOf((*matchupscontract.MultiDraftApplication)(nil)).Elem()
+	want := []string{
+		"GetCapabilities", "StartOrResumeDraft", "CreateAdditionalDraft", "MakePrimaryDraft", "GetDraft", "ListDrafts", "UpdateDraft", "AbandonDraft", "SubmitDraft",
+	}
+	methods := make(map[string]bool, typeName.NumMethod())
+	for index := 0; index < typeName.NumMethod(); index++ {
+		methods[typeName.Method(index).Name] = true
+	}
+	for _, method := range want {
+		if !methods[method] {
+			t.Errorf("MultiDraftApplication is missing %s", method)
+		}
+	}
+	if typeName.NumMethod() != len(want) {
+		t.Errorf("MultiDraftApplication has %d methods, want the %d Milestone 2 methods", typeName.NumMethod(), len(want))
 	}
 }

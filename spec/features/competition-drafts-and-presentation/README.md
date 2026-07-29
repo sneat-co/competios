@@ -179,6 +179,45 @@ receipt replay. Once `now >= expiresAt`, expiry wins: even an otherwise
 identical historical retry returns the expired outcome and cannot revive or
 extend the draft.
 
+Application preflight for a durable creation-command replay may resolve only
+the candidate's immutable ruleset pin through a physically read-only port. It
+must not call a lifecycle-projecting draft read or list operation before the
+repository command: no unrelated expiry, transactional write, commit or
+post-commit response hook may precede the authoritative replay decision.
+
+Milestone 2 shared-command namespace activation has an explicit deployment
+fence. An aggregate-only Milestone 1 writer does not know the new owner-wide
+ledger and therefore MUST NOT receive draft-write traffic concurrently with
+Milestone 2 activation. Rollout first closes the draft-write gate, drains all
+M1 requests and retries, deploys the M2 repository everywhere, and only then
+reopens writes. A rolling mixed-writer deployment is unsupported and must fail
+the release checklist. M2 reads existing flat M1 receipts, and new normal-start
+receipts keep their flat M1 payload so a binary rollback can read them; that
+forward-readable shape does not replace the write-traffic fence.
+
+The one-time seal is staged outside the initiating command transaction in
+bounded immutable pages. It includes both the complete pre-ledger draft-ID set
+and an exact, digest-bound legacy command directory. Initial discovery reads
+one bounded owner page per read-only transaction and the activating command
+revalidates the owner revision/count before publishing the constant-size
+manifest. Rejected or superseded attempts may leave unreachable immutable
+staging pages, but can never publish a partial directory.
+
+Online sealing is intentionally limited to 512 pre-ledger owner drafts so one
+user request has a tested, realistic Cloud Run time and memory bound. A larger
+persisted owner remains valid but returns the explicit
+`ErrDraftMigrationRequired` operational result; while the same write fence is
+closed, an offline migration must pre-seal that owner before traffic reopens.
+The million-record persistence ceiling is corruption/resource protection, not
+a claim that a million aggregates can be migrated synchronously.
+
+Once the manifest is active, normal command lookup must not reload namespace
+ID pages, owner pages, draft aggregates or aggregate-local receipt history.
+The manifest first proves an empty hash bucket exactly; an occupied bucket
+loads one digest-bound directory and at most one bounded command page. Missing,
+malformed, reordered or digest-mismatched directory data fails closed rather
+than being interpreted as command absence.
+
 The repository contract provides explicit atomic operations:
 
 - `StartOrResumeDraft`, covering the active slot, draft and command receipt;
@@ -576,6 +615,39 @@ transient proof is persisted.
 **When** another Telegram user or bot profile presents that draft ID
 **Then** access fails closed, and a failed sign-in/Space claim preserves the
 original draft for a later retry.
+
+### AC14 — Fenced persistence rollout
+
+**Given** aggregate-only M1 instances can still receive draft writes
+**When** an M2 revision is prepared
+**Then** the release gate remains closed and no M2 command-namespace manifest
+is activated.
+
+**When** draft writes are closed, all M1 requests and retries are drained, M2
+is deployed everywhere and writes are reopened
+**Then** the first M2 command may atomically seal the complete legacy namespace.
+
+**Given** the M2 namespace manifest is active
+**When** a new or historical command ID is checked
+**Then** lookup uses the manifest's exact bounded legacy-command directory and
+does not scan legacy draft IDs, owner pages, aggregates or receipt history.
+
+**Given** an unsealed M1 owner has more than 512 persisted drafts
+**When** a user command would activate its M2 namespace
+**Then** it returns `ErrDraftMigrationRequired` before the full namespace scan
+or any staging write, and the deployment remains fenced until an offline seal
+is complete.
+
+**Given** an occupied legacy-command bucket has a missing, malformed or
+digest-mismatched directory/page
+**When** an M2 command checks that namespace
+**Then** the command fails closed without a domain write; an authenticated empty
+bucket or authenticated page search is the only valid proof of absence.
+
+**Given** an emergency binary rollback after an M2 normal start
+**When** the M1 reader loads that command receipt
+**Then** it can decode and validate the unchanged flat M1 payload while safely
+ignoring additive M2 manifest metadata.
 
 ## Open Questions
 

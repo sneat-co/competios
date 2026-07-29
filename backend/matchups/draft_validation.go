@@ -116,6 +116,20 @@ func validateDraftAggregate(d *Draft) error {
 			reconstructed.state = DraftStateSubmitted
 			reconstructed.competitionID = DraftCompetitionID(d.ID)
 			reconstructed.lastMutation = receipt.ProcessedAt
+		case draftActionMakePrimary, draftActionRelinquishPrimary:
+			var payload draftPrimaryPayload
+			if err := json.Unmarshal(receipt.CanonicalPayload, &payload); err != nil ||
+				(ValidateDraftID(payload.OtherDraftID) != nil && payload.OtherDraftID != "") ||
+				payload.OtherDraftID == d.ID ||
+				(receipt.Action == draftActionRelinquishPrimary && payload.OtherDraftID == "") {
+				return ErrInvalidDraft
+			}
+			canonical, err := canonicalDraftPayload(payload)
+			if err != nil || !bytes.Equal(canonical, receipt.CanonicalPayload) {
+				return ErrInvalidDraft
+			}
+			reconstructed.lastMutation = receipt.ProcessedAt
+			reconstructed.expiresAt = receipt.ProcessedAt.Add(draftExpiry)
 		default:
 			return ErrInvalidDraft
 		}

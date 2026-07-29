@@ -26,6 +26,7 @@ var (
 	ErrDraftExpired            = errors.New("matchups: draft has expired")
 	ErrDraftClosed             = errors.New("matchups: draft is closed")
 	ErrDraftStaleVersion       = errors.New("matchups: draft version is stale")
+	ErrDraftMigrationRequired  = errors.New("matchups: draft owner requires offline namespace migration")
 	ErrEconomicModeUnavailable = errors.New("matchups: economic mode is unavailable")
 )
 
@@ -151,6 +152,44 @@ type DraftMutationOutcome struct {
 	CompetitionID    CompetitionID `json:"competitionID,omitempty"`
 	AggregateVersion int64         `json:"aggregateVersion"`
 	ContentRevision  int64         `json:"contentRevision"`
+	ExpiresAt        time.Time     `json:"expiresAt"`
+}
+
+// CompetitionOutcomeSnapshot is the owner-visible semantic result of the
+// competition created by a draft submission. It prevents an idempotent submit
+// replay from being projected as a later competition lifecycle state.
+type CompetitionOutcomeSnapshot struct {
+	CompetitionID    CompetitionID     `json:"competitionID"`
+	OwnerSpaceID     SpaceID           `json:"ownerSpaceID"`
+	AggregateVersion int64             `json:"aggregateVersion"`
+	State            CompetitionStatus `json:"state"`
+	Title            string            `json:"title"`
+	GameID           string            `json:"gameID"`
+	RulesetVersion   string            `json:"rulesetVersion"`
+	ParticipantKind  ParticipantKind   `json:"participantKind"`
+	Visibility       Visibility        `json:"visibility"`
+	EnrollmentPolicy EnrollmentPolicy  `json:"enrollmentPolicy"`
+	Format           Format            `json:"format"`
+	EnrolledCount    int               `json:"enrolledCount"`
+	WaitlistedCount  int               `json:"waitlistedCount"`
+}
+
+// DraftOutcomeSnapshot is the immutable semantic result captured with a
+// mutation receipt. It deliberately contains only owner-visible draft data,
+// not command history or authority evidence. Replaying a receipt must return
+// this historical outcome instead of loading a later aggregate version.
+type DraftOutcomeSnapshot struct {
+	DraftID          DraftID       `json:"draftID"`
+	OwnerSpaceID     SpaceID       `json:"ownerSpaceID"`
+	GameID           string        `json:"gameID"`
+	RulesetVersion   string        `json:"rulesetVersion"`
+	Content          DraftContent  `json:"content"`
+	State            DraftState    `json:"state"`
+	CompetitionID    CompetitionID `json:"competitionID,omitempty"`
+	AggregateVersion int64         `json:"aggregateVersion"`
+	ContentRevision  int64         `json:"contentRevision"`
+	CreatedAt        time.Time     `json:"createdAt"`
+	LastMutation     time.Time     `json:"lastMutation"`
 	ExpiresAt        time.Time     `json:"expiresAt"`
 }
 

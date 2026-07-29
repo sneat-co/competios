@@ -45,8 +45,9 @@ func NewWithDraftFailureHook(db dal.DB, hook func(string) error) *Repository {
 }
 
 var (
-	_ matchups.Repository      = (*Repository)(nil)
-	_ matchups.DraftRepository = (*Repository)(nil)
+	_ matchups.Repository           = (*Repository)(nil)
+	_ matchups.DraftRepository      = (*Repository)(nil)
+	_ matchups.MultiDraftRepository = (*Repository)(nil)
 )
 
 // persistedCompetitionRecord is the atomic manifest for bounded child chunks.
@@ -282,30 +283,38 @@ func loadCompetition(
 	return competition, persisted, err
 }
 
-// validateCompetitionSource proves the durable join for competitions created
-// by SubmitDraft. A missing, malformed, deleted, or non-submitted source draft
-// is never treated as a readable or mutable competition.
-func validateCompetitionSource(
+// loadAndValidateCompetitionSource proves the durable join for competitions
+// created by SubmitDraft. A missing, malformed, deleted, unindexed, or
+// non-submitted source draft is never treated as a readable or mutable
+// competition.
+func loadAndValidateCompetitionSource(
 	ctx context.Context,
 	getter competitionGetter,
 	competitionID matchups.CompetitionID,
 	competition *matchups.Competition,
 	persisted persistedCompetitionRecord,
-) error {
+) (*matchups.Draft, error) {
 	if persisted.SourceDraftID == "" {
 		if matchups.IsDraftCompetitionID(competitionID) {
-			return matchups.ErrInvalidCompetition
+			return nil, matchups.ErrInvalidCompetition
 		}
-		return nil // Ordinary Repository.Create records predate draft submission.
+		return nil, nil // Ordinary Repository.Create records predate draft submission.
 	}
-	draft, _, err := loadDraft(ctx, getter, persisted.SourceDraftID)
+	draft, draftRecord, err := loadDraft(ctx, getter, persisted.SourceDraftID)
 	if err != nil {
-		return matchups.ErrInvalidCompetition
+		return nil, matchups.ErrInvalidCompetition
+	}
+	// The persisted draft shape and natural-key fields are validated by
+	// loadDraft before they are trusted to identify the authoritative owner
+	// index and page.
+	principal := matchups.DraftPrincipal{Subject: draft.OwnerSubject, SpaceID: draft.OwnerSpaceID}
+	if _, _, err := loadAndValidateDraftOwnerMembership(ctx, getter, principal, draft, draftRecord); err != nil {
+		return nil, matchups.ErrInvalidCompetition
 	}
 	if err := matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
-		return matchups.ErrInvalidCompetition
+		return nil, matchups.ErrInvalidCompetition
 	}
-	return nil
+	return draft, nil
 }
 
 func (r *Repository) Create(ctx context.Context, competition *matchups.Competition) error {
@@ -373,7 +382,8 @@ func (r *Repository) Get(
 		if loadErr != nil {
 			return loadErr
 		}
-		return validateCompetitionSource(ctx, tx, competitionID, competition, persisted)
+		_, loadErr = loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, persisted)
+		return loadErr
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
 		return nil, err
@@ -400,7 +410,8 @@ func (r *Repository) Update(
 		if err != nil {
 			return err
 		}
-		if err := validateCompetitionSource(ctx, tx, competitionID, competition, previous); err != nil {
+		sourceDraft, err := loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, previous)
+		if err != nil {
 			return err
 		}
 		if err := update(competition); err != nil {
@@ -413,8 +424,12 @@ func (r *Repository) Update(
 				competitionID,
 			)
 		}
-		if err := validateCompetitionSource(ctx, tx, competitionID, competition, previous); err != nil {
-			return err
+		if sourceDraft != nil {
+			if err := matchups.ValidateCompetitionMatchesSubmittedDraft(sourceDraft, competition); err != nil {
+				return matchups.ErrInvalidCompetition
+			}
+		} else if matchups.IsDraftCompetitionID(competitionID) {
+			return matchups.ErrInvalidCompetition
 		}
 		persisted, chunks, err := encodeCompetition(competition)
 		if err != nil {

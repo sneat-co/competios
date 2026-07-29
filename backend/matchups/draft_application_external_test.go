@@ -58,44 +58,139 @@ func (r *draftApplicationRulesets) RevalidatePinnedChessRaiders(_ context.Contex
 }
 
 type trackingDraftRepository struct {
+	matchups.MultiDraftRepository
+	calls     int
+	getCalls  int
+	listCalls int
+	pinCalls  int
+}
+
+type laterCompetitionProjectionRepository struct {
+	matchups.Repository
+	gets int
+}
+
+type laterDraftProjectionRepository struct {
 	matchups.DraftRepository
-	calls int
+	alterGets bool
+	gets      int
+}
+
+// snapshotlessStartReceiptRepository exposes only the M1 repository surface,
+// modelling an adapter written before the additive command-result reader.
+// The application must reconstruct the pinned projection from aggregate
+// history without depending on an M2 response snapshot.
+type snapshotlessStartReceiptRepository struct {
+	matchups.MultiDraftRepository
+}
+
+// snapshotlessSubmitReceiptRepository likewise models an M1-only adapter.
+type snapshotlessSubmitReceiptRepository struct {
+	matchups.DraftRepository
+}
+
+func (r *laterCompetitionProjectionRepository) Get(ctx context.Context, id matchups.CompetitionID) (*matchups.Competition, error) {
+	r.gets++
+	competition, err := r.Repository.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	competition.Name = "later competition title"
+	return competition, nil
+}
+
+func (r *laterDraftProjectionRepository) GetDraft(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time) (*matchups.Draft, error) {
+	r.gets++
+	draft, err := r.DraftRepository.GetDraft(ctx, principal, id, now)
+	if err != nil || !r.alterGets {
+		return draft, err
+	}
+	draft, err = matchups.CloneDraft(draft)
+	if err != nil {
+		return nil, err
+	}
+	draft.Content.Title = "later draft title"
+	draft.AggregateVersion++
+	draft.ContentRevision++
+	return draft, nil
+}
+
+func (r *laterDraftProjectionRepository) GetDraftCreationReceipt(ctx context.Context, principal matchups.DraftPrincipal, gameID string, action matchups.DraftCreationAction, commandID string) (matchups.DraftCreationReceipt, error) {
+	reader, ok := r.DraftRepository.(matchups.DraftCommandResultReader)
+	if !ok {
+		return matchups.DraftCreationReceipt{}, matchups.ErrPortNotConfigured
+	}
+	return reader.GetDraftCreationReceipt(ctx, principal, gameID, action, commandID)
+}
+
+func (r *laterDraftProjectionRepository) GetDraftMutationResult(ctx context.Context, principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string) (matchups.DraftMutationResult, error) {
+	reader, ok := r.DraftRepository.(matchups.DraftCommandResultReader)
+	if !ok {
+		return matchups.DraftMutationResult{}, matchups.ErrPortNotConfigured
+	}
+	return reader.GetDraftMutationResult(ctx, principal, draftID, commandID)
 }
 
 func (r *trackingDraftRepository) StartOrResumeDraft(ctx context.Context, command matchups.StartOrResumeDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
 	r.calls++
-	return r.DraftRepository.StartOrResumeDraft(ctx, command, now)
+	return r.MultiDraftRepository.StartOrResumeDraft(ctx, command, now)
 }
 
 func (r *trackingDraftRepository) GetDraft(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time) (*matchups.Draft, error) {
 	r.calls++
-	return r.DraftRepository.GetDraft(ctx, principal, id, now)
+	r.getCalls++
+	return r.MultiDraftRepository.GetDraft(ctx, principal, id, now)
 }
 
 func (r *trackingDraftRepository) ListDrafts(ctx context.Context, principal matchups.DraftPrincipal, now time.Time) ([]*matchups.Draft, error) {
 	r.calls++
-	return r.DraftRepository.ListDrafts(ctx, principal, now)
+	r.listCalls++
+	return r.MultiDraftRepository.ListDrafts(ctx, principal, now)
+}
+
+func (r *trackingDraftRepository) GetDraftRulesetPin(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID) (string, error) {
+	r.calls++
+	r.pinCalls++
+	return r.MultiDraftRepository.GetDraftRulesetPin(ctx, principal, id)
+}
+
+func (r *trackingDraftRepository) GetDraftCreationReceipt(ctx context.Context, principal matchups.DraftPrincipal, gameID string, action matchups.DraftCreationAction, commandID string) (matchups.DraftCreationReceipt, error) {
+	r.calls++
+	reader, ok := r.MultiDraftRepository.(matchups.DraftCommandResultReader)
+	if !ok {
+		return matchups.DraftCreationReceipt{}, matchups.ErrPortNotConfigured
+	}
+	return reader.GetDraftCreationReceipt(ctx, principal, gameID, action, commandID)
+}
+
+func (r *trackingDraftRepository) GetDraftMutationResult(ctx context.Context, principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string) (matchups.DraftMutationResult, error) {
+	r.calls++
+	reader, ok := r.MultiDraftRepository.(matchups.DraftCommandResultReader)
+	if !ok {
+		return matchups.DraftMutationResult{}, matchups.ErrPortNotConfigured
+	}
+	return reader.GetDraftMutationResult(ctx, principal, draftID, commandID)
 }
 
 func (r *trackingDraftRepository) UpdateDraft(ctx context.Context, command matchups.DraftUpdateCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
 	r.calls++
-	return r.DraftRepository.UpdateDraft(ctx, command, now)
+	return r.MultiDraftRepository.UpdateDraft(ctx, command, now)
 }
 
 func (r *trackingDraftRepository) AbandonDraft(ctx context.Context, command matchups.DraftAbandonCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
 	r.calls++
-	return r.DraftRepository.AbandonDraft(ctx, command, now)
+	return r.MultiDraftRepository.AbandonDraft(ctx, command, now)
 }
 
 func (r *trackingDraftRepository) SubmitDraft(ctx context.Context, command matchups.DraftSubmitCommand, now time.Time) (matchups.DraftSubmissionOutcome, error) {
 	r.calls++
-	return r.DraftRepository.SubmitDraft(ctx, command, now)
+	return r.MultiDraftRepository.SubmitDraft(ctx, command, now)
 }
 
 func newDraftApplication(t *testing.T) (*matchups.DraftApplicationService, *memoryrepo.Repository, *trackingDraftRepository, *draftApplicationAuthority, *draftApplicationRulesets, *time.Time) {
 	t.Helper()
 	repository := memoryrepo.New()
-	tracking := &trackingDraftRepository{DraftRepository: repository}
+	tracking := &trackingDraftRepository{MultiDraftRepository: repository}
 	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
 	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
 	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
@@ -278,6 +373,462 @@ func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 	}
 }
 
+func TestDraftApplicationAdditionalDraftAndPrimaryProjection(t *testing.T) {
+	service, _, _, _, _, _ := newDraftApplication(t)
+	primary := startDraft(t, service, "m2-primary")
+	additional, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "m2-additional"}, GameID: "chess-raiders",
+	})
+	if err != nil || additional.Replayed || additional.Draft.DraftID == primary.Draft.DraftID {
+		t.Fatalf("create additional = %+v, %v", additional, err)
+	}
+	listed, err := service.ListDrafts(context.Background(), matchupscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
+	if err != nil || listed.PrimaryDraftID != primary.Draft.DraftID || len(listed.Drafts) != 2 {
+		t.Fatalf("list before switch = %+v, %v", listed, err)
+	}
+	for _, draft := range listed.Drafts {
+		hasMakePrimary := false
+		for _, action := range draft.AvailableActions {
+			hasMakePrimary = hasMakePrimary || action == matchupscontract.DraftActionMakePrimary
+		}
+		if (draft.DraftID == primary.Draft.DraftID && hasMakePrimary) || (draft.DraftID == additional.Draft.DraftID && !hasMakePrimary) {
+			t.Fatalf("list action for %s = %v", draft.DraftID, draft.AvailableActions)
+		}
+	}
+	switched, err := service.MakePrimaryDraft(context.Background(), matchupscontract.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "m2-make-primary", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
+	})
+	if err != nil || switched.Replayed || switched.Draft.AggregateVersion != "v2" {
+		t.Fatalf("switch = %+v, %v", switched, err)
+	}
+	replayed, err := service.MakePrimaryDraft(context.Background(), matchupscontract.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "m2-make-primary", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
+	})
+	if err != nil || !replayed.Replayed {
+		t.Fatalf("switch replay = %+v, %v", replayed, err)
+	}
+	listed, err = service.ListDrafts(context.Background(), matchupscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
+	if err != nil || listed.PrimaryDraftID != additional.Draft.DraftID {
+		t.Fatalf("list after switch = %+v, %v", listed, err)
+	}
+}
+
+func TestDraftApplicationStartAndAdditionalReplaysDoNotListOrExpireUnrelatedDraft(t *testing.T) {
+	t.Run("start", func(t *testing.T) {
+		service, repository, tracking, authority, _, now := newDraftApplication(t)
+		unrelated, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{
+			Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "start-replay-unrelated"}, GameID: "chess-raiders",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(time.Minute)
+		command := matchupscontract.StartOrResumeDraftCommand{
+			Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "start-replay-target"}, GameID: "chess-raiders",
+		}
+		first, err := service.StartOrResumeDraft(context.Background(), command)
+		if err != nil || first.Replayed {
+			t.Fatalf("first start = %+v, %v", first, err)
+		}
+
+		*now = unrelated.Draft.ExpiresAt
+		beforeGets := tracking.getCalls
+		beforeLists := tracking.listCalls
+		beforePins := tracking.pinCalls
+		replayed, err := service.StartOrResumeDraft(context.Background(), command)
+		if err != nil || !replayed.Replayed || replayed.Draft.DraftID != first.Draft.DraftID {
+			t.Fatalf("start replay = %+v, %v; want replay of %+v", replayed, err, first)
+		}
+		if tracking.listCalls != beforeLists {
+			t.Fatalf("start replay called ListDrafts: %d -> %d", beforeLists, tracking.listCalls)
+		}
+		if tracking.getCalls != beforeGets {
+			t.Fatalf("start replay called lifecycle-projecting GetDraft: %d -> %d", beforeGets, tracking.getCalls)
+		}
+		if tracking.pinCalls != beforePins+1 {
+			t.Fatalf("start replay ruleset pin calls = %d -> %d; want exactly one", beforePins, tracking.pinCalls)
+		}
+
+		// Reading at the instant before expiry proves the replay did not eagerly
+		// expire this unrelated draft while the clock was at its boundary.
+		*now = unrelated.Draft.ExpiresAt.Add(-time.Nanosecond)
+		persisted, err := repository.GetDraft(context.Background(), authority.principal, matchups.DraftID(unrelated.Draft.DraftID), *now)
+		if err != nil || persisted.State != matchups.DraftStateActive {
+			t.Fatalf("unrelated draft after start replay = %+v, %v", persisted, err)
+		}
+	})
+
+	t.Run("additional", func(t *testing.T) {
+		service, repository, tracking, authority, _, now := newDraftApplication(t)
+		unrelated, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{
+			Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "additional-replay-unrelated"}, GameID: "chess-raiders",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(time.Minute)
+		command := matchupscontract.CreateAdditionalDraftCommand{
+			Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "additional-replay-target"}, GameID: "chess-raiders",
+		}
+		first, err := service.CreateAdditionalDraft(context.Background(), command)
+		if err != nil || first.Replayed {
+			t.Fatalf("first additional = %+v, %v", first, err)
+		}
+
+		*now = unrelated.Draft.ExpiresAt
+		beforeGets := tracking.getCalls
+		beforeLists := tracking.listCalls
+		beforePins := tracking.pinCalls
+		replayed, err := service.CreateAdditionalDraft(context.Background(), command)
+		if err != nil || !replayed.Replayed || replayed.Draft.DraftID != first.Draft.DraftID {
+			t.Fatalf("additional replay = %+v, %v; want replay of %+v", replayed, err, first)
+		}
+		if tracking.listCalls != beforeLists {
+			t.Fatalf("additional replay called ListDrafts: %d -> %d", beforeLists, tracking.listCalls)
+		}
+		if tracking.getCalls != beforeGets {
+			t.Fatalf("additional replay called lifecycle-projecting GetDraft: %d -> %d", beforeGets, tracking.getCalls)
+		}
+		if tracking.pinCalls != beforePins+1 {
+			t.Fatalf("additional replay ruleset pin calls = %d -> %d; want exactly one", beforePins, tracking.pinCalls)
+		}
+
+		*now = unrelated.Draft.ExpiresAt.Add(-time.Nanosecond)
+		persisted, err := repository.GetDraft(context.Background(), authority.principal, matchups.DraftID(unrelated.Draft.DraftID), *now)
+		if err != nil || persisted.State != matchups.DraftStateActive {
+			t.Fatalf("unrelated draft after additional replay = %+v, %v", persisted, err)
+		}
+	})
+}
+
+func TestDraftApplicationReconstructsSnapshotlessM1StartReplay(t *testing.T) {
+	repository := memoryrepo.New()
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
+	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
+	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(snapshotlessStartReceiptRepository{MultiDraftRepository: repository}, repository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	startCommand := matchupscontract.StartOrResumeDraftCommand{Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "m1-snapshotless-start"}, GameID: "chess-raiders"}
+	started, err := service.StartOrResumeDraft(context.Background(), startCommand)
+	if err != nil || started.Draft.AggregateVersion != "v1" {
+		t.Fatalf("snapshotless start = %+v, %v", started, err)
+	}
+	additional, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "m1-snapshotless-additional"}, GameID: "chess-raiders"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.MakePrimaryDraft(context.Background(), matchupscontract.MakePrimaryDraftCommand{Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "m1-snapshotless-switch", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	replayed, err := service.StartOrResumeDraft(context.Background(), startCommand)
+	if err != nil || !replayed.Replayed || replayed.Draft.DraftID != started.Draft.DraftID ||
+		replayed.Draft.AggregateVersion != started.Draft.AggregateVersion || replayed.Draft.ContentRevision != started.Draft.ContentRevision ||
+		replayed.Draft.Content.Title != started.Draft.Content.Title {
+		t.Fatalf("snapshotless M1 replay = %+v, %v; want pinned %+v", replayed, err, started)
+	}
+}
+
+func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots(t *testing.T) {
+	service, _, _, _, _, now := newDraftApplication(t)
+	primary := startDraft(t, service, "snapshot-primary")
+	additionalCommand := matchupscontract.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-additional"}, GameID: "chess-raiders",
+	}
+	additional, err := service.CreateAdditionalDraft(context.Background(), additionalCommand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	additionalOriginal := additional.Draft
+	additionalTitle := "before primary switch"
+	updatedAdditional, err := service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-additional-update", ExpectedAggregateVersion: additional.Draft.AggregateVersion},
+		DraftID: additional.Draft.DraftID, Patch: matchupscontract.DraftPatch{Title: &additionalTitle},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayedAdditional, err := service.CreateAdditionalDraft(context.Background(), additionalCommand)
+	if err != nil || !replayedAdditional.Replayed || !reflect.DeepEqual(replayedAdditional.Draft, additionalOriginal) {
+		t.Fatalf("additional replay = %+v, %v; want original %+v", replayedAdditional, err, additionalOriginal)
+	}
+
+	switchCommand := matchupscontract.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-make-primary", ExpectedAggregateVersion: updatedAdditional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
+	}
+	switched, err := service.MakePrimaryDraft(context.Background(), switchCommand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	switchOriginal := switched.Draft
+	afterSwitchTitle := "after primary switch"
+	if _, err := service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-after-switch-update", ExpectedAggregateVersion: switched.Draft.AggregateVersion},
+		DraftID: additional.Draft.DraftID, Patch: matchupscontract.DraftPatch{Title: &afterSwitchTitle},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replayedSwitch, err := service.MakePrimaryDraft(context.Background(), switchCommand)
+	if err != nil || !replayedSwitch.Replayed || !reflect.DeepEqual(replayedSwitch.Draft, switchOriginal) {
+		t.Fatalf("switch replay = %+v, %v; want original %+v", replayedSwitch, err, switchOriginal)
+	}
+
+	firstTitle := "first update"
+	primaryCurrent, err := service.GetDraft(context.Background(), matchupscontract.GetDraftRequest{Caller: authenticatedCaller(), DraftID: primary.Draft.DraftID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstUpdate := matchupscontract.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-primary-update", ExpectedAggregateVersion: primaryCurrent.AggregateVersion},
+		DraftID: primary.Draft.DraftID, Patch: matchupscontract.DraftPatch{Title: &firstTitle},
+	}
+	firstOutcome, err := service.UpdateDraft(context.Background(), firstUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondTitle := "second update"
+	if _, err := service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-primary-update-later", ExpectedAggregateVersion: firstOutcome.Draft.AggregateVersion},
+		DraftID: primary.Draft.DraftID, Patch: matchupscontract.DraftPatch{Title: &secondTitle},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replayedUpdate, err := service.UpdateDraft(context.Background(), firstUpdate)
+	if err != nil || !replayedUpdate.Replayed || !reflect.DeepEqual(replayedUpdate.Draft, firstOutcome.Draft) {
+		t.Fatalf("update replay = %+v, %v; want original %+v", replayedUpdate, err, firstOutcome.Draft)
+	}
+
+	primaryBeforeAbandon, err := service.GetDraft(context.Background(), matchupscontract.GetDraftRequest{Caller: authenticatedCaller(), DraftID: primary.Draft.DraftID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	abandonCommand := matchupscontract.AbandonDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-abandon", ExpectedAggregateVersion: primaryBeforeAbandon.AggregateVersion}, DraftID: primary.Draft.DraftID,
+	}
+	abandoned, err := service.AbandonDraft(context.Background(), abandonCommand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayedAbandon, err := service.AbandonDraft(context.Background(), abandonCommand)
+	if err != nil || !replayedAbandon.Replayed || !reflect.DeepEqual(replayedAbandon.Draft, abandoned.Draft) {
+		t.Fatalf("abandon replay = %+v, %v; want original %+v", replayedAbandon, err, abandoned.Draft)
+	}
+
+	*now = now.Add(time.Hour)
+	submittedDraft := startDraft(t, service, "snapshot-submit")
+	submitCommand := matchupscontract.SubmitDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "snapshot-submit-final", ExpectedAggregateVersion: submittedDraft.Draft.AggregateVersion}, DraftID: submittedDraft.Draft.DraftID,
+	}
+	submitted, err := service.SubmitDraft(context.Background(), submitCommand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayedSubmit, err := service.SubmitDraft(context.Background(), submitCommand)
+	if err != nil || !replayedSubmit.Replayed || !reflect.DeepEqual(replayedSubmit.Draft, submitted.Draft) || !reflect.DeepEqual(replayedSubmit.Competition, submitted.Competition) {
+		t.Fatalf("submit replay = %+v, %v; want original %+v", replayedSubmit, err, submitted)
+	}
+}
+
+func TestDraftApplicationSubmitDoesNotReloadLaterCompetitionProjection(t *testing.T) {
+	repository := memoryrepo.New()
+	competitionRepository := &laterCompetitionProjectionRepository{Repository: repository}
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
+	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(repository, competitionRepository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := startDraft(t, service, "submit-snapshot-start")
+	command := matchupscontract.SubmitDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "submit-snapshot-final", ExpectedAggregateVersion: started.Draft.AggregateVersion}, DraftID: started.Draft.DraftID,
+	}
+	first, err := service.SubmitDraft(context.Background(), command)
+	if err != nil || first.Competition.Title != "Chess Raiders Cup" || competitionRepository.gets != 0 {
+		t.Fatalf("first submit projection = %+v, %v; competition reads=%d", first, err, competitionRepository.gets)
+	}
+	replay, err := service.SubmitDraft(context.Background(), command)
+	if err != nil || !replay.Replayed || !reflect.DeepEqual(replay.Competition, first.Competition) || competitionRepository.gets != 0 {
+		t.Fatalf("submit replay projection = %+v, %v; competition reads=%d", replay, err, competitionRepository.gets)
+	}
+}
+
+func TestDraftApplicationReconstructsSnapshotlessM1SubmitCompetitionAtVersionOne(t *testing.T) {
+	repository := memoryrepo.New()
+	drafts := snapshotlessSubmitReceiptRepository{DraftRepository: repository}
+	competitions := &laterCompetitionProjectionRepository{Repository: repository}
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
+	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
+	now := time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(drafts, competitions, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := startDraft(t, service, "m1-submit-start")
+	command := matchupscontract.SubmitDraftCommand{
+		Caller: authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "m1-submit-final",
+			ExpectedAggregateVersion: started.Draft.AggregateVersion,
+		},
+		DraftID: started.Draft.DraftID,
+	}
+	first, err := service.SubmitDraft(context.Background(), command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Competition.AggregateVersion != "v1" || first.Competition.State != matchupscontract.CompetitionEnrolling ||
+		first.Competition.EnrolledCount != 0 || competitions.gets != 0 {
+		t.Fatalf("snapshot-less first submit projection = %+v; competition reads=%d", first.Competition, competitions.gets)
+	}
+
+	competitionService, err := matchups.NewService(
+		repository,
+		&fakeEnrollmentAuthorizer{},
+		&fakeTeamAuthority{},
+		&fakeAdjudicationAuthorizer{},
+		&fakeResultAuthorizer{},
+		&fakeRulesets{},
+		&fakeScheduling{},
+		&fakeGameLauncher{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if _, err := competitionService.Enroll(context.Background(), matchups.CompetitionID(first.Competition.CompetitionID), "m1-submit-enroll", matchups.Entry{
+		ID:            "m1-submit-entry",
+		ParticipantID: "m1-submit-team",
+		Kind:          matchups.ParticipantKindTeam,
+		Roster:        []matchups.RosterMember{{UserID: "m1-submit-captain"}},
+		Acceptance: matchups.EntryAcceptance{
+			ActorUserID: "m1-submit-captain",
+			ActorRole:   "captain",
+			EvidenceID:  "m1-submit-acceptance",
+			AcceptedAt:  now,
+		},
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	current, err := repository.Get(context.Background(), matchups.CompetitionID(first.Competition.CompetitionID))
+	if err != nil || current.Version != 2 || len(current.Entries) != 1 {
+		t.Fatalf("competition did not advance after submit: %+v, %v", current, err)
+	}
+
+	replay, err := service.SubmitDraft(context.Background(), command)
+	if err != nil || !replay.Replayed || !reflect.DeepEqual(replay.Competition, first.Competition) ||
+		replay.Competition.AggregateVersion != "v1" || replay.Competition.State != matchupscontract.CompetitionEnrolling ||
+		replay.Competition.EnrolledCount != 0 || competitions.gets != 0 {
+		t.Fatalf("snapshot-less submit replay = %+v, %v; want original %+v; competition reads=%d", replay, err, first, competitions.gets)
+	}
+}
+
+func TestDraftApplicationAbandonReplayDoesNotReloadLaterDraftProjection(t *testing.T) {
+	repository := memoryrepo.New()
+	drafts := &laterDraftProjectionRepository{DraftRepository: repository}
+	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
+	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(drafts, repository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := startDraft(t, service, "abandon-snapshot-start")
+	// Start now resolves its deterministic candidate through GetDraft; isolate
+	// this test's projection assertion to the subsequent abandon operation.
+	drafts.gets = 0
+	command := matchupscontract.AbandonDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "abandon-snapshot-final", ExpectedAggregateVersion: started.Draft.AggregateVersion}, DraftID: started.Draft.DraftID,
+	}
+	first, err := service.AbandonDraft(context.Background(), command)
+	if err != nil || first.Draft.AggregateVersion != "v2" || drafts.gets != 0 {
+		t.Fatalf("first abandon projection = %+v, %v; draft reads=%d", first, err, drafts.gets)
+	}
+	drafts.alterGets = true
+	replay, err := service.AbandonDraft(context.Background(), command)
+	if err != nil || !replay.Replayed || !reflect.DeepEqual(replay.Draft, first.Draft) || drafts.gets != 0 {
+		t.Fatalf("abandon replay projection = %+v, %v; draft reads=%d", replay, err, drafts.gets)
+	}
+}
+
+func TestDraftApplicationAdvertisesPromotionOnlyWhenItCanCommit(t *testing.T) {
+	service, _, _, _, _, now := newDraftApplication(t)
+	primary := startDraft(t, service, "expiry-primary")
+	*now = now.Add(time.Minute)
+	additional, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "expiry-additional"}, GameID: "chess-raiders",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = primary.Draft.ExpiresAt
+	listed, err := service.ListDrafts(context.Background(), matchupscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
+	if err != nil || listed.PrimaryDraftID != "" {
+		t.Fatalf("list after primary expiry = %+v, %v", listed, err)
+	}
+	for _, draft := range listed.Drafts {
+		if draft.DraftID != additional.Draft.DraftID {
+			continue
+		}
+		if !containsDraftAction(draft.AvailableActions, matchupscontract.DraftActionMakePrimary) {
+			t.Fatalf("active additional missing make-primary action: %+v", draft)
+		}
+		promoted, promoteErr := service.MakePrimaryDraft(context.Background(), matchupscontract.MakePrimaryDraftCommand{
+			Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "expiry-promote", ExpectedAggregateVersion: draft.AggregateVersion}, DraftID: draft.DraftID,
+		})
+		if promoteErr != nil || promoted.Draft.DraftID != draft.DraftID {
+			t.Fatalf("advertised primary promotion = %+v, %v", promoted, promoteErr)
+		}
+		return
+	}
+	t.Fatal("active additional missing from list")
+}
+
+func TestDraftApplicationMapsClosedAndExpiredPrimaryTargets(t *testing.T) {
+	service, _, _, _, _, now := newDraftApplication(t)
+	startDraft(t, service, "closed-target-primary")
+	abandoned, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "closed-target-additional"}, GameID: "chess-raiders",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AbandonDraft(context.Background(), matchupscontract.AbandonDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "closed-target-abandon", ExpectedAggregateVersion: abandoned.Draft.AggregateVersion}, DraftID: abandoned.Draft.DraftID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.MakePrimaryDraft(context.Background(), matchupscontract.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "closed-target-promote", ExpectedAggregateVersion: "v2"}, DraftID: abandoned.Draft.DraftID,
+	}); !errors.Is(err, matchupscontract.ErrInvalidTransition) {
+		t.Fatalf("abandoned target mapping = %v, want ErrInvalidTransition", err)
+	}
+
+	expiring, err := service.CreateAdditionalDraft(context.Background(), matchupscontract.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "expired-target-additional"}, GameID: "chess-raiders",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = expiring.Draft.ExpiresAt
+	if _, err := service.MakePrimaryDraft(context.Background(), matchupscontract.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: matchupscontract.CommandMetadata{CommandID: "expired-target-promote", ExpectedAggregateVersion: expiring.Draft.AggregateVersion}, DraftID: expiring.Draft.DraftID,
+	}); !errors.Is(err, matchupscontract.ErrDraftExpired) {
+		t.Fatalf("expired target mapping = %v, want ErrDraftExpired", err)
+	}
+}
+
+func containsDraftAction(actions []matchupscontract.DraftAction, want matchupscontract.DraftAction) bool {
+	for _, action := range actions {
+		if action == want {
+			return true
+		}
+	}
+	return false
+}
+
 func TestDraftApplicationCapabilitiesPatchesAndRedactedProjection(t *testing.T) {
 	service, _, _, _, _, _ := newDraftApplication(t)
 	capabilities, err := service.GetCapabilities(context.Background(), matchupscontract.CapabilitiesRequest{Caller: authenticatedCaller()})
@@ -363,6 +914,38 @@ func TestDraftApplicationExpiryAndAtomicSubmitReplay(t *testing.T) {
 	}
 }
 
+func TestDraftApplicationExpiredSubmitSkipsProvider(t *testing.T) {
+	providerErr := errors.New("ruleset provider unavailable")
+	service, _, _, _, rulesets, now := newDraftApplication(t)
+	started := startDraft(t, service, "expired-submit-start")
+	*now = started.Draft.ExpiresAt
+	beforeRevalidations := rulesets.revalidateCalls
+	rulesets.err = providerErr
+
+	_, err := service.SubmitDraft(context.Background(), matchupscontract.SubmitDraftCommand{
+		Caller: authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "expired-submit",
+			ExpectedAggregateVersion: started.Draft.AggregateVersion,
+		},
+		DraftID: started.Draft.DraftID,
+	})
+	if !errors.Is(err, matchupscontract.ErrDraftExpired) {
+		t.Fatalf("expired submit during provider outage = %v, want ErrDraftExpired", err)
+	}
+	if rulesets.revalidateCalls != beforeRevalidations {
+		t.Fatalf("expired submit revalidated provider: %d -> %d", beforeRevalidations, rulesets.revalidateCalls)
+	}
+
+	expired, err := service.GetDraft(context.Background(), matchupscontract.GetDraftRequest{
+		Caller:  authenticatedCaller(),
+		DraftID: started.Draft.DraftID,
+	})
+	if err != nil || expired.State != matchupscontract.DraftExpired {
+		t.Fatalf("expired submit lifecycle projection = %+v, %v", expired, err)
+	}
+}
+
 func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *testing.T) {
 	responseErr := errors.New("response lost after commit")
 	providerErr := errors.New("ruleset provider unavailable")
@@ -373,7 +956,7 @@ func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *tes
 		}
 		return nil
 	})
-	tracking := &trackingDraftRepository{DraftRepository: repository}
+	tracking := &trackingDraftRepository{MultiDraftRepository: repository}
 	authority := &draftApplicationAuthority{principal: matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
 	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
 	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)

@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
-func TestDraftTransactionsDelegateOneAttemptToTheAdapter(t *testing.T) {
+func TestDraftTransactionsDelegateBoundedAttemptBatchToAdapter(t *testing.T) {
 	transactionErr := errors.New("stop after capturing options")
 	db := &transactionOptionsCapturingDB{transactionErr: transactionErr}
 	repository := &Repository{DB: db}
@@ -27,11 +29,33 @@ func TestDraftTransactionsDelegateOneAttemptToTheAdapter(t *testing.T) {
 	if db.calls != 1 {
 		t.Fatalf("adapter transaction calls = %d, want 1", db.calls)
 	}
-	if db.attempts != 1 {
-		t.Fatalf("adapter maximum attempts = %d, want 1", db.attempts)
+	if db.attempts != draftAdapterTransactionAttempts {
+		t.Fatalf("adapter maximum attempts = %d, want %d", db.attempts, draftAdapterTransactionAttempts)
 	}
 	if db.isolationLevel != dal.TxSerializable {
 		t.Fatalf("adapter isolation level = %v, want %v", db.isolationLevel, dal.TxSerializable)
+	}
+}
+
+func TestDraftTransactionsBoundOuterContentionBatches(t *testing.T) {
+	db := &transactionOptionsCapturingDB{
+		transactionErr: status.Error(codes.Aborted, "contention"),
+	}
+	repository := &Repository{DB: db}
+
+	err := repository.runDraftReadwriteTransaction(
+		context.Background(),
+		func(context.Context, dal.ReadwriteTransaction) error { return nil },
+	)
+
+	if status.Code(err) != codes.Aborted {
+		t.Fatalf("runDraftReadwriteTransaction() error = %v, want Aborted", err)
+	}
+	if db.calls != maxDraftTransactionBatches {
+		t.Fatalf("adapter transaction batches = %d, want %d", db.calls, maxDraftTransactionBatches)
+	}
+	if db.attempts != draftAdapterTransactionAttempts {
+		t.Fatalf("adapter maximum attempts = %d, want %d", db.attempts, draftAdapterTransactionAttempts)
 	}
 }
 

@@ -132,6 +132,43 @@ func TestSubmitExpiryCommitsWithRollbackTransactions(t *testing.T) {
 	}
 }
 
+func TestGetPrimaryExpiryCommitsWithRollbackTransactions(t *testing.T) {
+	ctx := context.Background()
+	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+	repository := New(db)
+	principal := matchups.DraftPrincipal{Subject: "primary-expiry-owner", SpaceID: "primary-expiry-space"}
+	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
+	start := matchups.StartOrResumeDraftCommand{
+		CommandID: "primary-expiry-start", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "primary-expiry-draft",
+	}
+	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := repository.GetDraft(ctx, principal, start.DraftID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.GetPrimaryDraft(ctx, principal, "chess-raiders", draft.ExpiresAt); !errors.Is(err, matchups.ErrDraftNotFound) {
+		t.Fatalf("GetPrimaryDraft() expiry error = %v, want ErrDraftNotFound", err)
+	}
+	persisted, err := repository.GetDraft(ctx, principal, start.DraftID, draft.ExpiresAt)
+	if err != nil || persisted.State != matchups.DraftStateExpired {
+		t.Fatalf("durable expired primary = %+v, %v", persisted, err)
+	}
+	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		slot, err := loadDraftSlot(ctx, tx, principal, "chess-raiders")
+		if err != nil {
+			return err
+		}
+		if slot != nil {
+			t.Fatalf("expired primary slot persisted after rollback-aware read: %+v", slot)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestResponseAfterCommitTakesPrecedenceOverExpiryError(t *testing.T) {
 	ctx := context.Background()
 	responseErr := errors.New("response lost after commit")
