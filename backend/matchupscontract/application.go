@@ -58,6 +58,21 @@ type IndividualEnrollmentApplication interface {
 	WithdrawEntry(context.Context, WithdrawEntryCommand) (EntryOutcome, error)
 }
 
+// ManagedEnrollmentApplication is the additive enrolment capability for
+// invitation, team-acceptance, and organiser-managed participation flows. It
+// inherits the individual-enrolment reads and commands so every client has one
+// consistent minimal competition and entry projection boundary. The
+// application, not callers, resolves all organiser and team authority,
+// evidence, accepted roster, lifecycle state, and resulting outcome details.
+type ManagedEnrollmentApplication interface {
+	IndividualEnrollmentApplication
+	InviteEntry(context.Context, InviteEntryCommand) (EntryOutcome, error)
+	AcceptEntry(context.Context, AcceptEntryCommand) (EntryOutcome, error)
+	ApproveEntry(context.Context, ApproveEntryCommand) (EntryOutcome, error)
+	RejectEntry(context.Context, RejectEntryCommand) (EntryOutcome, error)
+	RevokeInvitation(context.Context, RevokeInvitationCommand) (EntryOutcome, error)
+}
+
 // DraftApplication is the Milestone 1 surface-neutral authenticated draft
 // boundary. Host surfaces provide CallerContext; the application authorises
 // it independently before every protected operation. Later competition,

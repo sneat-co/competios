@@ -27,6 +27,32 @@ func (individualEnrollmentApplicationStub) WithdrawEntry(context.Context, Withdr
 
 var _ IndividualEnrollmentApplication = individualEnrollmentApplicationStub{}
 
+type managedEnrollmentApplicationStub struct {
+	individualEnrollmentApplicationStub
+}
+
+func (managedEnrollmentApplicationStub) InviteEntry(context.Context, InviteEntryCommand) (EntryOutcome, error) {
+	return EntryOutcome{}, nil
+}
+
+func (managedEnrollmentApplicationStub) AcceptEntry(context.Context, AcceptEntryCommand) (EntryOutcome, error) {
+	return EntryOutcome{}, nil
+}
+
+func (managedEnrollmentApplicationStub) ApproveEntry(context.Context, ApproveEntryCommand) (EntryOutcome, error) {
+	return EntryOutcome{}, nil
+}
+
+func (managedEnrollmentApplicationStub) RejectEntry(context.Context, RejectEntryCommand) (EntryOutcome, error) {
+	return EntryOutcome{}, nil
+}
+
+func (managedEnrollmentApplicationStub) RevokeInvitation(context.Context, RevokeInvitationCommand) (EntryOutcome, error) {
+	return EntryOutcome{}, nil
+}
+
+var _ ManagedEnrollmentApplication = managedEnrollmentApplicationStub{}
+
 func TestIndividualEnrollmentApplicationFreezesPublicMethodSet(t *testing.T) {
 	interfaceType := reflect.TypeOf((*IndividualEnrollmentApplication)(nil)).Elem()
 	want := map[string]reflect.Type{
@@ -51,6 +77,35 @@ func TestIndividualEnrollmentApplicationFreezesPublicMethodSet(t *testing.T) {
 	}
 }
 
+func TestManagedEnrollmentApplicationFreezesPublicMethodSet(t *testing.T) {
+	interfaceType := reflect.TypeOf((*ManagedEnrollmentApplication)(nil)).Elem()
+	want := map[string]reflect.Type{
+		"GetCompetition":   reflect.TypeOf((func(context.Context, GetCompetitionRequest) (CompetitionProjection, error))(nil)),
+		"GetEntry":         reflect.TypeOf((func(context.Context, GetEntryRequest) (EntryProjection, error))(nil)),
+		"RequestEntry":     reflect.TypeOf((func(context.Context, RequestEntryCommand) (EntryOutcome, error))(nil)),
+		"WithdrawEntry":    reflect.TypeOf((func(context.Context, WithdrawEntryCommand) (EntryOutcome, error))(nil)),
+		"InviteEntry":      reflect.TypeOf((func(context.Context, InviteEntryCommand) (EntryOutcome, error))(nil)),
+		"AcceptEntry":      reflect.TypeOf((func(context.Context, AcceptEntryCommand) (EntryOutcome, error))(nil)),
+		"ApproveEntry":     reflect.TypeOf((func(context.Context, ApproveEntryCommand) (EntryOutcome, error))(nil)),
+		"RejectEntry":      reflect.TypeOf((func(context.Context, RejectEntryCommand) (EntryOutcome, error))(nil)),
+		"RevokeInvitation": reflect.TypeOf((func(context.Context, RevokeInvitationCommand) (EntryOutcome, error))(nil)),
+	}
+
+	if interfaceType.NumMethod() != len(want) {
+		t.Fatalf("ManagedEnrollmentApplication has %d methods, want %d", interfaceType.NumMethod(), len(want))
+	}
+	for name, wantType := range want {
+		method, ok := interfaceType.MethodByName(name)
+		if !ok {
+			t.Errorf("ManagedEnrollmentApplication is missing %s", name)
+			continue
+		}
+		if method.Type != wantType {
+			t.Errorf("ManagedEnrollmentApplication.%s has type %s, want %s", name, method.Type, wantType)
+		}
+	}
+}
+
 func TestIndividualEnrollmentCommandsFreezeBoundedPublicShapes(t *testing.T) {
 	assertCommandShape(t, reflect.TypeOf(RequestEntryCommand{}), []commandField{
 		{name: "Caller", jsonName: "caller", typ: reflect.TypeOf(CallerContext{})},
@@ -65,6 +120,29 @@ func TestIndividualEnrollmentCommandsFreezeBoundedPublicShapes(t *testing.T) {
 		{name: "CompetitionID", jsonName: "competitionID", typ: reflect.TypeOf(CompetitionID(""))},
 		{name: "EntryID", jsonName: "entryID", typ: reflect.TypeOf(EntryID(""))},
 	})
+}
+
+func TestManagedEnrollmentCommandsFreezeBoundedPublicShapes(t *testing.T) {
+	assertCommandShape(t, reflect.TypeOf(InviteEntryCommand{}), []commandField{
+		{name: "Caller", jsonName: "caller", typ: reflect.TypeOf(CallerContext{})},
+		{name: "Metadata", jsonName: "metadata", typ: reflect.TypeOf(CommandMetadata{})},
+		{name: "CompetitionID", jsonName: "competitionID", typ: reflect.TypeOf(CompetitionID(""))},
+		{name: "EntryID", jsonName: "entryID", typ: reflect.TypeOf(EntryID(""))},
+		{name: "Participant", jsonName: "participant", typ: reflect.TypeOf(ParticipantReference{})},
+	})
+	for _, commandType := range []reflect.Type{
+		reflect.TypeOf(AcceptEntryCommand{}),
+		reflect.TypeOf(ApproveEntryCommand{}),
+		reflect.TypeOf(RejectEntryCommand{}),
+		reflect.TypeOf(RevokeInvitationCommand{}),
+	} {
+		assertCommandShape(t, commandType, []commandField{
+			{name: "Caller", jsonName: "caller", typ: reflect.TypeOf(CallerContext{})},
+			{name: "Metadata", jsonName: "metadata", typ: reflect.TypeOf(CommandMetadata{})},
+			{name: "CompetitionID", jsonName: "competitionID", typ: reflect.TypeOf(CompetitionID(""))},
+			{name: "EntryID", jsonName: "entryID", typ: reflect.TypeOf(EntryID(""))},
+		})
+	}
 }
 
 type commandField struct {
