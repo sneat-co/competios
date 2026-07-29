@@ -29,19 +29,25 @@ const (
 
 // Repository is the production MatchUps repository backed by a DALgo database.
 type Repository struct {
+	_                noCopy
 	DB               dal.DB
 	draftFailureHook func(string) error
+	draftStarts      *draftStartContentionGate
 }
 
 func New(db dal.DB) *Repository {
-	return &Repository{DB: db}
+	return &Repository{DB: db, draftStarts: new(draftStartContentionGate)}
 }
 
 // NewWithDraftFailureHook exists only for deterministic physical-write
 // conformance. It covers both draft workflows and ordinary competition
 // Create/Update persistence. Production composition must use New.
 func NewWithDraftFailureHook(db dal.DB, hook func(string) error) *Repository {
-	return &Repository{DB: db, draftFailureHook: hook}
+	return &Repository{
+		DB:               db,
+		draftFailureHook: hook,
+		draftStarts:      new(draftStartContentionGate),
+	}
 }
 
 var (

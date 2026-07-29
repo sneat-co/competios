@@ -261,6 +261,76 @@ func TestFirestoreEmulatorScopedCommandNamespaceBusinessMigration(t *testing.T) 
 	})
 }
 
+func TestFirestoreEmulatorCrossRepositoryDraftAuthority(t *testing.T) {
+	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {
+		t.Skip("FIRESTORE_EMULATOR_HOST is not configured")
+	}
+	ctx := context.Background()
+	projectID := fmt.Sprintf("matchups-cross-%x", time.Now().UnixNano())
+	newClient := func() *firestore.Client {
+		client, err := firestore.NewClient(ctx, projectID)
+		if err != nil {
+			t.Fatalf("create Firestore emulator client for %q: %v", projectID, err)
+		}
+		t.Cleanup(func() {
+			if closeErr := client.Close(); closeErr != nil {
+				t.Errorf("close Firestore emulator client for %q: %v", projectID, closeErr)
+			}
+		})
+		return client
+	}
+	repositories := []*Repository{
+		New(dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient())),
+		New(dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient())),
+	}
+	principal := matchups.DraftPrincipal{
+		Subject: "cross-repository-owner",
+		SpaceID: "cross-repository-space",
+	}
+	now := time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC)
+	type result struct {
+		outcome matchups.StartOrResumeDraftOutcome
+		err     error
+	}
+	results := make(chan result, len(repositories))
+	var ready sync.WaitGroup
+	ready.Add(len(repositories))
+	start := make(chan struct{})
+	for index, repository := range repositories {
+		go func() {
+			ready.Done()
+			<-start
+			outcome, err := repository.StartOrResumeDraft(ctx, matchups.StartOrResumeDraftCommand{
+				CommandID:      fmt.Sprintf("cross-repository-start-%d", index),
+				Principal:      principal,
+				GameID:         "chess-raiders",
+				RulesetVersion: "v1",
+				DraftID:        matchups.DraftID(fmt.Sprintf("cross-repository-draft-%d", index)),
+			}, now)
+			results <- result{outcome: outcome, err: err}
+		}()
+	}
+	ready.Wait()
+	close(start)
+
+	var committed matchups.DraftID
+	for range repositories {
+		result := <-results
+		if result.err != nil {
+			t.Fatalf("cross-repository start: %v", result.err)
+		}
+		if committed == "" {
+			committed = result.outcome.DraftID
+		} else if result.outcome.DraftID != committed {
+			t.Fatalf("cross-repository starts returned %q and %q", committed, result.outcome.DraftID)
+		}
+	}
+	drafts, err := repositories[0].ListDrafts(ctx, principal, now)
+	if err != nil || len(drafts) != 1 || drafts[0].ID != committed {
+		t.Fatalf("cross-repository committed drafts = %+v, %v; want %q", drafts, err, committed)
+	}
+}
+
 func newFirestoreEmulatorClientFactory(t *testing.T) func() *firestore.Client {
 	t.Helper()
 	if os.Getenv("FIRESTORE_EMULATOR_HOST") == "" {

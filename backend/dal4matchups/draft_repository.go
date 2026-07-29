@@ -1848,6 +1848,11 @@ func (r *Repository) startOrResumeDraftForOwner(ctx context.Context, command mat
 	if r == nil || r.DB == nil {
 		return outcome, matchups.ErrPortNotConfigured
 	}
+	release, err := r.acquireDraftStart(ctx, command.Principal, command.GameID)
+	if err != nil {
+		return outcome, err
+	}
+	defer release()
 	var postCommitErr error
 	skipPostCommitResponse := false
 	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
