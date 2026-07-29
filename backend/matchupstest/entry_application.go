@@ -198,7 +198,6 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 		switch {
 		case result.err == nil:
 			successes++
-			version = result.outcome.Entry.AggregateVersion
 		case errors.Is(result.err, matchupscontract.ErrStaleVersion):
 			stale++
 		default:
