@@ -304,13 +304,13 @@ func seedPhysicalDraft(t testing.TB, repository *Repository, draft *matchups.Dra
 		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{OwnerPage: 0}, false, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftSlot(ctx, tx, principal, draft.GameID, draft.ID, repository.failDraft); err != nil {
+		if err := writeDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), draft.GameID, draft.ID, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftOwnerPage(ctx, tx, principal, 0, []matchups.DraftID{draft.ID}, persistedDraftOwnerPage{}, false, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0, []matchups.DraftID{draft.ID}, persistedDraftOwnerPage{}, false, repository.failDraft); err != nil {
 			return err
 		}
-		return writeDraftOwnerIndex(ctx, tx, principal, persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)
+		return writeDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatal(err)
 	}
@@ -328,13 +328,13 @@ func replacePersistedDraft(ctx context.Context, repository *Repository, draft *m
 
 func seedOwnerPage(ctx context.Context, repository *Repository, principal matchups.DraftPrincipal, ids []matchups.DraftID) error {
 	return repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return writeDraftOwnerPage(ctx, tx, principal, 0, ids, persistedDraftOwnerPage{}, false, repository.failDraft)
+		return writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0, ids, persistedDraftOwnerPage{}, false, repository.failDraft)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
 func replaceOwnerPage(ctx context.Context, repository *Repository, principal matchups.DraftPrincipal, ids []matchups.DraftID, previous persistedDraftPayload) error {
 	return repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return writeDraftOwnerPage(ctx, tx, principal, 0, ids, persistedDraftOwnerPage{persistedDraftPayload: previous}, true, repository.failDraft)
+		return writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0, ids, persistedDraftOwnerPage{persistedDraftPayload: previous}, true, repository.failDraft)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
@@ -343,7 +343,7 @@ func assertOwnerPageIDs(t testing.TB, db dal.DB, principal matchups.DraftPrincip
 	var got []matchups.DraftID
 	err := db.RunReadonlyTransaction(context.Background(), func(ctx context.Context, tx dal.ReadTransaction) error {
 		var err error
-		got, _, _, err = loadDraftOwnerPage(ctx, tx, principal, 0)
+		got, _, _, err = loadDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0)
 		return err
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil || !reflect.DeepEqual(got, want) {

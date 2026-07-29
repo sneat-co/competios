@@ -30,7 +30,9 @@ verification, never proof of humanity.
 
 Competition service fees are independent from verification. A competition may
 require neither, either or both. Both are platform revenue and never create
-Gold, enter a prize pool or affect game ranking.
+Gold, enter a prize pool or affect game ranking. Payment and verification facts
+also never qualify an external subject, contribute community validation
+evidence, influence marketplace rank or create a promotional placement.
 
 Inside Telegram, digital verification and competition services are sold only
 for Telegram Stars (`XTR`). A standalone web product may offer card payment
@@ -66,6 +68,9 @@ chargebacks, account compromise or policy changes may revoke verification.
 7. A refunded or disputed verification can be revoked without rewriting its
    payment history.
 8. Payment-provider fakes and real adapters run one shared conformance suite.
+9. Paid eligibility and service-payment facts cannot satisfy community
+   validation, influence game/market rank or create promotional placement
+   evidence.
 
 ## Open Questions
 

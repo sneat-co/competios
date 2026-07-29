@@ -333,11 +333,11 @@ func corruptDraftOwnerMembership(
 	return repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		switch corruption {
 		case draftOwnerOmittedFromPage:
-			index, exists, err := loadDraftOwnerIndex(ctx, tx, principal)
+			index, exists, err := loadDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal))
 			if err != nil || !exists {
 				return fmt.Errorf("load owner index: %+v, %w", index, err)
 			}
-			ids, page, found, err := loadDraftOwnerPage(ctx, tx, principal, 0)
+			ids, page, found, err := loadDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0)
 			if err != nil || !found {
 				return fmt.Errorf("load owner page: %+v, %w", page, err)
 			}
@@ -352,10 +352,10 @@ func corruptDraftOwnerMembership(
 			}
 			index.DraftCount--
 			index.Revision++
-			if err := writeDraftOwnerPage(ctx, tx, principal, 0, kept, page, true, repository.failDraft); err != nil {
+			if err := writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0, kept, page, true, repository.failDraft); err != nil {
 				return err
 			}
-			return writeDraftOwnerIndex(ctx, tx, principal, index, repository.failDraft)
+			return writeDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal), index, repository.failDraft)
 		case draftOwnerPageMismatch:
 			draft, persisted, err := loadDraft(ctx, tx, id)
 			if err != nil {
@@ -401,17 +401,17 @@ func readDraftOwnerIntegritySnapshot(
 				snapshot.CompetitionRecords[competitionID] = competitionRecord
 			}
 		}
-		snapshot.Slot, err = loadDraftSlot(ctx, tx, principal, "chess-raiders")
+		snapshot.Slot, err = loadDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}
 		var exists bool
-		snapshot.OwnerIndex, exists, err = loadDraftOwnerIndex(ctx, tx, principal)
+		snapshot.OwnerIndex, exists, err = loadDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal))
 		if err != nil || !exists {
 			return fmt.Errorf("load snapshot owner index: %+v, %w", snapshot.OwnerIndex, err)
 		}
 		var found bool
-		snapshot.OwnerPageIDs, snapshot.OwnerPage, found, err = loadDraftOwnerPage(ctx, tx, principal, 0)
+		snapshot.OwnerPageIDs, snapshot.OwnerPage, found, err = loadDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0)
 		if err != nil || !found {
 			return fmt.Errorf("load snapshot owner page: %+v, %w", snapshot.OwnerPage, err)
 		}
@@ -420,7 +420,7 @@ func readDraftOwnerIntegritySnapshot(
 			"integrity-slot-existing", "integrity-update", "integrity-abandon",
 			"integrity-submit", "integrity-switch",
 		} {
-			receipt, persisted, err := loadDraftStartReceipt(ctx, tx, principal, "chess-raiders", commandID)
+			receipt, persisted, err := loadDraftStartReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", commandID)
 			if err != nil {
 				return err
 			}
@@ -428,7 +428,7 @@ func readDraftOwnerIntegritySnapshot(
 				snapshot.StartReceipts[commandID] = receipt
 				snapshot.StartReceiptRecord[commandID] = persisted
 			}
-			switchReceipt, switchPersisted, err := loadDraftPrimarySwitchReceipt(ctx, tx, principal, "chess-raiders", commandID)
+			switchReceipt, switchPersisted, err := loadDraftPrimarySwitchReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", commandID)
 			if err != nil {
 				return err
 			}
@@ -436,7 +436,7 @@ func readDraftOwnerIntegritySnapshot(
 				snapshot.SwitchReceipts[commandID] = switchReceipt
 				snapshot.SwitchReceiptRecord[commandID] = switchPersisted
 			}
-			scope, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", commandID)
+			scope, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", commandID)
 			if err != nil {
 				return err
 			}

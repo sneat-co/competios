@@ -129,52 +129,64 @@ type persistedDraftChunk struct {
 // collision or a copied/corrupt document fail closed before it is acted on.
 type persistedDraftRecord struct {
 	persistedDraftPayload
-	DraftID      matchups.DraftID `json:"draftID" firestore:"draftID"`
-	OwnerSubject string           `json:"ownerSubject" firestore:"ownerSubject"`
-	OwnerSpaceID matchups.SpaceID `json:"ownerSpaceID" firestore:"ownerSpaceID"`
-	GameID       string           `json:"gameID" firestore:"gameID"`
-	OwnerPage    int              `json:"ownerPage" firestore:"ownerPage"`
+	DraftID         matchups.DraftID        `json:"draftID" firestore:"draftID"`
+	OwnerKind       matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	OwnerSubject    string                  `json:"ownerSubject" firestore:"ownerSubject"`
+	OwnerSpaceID    matchups.SpaceID        `json:"ownerSpaceID" firestore:"ownerSpaceID"`
+	OwnerContextRef string                  `json:"ownerContextRef,omitempty" firestore:"ownerContextRef,omitempty"`
+	GameID          string                  `json:"gameID" firestore:"gameID"`
+	OwnerPage       int                     `json:"ownerPage" firestore:"ownerPage"`
 }
 
 type persistedDraftSlot struct {
-	Subject string           `json:"subject" firestore:"subject"`
-	SpaceID matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
-	GameID  string           `json:"gameID" firestore:"gameID"`
-	DraftID matchups.DraftID `json:"draftID" firestore:"draftID"`
+	OwnerKind  matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject    string                  `json:"subject" firestore:"subject"`
+	SpaceID    matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	GameID     string                  `json:"gameID" firestore:"gameID"`
+	DraftID    matchups.DraftID        `json:"draftID" firestore:"draftID"`
 }
 
 type persistedDraftStartReceipt struct {
 	persistedDraftPayload
-	Subject   string                         `json:"subject" firestore:"subject"`
-	SpaceID   matchups.SpaceID               `json:"spaceID" firestore:"spaceID"`
-	GameID    string                         `json:"gameID" firestore:"gameID"`
-	CommandID string                         `json:"commandID" firestore:"commandID"`
-	Action    matchups.DraftCreationAction   `json:"action,omitempty" firestore:"action,omitempty"`
-	Snapshot  *matchups.DraftOutcomeSnapshot `json:"snapshot,omitempty" firestore:"snapshot,omitempty"`
+	OwnerKind  matchups.DraftOwnerKind        `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject    string                         `json:"subject" firestore:"subject"`
+	SpaceID    matchups.SpaceID               `json:"spaceID" firestore:"spaceID"`
+	ContextRef string                         `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	GameID     string                         `json:"gameID" firestore:"gameID"`
+	CommandID  string                         `json:"commandID" firestore:"commandID"`
+	Action     matchups.DraftCreationAction   `json:"action,omitempty" firestore:"action,omitempty"`
+	Snapshot   *matchups.DraftOutcomeSnapshot `json:"snapshot,omitempty" firestore:"snapshot,omitempty"`
 }
 
 type persistedDraftPrimarySwitchReceipt struct {
 	persistedDraftPayload
-	Subject   string           `json:"subject" firestore:"subject"`
-	SpaceID   matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
-	GameID    string           `json:"gameID" firestore:"gameID"`
-	CommandID string           `json:"commandID" firestore:"commandID"`
+	OwnerKind  matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject    string                  `json:"subject" firestore:"subject"`
+	SpaceID    matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	GameID     string                  `json:"gameID" firestore:"gameID"`
+	CommandID  string                  `json:"commandID" firestore:"commandID"`
 }
 
 type persistedDraftMutationResult struct {
 	persistedDraftPayload
-	Subject   string           `json:"subject" firestore:"subject"`
-	SpaceID   matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
-	DraftID   matchups.DraftID `json:"draftID" firestore:"draftID"`
-	CommandID string           `json:"commandID" firestore:"commandID"`
+	OwnerKind  matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject    string                  `json:"subject" firestore:"subject"`
+	SpaceID    matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	DraftID    matchups.DraftID        `json:"draftID" firestore:"draftID"`
+	CommandID  string                  `json:"commandID" firestore:"commandID"`
 }
 
 type persistedDraftScopedCommand struct {
-	Subject   string                      `json:"subject" firestore:"subject"`
-	SpaceID   matchups.SpaceID            `json:"spaceID" firestore:"spaceID"`
-	GameID    string                      `json:"gameID" firestore:"gameID"`
-	CommandID string                      `json:"commandID" firestore:"commandID"`
-	Command   matchups.DraftScopedCommand `json:"command" firestore:"command"`
+	OwnerKind  matchups.DraftOwnerKind     `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject    string                      `json:"subject" firestore:"subject"`
+	SpaceID    matchups.SpaceID            `json:"spaceID" firestore:"spaceID"`
+	ContextRef string                      `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	GameID     string                      `json:"gameID" firestore:"gameID"`
+	CommandID  string                      `json:"commandID" firestore:"commandID"`
+	Command    matchups.DraftScopedCommand `json:"command" firestore:"command"`
 }
 
 // persistedDraftScopedCommandNamespace is the immutable migration manifest.
@@ -182,44 +194,52 @@ type persistedDraftScopedCommand struct {
 // digest-bound child records so an existing owner can cross the former
 // single-document boundary without making every later command scan history.
 type persistedDraftScopedCommandNamespace struct {
-	SchemaVersion              int              `json:"schemaVersion" firestore:"schemaVersion"`
-	Subject                    string           `json:"subject" firestore:"subject"`
-	SpaceID                    matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
-	GameID                     string           `json:"gameID" firestore:"gameID"`
-	LegacyDigest               string           `json:"legacyDigest" firestore:"legacyDigest"`
-	LegacyDraftCount           int              `json:"legacyDraftCount" firestore:"legacyDraftCount"`
-	PageCount                  int              `json:"pageCount" firestore:"pageCount"`
-	LegacyCommandCount         int              `json:"legacyCommandCount" firestore:"legacyCommandCount"`
-	LegacyCommandBucketDigests []string         `json:"legacyCommandBucketDigests" firestore:"legacyCommandBucketDigests"`
-	LegacyCommandIndexDigest   string           `json:"legacyCommandIndexDigest" firestore:"legacyCommandIndexDigest"`
-	OwnerRevision              int64            `json:"ownerRevision" firestore:"ownerRevision"`
-	OwnerDraftCount            int64            `json:"ownerDraftCount" firestore:"ownerDraftCount"`
+	SchemaVersion              int                     `json:"schemaVersion" firestore:"schemaVersion"`
+	OwnerKind                  matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject                    string                  `json:"subject" firestore:"subject"`
+	SpaceID                    matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef                 string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	GameID                     string                  `json:"gameID" firestore:"gameID"`
+	LegacyDigest               string                  `json:"legacyDigest" firestore:"legacyDigest"`
+	LegacyDraftCount           int                     `json:"legacyDraftCount" firestore:"legacyDraftCount"`
+	PageCount                  int                     `json:"pageCount" firestore:"pageCount"`
+	LegacyCommandCount         int                     `json:"legacyCommandCount" firestore:"legacyCommandCount"`
+	LegacyCommandBucketDigests []string                `json:"legacyCommandBucketDigests" firestore:"legacyCommandBucketDigests"`
+	LegacyCommandIndexDigest   string                  `json:"legacyCommandIndexDigest" firestore:"legacyCommandIndexDigest"`
+	OwnerRevision              int64                   `json:"ownerRevision" firestore:"ownerRevision"`
+	OwnerDraftCount            int64                   `json:"ownerDraftCount" firestore:"ownerDraftCount"`
 }
 
 type persistedDraftScopedCommandNamespacePage struct {
-	SchemaVersion   int                `json:"schemaVersion" firestore:"schemaVersion"`
-	Subject         string             `json:"subject" firestore:"subject"`
-	SpaceID         matchups.SpaceID   `json:"spaceID" firestore:"spaceID"`
-	GameID          string             `json:"gameID" firestore:"gameID"`
-	NamespaceDigest string             `json:"namespaceDigest" firestore:"namespaceDigest"`
-	PageNumber      int                `json:"pageNumber" firestore:"pageNumber"`
-	LegacyDraftIDs  []matchups.DraftID `json:"legacyDraftIDs" firestore:"legacyDraftIDs"`
+	SchemaVersion   int                     `json:"schemaVersion" firestore:"schemaVersion"`
+	OwnerKind       matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject         string                  `json:"subject" firestore:"subject"`
+	SpaceID         matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef      string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	GameID          string                  `json:"gameID" firestore:"gameID"`
+	NamespaceDigest string                  `json:"namespaceDigest" firestore:"namespaceDigest"`
+	PageNumber      int                     `json:"pageNumber" firestore:"pageNumber"`
+	LegacyDraftIDs  []matchups.DraftID      `json:"legacyDraftIDs" firestore:"legacyDraftIDs"`
 }
 
 type persistedDraftOwnerIndex struct {
-	SchemaVersion int              `json:"schemaVersion" firestore:"schemaVersion"`
-	Subject       string           `json:"subject" firestore:"subject"`
-	SpaceID       matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
-	PageCount     int              `json:"pageCount" firestore:"pageCount"`
-	DraftCount    int64            `json:"draftCount" firestore:"draftCount"`
-	Revision      int64            `json:"revision" firestore:"revision"`
+	SchemaVersion int                     `json:"schemaVersion" firestore:"schemaVersion"`
+	OwnerKind     matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject       string                  `json:"subject" firestore:"subject"`
+	SpaceID       matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef    string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	PageCount     int                     `json:"pageCount" firestore:"pageCount"`
+	DraftCount    int64                   `json:"draftCount" firestore:"draftCount"`
+	Revision      int64                   `json:"revision" firestore:"revision"`
 }
 
 type persistedDraftOwnerPage struct {
 	persistedDraftPayload
-	Subject    string           `json:"subject" firestore:"subject"`
-	SpaceID    matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
-	PageNumber int              `json:"pageNumber" firestore:"pageNumber"`
+	OwnerKind  matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject    string                  `json:"subject" firestore:"subject"`
+	SpaceID    matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	PageNumber int                     `json:"pageNumber" firestore:"pageNumber"`
 }
 
 type persistedDraftRecordEntry = record.DataWithID[string, *persistedDraftRecord]
@@ -249,7 +269,7 @@ type draftScopedCommandNamespaceSnapshot struct {
 }
 
 type draftScopedCommandNamespacePreflightRequired struct {
-	Principal matchups.DraftPrincipal
+	Principal matchups.DraftOwner
 	GameID    string
 }
 
@@ -268,6 +288,38 @@ func hashedDraftStorageID(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+func normalizedPersistedDraftOwnerKind(principal matchups.DraftOwner) matchups.DraftOwnerKind {
+	if principal.IsProvisional() {
+		return matchups.DraftOwnerProvisional
+	}
+	return ""
+}
+
+func persistedDraftPrincipalMatches(
+	ownerKind matchups.DraftOwnerKind,
+	subject string,
+	spaceID matchups.SpaceID,
+	contextRef string,
+	principal matchups.DraftOwner,
+) bool {
+	return ownerKind == normalizedPersistedDraftOwnerKind(principal) &&
+		subject == principal.Subject && spaceID == principal.SpaceID &&
+		contextRef == principal.ContextRef
+}
+
+func hashedDraftPrincipalStorageID(namespace string, principal matchups.DraftOwner, tail ...string) string {
+	parts := []string{namespace}
+	if principal.IsProvisional() {
+		parts = append(parts, string(matchups.DraftOwnerProvisional))
+	}
+	parts = append(parts, principal.Subject, string(principal.SpaceID))
+	if principal.IsProvisional() {
+		parts = append(parts, principal.ContextRef)
+	}
+	parts = append(parts, tail...)
+	return hashedDraftStorageID(parts...)
+}
+
 func draftKey(draftID matchups.DraftID) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftsCollection, hashedDraftStorageID("draft", string(draftID)))
@@ -277,55 +329,55 @@ func draftChildKey(draftID matchups.DraftID, collection string, index int) *reco
 	return record.NewKeyWithParentAndID(draftKey(draftID), collection, fmt.Sprintf("%06d", index))
 }
 
-func draftSlotKey(principal matchups.DraftPrincipal, gameID string) *record.Key {
+func draftSlotKey(principal matchups.DraftOwner, gameID string) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftSlotsCollection,
-		hashedDraftStorageID("slot", principal.Subject, string(principal.SpaceID), gameID))
+		hashedDraftPrincipalStorageID("slot", principal, gameID))
 }
 
-func draftStartReceiptKey(principal matchups.DraftPrincipal, gameID, commandID string) *record.Key {
+func draftStartReceiptKey(principal matchups.DraftOwner, gameID, commandID string) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftStartReceiptsCollection,
-		hashedDraftStorageID("start-receipt", principal.Subject, string(principal.SpaceID), gameID, commandID))
+		hashedDraftPrincipalStorageID("start-receipt", principal, gameID, commandID))
 }
 
-func draftStartReceiptChunkKey(principal matchups.DraftPrincipal, gameID, commandID string, index int) *record.Key {
+func draftStartReceiptChunkKey(principal matchups.DraftOwner, gameID, commandID string, index int) *record.Key {
 	return record.NewKeyWithParentAndID(draftStartReceiptKey(principal, gameID, commandID), chunksCollection, fmt.Sprintf("%06d", index))
 }
 
-func draftPrimarySwitchReceiptKey(principal matchups.DraftPrincipal, gameID, commandID string) *record.Key {
+func draftPrimarySwitchReceiptKey(principal matchups.DraftOwner, gameID, commandID string) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftPrimarySwitchReceiptsCollection,
-		hashedDraftStorageID("primary-switch-receipt", principal.Subject, string(principal.SpaceID), gameID, commandID))
+		hashedDraftPrincipalStorageID("primary-switch-receipt", principal, gameID, commandID))
 }
 
-func draftPrimarySwitchReceiptChunkKey(principal matchups.DraftPrincipal, gameID, commandID string, index int) *record.Key {
+func draftPrimarySwitchReceiptChunkKey(principal matchups.DraftOwner, gameID, commandID string, index int) *record.Key {
 	return record.NewKeyWithParentAndID(draftPrimarySwitchReceiptKey(principal, gameID, commandID), chunksCollection, fmt.Sprintf("%06d", index))
 }
 
-func draftMutationResultKey(principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string) *record.Key {
+func draftMutationResultKey(principal matchups.DraftOwner, draftID matchups.DraftID, commandID string) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftMutationResultsCollection,
-		hashedDraftStorageID("mutation-result", principal.Subject, string(principal.SpaceID), string(draftID), commandID))
+		hashedDraftPrincipalStorageID("mutation-result", principal, string(draftID), commandID))
 }
 
-func draftMutationResultChunkKey(principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string, index int) *record.Key {
+func draftMutationResultChunkKey(principal matchups.DraftOwner, draftID matchups.DraftID, commandID string, index int) *record.Key {
 	return record.NewKeyWithParentAndID(draftMutationResultKey(principal, draftID, commandID), chunksCollection, fmt.Sprintf("%06d", index))
 }
 
-func draftScopedCommandKey(principal matchups.DraftPrincipal, gameID, commandID string) *record.Key {
+func draftScopedCommandKey(principal matchups.DraftOwner, gameID, commandID string) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftScopedCommandsCollection,
-		hashedDraftStorageID("scoped-command", principal.Subject, string(principal.SpaceID), gameID, commandID))
+		hashedDraftPrincipalStorageID("scoped-command", principal, gameID, commandID))
 }
 
-func draftScopedCommandNamespaceKey(principal matchups.DraftPrincipal, gameID string) *record.Key {
+func draftScopedCommandNamespaceKey(principal matchups.DraftOwner, gameID string) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftScopedCommandNamespacesCollection,
-		hashedDraftStorageID("scoped-command-namespace", principal.Subject, string(principal.SpaceID), gameID))
+		hashedDraftPrincipalStorageID("scoped-command-namespace", principal, gameID))
 }
 
-func draftScopedCommandNamespacePageKey(principal matchups.DraftPrincipal, gameID, digest string, pageNumber int) *record.Key {
+func draftScopedCommandNamespacePageKey(principal matchups.DraftOwner, gameID, digest string, pageNumber int) *record.Key {
 	return record.NewKeyWithParentAndID(
 		draftScopedCommandNamespaceKey(principal, gameID),
 		draftScopedCommandNamespacePages,
@@ -333,13 +385,13 @@ func draftScopedCommandNamespacePageKey(principal matchups.DraftPrincipal, gameI
 	)
 }
 
-func draftOwnerIndexKey(principal matchups.DraftPrincipal) *record.Key {
+func draftOwnerIndexKey(principal matchups.DraftOwner) *record.Key {
 	parent := record.NewKeyWithID("ext", extensionID)
 	return record.NewKeyWithParentAndID(parent, draftOwnersCollection,
-		hashedDraftStorageID("owner", principal.Subject, string(principal.SpaceID)))
+		hashedDraftPrincipalStorageID("owner", principal))
 }
 
-func draftOwnerPageKey(principal matchups.DraftPrincipal, pageNumber int) *record.Key {
+func draftOwnerPageKey(principal matchups.DraftOwner, pageNumber int) *record.Key {
 	return record.NewKeyWithParentAndID(
 		draftOwnerIndexKey(principal),
 		draftOwnerPagesCollection,
@@ -347,7 +399,7 @@ func draftOwnerPageKey(principal matchups.DraftPrincipal, pageNumber int) *recor
 	)
 }
 
-func draftOwnerPageChunkKey(principal matchups.DraftPrincipal, pageNumber, index int) *record.Key {
+func draftOwnerPageChunkKey(principal matchups.DraftOwner, pageNumber, index int) *record.Key {
 	return record.NewKeyWithParentAndID(
 		draftOwnerPageKey(principal, pageNumber),
 		chunksCollection,
@@ -359,39 +411,39 @@ func newPersistedDraftEntry(id matchups.DraftID) persistedDraftRecordEntry {
 	return record.NewDataWithID(string(id), draftKey(id), new(persistedDraftRecord))
 }
 
-func newPersistedDraftSlotEntry(principal matchups.DraftPrincipal, gameID string) persistedDraftSlotEntry {
-	return record.NewDataWithID(hashedDraftStorageID("slot", principal.Subject, string(principal.SpaceID), gameID), draftSlotKey(principal, gameID), new(persistedDraftSlot))
+func newPersistedDraftSlotEntry(principal matchups.DraftOwner, gameID string) persistedDraftSlotEntry {
+	return record.NewDataWithID(hashedDraftPrincipalStorageID("slot", principal, gameID), draftSlotKey(principal, gameID), new(persistedDraftSlot))
 }
 
-func newPersistedDraftStartReceiptEntry(principal matchups.DraftPrincipal, gameID, commandID string) persistedDraftStartReceiptEntry {
-	return record.NewDataWithID(hashedDraftStorageID("start-receipt", principal.Subject, string(principal.SpaceID), gameID, commandID), draftStartReceiptKey(principal, gameID, commandID), new(persistedDraftStartReceipt))
+func newPersistedDraftStartReceiptEntry(principal matchups.DraftOwner, gameID, commandID string) persistedDraftStartReceiptEntry {
+	return record.NewDataWithID(hashedDraftPrincipalStorageID("start-receipt", principal, gameID, commandID), draftStartReceiptKey(principal, gameID, commandID), new(persistedDraftStartReceipt))
 }
 
-func newPersistedDraftPrimarySwitchReceiptEntry(principal matchups.DraftPrincipal, gameID, commandID string) persistedDraftPrimarySwitchReceiptEntry {
-	return record.NewDataWithID(hashedDraftStorageID("primary-switch-receipt", principal.Subject, string(principal.SpaceID), gameID, commandID), draftPrimarySwitchReceiptKey(principal, gameID, commandID), new(persistedDraftPrimarySwitchReceipt))
+func newPersistedDraftPrimarySwitchReceiptEntry(principal matchups.DraftOwner, gameID, commandID string) persistedDraftPrimarySwitchReceiptEntry {
+	return record.NewDataWithID(hashedDraftPrincipalStorageID("primary-switch-receipt", principal, gameID, commandID), draftPrimarySwitchReceiptKey(principal, gameID, commandID), new(persistedDraftPrimarySwitchReceipt))
 }
 
-func newPersistedDraftMutationResultEntry(principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string) persistedDraftMutationResultEntry {
+func newPersistedDraftMutationResultEntry(principal matchups.DraftOwner, draftID matchups.DraftID, commandID string) persistedDraftMutationResultEntry {
 	return record.NewDataWithID(
-		hashedDraftStorageID("mutation-result", principal.Subject, string(principal.SpaceID), string(draftID), commandID),
+		hashedDraftPrincipalStorageID("mutation-result", principal, string(draftID), commandID),
 		draftMutationResultKey(principal, draftID, commandID),
 		new(persistedDraftMutationResult),
 	)
 }
 
-func newPersistedDraftScopedCommandEntry(principal matchups.DraftPrincipal, gameID, commandID string) persistedDraftScopedCommandEntry {
-	return record.NewDataWithID(hashedDraftStorageID("scoped-command", principal.Subject, string(principal.SpaceID), gameID, commandID), draftScopedCommandKey(principal, gameID, commandID), new(persistedDraftScopedCommand))
+func newPersistedDraftScopedCommandEntry(principal matchups.DraftOwner, gameID, commandID string) persistedDraftScopedCommandEntry {
+	return record.NewDataWithID(hashedDraftPrincipalStorageID("scoped-command", principal, gameID, commandID), draftScopedCommandKey(principal, gameID, commandID), new(persistedDraftScopedCommand))
 }
 
-func newPersistedDraftScopedCommandNamespaceEntry(principal matchups.DraftPrincipal, gameID string) persistedDraftScopedCommandNamespaceEntry {
+func newPersistedDraftScopedCommandNamespaceEntry(principal matchups.DraftOwner, gameID string) persistedDraftScopedCommandNamespaceEntry {
 	return record.NewDataWithID(
-		hashedDraftStorageID("scoped-command-namespace", principal.Subject, string(principal.SpaceID), gameID),
+		hashedDraftPrincipalStorageID("scoped-command-namespace", principal, gameID),
 		draftScopedCommandNamespaceKey(principal, gameID),
 		new(persistedDraftScopedCommandNamespace),
 	)
 }
 
-func newPersistedDraftScopedCommandNamespacePageEntry(principal matchups.DraftPrincipal, gameID, digest string, pageNumber int) persistedDraftScopedCommandNamespacePageEntry {
+func newPersistedDraftScopedCommandNamespacePageEntry(principal matchups.DraftOwner, gameID, digest string, pageNumber int) persistedDraftScopedCommandNamespacePageEntry {
 	return record.NewDataWithID(
 		fmt.Sprintf("%s-%06d", digest, pageNumber),
 		draftScopedCommandNamespacePageKey(principal, gameID, digest, pageNumber),
@@ -399,11 +451,11 @@ func newPersistedDraftScopedCommandNamespacePageEntry(principal matchups.DraftPr
 	)
 }
 
-func newPersistedDraftOwnerIndexEntry(principal matchups.DraftPrincipal) persistedDraftOwnerIndexEntry {
-	return record.NewDataWithID(hashedDraftStorageID("owner", principal.Subject, string(principal.SpaceID)), draftOwnerIndexKey(principal), new(persistedDraftOwnerIndex))
+func newPersistedDraftOwnerIndexEntry(principal matchups.DraftOwner) persistedDraftOwnerIndexEntry {
+	return record.NewDataWithID(hashedDraftPrincipalStorageID("owner", principal), draftOwnerIndexKey(principal), new(persistedDraftOwnerIndex))
 }
 
-func newPersistedDraftOwnerPageEntry(principal matchups.DraftPrincipal, pageNumber int) persistedDraftOwnerPageEntry {
+func newPersistedDraftOwnerPageEntry(principal matchups.DraftOwner, pageNumber int) persistedDraftOwnerPageEntry {
 	return record.NewDataWithID(
 		fmt.Sprintf("%06d", pageNumber),
 		draftOwnerPageKey(principal, pageNumber),
@@ -515,14 +567,23 @@ func loadDraft(ctx context.Context, getter competitionGetter, id matchups.DraftI
 		return nil, persistedDraftRecord{}, err
 	}
 	var draft matchups.Draft
-	if err := decodeDraftPayload(persisted.persistedDraftPayload, chunks, maxDraftJSONBytes, &draft); err != nil || draft.Validate() != nil ||
-		draft.ID != id || draft.OwnerSubject != persisted.OwnerSubject || draft.OwnerSpaceID != persisted.OwnerSpaceID || draft.GameID != persisted.GameID {
+	if err := decodeDraftPayload(persisted.persistedDraftPayload, chunks, maxDraftJSONBytes, &draft); err != nil ||
+		draft.Validate() != nil {
+		return nil, persistedDraftRecord{}, matchups.ErrInvalidDraft
+	}
+	effectiveOwner := draft.EffectivePrincipal()
+	if draft.ID != id ||
+		effectiveOwner.Subject != persisted.OwnerSubject ||
+		effectiveOwner.SpaceID != persisted.OwnerSpaceID ||
+		effectiveOwner.ContextRef != persisted.OwnerContextRef ||
+		normalizedPersistedDraftOwnerKind(effectiveOwner) != persisted.OwnerKind ||
+		draft.GameID != persisted.GameID {
 		return nil, persistedDraftRecord{}, matchups.ErrInvalidDraft
 	}
 	return &draft, persisted, nil
 }
 
-func loadDraftSlot(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, gameID string) (*persistedDraftSlot, error) {
+func loadDraftSlot(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, gameID string) (*persistedDraftSlot, error) {
 	entry := newPersistedDraftSlotEntry(principal, gameID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -530,13 +591,14 @@ func loadDraftSlot(ctx context.Context, getter competitionGetter, principal matc
 		}
 		return nil, err
 	}
-	if entry.Data.Subject != principal.Subject || entry.Data.SpaceID != principal.SpaceID || entry.Data.GameID != gameID || matchups.ValidateDraftID(entry.Data.DraftID) != nil {
+	if !persistedDraftPrincipalMatches(entry.Data.OwnerKind, entry.Data.Subject, entry.Data.SpaceID, entry.Data.ContextRef, principal) ||
+		entry.Data.GameID != gameID || matchups.ValidateDraftID(entry.Data.DraftID) != nil {
 		return nil, matchups.ErrInvalidDraft
 	}
 	return entry.Data, nil
 }
 
-func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, gameID, commandID string) (*matchups.DraftCreationReceipt, persistedDraftStartReceipt, error) {
+func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, gameID, commandID string) (*matchups.DraftCreationReceipt, persistedDraftStartReceipt, error) {
 	entry := newPersistedDraftStartReceiptEntry(principal, gameID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -545,7 +607,8 @@ func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, princi
 		return nil, persistedDraftStartReceipt{}, err
 	}
 	persisted := *entry.Data
-	if persisted.Subject != principal.Subject || persisted.SpaceID != principal.SpaceID || persisted.GameID != gameID || persisted.CommandID != commandID {
+	if !persistedDraftPrincipalMatches(persisted.OwnerKind, persisted.Subject, persisted.SpaceID, persisted.ContextRef, principal) ||
+		persisted.GameID != gameID || persisted.CommandID != commandID {
 		return nil, persistedDraftStartReceipt{}, matchups.ErrInvalidDraft
 	}
 	chunks, err := getDraftChunks(ctx, getter, func(index int) *record.Key { return draftStartReceiptChunkKey(principal, gameID, commandID, index) }, persisted.ChunkCount)
@@ -567,13 +630,13 @@ func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, princi
 			Receipt:  flat,
 			Snapshot: matchups.CloneDraftOutcomeSnapshot(persisted.Snapshot),
 		}
-		if matchups.ValidateStoredDraftCreationReceipt(principal, gameID, receipt) == nil {
+		if matchups.ValidateStoredDraftCreationReceiptForOwner(principal, gameID, receipt) == nil {
 			return &receipt, persisted, nil
 		}
 	}
 	var receipt matchups.DraftCreationReceipt
 	if err := decodeDraftPayload(persisted.persistedDraftPayload, chunks, 64*1024, &receipt); err != nil ||
-		matchups.ValidateStoredDraftCreationReceipt(principal, gameID, receipt) != nil ||
+		matchups.ValidateStoredDraftCreationReceiptForOwner(principal, gameID, receipt) != nil ||
 		persisted.Action != "" && persisted.Action != receipt.Action ||
 		persisted.Snapshot != nil && !reflect.DeepEqual(persisted.Snapshot, receipt.Snapshot) {
 		return nil, persistedDraftStartReceipt{}, matchups.ErrInvalidDraft
@@ -581,7 +644,7 @@ func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, princi
 	return &receipt, persisted, nil
 }
 
-func loadDraftMutationResult(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string) (*matchups.DraftMutationResult, persistedDraftMutationResult, error) {
+func loadDraftMutationResult(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, draftID matchups.DraftID, commandID string) (*matchups.DraftMutationResult, persistedDraftMutationResult, error) {
 	entry := newPersistedDraftMutationResultEntry(principal, draftID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -590,7 +653,7 @@ func loadDraftMutationResult(ctx context.Context, getter competitionGetter, prin
 		return nil, persistedDraftMutationResult{}, err
 	}
 	persisted := *entry.Data
-	if persisted.Subject != principal.Subject || persisted.SpaceID != principal.SpaceID ||
+	if !persistedDraftPrincipalMatches(persisted.OwnerKind, persisted.Subject, persisted.SpaceID, persisted.ContextRef, principal) ||
 		persisted.DraftID != draftID || persisted.CommandID != commandID {
 		return nil, persistedDraftMutationResult{}, matchups.ErrInvalidDraft
 	}
@@ -617,7 +680,7 @@ func validateStoredDraftMutationResult(draft *matchups.Draft, result *matchups.D
 	return nil
 }
 
-func loadDraftPrimarySwitchReceipt(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, gameID, commandID string) (*matchups.DraftPrimarySwitchReceipt, persistedDraftPrimarySwitchReceipt, error) {
+func loadDraftPrimarySwitchReceipt(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, gameID, commandID string) (*matchups.DraftPrimarySwitchReceipt, persistedDraftPrimarySwitchReceipt, error) {
 	entry := newPersistedDraftPrimarySwitchReceiptEntry(principal, gameID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -626,7 +689,8 @@ func loadDraftPrimarySwitchReceipt(ctx context.Context, getter competitionGetter
 		return nil, persistedDraftPrimarySwitchReceipt{}, err
 	}
 	persisted := *entry.Data
-	if persisted.Subject != principal.Subject || persisted.SpaceID != principal.SpaceID || persisted.GameID != gameID || persisted.CommandID != commandID {
+	if !persistedDraftPrincipalMatches(persisted.OwnerKind, persisted.Subject, persisted.SpaceID, persisted.ContextRef, principal) ||
+		persisted.GameID != gameID || persisted.CommandID != commandID {
 		return nil, persistedDraftPrimarySwitchReceipt{}, matchups.ErrInvalidDraft
 	}
 	chunks, err := getDraftChunks(ctx, getter, func(index int) *record.Key {
@@ -636,14 +700,18 @@ func loadDraftPrimarySwitchReceipt(ctx context.Context, getter competitionGetter
 		return nil, persistedDraftPrimarySwitchReceipt{}, err
 	}
 	var receipt matchups.DraftPrimarySwitchReceipt
+	authenticated, authErr := principal.AuthenticatedPrincipal()
+	if authErr != nil {
+		return nil, persistedDraftPrimarySwitchReceipt{}, matchups.ErrInvalidDraft
+	}
 	if err := decodeDraftPayload(persisted.persistedDraftPayload, chunks, 64*1024, &receipt); err != nil ||
-		matchups.ValidateStoredDraftPrimarySwitchReceipt(principal, receipt) != nil {
+		matchups.ValidateStoredDraftPrimarySwitchReceipt(authenticated, receipt) != nil {
 		return nil, persistedDraftPrimarySwitchReceipt{}, matchups.ErrInvalidDraft
 	}
 	return &receipt, persisted, nil
 }
 
-func loadDraftScopedCommand(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, gameID, commandID string) (*matchups.DraftScopedCommand, error) {
+func loadDraftScopedCommand(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, gameID, commandID string) (*matchups.DraftScopedCommand, error) {
 	entry := newPersistedDraftScopedCommandEntry(principal, gameID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -652,7 +720,7 @@ func loadDraftScopedCommand(ctx context.Context, getter competitionGetter, princ
 		return nil, err
 	}
 	persisted := entry.Data
-	if persisted.Subject != principal.Subject || persisted.SpaceID != principal.SpaceID ||
+	if !persistedDraftPrincipalMatches(persisted.OwnerKind, persisted.Subject, persisted.SpaceID, persisted.ContextRef, principal) ||
 		persisted.GameID != gameID || persisted.CommandID != commandID ||
 		persisted.Command.CommandID != commandID || persisted.Command.GameID != gameID ||
 		persisted.Command.Validate() != nil {
@@ -665,7 +733,7 @@ func loadDraftScopedCommand(ctx context.Context, getter competitionGetter, princ
 func loadDraftScopedCommandNamespace(
 	ctx context.Context,
 	getter competitionGetter,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 ) (*matchups.DraftScopedCommandNamespace, error) {
 	persisted, err := loadDraftScopedCommandNamespaceManifest(ctx, getter, principal, gameID)
@@ -684,7 +752,7 @@ func loadDraftScopedCommandNamespace(
 		page := pageEntry.Data
 		expectedCount := draftScopedCommandNamespacePageEntryCount(persisted.LegacyDraftCount, pageNumber)
 		if page.SchemaVersion != persisted.SchemaVersion ||
-			page.Subject != principal.Subject || page.SpaceID != principal.SpaceID ||
+			!persistedDraftPrincipalMatches(page.OwnerKind, page.Subject, page.SpaceID, page.ContextRef, principal) ||
 			page.GameID != gameID || page.NamespaceDigest != persisted.LegacyDigest ||
 			page.PageNumber != pageNumber || len(page.LegacyDraftIDs) != expectedCount {
 			return nil, matchups.ErrInvalidDraft
@@ -693,12 +761,14 @@ func loadDraftScopedCommandNamespace(
 	}
 	namespace := matchups.DraftScopedCommandNamespace{
 		SchemaVersion:  persisted.SchemaVersion,
+		OwnerKind:      persisted.OwnerKind,
 		Subject:        persisted.Subject,
 		SpaceID:        persisted.SpaceID,
+		ContextRef:     persisted.ContextRef,
 		GameID:         persisted.GameID,
 		LegacyDraftIDs: legacyDraftIDs,
 	}
-	if namespace.Validate() != nil || !namespace.Matches(principal, gameID) ||
+	if namespace.Validate() != nil || !namespace.MatchesOwner(principal, gameID) ||
 		draftScopedCommandNamespaceDigest(namespace.LegacyDraftIDs) != persisted.LegacyDigest {
 		return nil, matchups.ErrInvalidDraft
 	}
@@ -708,7 +778,7 @@ func loadDraftScopedCommandNamespace(
 func loadDraftScopedCommandNamespaceManifest(
 	ctx context.Context,
 	getter competitionGetter,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 ) (*persistedDraftScopedCommandNamespace, error) {
 	entry := newPersistedDraftScopedCommandNamespaceEntry(principal, gameID)
@@ -720,7 +790,7 @@ func loadDraftScopedCommandNamespaceManifest(
 	}
 	persisted := *entry.Data
 	if persisted.SchemaVersion != matchups.DraftScopedCommandNamespaceSchemaVersion ||
-		persisted.Subject != principal.Subject || persisted.SpaceID != principal.SpaceID ||
+		!persistedDraftPrincipalMatches(persisted.OwnerKind, persisted.Subject, persisted.SpaceID, persisted.ContextRef, principal) ||
 		persisted.GameID != gameID || !validDraftScopedCommandNamespaceDigest(persisted.LegacyDigest) ||
 		persisted.LegacyDraftCount < 0 || persisted.LegacyDraftCount > maxPersistedDraftsPerOwner ||
 		!validDraftScopedCommandLegacyBucketDigests(
@@ -779,7 +849,7 @@ func draftScopedCommandNamespacePageEntryCount(legacyDraftCount, pageNumber int)
 // hasDraftScopedCommand distinguishes the authoritative new ledger from a
 // matching legacy receipt found by checkDraftScopedCommand. Only the latter
 // needs the one-time lazy ledger reservation on replay.
-func hasDraftScopedCommand(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, scope matchups.DraftScopedCommand) (bool, error) {
+func hasDraftScopedCommand(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, scope matchups.DraftScopedCommand) (bool, error) {
 	if scope.Validate() != nil {
 		return false, matchups.ErrInvalidDraft
 	}
@@ -793,7 +863,7 @@ func hasDraftScopedCommand(ctx context.Context, getter competitionGetter, princi
 // transaction. Once active, its exact bucket directory loads at most one
 // bounded legacy-command page, keeping the authoritative transaction size
 // independent of owner history.
-func checkDraftScopedCommand(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, scope matchups.DraftScopedCommand) (bool, error) {
+func checkDraftScopedCommand(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, scope matchups.DraftScopedCommand) (bool, error) {
 	if scope.Validate() != nil {
 		return false, matchups.ErrInvalidDraft
 	}
@@ -876,7 +946,7 @@ func checkDraftScopedCommand(ctx context.Context, getter competitionGetter, prin
 func prepareDraftScopedCommandNamespace(
 	ctx context.Context,
 	getter competitionGetter,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 ) (*matchups.DraftScopedCommandNamespace, error) {
 	existing, err := loadDraftScopedCommandNamespaceManifest(ctx, getter, principal, gameID)
@@ -896,11 +966,11 @@ func prepareDraftScopedCommandNamespace(
 
 func draftScopedCommandNamespaceSnapshotFromContext(
 	ctx context.Context,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 ) *draftScopedCommandNamespaceSnapshot {
 	snapshot, _ := ctx.Value(draftScopedCommandNamespaceSnapshotContextKey{}).(*draftScopedCommandNamespaceSnapshot)
-	if snapshot == nil || !snapshot.Namespace.Matches(principal, gameID) ||
+	if snapshot == nil || !snapshot.Namespace.MatchesOwner(principal, gameID) ||
 		snapshot.Namespace.Validate() != nil || !validDraftScopedCommandNamespaceDigest(snapshot.Digest) ||
 		snapshot.LegacyDraftCount < 0 || snapshot.LegacyDraftCount > maxPersistedDraftsPerOwner ||
 		snapshot.LegacyDraftPageCount != draftScopedCommandNamespacePageCount(snapshot.LegacyDraftCount) ||
@@ -928,9 +998,11 @@ func validateDraftScopedCommandNamespaceOwnerSnapshot(
 	getter competitionGetter,
 	snapshot *draftScopedCommandNamespaceSnapshot,
 ) error {
-	index, found, err := loadDraftOwnerIndex(ctx, getter, matchups.DraftPrincipal{
-		Subject: snapshot.Namespace.Subject,
-		SpaceID: snapshot.Namespace.SpaceID,
+	index, found, err := loadDraftOwnerIndex(ctx, getter, matchups.DraftOwner{
+		Kind:       snapshot.Namespace.OwnerKind,
+		Subject:    snapshot.Namespace.Subject,
+		SpaceID:    snapshot.Namespace.SpaceID,
+		ContextRef: snapshot.Namespace.ContextRef,
 	})
 	if err != nil {
 		return err
@@ -938,7 +1010,7 @@ func validateDraftScopedCommandNamespaceOwnerSnapshot(
 	if found != snapshot.HasOwnerIndex ||
 		found && (index.Revision != snapshot.OwnerRevision || index.DraftCount != snapshot.OwnerDraftCount) {
 		return &draftScopedCommandNamespacePreflightRequired{
-			Principal: matchups.DraftPrincipal{Subject: snapshot.Namespace.Subject, SpaceID: snapshot.Namespace.SpaceID},
+			Principal: matchups.DraftOwner{Kind: snapshot.Namespace.OwnerKind, Subject: snapshot.Namespace.Subject, SpaceID: snapshot.Namespace.SpaceID, ContextRef: snapshot.Namespace.ContextRef},
 			GameID:    snapshot.Namespace.GameID,
 		}
 	}
@@ -962,7 +1034,7 @@ func draftScopedCommandNamespaceManifestMatchesSnapshot(
 
 func (r *Repository) loadDraftScopedCommandLegacySnapshot(
 	ctx context.Context,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 ) (
 	persistedDraftOwnerIndex,
@@ -1022,7 +1094,7 @@ func (r *Repository) loadDraftScopedCommandLegacySnapshot(
 	return index, true, legacyDraftIDs, legacyCommands, nil
 }
 
-func loadDraftOwnerIndex(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal) (persistedDraftOwnerIndex, bool, error) {
+func loadDraftOwnerIndex(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner) (persistedDraftOwnerIndex, bool, error) {
 	entry := newPersistedDraftOwnerIndexEntry(principal)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -1032,8 +1104,7 @@ func loadDraftOwnerIndex(ctx context.Context, getter competitionGetter, principa
 	}
 	persisted := *entry.Data
 	if persisted.SchemaVersion != draftOwnerSchemaVersion ||
-		persisted.Subject != principal.Subject ||
-		persisted.SpaceID != principal.SpaceID ||
+		!persistedDraftPrincipalMatches(persisted.OwnerKind, persisted.Subject, persisted.SpaceID, persisted.ContextRef, principal) ||
 		persisted.PageCount < 1 ||
 		persisted.DraftCount < 1 ||
 		persisted.DraftCount > maxPersistedDraftsPerOwner ||
@@ -1054,7 +1125,7 @@ func ownerPageCount(draftCount int64) int {
 func loadDraftOwnerPage(
 	ctx context.Context,
 	getter competitionGetter,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	pageNumber int,
 ) ([]matchups.DraftID, persistedDraftOwnerPage, bool, error) {
 	if pageNumber < 0 {
@@ -1068,8 +1139,7 @@ func loadDraftOwnerPage(
 		return nil, persistedDraftOwnerPage{}, false, err
 	}
 	persisted := *entry.Data
-	if persisted.Subject != principal.Subject ||
-		persisted.SpaceID != principal.SpaceID ||
+	if !persistedDraftPrincipalMatches(persisted.OwnerKind, persisted.Subject, persisted.SpaceID, persisted.ContextRef, principal) ||
 		persisted.PageNumber != pageNumber {
 		return nil, persistedDraftOwnerPage{}, false, matchups.ErrInvalidDraft
 	}
@@ -1160,10 +1230,10 @@ func (r *Repository) runDraftReadwriteTransaction(ctx context.Context, worker da
 
 func (r *Repository) stageDraftScopedCommandNamespaceSnapshot(
 	ctx context.Context,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 ) (*draftScopedCommandNamespaceSnapshot, error) {
-	if r == nil || r.DB == nil || matchups.ValidateDraftPrincipal(principal) != nil || gameID != "chess-raiders" {
+	if r == nil || r.DB == nil || matchups.ValidateDraftOwner(principal) != nil || gameID != "chess-raiders" {
 		return nil, matchups.ErrInvalidDraft
 	}
 	manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, r.DB, principal, gameID)
@@ -1174,8 +1244,10 @@ func (r *Repository) stageDraftScopedCommandNamespaceSnapshot(
 		return &draftScopedCommandNamespaceSnapshot{
 			Namespace: matchups.DraftScopedCommandNamespace{
 				SchemaVersion: manifest.SchemaVersion,
+				OwnerKind:     manifest.OwnerKind,
 				Subject:       manifest.Subject,
 				SpaceID:       manifest.SpaceID,
+				ContextRef:    manifest.ContextRef,
 				GameID:        manifest.GameID,
 			},
 			Digest:                     manifest.LegacyDigest,
@@ -1194,7 +1266,7 @@ func (r *Repository) stageDraftScopedCommandNamespaceSnapshot(
 	if err != nil {
 		return nil, err
 	}
-	namespace, err := matchups.NewDraftScopedCommandNamespace(principal, gameID, ids)
+	namespace, err := matchups.NewDraftScopedCommandNamespaceForOwner(principal, gameID, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -1262,15 +1334,17 @@ func (r *Repository) stageDraftScopedCommandNamespacePages(
 		draftScopedCommandNamespaceDigest(snapshot.Namespace.LegacyDraftIDs) != snapshot.Digest {
 		return matchups.ErrInvalidDraft
 	}
-	principal := matchups.DraftPrincipal{Subject: snapshot.Namespace.Subject, SpaceID: snapshot.Namespace.SpaceID}
+	principal := matchups.DraftOwner{Kind: snapshot.Namespace.OwnerKind, Subject: snapshot.Namespace.Subject, SpaceID: snapshot.Namespace.SpaceID, ContextRef: snapshot.Namespace.ContextRef}
 	pageCount := draftScopedCommandNamespacePageCount(len(snapshot.Namespace.LegacyDraftIDs))
 	for pageNumber := 0; pageNumber < pageCount; pageNumber++ {
 		start := pageNumber * matchups.DraftScopedCommandNamespacePageSize
 		end := start + draftScopedCommandNamespacePageEntryCount(len(snapshot.Namespace.LegacyDraftIDs), pageNumber)
 		expected := persistedDraftScopedCommandNamespacePage{
 			SchemaVersion:   snapshot.Namespace.SchemaVersion,
+			OwnerKind:       normalizedPersistedDraftOwnerKind(principal),
 			Subject:         snapshot.Namespace.Subject,
 			SpaceID:         snapshot.Namespace.SpaceID,
+			ContextRef:      snapshot.Namespace.ContextRef,
 			GameID:          snapshot.Namespace.GameID,
 			NamespaceDigest: snapshot.Digest,
 			PageNumber:      pageNumber,
@@ -1319,8 +1393,11 @@ func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *matchup
 		return err
 	}
 	entry := newPersistedDraftEntry(draft.ID)
+	owner := draft.EffectivePrincipal()
 	entry.Data.persistedDraftPayload = manifest
-	entry.Data.DraftID, entry.Data.OwnerSubject, entry.Data.OwnerSpaceID, entry.Data.GameID = draft.ID, draft.OwnerSubject, draft.OwnerSpaceID, draft.GameID
+	entry.Data.DraftID, entry.Data.OwnerKind = draft.ID, normalizedPersistedDraftOwnerKind(owner)
+	entry.Data.OwnerSubject, entry.Data.OwnerSpaceID, entry.Data.OwnerContextRef = owner.Subject, owner.SpaceID, owner.ContextRef
+	entry.Data.GameID = draft.GameID
 	entry.Data.OwnerPage = previous.OwnerPage
 	if err := hook(draftManifestSetPoint()); err != nil {
 		return err
@@ -1350,24 +1427,28 @@ func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *matchup
 	return nil
 }
 
-func writeDraftSlot(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, gameID string, id matchups.DraftID, hook func(string) error) error {
+func writeDraftSlot(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, gameID string, id matchups.DraftID, hook func(string) error) error {
 	if err := hook(draftSlotSetPoint()); err != nil {
 		return err
 	}
 	entry := newPersistedDraftSlotEntry(principal, gameID)
-	*entry.Data = persistedDraftSlot{Subject: principal.Subject, SpaceID: principal.SpaceID, GameID: gameID, DraftID: id}
+	*entry.Data = persistedDraftSlot{
+		OwnerKind: normalizedPersistedDraftOwnerKind(principal),
+		Subject:   principal.Subject, SpaceID: principal.SpaceID, ContextRef: principal.ContextRef,
+		GameID: gameID, DraftID: id,
+	}
 	return tx.Set(ctx, entry.Record)
 }
 
-func deleteDraftSlot(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, gameID string, hook func(string) error) error {
+func deleteDraftSlot(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, gameID string, hook func(string) error) error {
 	if err := hook(draftSlotDeletePoint()); err != nil {
 		return err
 	}
 	return tx.Delete(ctx, draftSlotKey(principal, gameID))
 }
 
-func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, gameID string, receipt matchups.DraftCreationReceipt, hook func(string) error) error {
-	if matchups.ValidateStoredDraftCreationReceipt(principal, gameID, receipt) != nil {
+func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, gameID string, receipt matchups.DraftCreationReceipt, hook func(string) error) error {
+	if matchups.ValidateStoredDraftCreationReceiptForOwner(principal, gameID, receipt) != nil {
 		return matchups.ErrInvalidDraft
 	}
 	// Preserve the released M1 payload shape. M2 metadata lives in additive
@@ -1382,6 +1463,7 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 	}
 	entry := newPersistedDraftStartReceiptEntry(principal, gameID, receipt.Receipt.CommandID)
 	entry.Data.persistedDraftPayload = manifest
+	entry.Data.OwnerKind, entry.Data.ContextRef = normalizedPersistedDraftOwnerKind(principal), principal.ContextRef
 	entry.Data.Subject, entry.Data.SpaceID, entry.Data.GameID, entry.Data.CommandID = principal.Subject, principal.SpaceID, gameID, receipt.Receipt.CommandID
 	entry.Data.Action = receipt.Action
 	entry.Data.Snapshot = matchups.CloneDraftOutcomeSnapshot(receipt.Snapshot)
@@ -1400,7 +1482,7 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 	return nil
 }
 
-func writeDraftMutationResult(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, draftID matchups.DraftID, result matchups.DraftMutationResult, hook func(string) error) error {
+func writeDraftMutationResult(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, draftID matchups.DraftID, result matchups.DraftMutationResult, hook func(string) error) error {
 	if result.CommandID == "" || result.Outcome.DraftID != draftID {
 		return matchups.ErrInvalidDraft
 	}
@@ -1413,6 +1495,7 @@ func writeDraftMutationResult(ctx context.Context, tx dal.ReadwriteTransaction, 
 	}
 	entry := newPersistedDraftMutationResultEntry(principal, draftID, result.CommandID)
 	entry.Data.persistedDraftPayload = manifest
+	entry.Data.OwnerKind, entry.Data.ContextRef = normalizedPersistedDraftOwnerKind(principal), principal.ContextRef
 	entry.Data.Subject, entry.Data.SpaceID, entry.Data.DraftID, entry.Data.CommandID = principal.Subject, principal.SpaceID, draftID, result.CommandID
 	if err := tx.Set(ctx, entry.Record); err != nil {
 		return err
@@ -1429,7 +1512,7 @@ func writeDraftMutationResult(ctx context.Context, tx dal.ReadwriteTransaction, 
 	return nil
 }
 
-func writeDraftPrimarySwitchReceipt(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, gameID string, receipt matchups.DraftPrimarySwitchReceipt, hook func(string) error) error {
+func writeDraftPrimarySwitchReceipt(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, gameID string, receipt matchups.DraftPrimarySwitchReceipt, hook func(string) error) error {
 	manifest, chunks, err := encodeDraftPayload(receipt, 64*1024)
 	if err != nil {
 		return err
@@ -1439,6 +1522,7 @@ func writeDraftPrimarySwitchReceipt(ctx context.Context, tx dal.ReadwriteTransac
 	}
 	entry := newPersistedDraftPrimarySwitchReceiptEntry(principal, gameID, receipt.CommandID)
 	entry.Data.persistedDraftPayload = manifest
+	entry.Data.OwnerKind, entry.Data.ContextRef = normalizedPersistedDraftOwnerKind(principal), principal.ContextRef
 	entry.Data.Subject, entry.Data.SpaceID, entry.Data.GameID, entry.Data.CommandID = principal.Subject, principal.SpaceID, gameID, receipt.CommandID
 	if err := tx.Set(ctx, entry.Record); err != nil {
 		return err
@@ -1465,7 +1549,7 @@ func writeDraftScopedCommandNamespace(
 		len(namespace.LegacyDraftIDs) > maxPersistedDraftsPerOwner {
 		return matchups.ErrInvalidDraft
 	}
-	principal := matchups.DraftPrincipal{Subject: namespace.Subject, SpaceID: namespace.SpaceID}
+	principal := matchups.DraftOwner{Kind: namespace.OwnerKind, Subject: namespace.Subject, SpaceID: namespace.SpaceID, ContextRef: namespace.ContextRef}
 	snapshot := draftScopedCommandNamespaceSnapshotFromContext(ctx, principal, namespace.GameID)
 	if snapshot == nil || snapshot.Active ||
 		!reflect.DeepEqual(snapshot.Namespace, *namespace) ||
@@ -1491,8 +1575,10 @@ func writeDraftScopedCommandNamespace(
 	entry := newPersistedDraftScopedCommandNamespaceEntry(principal, namespace.GameID)
 	*entry.Data = persistedDraftScopedCommandNamespace{
 		SchemaVersion:              namespace.SchemaVersion,
+		OwnerKind:                  normalizedPersistedDraftOwnerKind(principal),
 		Subject:                    namespace.Subject,
 		SpaceID:                    namespace.SpaceID,
+		ContextRef:                 namespace.ContextRef,
 		GameID:                     namespace.GameID,
 		LegacyDigest:               snapshot.Digest,
 		LegacyDraftCount:           snapshot.LegacyDraftCount,
@@ -1509,7 +1595,7 @@ func writeDraftScopedCommandNamespace(
 func writeDraftScopedCommand(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	scope matchups.DraftScopedCommand,
 	hook func(string) error,
 ) error {
@@ -1519,7 +1605,7 @@ func writeDraftScopedCommand(
 func writeDraftScopedCommandWithNamespace(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	scope matchups.DraftScopedCommand,
 	namespace *matchups.DraftScopedCommandNamespace,
 	hook func(string) error,
@@ -1528,7 +1614,7 @@ func writeDraftScopedCommandWithNamespace(
 		return matchups.ErrInvalidDraft
 	}
 	if namespace != nil {
-		if !namespace.Matches(principal, scope.GameID) {
+		if !namespace.MatchesOwner(principal, scope.GameID) {
 			return matchups.ErrInvalidDraft
 		}
 		if err := writeDraftScopedCommandNamespace(ctx, tx, namespace, hook); err != nil {
@@ -1540,7 +1626,8 @@ func writeDraftScopedCommandWithNamespace(
 	}
 	entry := newPersistedDraftScopedCommandEntry(principal, scope.GameID, scope.CommandID)
 	*entry.Data = persistedDraftScopedCommand{
-		Subject: principal.Subject, SpaceID: principal.SpaceID, GameID: scope.GameID,
+		OwnerKind: normalizedPersistedDraftOwnerKind(principal),
+		Subject:   principal.Subject, SpaceID: principal.SpaceID, ContextRef: principal.ContextRef, GameID: scope.GameID,
 		CommandID: scope.CommandID, Command: scope,
 	}
 	return tx.Set(ctx, entry.Record)
@@ -1576,7 +1663,7 @@ func writeSubmittedCompetition(ctx context.Context, tx dal.ReadwriteTransaction,
 func writeDraftOwnerPage(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	pageNumber int,
 	ids []matchups.DraftID,
 	previous persistedDraftOwnerPage,
@@ -1592,6 +1679,7 @@ func writeDraftOwnerPage(
 	}
 	entry := newPersistedDraftOwnerPageEntry(principal, pageNumber)
 	entry.Data.persistedDraftPayload = manifest
+	entry.Data.OwnerKind, entry.Data.ContextRef = normalizedPersistedDraftOwnerKind(principal), principal.ContextRef
 	entry.Data.Subject, entry.Data.SpaceID, entry.Data.PageNumber = principal.Subject, principal.SpaceID, pageNumber
 	if err := tx.Set(ctx, entry.Record); err != nil {
 		return err
@@ -1622,7 +1710,7 @@ func writeDraftOwnerPage(
 func writeDraftOwnerIndex(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	index persistedDraftOwnerIndex,
 	hook func(string) error,
 ) error {
@@ -1634,15 +1722,15 @@ func writeDraftOwnerIndex(
 	return tx.Set(ctx, entry.Record)
 }
 
-func validDraftCall(principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time) error {
-	if now.IsZero() || matchups.ValidateDraftPrincipal(principal) != nil || matchups.ValidateDraftID(id) != nil {
+func validDraftCall(principal matchups.DraftOwner, id matchups.DraftID, now time.Time) error {
+	if now.IsZero() || matchups.ValidateDraftOwner(principal) != nil || matchups.ValidateDraftID(id) != nil {
 		return matchups.ErrInvalidDraftCommand
 	}
 	return nil
 }
 
-func ownsDraft(principal matchups.DraftPrincipal, draft *matchups.Draft) bool {
-	return draft != nil && draft.OwnerSubject == principal.Subject && draft.OwnerSpaceID == principal.SpaceID
+func ownsDraft(principal matchups.DraftOwner, draft *matchups.Draft) bool {
+	return draft != nil && principal.Equal(draft.EffectivePrincipal())
 }
 
 func ownerPageExpectedCount(index persistedDraftOwnerIndex, pageNumber int) int {
@@ -1668,7 +1756,7 @@ func draftIDInPage(ids []matchups.DraftID, id matchups.DraftID) bool {
 // every direct draft load. A draft record that is absent from its declared
 // owner page is corruption, not an invitation to project, replay, expire,
 // mutate or rebuild it through another access path.
-func validateDraftOwnerMembership(ctx context.Context, getter competitionGetter, principal matchups.DraftPrincipal, index persistedDraftOwnerIndex, hasIndex bool, draft *matchups.Draft, persisted persistedDraftRecord) error {
+func validateDraftOwnerMembership(ctx context.Context, getter competitionGetter, principal matchups.DraftOwner, index persistedDraftOwnerIndex, hasIndex bool, draft *matchups.Draft, persisted persistedDraftRecord) error {
 	if !hasIndex || draft == nil || persisted.OwnerPage < 0 || persisted.OwnerPage >= index.PageCount {
 		return matchups.ErrInvalidDraft
 	}
@@ -1688,7 +1776,7 @@ func validateDraftOwnerMembership(ctx context.Context, getter competitionGetter,
 func loadAndValidateDraftOwnerMembership(
 	ctx context.Context,
 	getter competitionGetter,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	draft *matchups.Draft,
 	persisted persistedDraftRecord,
 ) (persistedDraftOwnerIndex, bool, error) {
@@ -1709,7 +1797,7 @@ func loadAndValidateDraftOwnerMembership(
 func loadCurrentPrimaryDraft(
 	ctx context.Context,
 	getter competitionGetter,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 	slot *persistedDraftSlot,
 	ownerIndex persistedDraftOwnerIndex,
@@ -1734,13 +1822,27 @@ func loadCurrentPrimaryDraft(
 	return draft, persisted, nil
 }
 
-func canonicalStartCommand(command matchups.StartOrResumeDraftCommand, draft *matchups.Draft) matchups.StartOrResumeDraftCommand {
+func canonicalStartCommand(command matchups.DraftOwnerStartOrResumeDraftCommand, draft *matchups.Draft) matchups.DraftOwnerStartOrResumeDraftCommand {
 	command.RulesetVersion = draft.RulesetVersion
 	return command
 }
 
-func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.StartOrResumeDraftCommand, now time.Time) (outcome matchups.StartOrResumeDraftOutcome, err error) {
-	if now.IsZero() || matchups.ValidateStartOrResumeDraftCommand(command) != nil {
+func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.StartOrResumeDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
+	return r.startOrResumeDraftForOwner(ctx, matchups.DraftOwnerStartOrResumeDraftCommand{
+		CommandID: command.CommandID, Principal: matchups.AuthenticatedDraftOwner(command.Principal),
+		GameID: command.GameID, RulesetVersion: command.RulesetVersion, DraftID: command.DraftID,
+	}, now)
+}
+
+func (r *Repository) StartOrResumeProvisionalDraft(ctx context.Context, command matchups.ProvisionalStartOrResumeDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
+	if matchups.ValidateProvisionalStartOrResumeDraftCommand(command) != nil {
+		return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraftCommand
+	}
+	return r.startOrResumeDraftForOwner(ctx, command, now)
+}
+
+func (r *Repository) startOrResumeDraftForOwner(ctx context.Context, command matchups.DraftOwnerStartOrResumeDraftCommand, now time.Time) (outcome matchups.StartOrResumeDraftOutcome, err error) {
+	if now.IsZero() || matchups.ValidateDraftOwnerStartOrResumeDraftCommand(command) != nil {
 		return outcome, matchups.ErrInvalidDraftCommand
 	}
 	if r == nil || r.DB == nil {
@@ -1765,13 +1867,13 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 				return err
 			}
 			canonicalCommand := canonicalStartCommand(command, draft)
-			if receipt.Action != matchups.DraftCreationActionStartOrResume || matchups.ValidateDraftStartReceipt(canonicalCommand, receipt.Receipt) != nil {
+			if receipt.Action != matchups.DraftCreationActionStartOrResume || matchups.ValidateDraftOwnerStartReceipt(canonicalCommand, receipt.Receipt) != nil {
 				return matchups.ErrCommandConflict
 			}
-			if err := matchups.ValidateDraftCreationReceiptAgainstDraft(command.Principal, command.GameID, *receipt, draft); err != nil {
+			if err := matchups.ValidateDraftCreationReceiptAgainstDraftForOwner(command.Principal, command.GameID, *receipt, draft); err != nil {
 				return err
 			}
-			scope, err := matchups.DraftStartOrResumeScope(canonicalCommand)
+			scope, err := matchups.DraftOwnerStartOrResumeScope(canonicalCommand)
 			if err != nil {
 				return err
 			}
@@ -1854,7 +1956,7 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 		if current != nil && !current.ExpireIfDue(now) && current.State == matchups.DraftStateActive {
 			outcome = draftStartOutcome(current)
 			canonicalCommand := canonicalStartCommand(command, current)
-			scope, err := matchups.DraftStartOrResumeScope(canonicalCommand)
+			scope, err := matchups.DraftOwnerStartOrResumeScope(canonicalCommand)
 			if err != nil {
 				return err
 			}
@@ -1915,11 +2017,17 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 				return matchups.ErrInvalidDraft
 			}
 		}
-		created, err := matchups.NewDraft(matchups.NewDraftInput{ID: command.DraftID, OwnerSubject: command.Principal.Subject, OwnerSpaceID: command.Principal.SpaceID, GameID: command.GameID, RulesetVersion: command.RulesetVersion, CreatedAt: now.UTC()})
+		created, err := matchups.NewDraftForOwner(
+			command.DraftID,
+			command.Principal,
+			command.GameID,
+			command.RulesetVersion,
+			now.UTC(),
+		)
 		if err != nil {
 			return err
 		}
-		scope, err := matchups.DraftStartOrResumeScope(command)
+		scope, err := matchups.DraftOwnerStartOrResumeScope(command)
 		if err != nil {
 			return err
 		}
@@ -1955,8 +2063,10 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 		if !hasOwner {
 			ownerIndex = persistedDraftOwnerIndex{
 				SchemaVersion: draftOwnerSchemaVersion,
+				OwnerKind:     normalizedPersistedDraftOwnerKind(command.Principal),
 				Subject:       command.Principal.Subject,
 				SpaceID:       command.Principal.SpaceID,
+				ContextRef:    command.Principal.ContextRef,
 				PageCount:     1,
 				DraftCount:    1,
 				Revision:      1,
@@ -1990,8 +2100,8 @@ func (r *Repository) StartOrResumeDraft(ctx context.Context, command matchups.St
 
 // persistStart is only called after its target has been read/created and all
 // other transaction records have been read. It never calls external code.
-func (r *Repository) persistStart(ctx context.Context, tx dal.ReadwriteTransaction, command matchups.StartOrResumeDraftCommand, draft *matchups.Draft, scope matchups.DraftScopedCommand, namespace *matchups.DraftScopedCommandNamespace, now time.Time) error {
-	receipt, err := matchups.NewDraftCreationReceipt(command, matchups.DraftCreationActionStartOrResume, draft, now)
+func (r *Repository) persistStart(ctx context.Context, tx dal.ReadwriteTransaction, command matchups.DraftOwnerStartOrResumeDraftCommand, draft *matchups.Draft, scope matchups.DraftScopedCommand, namespace *matchups.DraftScopedCommandNamespace, now time.Time) error {
+	receipt, err := matchups.NewDraftOwnerCreationReceipt(command, draft, now)
 	if err != nil {
 		return err
 	}
@@ -2005,7 +2115,18 @@ func draftStartOutcome(draft *matchups.Draft) matchups.StartOrResumeDraftOutcome
 	return matchups.DraftStartOutcomeFor(draft)
 }
 
-func (r *Repository) GetDraft(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time) (result *matchups.Draft, err error) {
+func (r *Repository) GetDraft(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time) (*matchups.Draft, error) {
+	return r.getDraftForOwner(ctx, matchups.AuthenticatedDraftOwner(principal), id, now)
+}
+
+func (r *Repository) GetProvisionalDraft(ctx context.Context, principal matchups.DraftOwner, id matchups.DraftID, now time.Time) (*matchups.Draft, error) {
+	if !principal.IsProvisional() {
+		return nil, matchups.ErrDraftNotFound
+	}
+	return r.getDraftForOwner(ctx, principal, id, now)
+}
+
+func (r *Repository) getDraftForOwner(ctx context.Context, principal matchups.DraftOwner, id matchups.DraftID, now time.Time) (result *matchups.Draft, err error) {
 	if err := validDraftCall(principal, id, now); err != nil {
 		return nil, err
 	}
@@ -2052,8 +2173,19 @@ func (r *Repository) GetDraft(ctx context.Context, principal matchups.DraftPrinc
 	return result, nil
 }
 
-func (r *Repository) ListDrafts(ctx context.Context, principal matchups.DraftPrincipal, now time.Time) (result []*matchups.Draft, err error) {
-	if now.IsZero() || matchups.ValidateDraftPrincipal(principal) != nil {
+func (r *Repository) ListDrafts(ctx context.Context, principal matchups.DraftPrincipal, now time.Time) ([]*matchups.Draft, error) {
+	return r.listDraftsForOwner(ctx, matchups.AuthenticatedDraftOwner(principal), now)
+}
+
+func (r *Repository) ListProvisionalDrafts(ctx context.Context, principal matchups.DraftOwner, now time.Time) ([]*matchups.Draft, error) {
+	if !principal.IsProvisional() {
+		return nil, matchups.ErrDraftNotFound
+	}
+	return r.listDraftsForOwner(ctx, principal, now)
+}
+
+func (r *Repository) listDraftsForOwner(ctx context.Context, principal matchups.DraftOwner, now time.Time) (result []*matchups.Draft, err error) {
+	if now.IsZero() || matchups.ValidateDraftOwner(principal) != nil {
 		return nil, matchups.ErrInvalidDraftCommand
 	}
 	if r == nil || r.DB == nil {
@@ -2111,7 +2243,7 @@ var errDraftOwnerIndexChanged = errors.New("draft owner index changed during lis
 
 func (r *Repository) readDraftOwnerIndex(
 	ctx context.Context,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 ) (index persistedDraftOwnerIndex, exists bool, err error) {
 	err = r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
@@ -2123,7 +2255,7 @@ func (r *Repository) readDraftOwnerIndex(
 
 func (r *Repository) listDraftOwnerPage(
 	ctx context.Context,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	now time.Time,
 	snapshot persistedDraftOwnerIndex,
 	pageNumber int,
@@ -2201,17 +2333,40 @@ func (r *Repository) listDraftOwnerPage(
 }
 
 func (r *Repository) UpdateDraft(ctx context.Context, command matchups.DraftUpdateCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
-	return r.mutateDraft(ctx, command.Principal, command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
+	return r.mutateDraft(ctx, matchups.AuthenticatedDraftOwner(command.Principal), command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
 		return matchups.DraftUpdateScope(command, gameID)
 	}, func(d *matchups.Draft) (matchups.DraftMutationOutcome, error) { return d.Update(command, now) })
 }
-func (r *Repository) AbandonDraft(ctx context.Context, command matchups.DraftAbandonCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
+
+func (r *Repository) UpdateProvisionalDraft(ctx context.Context, command matchups.ProvisionalDraftUpdateCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
+	if !command.Principal.IsProvisional() {
+		return matchups.DraftMutationOutcome{}, matchups.ErrDraftNotFound
+	}
 	return r.mutateDraft(ctx, command.Principal, command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
+		return matchups.ProvisionalDraftUpdateScope(command, gameID)
+	}, func(d *matchups.Draft) (matchups.DraftMutationOutcome, error) {
+		return d.UpdateProvisional(command, now)
+	})
+}
+
+func (r *Repository) AbandonDraft(ctx context.Context, command matchups.DraftAbandonCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
+	return r.mutateDraft(ctx, matchups.AuthenticatedDraftOwner(command.Principal), command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
 		return matchups.DraftAbandonScope(command, gameID)
 	}, func(d *matchups.Draft) (matchups.DraftMutationOutcome, error) { return d.Abandon(command, now) })
 }
 
-func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID, now time.Time, newScope func(string) (matchups.DraftScopedCommand, error), mutate func(*matchups.Draft) (matchups.DraftMutationOutcome, error)) (outcome matchups.DraftMutationOutcome, err error) {
+func (r *Repository) AbandonProvisionalDraft(ctx context.Context, command matchups.ProvisionalDraftAbandonCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
+	if !command.Principal.IsProvisional() {
+		return matchups.DraftMutationOutcome{}, matchups.ErrDraftNotFound
+	}
+	return r.mutateDraft(ctx, command.Principal, command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
+		return matchups.ProvisionalDraftAbandonScope(command, gameID)
+	}, func(d *matchups.Draft) (matchups.DraftMutationOutcome, error) {
+		return d.AbandonProvisional(command, now)
+	})
+}
+
+func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftOwner, id matchups.DraftID, now time.Time, newScope func(string) (matchups.DraftScopedCommand, error), mutate func(*matchups.Draft) (matchups.DraftMutationOutcome, error)) (outcome matchups.DraftMutationOutcome, err error) {
 	if mutate == nil || newScope == nil {
 		return outcome, matchups.ErrInvalidDraftCommand
 	}
@@ -2359,7 +2514,8 @@ func (r *Repository) mutateDraft(ctx context.Context, principal matchups.DraftPr
 }
 
 func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubmitCommand, now time.Time) (outcome matchups.DraftSubmissionOutcome, err error) {
-	if err := validDraftCall(command.Principal, command.Target, now); err != nil {
+	owner := matchups.AuthenticatedDraftOwner(command.Principal)
+	if err := validDraftCall(owner, command.Target, now); err != nil {
 		return outcome, err
 	}
 	if r == nil || r.DB == nil {
@@ -2375,10 +2531,10 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 		if err != nil {
 			return err
 		}
-		if !ownsDraft(command.Principal, draft) {
+		if !ownsDraft(owner, draft) {
 			return matchups.ErrDraftNotFound
 		}
-		if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, command.Principal, draft, previous); err != nil {
+		if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, owner, draft, previous); err != nil {
 			return err
 		}
 		if draft.State == matchups.DraftStateExpired {
@@ -2388,7 +2544,7 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 			if draft.State != matchups.DraftStateActive {
 				return matchups.ErrDraftClosed
 			}
-			slot, err := loadDraftSlot(ctx, tx, command.Principal, draft.GameID)
+			slot, err := loadDraftSlot(ctx, tx, owner, draft.GameID)
 			if err != nil {
 				return err
 			}
@@ -2399,7 +2555,7 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 				return err
 			}
 			if slot != nil && slot.DraftID == draft.ID {
-				if err := deleteDraftSlot(ctx, tx, command.Principal, draft.GameID, r.failDraft); err != nil {
+				if err := deleteDraftSlot(ctx, tx, owner, draft.GameID, r.failDraft); err != nil {
 					return err
 				}
 			}
@@ -2410,15 +2566,15 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 		if err != nil {
 			return err
 		}
-		storedResult, _, err := loadDraftMutationResult(ctx, tx, command.Principal, command.Target, scope.CommandID)
+		storedResult, _, err := loadDraftMutationResult(ctx, tx, owner, command.Target, scope.CommandID)
 		if err != nil {
 			return err
 		}
-		scopedLedgerExists, err := hasDraftScopedCommand(ctx, tx, command.Principal, scope)
+		scopedLedgerExists, err := hasDraftScopedCommand(ctx, tx, owner, scope)
 		if err != nil {
 			return err
 		}
-		knownScope, err := checkDraftScopedCommand(ctx, tx, command.Principal, scope)
+		knownScope, err := checkDraftScopedCommand(ctx, tx, owner, scope)
 		if err != nil {
 			return err
 		}
@@ -2452,11 +2608,11 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 			skipPostCommitResponse = true
 			return nil
 		}
-		namespace, err := prepareDraftScopedCommandNamespace(ctx, tx, command.Principal, scope.GameID)
+		namespace, err := prepareDraftScopedCommandNamespace(ctx, tx, owner, scope.GameID)
 		if err != nil {
 			return err
 		}
-		slot, err := loadDraftSlot(ctx, tx, command.Principal, draft.GameID)
+		slot, err := loadDraftSlot(ctx, tx, owner, draft.GameID)
 		if err != nil {
 			return err
 		}
@@ -2485,7 +2641,7 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 			outcome = matchups.DraftSubmissionOutcome{Replayed: true, Draft: submission.Outcome, CompetitionID: competitionID}
 			// This is the legacy aggregate-receipt migration path. With no scoped
 			// ledger present, one atomic reservation is still required.
-			if err := writeDraftScopedCommandWithNamespace(ctx, tx, command.Principal, scope, namespace, r.failDraft); err != nil {
+			if err := writeDraftScopedCommandWithNamespace(ctx, tx, owner, scope, namespace, r.failDraft); err != nil {
 				return err
 			}
 			return r.finishDraftCommit()
@@ -2509,17 +2665,17 @@ func (r *Repository) SubmitDraft(ctx context.Context, command matchups.DraftSubm
 		if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftMutationResult(ctx, tx, command.Principal, command.Target, result, r.failDraft); err != nil {
+		if err := writeDraftMutationResult(ctx, tx, owner, command.Target, result, r.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftScopedCommandWithNamespace(ctx, tx, command.Principal, scope, namespace, r.failDraft); err != nil {
+		if err := writeDraftScopedCommandWithNamespace(ctx, tx, owner, scope, namespace, r.failDraft); err != nil {
 			return err
 		}
 		if err := writeSubmittedCompetition(ctx, tx, draft.ID, competition, r.failDraft); err != nil {
 			return err
 		}
 		if slot != nil && slot.DraftID == draft.ID {
-			if err := deleteDraftSlot(ctx, tx, command.Principal, draft.GameID, r.failDraft); err != nil {
+			if err := deleteDraftSlot(ctx, tx, owner, draft.GameID, r.failDraft); err != nil {
 				return err
 			}
 		}

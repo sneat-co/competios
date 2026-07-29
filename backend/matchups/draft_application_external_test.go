@@ -20,6 +20,39 @@ type draftApplicationAuthority struct {
 	calls     int
 }
 
+type provisionalDraftApplicationAuthority struct {
+	authenticated    matchups.DraftPrincipal
+	provisional      matchups.DraftOwner
+	claimSource      matchups.DraftOwner
+	authCalls        int
+	provisionalCalls int
+	claimCalls       int
+}
+
+func (a *provisionalDraftApplicationAuthority) ResolveDraftPrincipal(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+) (matchups.DraftPrincipal, error) {
+	a.authCalls++
+	return a.authenticated, nil
+}
+
+func (a *provisionalDraftApplicationAuthority) ResolveProvisionalDraftPrincipal(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+) (matchups.DraftOwner, error) {
+	a.provisionalCalls++
+	return a.provisional, nil
+}
+
+func (a *provisionalDraftApplicationAuthority) ResolveProvisionalDraftClaimSource(
+	_ context.Context,
+	_ matchupscontract.DraftID,
+) (matchups.DraftOwner, error) {
+	a.claimCalls++
+	return a.claimSource, nil
+}
+
 func (a *draftApplicationAuthority) ResolveDraftPrincipal(
 	_ context.Context,
 	_ matchupscontract.CallerContext,
@@ -306,6 +339,132 @@ func TestDraftApplicationRejectsProvisionalAndAnonymousBeforeRepository(t *testi
 	}
 	if authority.calls != 2 {
 		t.Fatalf("all caller principals must be resolved, got %d authority calls", authority.calls)
+	}
+}
+
+func TestDraftApplicationProvisionalWizardClaimsWithoutReplacingAuthenticatedPrimary(t *testing.T) {
+	repository := memoryrepo.New()
+	source := matchups.DraftOwner{
+		Kind:       matchups.DraftOwnerProvisional,
+		Subject:    "opaque-telegram-owner",
+		ContextRef: "opaque-chat-context",
+	}
+	target := matchups.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}
+	authority := &provisionalDraftApplicationAuthority{
+		authenticated: target,
+		provisional:   source,
+		claimSource:   source,
+	}
+	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
+	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
+	service, err := matchups.NewDraftApplicationService(repository, repository, authority, rulesets, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	provisionalCaller := matchupscontract.CallerContext{
+		Principal: matchupscontract.NewProvisionalTelegramPrincipal("opaque-bot-profile", "opaque-telegram-user"),
+	}
+	started, err := service.StartOrResumeDraft(context.Background(), matchupscontract.StartOrResumeDraftCommand{
+		Caller:   provisionalCaller,
+		Metadata: matchupscontract.CommandMetadata{CommandID: "provisional-app-start"},
+		GameID:   "chess-raiders",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started.Draft.OwnerKind != matchupscontract.PrincipalProvisional ||
+		started.Draft.OwningSpaceID != "" ||
+		!reflect.DeepEqual(started.Draft.AvailableActions, []matchupscontract.DraftAction{
+			matchupscontract.DraftActionEdit,
+			matchupscontract.DraftActionAbandon,
+		}) {
+		t.Fatalf("provisional projection = %#v", started.Draft)
+	}
+	updated, err := service.UpdateDraft(context.Background(), matchupscontract.UpdateDraftCommand{
+		Caller: provisionalCaller,
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "provisional-app-update",
+			ExpectedAggregateVersion: started.Draft.AggregateVersion,
+		},
+		DraftID: started.Draft.DraftID,
+		Patch:   matchupscontract.DraftPatch{Title: stringPtr("Telegram to Mini App Cup")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary := startDraft(t, service, "authenticated-app-primary")
+	authority.claimSource = matchups.DraftOwner{
+		Kind:       matchups.DraftOwnerProvisional,
+		Subject:    "different-opaque-owner",
+		ContextRef: source.ContextRef,
+	}
+	if _, err := service.ClaimAndSubmitDraft(context.Background(), matchupscontract.ClaimAndSubmitDraftCommand{
+		Caller: authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "provisional-app-wrong-proof",
+			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
+		},
+		DraftID: updated.Draft.DraftID,
+	}); !errors.Is(err, matchupscontract.ErrNotFound) {
+		t.Fatalf("draft ID without source proof = %v", err)
+	}
+	authority.claimSource = source
+	claimed, err := service.ClaimAndSubmitDraft(context.Background(), matchupscontract.ClaimAndSubmitDraftCommand{
+		Caller: authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "provisional-app-claim",
+			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
+		},
+		DraftID: updated.Draft.DraftID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.Replayed || claimed.Draft.OwnerKind != matchupscontract.PrincipalAuthenticated ||
+		claimed.Draft.OwningSpaceID != matchupscontract.SpaceID(target.SpaceID) {
+		t.Fatalf("claimed projection = %#v", claimed)
+	}
+	competition, err := repository.Get(context.Background(), matchups.CompetitionID(claimed.Competition.CompetitionID))
+	if err != nil || competition.OwnerSpaceID != target.SpaceID {
+		t.Fatalf("claimed competition owner = %#v, %v", competition, err)
+	}
+	listed, err := service.ListDrafts(context.Background(), matchupscontract.ListDraftsRequest{
+		Caller: authenticatedCaller(),
+		GameID: "chess-raiders",
+	})
+	if err != nil || listed.PrimaryDraftID != primary.Draft.DraftID || len(listed.Drafts) != 2 {
+		t.Fatalf("authenticated drafts after claim = %#v, %v", listed, err)
+	}
+	if _, err := service.GetDraft(context.Background(), matchupscontract.GetDraftRequest{
+		Caller:  provisionalCaller,
+		DraftID: claimed.Draft.DraftID,
+	}); !errors.Is(err, matchupscontract.ErrNotFound) {
+		t.Fatalf("provisional source retained claimed draft: %v", err)
+	}
+	if _, err := service.SubmitDraft(context.Background(), matchupscontract.SubmitDraftCommand{
+		Caller: provisionalCaller,
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "provisional-direct-submit",
+			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
+		},
+		DraftID: updated.Draft.DraftID,
+	}); !errors.Is(err, matchupscontract.ErrNotFound) {
+		t.Fatalf("provisional direct submit = %v", err)
+	}
+	rulesets.err = errors.New("provider unavailable")
+	replayed, err := service.ClaimAndSubmitDraft(context.Background(), matchupscontract.ClaimAndSubmitDraftCommand{
+		Caller: authenticatedCaller(),
+		Metadata: matchupscontract.CommandMetadata{
+			CommandID:                "provisional-app-claim",
+			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
+		},
+		DraftID: updated.Draft.DraftID,
+	})
+	if err != nil || !replayed.Replayed || replayed.Competition.CompetitionID != claimed.Competition.CompetitionID {
+		t.Fatalf("claim replay during provider outage = %#v, %v", replayed, err)
+	}
+	if authority.provisionalCalls < 3 || authority.claimCalls != 3 || authority.authCalls < 4 {
+		t.Fatalf("authority calls = auth:%d provisional:%d claim:%d", authority.authCalls, authority.provisionalCalls, authority.claimCalls)
 	}
 }
 

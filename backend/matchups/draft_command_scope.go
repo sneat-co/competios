@@ -33,11 +33,13 @@ const DraftScopedCommandNamespaceSchemaVersion = 1
 // a hashed key. A copied or collided record therefore fails closed before it
 // can hide a legacy command-ID conflict.
 type DraftScopedCommandNamespace struct {
-	SchemaVersion  int       `json:"schemaVersion"`
-	Subject        string    `json:"subject"`
-	SpaceID        SpaceID   `json:"spaceID"`
-	GameID         string    `json:"gameID"`
-	LegacyDraftIDs []DraftID `json:"legacyDraftIDs"`
+	SchemaVersion  int            `json:"schemaVersion"`
+	OwnerKind      DraftOwnerKind `json:"ownerKind,omitempty"`
+	Subject        string         `json:"subject"`
+	SpaceID        SpaceID        `json:"spaceID,omitempty"`
+	ContextRef     string         `json:"contextRef,omitempty"`
+	GameID         string         `json:"gameID"`
+	LegacyDraftIDs []DraftID      `json:"legacyDraftIDs"`
 }
 
 // NewDraftScopedCommandNamespace returns the canonical, immutable migration
@@ -48,10 +50,24 @@ func NewDraftScopedCommandNamespace(
 	gameID string,
 	legacyDraftIDs []DraftID,
 ) (DraftScopedCommandNamespace, error) {
+	return NewDraftScopedCommandNamespaceForOwner(
+		AuthenticatedDraftOwner(principal),
+		gameID,
+		legacyDraftIDs,
+	)
+}
+
+func NewDraftScopedCommandNamespaceForOwner(
+	principal DraftOwner,
+	gameID string,
+	legacyDraftIDs []DraftID,
+) (DraftScopedCommandNamespace, error) {
 	namespace := DraftScopedCommandNamespace{
 		SchemaVersion:  DraftScopedCommandNamespaceSchemaVersion,
+		OwnerKind:      persistedDraftOwnerKind(principal),
 		Subject:        principal.Subject,
 		SpaceID:        principal.SpaceID,
+		ContextRef:     principal.ContextRef,
 		GameID:         gameID,
 		LegacyDraftIDs: append(make([]DraftID, 0, len(legacyDraftIDs)), legacyDraftIDs...),
 	}
@@ -66,7 +82,12 @@ func NewDraftScopedCommandNamespace(
 
 func (n DraftScopedCommandNamespace) Validate() error {
 	if n.SchemaVersion != DraftScopedCommandNamespaceSchemaVersion ||
-		ValidateDraftPrincipal(DraftPrincipal{Subject: n.Subject, SpaceID: n.SpaceID}) != nil ||
+		ValidateDraftOwner(DraftOwner{
+			Kind:       n.OwnerKind,
+			Subject:    n.Subject,
+			SpaceID:    n.SpaceID,
+			ContextRef: n.ContextRef,
+		}) != nil ||
 		n.GameID != chessRaidersGameID {
 		return ErrInvalidDraft
 	}
@@ -79,7 +100,13 @@ func (n DraftScopedCommandNamespace) Validate() error {
 }
 
 func (n DraftScopedCommandNamespace) Matches(principal DraftPrincipal, gameID string) bool {
-	return n.Subject == principal.Subject && n.SpaceID == principal.SpaceID && n.GameID == gameID
+	return n.MatchesOwner(AuthenticatedDraftOwner(principal), gameID)
+}
+
+func (n DraftScopedCommandNamespace) MatchesOwner(principal DraftOwner, gameID string) bool {
+	return normalizedDraftOwnerKind(n.OwnerKind) == normalizedDraftOwnerKind(principal.Kind) &&
+		n.Subject == principal.Subject && n.SpaceID == principal.SpaceID &&
+		n.ContextRef == principal.ContextRef && n.GameID == gameID
 }
 
 // CloneDraftScopedCommandNamespace returns a value whose ID list does not
@@ -112,7 +139,8 @@ func (c DraftScopedCommand) Validate() error {
 	}
 	switch c.Action {
 	case draftStartOrResumeAction, draftCreateAdditionalAction,
-		draftActionUpdate, draftActionAbandon, draftActionSubmit, draftActionMakePrimary:
+		draftActionUpdate, draftActionAbandon, draftActionSubmit,
+		draftActionMakePrimary, draftActionClaimAndSubmit:
 		return nil
 	default:
 		return ErrInvalidDraft
@@ -139,6 +167,28 @@ func DraftStartOrResumeScope(command StartOrResumeDraftCommand) (DraftScopedComm
 	return draftScopedCommand(command.CommandID, command.GameID, draftStartOrResumeAction, command.DraftID, fingerprint)
 }
 
+func ProvisionalDraftStartOrResumeScope(command ProvisionalStartOrResumeDraftCommand) (DraftScopedCommand, error) {
+	if ValidateProvisionalStartOrResumeDraftCommand(command) != nil {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
+	}
+	return DraftOwnerStartOrResumeScope(command)
+}
+
+func DraftOwnerStartOrResumeScope(command DraftOwnerStartOrResumeDraftCommand) (DraftScopedCommand, error) {
+	if ValidateDraftOwnerStartOrResumeDraftCommand(command) != nil {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
+	}
+	payload, err := DraftOwnerStartOrResumeDraftPayload(command)
+	if err != nil {
+		return DraftScopedCommand{}, err
+	}
+	fingerprint, err := DraftOwnerStartOrResumeDraftFingerprint(command, payload)
+	if err != nil {
+		return DraftScopedCommand{}, err
+	}
+	return draftScopedCommand(command.CommandID, command.GameID, draftStartOrResumeAction, command.DraftID, fingerprint)
+}
+
 func DraftCreateAdditionalScope(command CreateAdditionalDraftCommand) (DraftScopedCommand, error) {
 	if ValidateCreateAdditionalDraftCommand(command) != nil {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
@@ -148,6 +198,21 @@ func DraftCreateAdditionalScope(command CreateAdditionalDraftCommand) (DraftScop
 		return DraftScopedCommand{}, err
 	}
 	fingerprint, err := CreateAdditionalDraftFingerprint(command, payload)
+	if err != nil {
+		return DraftScopedCommand{}, err
+	}
+	return draftScopedCommand(command.CommandID, command.GameID, draftCreateAdditionalAction, command.DraftID, fingerprint)
+}
+
+func DraftOwnerCreateAdditionalScope(command DraftOwnerCreateAdditionalDraftCommand) (DraftScopedCommand, error) {
+	if ValidateDraftOwnerCreateAdditionalDraftCommand(command) != nil {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
+	}
+	payload, err := DraftOwnerCreateAdditionalDraftPayload(command)
+	if err != nil {
+		return DraftScopedCommand{}, err
+	}
+	fingerprint, err := DraftOwnerCreateAdditionalDraftFingerprint(command, payload)
 	if err != nil {
 		return DraftScopedCommand{}, err
 	}
@@ -167,7 +232,7 @@ func DraftMakePrimaryScope(command MakePrimaryDraftCommand, gameID string, previ
 	if err != nil {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
-	fingerprint, err := draftCommandFingerprintFromCanonical(command.Principal, draftActionMakePrimary, command.Target, command.ExpectedAggregateVersion, payload)
+	fingerprint, err := draftCommandFingerprintFromCanonical(AuthenticatedDraftOwner(command.Principal), draftActionMakePrimary, command.Target, command.ExpectedAggregateVersion, payload)
 	if err != nil {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
@@ -182,8 +247,38 @@ func DraftUpdateScope(command DraftUpdateCommand, gameID string) (DraftScopedCom
 	return draftScopedCommand(command.CommandID, gameID, draftActionUpdate, command.Target, fingerprint)
 }
 
+func ProvisionalDraftUpdateScope(command ProvisionalDraftUpdateCommand, gameID string) (DraftScopedCommand, error) {
+	if !command.Principal.IsProvisional() {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
+	}
+	return DraftOwnerUpdateScope(command, gameID)
+}
+
+func DraftOwnerUpdateScope(command DraftOwnerUpdateCommand, gameID string) (DraftScopedCommand, error) {
+	fingerprint, err := DraftOwnerCommandFingerprint(command.Principal, draftActionUpdate, command.Target, command.ExpectedAggregateVersion, command.Patch)
+	if err != nil || gameID != chessRaidersGameID {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
+	}
+	return draftScopedCommand(command.CommandID, gameID, draftActionUpdate, command.Target, fingerprint)
+}
+
 func DraftAbandonScope(command DraftAbandonCommand, gameID string) (DraftScopedCommand, error) {
 	fingerprint, err := DraftCommandFingerprint(command.Principal, draftActionAbandon, command.Target, command.ExpectedAggregateVersion, struct{}{})
+	if err != nil || gameID != chessRaidersGameID {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
+	}
+	return draftScopedCommand(command.CommandID, gameID, draftActionAbandon, command.Target, fingerprint)
+}
+
+func ProvisionalDraftAbandonScope(command ProvisionalDraftAbandonCommand, gameID string) (DraftScopedCommand, error) {
+	if !command.Principal.IsProvisional() {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
+	}
+	return DraftOwnerAbandonScope(command, gameID)
+}
+
+func DraftOwnerAbandonScope(command DraftOwnerAbandonCommand, gameID string) (DraftScopedCommand, error) {
+	fingerprint, err := DraftOwnerCommandFingerprint(command.Principal, draftActionAbandon, command.Target, command.ExpectedAggregateVersion, struct{}{})
 	if err != nil || gameID != chessRaidersGameID {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}

@@ -10,6 +10,7 @@ type SpaceID string
 type UserID string
 type BotProfileID string
 type ValidatedTelegramUserRef string
+type ProvisionalContextRef string
 type DraftID string
 type CommandID string
 
@@ -96,8 +97,10 @@ func NewAnonymousPrincipal() PrincipalRef {
 	return PrincipalRef{Kind: PrincipalAnonymous}
 }
 
-// CallerContext is trusted host context. SpaceID may be an intended Space
-// context for a provisional principal, but never asserts Space authority.
+// CallerContext is the released M1/M2 trusted host context. Keep this exact
+// two-field layout source-compatible. M3 provisional opaque context is resolved
+// independently from trusted request context by an additive authority port; it
+// is never overloaded into SpaceID.
 type CallerContext struct {
 	Principal PrincipalRef `json:"principal"`
 	SpaceID   SpaceID      `json:"spaceID,omitempty"`

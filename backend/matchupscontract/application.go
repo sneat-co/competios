@@ -70,3 +70,13 @@ type MultiDraftApplication interface {
 	CreateAdditionalDraft(context.Context, CreateAdditionalDraftCommand) (DraftOutcome, error)
 	MakePrimaryDraft(context.Context, MakePrimaryDraftCommand) (DraftOutcome, error)
 }
+
+// ProvisionalDraftApplication is the additive Milestone 3 capability. The
+// inherited draft methods accept either authenticated callers or
+// server-validated provisional Telegram callers where their individual
+// command semantics permit it. ClaimAndSubmitDraft itself requires an
+// authenticated caller and independently resolved provisional source proof.
+type ProvisionalDraftApplication interface {
+	MultiDraftApplication
+	ClaimAndSubmitDraft(context.Context, ClaimAndSubmitDraftCommand) (SubmitDraftOutcome, error)
+}

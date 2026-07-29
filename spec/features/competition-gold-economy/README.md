@@ -22,16 +22,23 @@ or leave a bracket funded differently from its published terms.
 
 ## Behavior
 
-The shared wallet owns one ledger with at least two internal game currencies:
+The target shared-wallet ledger owns internal game currencies, but its current
+published capability recognises `COIN` only. `GOLD` therefore remains an
+upstream wallet capability and ledger extension required by this Feature; no
+MatchUps implementation, capability response or product copy may imply that a
+Gold account exists until the shared wallet advertises and enforces it.
+
+The target currency policy is:
 
 - `COIN` is a replenishing arcade bankroll used by GreedGame, Preferans and
   similar games.
 - `GOLD` is a separate persistent competition currency for teams, leagues,
   entry commitments and prizes.
 
-Both currencies are non-purchasable, non-cashable and non-convertible in the
-initial release. Gold enters circulation only through controlled platform
-grants, achievements and promotions. Gold has no automatic daily allowance.
+Once the upstream capability exists, both currencies are non-purchasable,
+non-cashable and non-convertible in the initial release. Gold enters circulation
+only through controlled platform grants, achievements and promotions. Gold has
+no automatic daily allowance.
 A future conversion is a versioned, audited exchange operation; it is not a
 mutable rate field. `COIN → GOLD` is prohibited unless Coin issuance is
 redesigned because free daily Coins would otherwise inflate Gold.
@@ -50,6 +57,17 @@ MatchUps requests durable wallet reservations but never edits wallet balances.
 For team competitions the Team Space wallet pays entry and receives prizes.
 For individual competitions the personal Space wallet does so. The actor
 authorising a team transaction does not personally own its value.
+Marketplace offers, purchases, orders, settlement and entitlements remain
+outside MatchUps. Its wallet port requests only competition-specific
+reservations, releases, contributions, fees and payouts.
+
+Before MatchUps can advertise `GOLD`, shared-wallet contract and adapter
+conformance must prove the real-money hard wall: Gold cannot be bought, topped
+up, cashed out, settled to a payment provider or minted by Telegram Stars.
+Unknown or unavailable currency capabilities fail closed at startup and again
+at command handling. Gold reservations, entry or prizes are competition-value
+facts only; they never qualify an external subject, contribute community
+validation evidence or affect a game's or marketplace's default rank.
 
 When exact capacity is not reached before lock, all reservations and organiser
 contributions are released exactly once and no platform fee is charged. After
@@ -68,6 +86,8 @@ assigned deterministically by the published template rule.
 ## Dependencies
 
 - competitions
+- an upstream shared-wallet `GOLD` capability and ledger implementation with
+  the required hard-wall conformance
 
 ## Acceptance Criteria
 
@@ -86,6 +106,10 @@ assigned deterministically by the published template rule.
 7. Real-money top-up, withdrawal, provider settlement and currency conversion
    APIs reject both `COIN` and `GOLD`.
 8. Wallet fakes and real adapters run the same negative conformance suite.
+9. Without an advertised upstream `GOLD` capability, MatchUps omits every Gold
+   option and rejects crafted Gold terms without creating a wallet reservation.
+10. Gold reservations, entry and payouts cannot satisfy community validation,
+    influence game/market rank or create promotional placement evidence.
 
 ## Open Questions
 

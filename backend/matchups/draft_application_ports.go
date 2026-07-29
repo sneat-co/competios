@@ -18,6 +18,20 @@ type DraftAuthority interface {
 	ResolveDraftPrincipal(context.Context, matchupscontract.CallerContext) (DraftPrincipal, error)
 }
 
+// ProvisionalDraftAuthority resolves only server-validated provisional
+// Telegram ownership and its stable intended-Space/opaque context. It must not
+// create an application account or derive authority from raw Telegram IDs.
+type ProvisionalDraftAuthority interface {
+	ResolveProvisionalDraftPrincipal(context.Context, matchupscontract.CallerContext) (DraftOwner, error)
+}
+
+// DraftClaimSourceAuthority independently resolves current server-validated
+// proof of the provisional source owner from trusted host request context.
+// The public claim command deliberately contains no source identity or proof.
+type DraftClaimSourceAuthority interface {
+	ResolveProvisionalDraftClaimSource(context.Context, matchupscontract.DraftID) (DraftOwner, error)
+}
+
 // ApprovedDraftRuleset is an immutable ruleset approved for a new Chess
 // Raiders draft. The provider may make network calls; the application invokes
 // it before entering the repository operation.

@@ -32,7 +32,7 @@ func stageTestLegacyCommandIndex(
 	context.Context,
 	dal.DB,
 	*Repository,
-	matchups.DraftPrincipal,
+	matchups.DraftOwner,
 	*persistedDraftScopedCommandNamespace,
 	*draftScopedCommandNamespaceSnapshot,
 ) {
@@ -40,8 +40,8 @@ func stageTestLegacyCommandIndex(
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
 	repository := New(db)
-	principal := matchups.DraftPrincipal{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
-	namespace, err := matchups.NewDraftScopedCommandNamespace(principal, "chess-raiders", nil)
+	principal := matchups.DraftOwner{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
+	namespace, err := matchups.NewDraftScopedCommandNamespaceForOwner(principal, "chess-raiders", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,11 +220,11 @@ func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name    string
-		corrupt func(context.Context, dal.ReadwriteTransaction, matchups.DraftPrincipal, *persistedDraftScopedCommandNamespace) error
+		corrupt func(context.Context, dal.ReadwriteTransaction, matchups.DraftOwner, *persistedDraftScopedCommandNamespace) error
 	}{
 		{
 			name: "missing bucket",
-			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, manifest *persistedDraftScopedCommandNamespace) error {
+			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, manifest *persistedDraftScopedCommandNamespace) error {
 				return tx.Delete(ctx, draftScopedCommandLegacyBucketKey(
 					principal, manifest.GameID, manifest.LegacyDigest, bucketNumber,
 					manifest.LegacyCommandBucketDigests[bucketNumber],
@@ -233,7 +233,7 @@ func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
 		},
 		{
 			name: "bucket directory digest",
-			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, manifest *persistedDraftScopedCommandNamespace) error {
+			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, manifest *persistedDraftScopedCommandNamespace) error {
 				entry := newPersistedDraftScopedCommandLegacyBucketEntry(
 					principal, manifest.GameID, manifest.LegacyDigest, bucketNumber,
 					manifest.LegacyCommandBucketDigests[bucketNumber],
@@ -247,7 +247,7 @@ func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
 		},
 		{
 			name: "missing page",
-			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, manifest *persistedDraftScopedCommandNamespace) error {
+			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, manifest *persistedDraftScopedCommandNamespace) error {
 				bucketDigest := manifest.LegacyCommandBucketDigests[bucketNumber]
 				return tx.Delete(ctx, draftScopedCommandLegacyPageKey(
 					principal, manifest.GameID, manifest.LegacyDigest, bucketNumber, bucketDigest, 0,
@@ -256,7 +256,7 @@ func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
 		},
 		{
 			name: "page content digest",
-			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, manifest *persistedDraftScopedCommandNamespace) error {
+			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftOwner, manifest *persistedDraftScopedCommandNamespace) error {
 				bucketDigest := manifest.LegacyCommandBucketDigests[bucketNumber]
 				entry := newPersistedDraftScopedCommandLegacyPageEntry(
 					principal, manifest.GameID, manifest.LegacyDigest, bucketNumber, bucketDigest, 0,
@@ -287,7 +287,7 @@ func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexBuildIsDeterministic(t *testing.T) {
-	principal := matchups.DraftPrincipal{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
+	principal := matchups.DraftOwner{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
 	namespaceDigest := draftScopedCommandNamespaceDigest(nil)
 	commands := map[string]draftScopedCommandLegacySummary{
 		"legacy-index-a": {Scope: testLegacyScopedCommand("legacy-index-a", "legacy-index-draft-a", "a")},

@@ -76,26 +76,27 @@ func TestFirestoreAdapterStorageShape(t *testing.T) {
 
 func TestFirestoreAdapterDraftStorageShape(t *testing.T) {
 	principal := matchups.DraftPrincipal{Subject: "draft-owner", SpaceID: "draft-space"}
+	owner := matchups.AuthenticatedDraftOwner(principal)
 	draftID := matchups.DraftID("draft-id")
 	namespaceDigest := draftScopedCommandNamespaceDigest([]matchups.DraftID{"draft-a"})
 	if got, want := dalgo2firestore.PathFromKey(draftKey(draftID)), "ext/matchups/drafts/"+hashedDraftStorageID("draft", string(draftID)); got != want {
 		t.Fatalf("Firestore draft path = %q, want %q", got, want)
 	}
-	if got, want := dalgo2firestore.PathFromKey(draftSlotKey(principal, "chess-raiders")), "ext/matchups/draftSlots/"+hashedDraftStorageID("slot", principal.Subject, string(principal.SpaceID), "chess-raiders"); got != want {
+	if got, want := dalgo2firestore.PathFromKey(draftSlotKey(owner, "chess-raiders")), "ext/matchups/draftSlots/"+hashedDraftStorageID("slot", principal.Subject, string(principal.SpaceID), "chess-raiders"); got != want {
 		t.Fatalf("Firestore primary-slot path = %q, want %q", got, want)
 	}
-	if got, want := dalgo2firestore.PathFromKey(draftStartReceiptKey(principal, "chess-raiders", "command")), "ext/matchups/draftStartReceipts/"+hashedDraftStorageID("start-receipt", principal.Subject, string(principal.SpaceID), "chess-raiders", "command"); got != want {
+	if got, want := dalgo2firestore.PathFromKey(draftStartReceiptKey(owner, "chess-raiders", "command")), "ext/matchups/draftStartReceipts/"+hashedDraftStorageID("start-receipt", principal.Subject, string(principal.SpaceID), "chess-raiders", "command"); got != want {
 		t.Fatalf("Firestore receipt path = %q, want %q", got, want)
 	}
-	if got, want := dalgo2firestore.PathFromKey(draftScopedCommandNamespaceKey(principal, "chess-raiders")), "ext/matchups/draftScopedCommandNamespaces/"+hashedDraftStorageID("scoped-command-namespace", principal.Subject, string(principal.SpaceID), "chess-raiders"); got != want {
+	if got, want := dalgo2firestore.PathFromKey(draftScopedCommandNamespaceKey(owner, "chess-raiders")), "ext/matchups/draftScopedCommandNamespaces/"+hashedDraftStorageID("scoped-command-namespace", principal.Subject, string(principal.SpaceID), "chess-raiders"); got != want {
 		t.Fatalf("Firestore scoped-command namespace path = %q, want %q", got, want)
 	}
-	if got, want := dalgo2firestore.PathFromKey(draftScopedCommandNamespacePageKey(principal, "chess-raiders", namespaceDigest, 3)), "ext/matchups/draftScopedCommandNamespaces/"+hashedDraftStorageID("scoped-command-namespace", principal.Subject, string(principal.SpaceID), "chess-raiders")+"/legacyDraftPages/"+namespaceDigest+"-000003"; got != want {
+	if got, want := dalgo2firestore.PathFromKey(draftScopedCommandNamespacePageKey(owner, "chess-raiders", namespaceDigest, 3)), "ext/matchups/draftScopedCommandNamespaces/"+hashedDraftStorageID("scoped-command-namespace", principal.Subject, string(principal.SpaceID), "chess-raiders")+"/legacyDraftPages/"+namespaceDigest+"-000003"; got != want {
 		t.Fatalf("Firestore scoped-command namespace page path = %q, want %q", got, want)
 	}
 	legacyScope := testLegacyScopedCommand("storage-shape-command", "storage-shape-draft", "a")
 	legacyCommands := map[string]draftScopedCommandLegacySummary{legacyScope.CommandID: {Scope: legacyScope}}
-	buckets, bucketDigests, err := buildDraftScopedCommandLegacyBuckets(principal, "chess-raiders", namespaceDigest, legacyCommands)
+	buckets, bucketDigests, err := buildDraftScopedCommandLegacyBuckets(owner, "chess-raiders", namespaceDigest, legacyCommands)
 	if err != nil || len(buckets) != 1 {
 		t.Fatalf("build Firestore legacy command bucket = %+v, %v", buckets, err)
 	}
@@ -105,19 +106,19 @@ func TestFirestoreAdapterDraftStorageShape(t *testing.T) {
 		"/legacyCommandBuckets/" +
 		hashedDraftStorageID("legacy-command-bucket", namespaceDigest, fmt.Sprintf("%03d", bucket.Number), bucket.BucketDigest)
 	if got := dalgo2firestore.PathFromKey(draftScopedCommandLegacyBucketKey(
-		principal, "chess-raiders", namespaceDigest, bucket.Number, bucket.BucketDigest,
+		owner, "chess-raiders", namespaceDigest, bucket.Number, bucket.BucketDigest,
 	)); got != bucketPath {
 		t.Fatalf("Firestore legacy command bucket path = %q, want %q", got, bucketPath)
 	}
 	if got, want := dalgo2firestore.PathFromKey(draftScopedCommandLegacyPageKey(
-		principal, "chess-raiders", namespaceDigest, bucket.Number, bucket.BucketDigest, 0,
+		owner, "chess-raiders", namespaceDigest, bucket.Number, bucket.BucketDigest, 0,
 	)), bucketPath+"/pages/000000"; got != want {
 		t.Fatalf("Firestore legacy command page path = %q, want %q", got, want)
 	}
 	if !validDraftScopedCommandLegacyBucketDigests(bucketDigests, len(legacyCommands)) {
 		t.Fatal("built Firestore legacy command bucket digest vector is invalid")
 	}
-	if got, want := dalgo2firestore.PathFromKey(draftOwnerPageKey(principal, 3)), "ext/matchups/draftOwners/"+hashedDraftStorageID("owner", principal.Subject, string(principal.SpaceID))+"/pages/000003"; got != want {
+	if got, want := dalgo2firestore.PathFromKey(draftOwnerPageKey(owner, 3)), "ext/matchups/draftOwners/"+hashedDraftStorageID("owner", principal.Subject, string(principal.SpaceID))+"/pages/000003"; got != want {
 		t.Fatalf("Firestore owner-page path = %q, want %q", got, want)
 	}
 	manifestType := reflect.TypeFor[persistedDraftRecord]()
@@ -231,6 +232,11 @@ func TestFirestoreEmulatorRepositoryConformance(t *testing.T) {
 	}) {
 		t.Error(violation)
 	}
+	for _, violation := range matchupstest.CheckProvisionalDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		return NewWithDraftFailureHook(dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient()), hook)
+	}) {
+		t.Error(violation)
+	}
 	runPhysicalWriteRollbackConformance(t, func() dal.DB {
 		return dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient())
 	})
@@ -238,6 +244,9 @@ func TestFirestoreEmulatorRepositoryConformance(t *testing.T) {
 		return dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient())
 	})
 	runMissingPrimarySlotConformance(t, func() dal.DB {
+		return dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient())
+	})
+	runClaimMovedDraftOwnerPageFailureConformance(t, func() dal.DB {
 		return dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient())
 	})
 	runScopedCommandNamespacePagingConformance(t, func() dal.DB {
@@ -289,7 +298,7 @@ func runScopedCommandNamespacePagingConformance(t *testing.T, newDB func() dal.D
 	for index := range ids {
 		ids[index] = matchups.DraftID(fmt.Sprintf("namespace-page-draft-%03d", index))
 	}
-	namespace, err := matchups.NewDraftScopedCommandNamespace(principal, "chess-raiders", ids)
+	namespace, err := matchups.NewDraftScopedCommandNamespaceForOwner(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", ids)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +314,7 @@ func runScopedCommandNamespacePagingConformance(t *testing.T, newDB func() dal.D
 			LegacyCommands:             map[string]draftScopedCommandLegacySummary{},
 		}
 		snapshot.LegacyCommandIndexDigest = draftScopedCommandLegacyIndexDigest(
-			principal,
+			matchups.AuthenticatedDraftOwner(principal),
 			namespace.GameID,
 			snapshot.Digest,
 			snapshot.LegacyCommandCount,
@@ -328,7 +337,7 @@ func runScopedCommandNamespacePagingConformance(t *testing.T, newDB func() dal.D
 			t.Fatal(err)
 		}
 		if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-			stored, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+			stored, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 			if err != nil {
 				return err
 			}
@@ -356,15 +365,15 @@ func runScopedCommandNamespacePagingConformance(t *testing.T, newDB func() dal.D
 			t.Fatalf("paged namespace staging error = %v, want %v", err, injected)
 		}
 		if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-			stored, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+			stored, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 			if err != nil || stored != nil {
 				return fmt.Errorf("failed paged namespace = %+v, %v; want absent", stored, err)
 			}
-			firstPage := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", snapshot.Digest, 0)
+			firstPage := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", snapshot.Digest, 0)
 			if err := tx.Get(ctx, firstPage.Record); err != nil {
 				return fmt.Errorf("first immutable staging page: %w", err)
 			}
-			secondPage := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", snapshot.Digest, 1)
+			secondPage := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", snapshot.Digest, 1)
 			if err := tx.Get(ctx, secondPage.Record); err == nil || !record.IsNotFound(err) {
 				return fmt.Errorf("second staging page error = %v, want not found", err)
 			}
@@ -461,11 +470,11 @@ func runScopedCommandNamespaceBusinessMigrationConformance(t *testing.T, newDB f
 			t.Fatal(err)
 		}
 		if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-			if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(principal, "chess-raiders")); err != nil {
+			if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")); err != nil {
 				return err
 			}
 			for _, commandID := range []string{start.CommandID, legacy.CommandID} {
-				if err := tx.Delete(ctx, draftScopedCommandKey(principal, "chess-raiders", commandID)); err != nil {
+				if err := tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", commandID)); err != nil {
 					return err
 				}
 			}
@@ -490,15 +499,15 @@ func runScopedCommandNamespaceBusinessMigrationConformance(t *testing.T, newDB f
 		}
 		digest := draftScopedCommandNamespaceDigest([]matchups.DraftID{start.DraftID})
 		if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-			manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, tx, principal, "chess-raiders")
+			manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 			if err != nil || manifest != nil {
 				return fmt.Errorf("rejected migration manifest = %+v, %v; want absent", manifest, err)
 			}
-			direct, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", rejected.CommandID)
+			direct, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", rejected.CommandID)
 			if err != nil || direct != nil {
 				return fmt.Errorf("rejected migration ledger = %+v, %v; want absent", direct, err)
 			}
-			orphan := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", digest, 0)
+			orphan := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", digest, 0)
 			if err := tx.Get(ctx, orphan.Record); err != nil {
 				return fmt.Errorf("unreachable immutable staging page: %w", err)
 			}
@@ -593,7 +602,7 @@ func seedUnsealedLegacyDraftOwner(
 					return err
 				}
 			}
-			return writeDraftOwnerPage(ctx, tx, principal, pageNumber, pageIDs, persistedDraftOwnerPage{}, false, func(string) error { return nil })
+			return writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), pageNumber, pageIDs, persistedDraftOwnerPage{}, false, func(string) error { return nil })
 		}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 			t.Fatalf("seed legacy owner page %d: %v", pageNumber, err)
 		}
@@ -607,7 +616,7 @@ func seedUnsealedLegacyDraftOwner(
 		Revision:      int64(count),
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return writeDraftOwnerIndex(ctx, tx, principal, index, func(string) error { return nil })
+		return writeDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal), index, func(string) error { return nil })
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatalf("seed legacy owner index: %v", err)
 	}
@@ -656,7 +665,7 @@ func assertMigratedScopedCommandLegacyIndex(
 ) {
 	t.Helper()
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, tx, principal, "chess-raiders")
+		manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}
@@ -667,7 +676,7 @@ func assertMigratedScopedCommandLegacyIndex(
 			) {
 			return fmt.Errorf("migration command index manifest = %+v; want one indexed command", manifest)
 		}
-		summary, err := loadDraftScopedCommandLegacySummary(ctx, tx, principal, manifest, commandID)
+		summary, err := loadDraftScopedCommandLegacySummary(ctx, tx, matchups.AuthenticatedDraftOwner(principal), manifest, commandID)
 		if err != nil {
 			return err
 		}
@@ -691,7 +700,7 @@ func assertMigratedScopedCommandNamespace(
 ) {
 	t.Helper()
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, tx, principal, "chess-raiders")
+		manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}
@@ -699,14 +708,14 @@ func assertMigratedScopedCommandNamespace(
 			manifest.PageCount != draftScopedCommandNamespacePageCount(len(ids)) {
 			return fmt.Errorf("migration manifest = %+v; want count=%d pages=%d", manifest, len(ids), draftScopedCommandNamespacePageCount(len(ids)))
 		}
-		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}
 		if namespace == nil || !reflect.DeepEqual(namespace.LegacyDraftIDs, ids) {
 			return fmt.Errorf("migration namespace = %+v; want IDs=%v", namespace, ids)
 		}
-		direct, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", commandID)
+		direct, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", commandID)
 		if err != nil || direct == nil {
 			return fmt.Errorf("migration direct ledger = %+v, %v", direct, err)
 		}

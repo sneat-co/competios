@@ -72,7 +72,7 @@ func TestRollbackTransactionDiscardsWritesOnCallbackError(t *testing.T) {
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
 	principal := matchups.DraftPrincipal{Subject: "rollback-contract-owner", SpaceID: "rollback-contract-space"}
-	entry := newPersistedDraftSlotEntry(principal, "chess-raiders")
+	entry := newPersistedDraftSlotEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 	*entry.Data = persistedDraftSlot{
 		Subject: principal.Subject,
 		SpaceID: principal.SpaceID,
@@ -89,7 +89,7 @@ func TestRollbackTransactionDiscardsWritesOnCallbackError(t *testing.T) {
 	if !errors.Is(err, callbackErr) {
 		t.Fatalf("transaction error = %v, want callback error", err)
 	}
-	stored := newPersistedDraftSlotEntry(principal, "chess-raiders")
+	stored := newPersistedDraftSlotEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 	if err := db.Get(ctx, stored.Record); !record.IsNotFound(err) {
 		t.Fatalf("rolled-back record Get() error = %v, want not found", err)
 	}
@@ -156,7 +156,7 @@ func TestGetPrimaryExpiryCommitsWithRollbackTransactions(t *testing.T) {
 		t.Fatalf("durable expired primary = %+v, %v", persisted, err)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		slot, err := loadDraftSlot(ctx, tx, principal, "chess-raiders")
+		slot, err := loadDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}

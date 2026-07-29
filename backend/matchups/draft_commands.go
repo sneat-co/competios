@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ type draftPrimaryPayload struct {
 type draftCommandEnvelope struct {
 	PrincipalSubject         string          `json:"principalSubject"`
 	SpaceID                  SpaceID         `json:"spaceID"`
+	OwnerKind                DraftOwnerKind  `json:"ownerKind,omitempty"`
+	ContextRef               string          `json:"contextRef,omitempty"`
 	Action                   string          `json:"action"`
 	Target                   DraftID         `json:"target"`
 	ExpectedAggregateVersion int64           `json:"expectedAggregateVersion"`
@@ -36,7 +39,17 @@ type draftCommandEnvelope struct {
 // target and version in addition to the action and canonical payload. This is
 // stronger than the competition aggregate's historical payload-only hash.
 func DraftCommandFingerprint(principal DraftPrincipal, action string, target DraftID, expectedVersion int64, payload any) (string, error) {
-	if ValidateDraftPrincipal(principal) != nil || action == "" ||
+	if ValidateDraftPrincipal(principal) != nil {
+		return "", ErrInvalidDraftCommand
+	}
+	return DraftOwnerCommandFingerprint(AuthenticatedDraftOwner(principal), action, target, expectedVersion, payload)
+}
+
+// DraftOwnerCommandFingerprint is the additive M3 owner-aware fingerprint
+// helper. Authenticated callers retain DraftCommandFingerprint's released
+// DraftPrincipal signature and byte-for-byte envelope.
+func DraftOwnerCommandFingerprint(principal DraftOwner, action string, target DraftID, expectedVersion int64, payload any) (string, error) {
+	if ValidateDraftOwner(principal) != nil || action == "" ||
 		ValidateDraftID(target) != nil || expectedVersion < 1 {
 		return "", ErrInvalidDraftCommand
 	}
@@ -55,10 +68,12 @@ func canonicalDraftPayload(payload any) (json.RawMessage, error) {
 	return json.RawMessage(encoded), nil
 }
 
-func draftCommandFingerprintFromCanonical(principal DraftPrincipal, action string, target DraftID, expectedVersion int64, canonicalPayload json.RawMessage) (string, error) {
+func draftCommandFingerprintFromCanonical(principal DraftOwner, action string, target DraftID, expectedVersion int64, canonicalPayload json.RawMessage) (string, error) {
 	envelope, err := json.Marshal(draftCommandEnvelope{
 		PrincipalSubject:         principal.Subject,
 		SpaceID:                  principal.SpaceID,
+		OwnerKind:                persistedDraftOwnerKind(principal),
+		ContextRef:               principal.ContextRef,
 		Action:                   action,
 		Target:                   target,
 		ExpectedAggregateVersion: expectedVersion,
@@ -71,7 +86,7 @@ func draftCommandFingerprintFromCanonical(principal DraftPrincipal, action strin
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func (d *Draft) checkDraftCommand(commandID string, principal DraftPrincipal, target DraftID, expectedVersion int64, action string, payload any, now time.Time) (string, json.RawMessage, *DraftCommandReceipt, error) {
+func (d *Draft) checkDraftCommand(commandID string, principal DraftOwner, target DraftID, expectedVersion int64, action string, payload any, now time.Time) (string, json.RawMessage, *DraftCommandReceipt, error) {
 	if d == nil {
 		return "", nil, nil, ErrDraftNotFound
 	}
@@ -80,7 +95,7 @@ func (d *Draft) checkDraftCommand(commandID string, principal DraftPrincipal, ta
 	}
 	// Authorisation must precede every lifecycle mutation. A caller that cannot
 	// see a draft cannot use an expiry boundary to mutate it.
-	if principal.Subject != d.OwnerSubject || principal.SpaceID != d.OwnerSpaceID {
+	if !principal.Equal(d.SourcePrincipal()) {
 		return "", nil, nil, ErrDraftNotFound
 	}
 	if now.Before(d.CreatedAt) || now.Before(d.LastMutation) {
@@ -90,7 +105,7 @@ func (d *Draft) checkDraftCommand(commandID string, principal DraftPrincipal, ta
 	if expiredNow || d.State == DraftStateExpired {
 		return "", nil, nil, ErrDraftExpired
 	}
-	if ValidateDraftPrincipal(principal) != nil || ValidateDraftCommandID(commandID) != nil || ValidateDraftID(target) != nil ||
+	if ValidateDraftOwner(principal) != nil || ValidateDraftCommandID(commandID) != nil || ValidateDraftID(target) != nil ||
 		target != d.ID || expectedVersion < 1 {
 		return "", nil, nil, ErrInvalidDraftCommand
 	}
@@ -163,9 +178,12 @@ func (d *Draft) outcomeSnapshot() *DraftOutcomeSnapshot {
 	if d == nil {
 		return nil
 	}
+	owner := d.EffectivePrincipal()
 	return &DraftOutcomeSnapshot{
 		DraftID:          d.ID,
-		OwnerSpaceID:     d.OwnerSpaceID,
+		OwnerKind:        persistedDraftOwnerKind(owner),
+		OwnerSpaceID:     owner.SpaceID,
+		OwnerContextRef:  owner.ContextRef,
 		GameID:           d.GameID,
 		RulesetVersion:   d.RulesetVersion,
 		Content:          d.Content,
@@ -231,6 +249,31 @@ func (d *Draft) outcomeSnapshotAt(version int64) (*DraftOutcomeSnapshot, error) 
 			return d.snapshotFromHistoricalState(content, state, competitionID, aggregateVersion, contentRevision, lastMutation, expiresAt), nil
 		}
 	}
+	if d.OwnershipClaim != nil && version == aggregateVersion+1 {
+		claim := d.OwnershipClaim
+		if validateDraftOwnershipClaim(
+			d,
+			claim,
+			content,
+			aggregateVersion,
+			contentRevision,
+			lastMutation,
+			expiresAt,
+		) != nil {
+			return nil, ErrInvalidDraft
+		}
+		return draftSnapshotForPrincipal(
+			d,
+			claim.Target,
+			content,
+			DraftStateSubmitted,
+			DraftCompetitionID(d.ID),
+			version,
+			contentRevision+1,
+			claim.ClaimedAt,
+			expiresAt,
+		), nil
+	}
 	if d.State == DraftStateExpired && version == aggregateVersion+1 {
 		return d.snapshotFromHistoricalState(content, DraftStateExpired, competitionID, version, contentRevision+1, lastMutation, expiresAt), nil
 	}
@@ -284,6 +327,30 @@ func ReconstructDraftSubmissionCompetitionSnapshot(draft *Draft, outcome DraftMu
 		draftSnapshot.CompetitionID == "" || draftSnapshot.CompetitionID != outcome.CompetitionID {
 		return nil, ErrInvalidDraft
 	}
+	if claim := draft.OwnershipClaim; claim != nil {
+		if !reflect.DeepEqual(claim.Outcome, persistedDraftMutationOutcome(outcome)) ||
+			!claim.ClaimedAt.Equal(draftSnapshot.LastMutation) {
+			return nil, ErrInvalidDraft
+		}
+		input := NewCompetitionInput{
+			ID:               draftSnapshot.CompetitionID,
+			Name:             draftSnapshot.Content.Title,
+			OwnerSpaceID:     claim.Target.SpaceID,
+			GameID:           draftSnapshot.GameID,
+			RulesetVersion:   draftSnapshot.RulesetVersion,
+			ParticipantKind:  draftSnapshot.Content.ParticipantKind,
+			Visibility:       draftSnapshot.Content.Visibility,
+			EnrollmentPolicy: draftSnapshot.Content.EnrollmentPolicy,
+			Format:           draftSnapshot.Content.Format,
+			RosterPolicy:     draftSnapshot.Content.RosterPolicy,
+			CreatedAt:        claim.ClaimedAt.UTC(),
+		}
+		competition, err := NewCompetitionFromDraftSubmission(input, claim.CommandID)
+		if err != nil {
+			return nil, ErrInvalidDraft
+		}
+		return competitionOutcomeSnapshot(competition), nil
+	}
 	var submitReceipt *DraftCommandReceipt
 	for _, receipt := range draft.CommandReceipts {
 		if receipt.Action != draftActionSubmit ||
@@ -327,9 +394,25 @@ func ReconstructDraftSubmissionCompetitionSnapshot(draft *Draft, outcome DraftMu
 }
 
 func (d *Draft) snapshotFromHistoricalState(content DraftContent, state DraftState, competitionID CompetitionID, aggregateVersion, contentRevision int64, lastMutation, expiresAt time.Time) *DraftOutcomeSnapshot {
+	return draftSnapshotForPrincipal(
+		d,
+		d.SourcePrincipal(),
+		content,
+		state,
+		competitionID,
+		aggregateVersion,
+		contentRevision,
+		lastMutation,
+		expiresAt,
+	)
+}
+
+func draftSnapshotForPrincipal(d *Draft, owner DraftOwner, content DraftContent, state DraftState, competitionID CompetitionID, aggregateVersion, contentRevision int64, lastMutation, expiresAt time.Time) *DraftOutcomeSnapshot {
 	return &DraftOutcomeSnapshot{
 		DraftID:          d.ID,
-		OwnerSpaceID:     d.OwnerSpaceID,
+		OwnerKind:        persistedDraftOwnerKind(owner),
+		OwnerSpaceID:     owner.SpaceID,
+		OwnerContextRef:  owner.ContextRef,
 		GameID:           d.GameID,
 		RulesetVersion:   d.RulesetVersion,
 		Content:          content,
@@ -350,21 +433,39 @@ func replayDraftOutcome(receipt *DraftCommandReceipt) DraftMutationOutcome {
 }
 
 func (d *Draft) Update(command DraftUpdateCommand, now time.Time) (DraftMutationOutcome, error) {
-	fingerprint, canonicalPayload, receipt, err := d.checkDraftCommand(command.CommandID, command.Principal, command.Target, command.ExpectedAggregateVersion, draftActionUpdate, command.Patch, now)
+	return d.updateForOwner(
+		command.CommandID,
+		AuthenticatedDraftOwner(command.Principal),
+		command.Target,
+		command.ExpectedAggregateVersion,
+		command.Patch,
+		now,
+	)
+}
+
+func (d *Draft) UpdateProvisional(command ProvisionalDraftUpdateCommand, now time.Time) (DraftMutationOutcome, error) {
+	if !command.Principal.IsProvisional() {
+		return DraftMutationOutcome{}, ErrDraftNotFound
+	}
+	return d.updateForOwner(command.CommandID, command.Principal, command.Target, command.ExpectedAggregateVersion, command.Patch, now)
+}
+
+func (d *Draft) updateForOwner(commandID string, owner DraftOwner, target DraftID, expectedVersion int64, patch DraftPatch, now time.Time) (DraftMutationOutcome, error) {
+	fingerprint, canonicalPayload, receipt, err := d.checkDraftCommand(commandID, owner, target, expectedVersion, draftActionUpdate, patch, now)
 	if err != nil {
 		return DraftMutationOutcome{}, err
 	}
 	if receipt != nil {
 		return replayDraftOutcome(receipt), nil
 	}
-	if err := d.checkExpectedVersion(command.ExpectedAggregateVersion); err != nil {
+	if err := d.checkExpectedVersion(expectedVersion); err != nil {
 		return DraftMutationOutcome{}, err
 	}
 	if d.State != DraftStateActive {
 		return DraftMutationOutcome{}, draftStateError(d.State)
 	}
 	content := d.Content
-	if err := applyDraftPatch(&content, command.Patch); err != nil {
+	if err := applyDraftPatch(&content, patch); err != nil {
 		return DraftMutationOutcome{}, err
 	}
 	d.Content = content
@@ -373,7 +474,7 @@ func (d *Draft) Update(command DraftUpdateCommand, now time.Time) (DraftMutation
 	d.LastMutation = now.UTC()
 	d.ExpiresAt = d.LastMutation.Add(draftExpiry)
 	outcome := d.mutationOutcome()
-	if err := d.recordDraftCommand(command.CommandID, fingerprint, draftActionUpdate, command.Target, command.ExpectedAggregateVersion, canonicalPayload, outcome, now); err != nil {
+	if err := d.recordDraftCommand(commandID, fingerprint, draftActionUpdate, target, expectedVersion, canonicalPayload, outcome, now); err != nil {
 		return DraftMutationOutcome{}, err
 	}
 	return outcome, nil
@@ -410,14 +511,31 @@ func applyDraftPatch(content *DraftContent, patch DraftPatch) error {
 }
 
 func (d *Draft) Abandon(command DraftAbandonCommand, now time.Time) (DraftMutationOutcome, error) {
-	fingerprint, canonicalPayload, receipt, err := d.checkDraftCommand(command.CommandID, command.Principal, command.Target, command.ExpectedAggregateVersion, draftActionAbandon, struct{}{}, now)
+	return d.abandonForOwner(
+		command.CommandID,
+		AuthenticatedDraftOwner(command.Principal),
+		command.Target,
+		command.ExpectedAggregateVersion,
+		now,
+	)
+}
+
+func (d *Draft) AbandonProvisional(command ProvisionalDraftAbandonCommand, now time.Time) (DraftMutationOutcome, error) {
+	if !command.Principal.IsProvisional() {
+		return DraftMutationOutcome{}, ErrDraftNotFound
+	}
+	return d.abandonForOwner(command.CommandID, command.Principal, command.Target, command.ExpectedAggregateVersion, now)
+}
+
+func (d *Draft) abandonForOwner(commandID string, owner DraftOwner, target DraftID, expectedVersion int64, now time.Time) (DraftMutationOutcome, error) {
+	fingerprint, canonicalPayload, receipt, err := d.checkDraftCommand(commandID, owner, target, expectedVersion, draftActionAbandon, struct{}{}, now)
 	if err != nil {
 		return DraftMutationOutcome{}, err
 	}
 	if receipt != nil {
 		return replayDraftOutcome(receipt), nil
 	}
-	if err := d.checkExpectedVersion(command.ExpectedAggregateVersion); err != nil {
+	if err := d.checkExpectedVersion(expectedVersion); err != nil {
 		return DraftMutationOutcome{}, err
 	}
 	if d.State != DraftStateActive {
@@ -428,7 +546,7 @@ func (d *Draft) Abandon(command DraftAbandonCommand, now time.Time) (DraftMutati
 	d.ContentRevision++
 	d.LastMutation = now.UTC()
 	outcome := d.mutationOutcome()
-	if err := d.recordDraftCommand(command.CommandID, fingerprint, draftActionAbandon, command.Target, command.ExpectedAggregateVersion, canonicalPayload, outcome, now); err != nil {
+	if err := d.recordDraftCommand(commandID, fingerprint, draftActionAbandon, target, expectedVersion, canonicalPayload, outcome, now); err != nil {
 		return DraftMutationOutcome{}, err
 	}
 	return outcome, nil
@@ -469,7 +587,7 @@ func (d *Draft) PrepareSubmission(now time.Time) (NewCompetitionInput, error) {
 }
 
 func (d *Draft) Submit(command DraftSubmitCommand, now time.Time) (DraftSubmission, error) {
-	fingerprint, canonicalPayload, receipt, err := d.checkDraftCommand(command.CommandID, command.Principal, command.Target, command.ExpectedAggregateVersion, draftActionSubmit, struct{}{}, now)
+	fingerprint, canonicalPayload, receipt, err := d.checkDraftCommand(command.CommandID, AuthenticatedDraftOwner(command.Principal), command.Target, command.ExpectedAggregateVersion, draftActionSubmit, struct{}{}, now)
 	if err != nil {
 		return DraftSubmission{}, err
 	}
@@ -527,6 +645,17 @@ func competitionOutcomeSnapshot(competition *Competition) *CompetitionOutcomeSna
 // the receipt in each aggregate makes both projection-visible version bumps
 // reconstructible and replay-safe.
 func (d *Draft) RecordPrimarySwitch(commandID string, principal DraftPrincipal, expectedVersion int64, action string, other DraftID, now time.Time) (DraftMutationOutcome, error) {
+	return d.RecordPrimarySwitchForOwner(
+		commandID,
+		AuthenticatedDraftOwner(principal),
+		expectedVersion,
+		action,
+		other,
+		now,
+	)
+}
+
+func (d *Draft) RecordPrimarySwitchForOwner(commandID string, principal DraftOwner, expectedVersion int64, action string, other DraftID, now time.Time) (DraftMutationOutcome, error) {
 	if action != draftActionMakePrimary && action != draftActionRelinquishPrimary {
 		return DraftMutationOutcome{}, ErrInvalidDraftCommand
 	}

@@ -34,6 +34,14 @@ func TestDraftRepositoryConformance(t *testing.T) {
 	}
 }
 
+func TestProvisionalDraftRepositoryConformance(t *testing.T) {
+	for _, violation := range matchupstest.CheckProvisionalDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}, hook)
+	}) {
+		t.Error(violation)
+	}
+}
+
 func TestScopedCommandNamespaceBusinessMigrationConformanceMemory(t *testing.T) {
 	runScopedCommandNamespaceBusinessMigrationConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
@@ -118,7 +126,7 @@ func TestPersistedSubmitCompetitionSnapshotFailsClosedWhenTampered(t *testing.T)
 		t.Fatal(err)
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		result, _, err := loadDraftMutationResult(ctx, tx, principal, start.DraftID, submit.CommandID)
+		result, _, err := loadDraftMutationResult(ctx, tx, matchups.AuthenticatedDraftOwner(principal), start.DraftID, submit.CommandID)
 		if err != nil {
 			return err
 		}
@@ -126,7 +134,7 @@ func TestPersistedSubmitCompetitionSnapshotFailsClosedWhenTampered(t *testing.T)
 			return errors.New("submit result has no competition snapshot")
 		}
 		result.CompetitionSnapshot.Title = "Other valid competition title"
-		return writeDraftMutationResult(ctx, tx, principal, start.DraftID, *result, repository.failDraft)
+		return writeDraftMutationResult(ctx, tx, matchups.AuthenticatedDraftOwner(principal), start.DraftID, *result, repository.failDraft)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +162,7 @@ func TestPersistedPrimarySwitchSnapshotFailsClosedWhenTampered(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		result, _, err := loadDraftMutationResult(ctx, tx, principal, additional.DraftID, switchCommand.CommandID)
+		result, _, err := loadDraftMutationResult(ctx, tx, matchups.AuthenticatedDraftOwner(principal), additional.DraftID, switchCommand.CommandID)
 		if err != nil {
 			return err
 		}
@@ -162,7 +170,7 @@ func TestPersistedPrimarySwitchSnapshotFailsClosedWhenTampered(t *testing.T) {
 			return errors.New("switch result has no draft snapshot")
 		}
 		result.Snapshot.Content.Title = "Other valid draft title"
-		return writeDraftMutationResult(ctx, tx, principal, additional.DraftID, *result, repository.failDraft)
+		return writeDraftMutationResult(ctx, tx, matchups.AuthenticatedDraftOwner(principal), additional.DraftID, *result, repository.failDraft)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +206,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 		{
 			name: "prior mutation result corrupted",
 			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, repository *Repository, priorID matchups.DraftID, command matchups.MakePrimaryDraftCommand) error {
-				result, _, err := loadDraftMutationResult(ctx, tx, command.Principal, priorID, command.CommandID)
+				result, _, err := loadDraftMutationResult(ctx, tx, matchups.AuthenticatedDraftOwner(command.Principal), priorID, command.CommandID)
 				if err != nil {
 					return err
 				}
@@ -206,7 +214,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 					return errors.New("prior switch result has no snapshot")
 				}
 				result.Snapshot.Content.Title = "Other valid prior title"
-				return writeDraftMutationResult(ctx, tx, command.Principal, priorID, *result, repository.failDraft)
+				return writeDraftMutationResult(ctx, tx, matchups.AuthenticatedDraftOwner(command.Principal), priorID, *result, repository.failDraft)
 			},
 		},
 		{
@@ -312,15 +320,15 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 			var beforeSlot *persistedDraftSlot
 			var beforeScope *matchups.DraftScopedCommand
 			if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-				beforeReceipt, _, err = loadDraftPrimarySwitchReceipt(ctx, tx, principal, "chess-raiders", command.CommandID)
+				beforeReceipt, _, err = loadDraftPrimarySwitchReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", command.CommandID)
 				if err != nil {
 					return err
 				}
-				beforeSlot, err = loadDraftSlot(ctx, tx, principal, "chess-raiders")
+				beforeSlot, err = loadDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err != nil {
 					return err
 				}
-				beforeScope, err = loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", command.CommandID)
+				beforeScope, err = loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", command.CommandID)
 				if err != nil {
 					return err
 				}
@@ -346,15 +354,15 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 				t.Fatalf("failed replay mutated target: before=%+v after=%+v err=%v", beforeTarget, afterTarget, err)
 			}
 			if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-				afterReceipt, _, err := loadDraftPrimarySwitchReceipt(ctx, tx, principal, "chess-raiders", command.CommandID)
+				afterReceipt, _, err := loadDraftPrimarySwitchReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", command.CommandID)
 				if err != nil || !reflect.DeepEqual(afterReceipt, beforeReceipt) {
 					return fmt.Errorf("failed replay mutated switch receipt: before=%+v after=%+v err=%v", beforeReceipt, afterReceipt, err)
 				}
-				afterSlot, err := loadDraftSlot(ctx, tx, principal, "chess-raiders")
+				afterSlot, err := loadDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err != nil || !reflect.DeepEqual(afterSlot, beforeSlot) {
 					return fmt.Errorf("failed replay mutated primary slot: before=%+v after=%+v err=%v", beforeSlot, afterSlot, err)
 				}
-				scope, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", command.CommandID)
+				scope, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", command.CommandID)
 				if err != nil {
 					return err
 				}
@@ -461,15 +469,15 @@ func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageDALOwner(t *testing.
 	// Recreate a real pre-M2 owner: the complete over-page draft history and
 	// receipts remain, while the new seal and direct ledgers are absent.
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(principal, "chess-raiders")); err != nil {
+		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")); err != nil {
 			return err
 		}
-		if err := tx.Delete(ctx, draftScopedCommandKey(principal, "chess-raiders", start.CommandID)); err != nil {
+		if err := tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", start.CommandID)); err != nil {
 			return err
 		}
 		for index := 0; index < matchups.MaxLegacyScopedCommandDrafts; index++ {
 			if err := tx.Delete(ctx, draftScopedCommandKey(
-				principal,
+				matchups.AuthenticatedDraftOwner(principal),
 				"chess-raiders",
 				fmt.Sprintf("dal-limit-add-%03d", index),
 			)); err != nil {
@@ -487,21 +495,21 @@ func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageDALOwner(t *testing.
 		t.Fatalf("over-limit submit = %+v, %v", submitted, err)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		scope, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", command.CommandID)
+		scope, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", command.CommandID)
 		if err != nil {
 			return err
 		}
 		if scope == nil {
 			return errors.New("over-limit submit did not write scoped command ledger")
 		}
-		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}
 		if want := matchups.MaxLegacyScopedCommandDrafts + 1; namespace == nil || namespace.Validate() != nil || len(namespace.LegacyDraftIDs) != want {
 			return fmt.Errorf("migrated owner namespace = %+v; want %d frozen drafts", namespace, want)
 		}
-		manifest := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+		manifest := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err := tx.Get(ctx, manifest.Record); err != nil {
 			return err
 		}
@@ -509,7 +517,7 @@ func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageDALOwner(t *testing.
 			return fmt.Errorf("migrated namespace manifest = %+v; want 257 drafts in 2 pages", *manifest.Data)
 		}
 		for pageNumber, wantCount := range []int{matchups.DraftScopedCommandNamespacePageSize, 1} {
-			page := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", manifest.Data.LegacyDigest, pageNumber)
+			page := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", manifest.Data.LegacyDigest, pageNumber)
 			if err := tx.Get(ctx, page.Record); err != nil {
 				return err
 			}
@@ -554,15 +562,15 @@ func TestLegacyScopedCommandNamespacePageFailureRollsBackMigration(t *testing.T)
 		}
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(principal, "chess-raiders")); err != nil {
+		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")); err != nil {
 			return err
 		}
-		if err := tx.Delete(ctx, draftScopedCommandKey(principal, "chess-raiders", start.CommandID)); err != nil {
+		if err := tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", start.CommandID)); err != nil {
 			return err
 		}
 		for index := 0; index < matchups.MaxLegacyScopedCommandDrafts; index++ {
 			if err := tx.Delete(ctx, draftScopedCommandKey(
-				principal,
+				matchups.AuthenticatedDraftOwner(principal),
 				"chess-raiders",
 				fmt.Sprintf("paged-failure-add-%03d", index),
 			)); err != nil {
@@ -595,11 +603,11 @@ func TestLegacyScopedCommandNamespacePageFailureRollsBackMigration(t *testing.T)
 		t.Fatalf("failed paged migration competition error = %v, want ErrCompetitionNotFound", err)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil || namespace != nil {
 			return fmt.Errorf("failed paged migration namespace = %+v, %v; want absent", namespace, err)
 		}
-		scope, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", command.CommandID)
+		scope, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", command.CommandID)
 		if err != nil || scope != nil {
 			return fmt.Errorf("failed paged migration ledger = %+v, %v; want absent", scope, err)
 		}
@@ -643,10 +651,10 @@ func TestLegacyAggregateReceiptMigrationSealsDALNamespaceAndRejectsCollisions(t 
 	// Keep the aggregate-local receipt but remove the post-migration index so
 	// this database represents a pre-ledger owner at its first migration.
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(principal, "chess-raiders")); err != nil {
+		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")); err != nil {
 			return err
 		}
-		return tx.Delete(ctx, draftScopedCommandKey(principal, "chess-raiders", legacyUpdate.CommandID))
+		return tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", legacyUpdate.CommandID))
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatal(err)
 	}
@@ -673,11 +681,11 @@ func TestLegacyAggregateReceiptMigrationSealsDALNamespaceAndRejectsCollisions(t 
 		t.Fatalf("rejected legacy collision write boundaries = %v, want immutable staging only %v", writes, want)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil || namespace != nil {
 			return fmt.Errorf("rejected legacy collision namespace = %+v, %v; want absent", namespace, err)
 		}
-		scope, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", legacyUpdate.CommandID)
+		scope, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", legacyUpdate.CommandID)
 		if err != nil || scope != nil {
 			return fmt.Errorf("rejected legacy collision direct ledger = %+v, %v; want absent", scope, err)
 		}
@@ -699,7 +707,7 @@ func TestLegacyAggregateReceiptMigrationSealsDALNamespaceAndRejectsCollisions(t 
 		t.Fatal(err)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+		namespace, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}
@@ -737,7 +745,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 		{
 			name: "schema",
 			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, _ matchups.DraftID) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
@@ -748,7 +756,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 		{
 			name: "natural key",
 			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, _ matchups.DraftID) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
@@ -759,7 +767,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 		{
 			name: "page count",
 			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, _ matchups.DraftID) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
@@ -770,7 +778,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 		{
 			name: "legacy command index digest",
 			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, _ matchups.DraftID) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
@@ -781,7 +789,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 		{
 			name: "legacy count above persistence bound",
 			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, _ matchups.DraftID) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
@@ -793,7 +801,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 		{
 			name: "legacy count max int",
 			corrupt: func(ctx context.Context, tx dal.ReadwriteTransaction, principal matchups.DraftPrincipal, _ matchups.DraftID) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
@@ -825,13 +833,13 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 			var beforeManifest persistedDraftScopedCommandNamespace
 			var beforePage *persistedDraftScopedCommandNamespacePage
 			if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
 				beforeManifest = *entry.Data
 				if entry.Data.PageCount > 0 {
-					page := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", entry.Data.LegacyDigest, 0)
+					page := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", entry.Data.LegacyDigest, 0)
 					if err := tx.Get(ctx, page.Record); err != nil {
 						if record.IsNotFound(err) {
 							return nil
@@ -855,7 +863,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 				t.Fatalf("corrupt namespace command reached write boundaries: %v", writes)
 			}
 			if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-				entry := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+				entry := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 				if err := tx.Get(ctx, entry.Record); err != nil {
 					return err
 				}
@@ -863,7 +871,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 					return fmt.Errorf("corrupt namespace changed from %+v to %+v", beforeManifest, *entry.Data)
 				}
 				if beforePage != nil {
-					page := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", entry.Data.LegacyDigest, 0)
+					page := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", entry.Data.LegacyDigest, 0)
 					if err := tx.Get(ctx, page.Record); err != nil {
 						return err
 					}
@@ -871,7 +879,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 						return fmt.Errorf("corrupt namespace page changed from %+v to %+v", *beforePage, *page.Data)
 					}
 				} else if entry.Data.PageCount > 0 {
-					page := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", entry.Data.LegacyDigest, 0)
+					page := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", entry.Data.LegacyDigest, 0)
 					if err := tx.Get(ctx, page.Record); err == nil || !record.IsNotFound(err) {
 						return fmt.Errorf("failed command created corrupt namespace page: %v", err)
 					}
@@ -912,13 +920,13 @@ func TestScopedCommandNamespaceDigestRejectsSameCountIDSubstitutionOnAudit(t *te
 	// Recreate the pre-ledger state, then let a successful command seal the two
 	// historical drafts under a digest-bound page.
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(principal, "chess-raiders")); err != nil {
+		if err := tx.Delete(ctx, draftScopedCommandNamespaceKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")); err != nil {
 			return err
 		}
-		if err := tx.Delete(ctx, draftScopedCommandKey(principal, "chess-raiders", start.CommandID)); err != nil {
+		if err := tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", start.CommandID)); err != nil {
 			return err
 		}
-		return tx.Delete(ctx, draftScopedCommandKey(principal, "chess-raiders", additional.CommandID))
+		return tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", additional.CommandID))
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatal(err)
 	}
@@ -942,14 +950,14 @@ func TestScopedCommandNamespaceDigestRejectsSameCountIDSubstitutionOnAudit(t *te
 		t.Fatal(err)
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		manifest := newPersistedDraftScopedCommandNamespaceEntry(principal, "chess-raiders")
+		manifest := newPersistedDraftScopedCommandNamespaceEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err := tx.Get(ctx, manifest.Record); err != nil {
 			return err
 		}
 		if manifest.Data.LegacyDraftCount != 2 || manifest.Data.PageCount != 1 {
 			return fmt.Errorf("sealed namespace manifest = %+v; want two IDs on one page", *manifest.Data)
 		}
-		page := newPersistedDraftScopedCommandNamespacePageEntry(principal, "chess-raiders", manifest.Data.LegacyDigest, 0)
+		page := newPersistedDraftScopedCommandNamespacePageEntry(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", manifest.Data.LegacyDigest, 0)
 		if err := tx.Get(ctx, page.Record); err != nil {
 			return err
 		}
@@ -963,7 +971,7 @@ func TestScopedCommandNamespaceDigestRejectsSameCountIDSubstitutionOnAudit(t *te
 	}
 
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		_, err := loadDraftScopedCommandNamespace(ctx, tx, principal, "chess-raiders")
+		_, err := loadDraftScopedCommandNamespace(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		return err
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); !errors.Is(err, matchups.ErrInvalidDraft) {
 		t.Fatalf("same-count namespace substitution audit error = %v, want ErrInvalidDraft", err)
@@ -985,7 +993,7 @@ func TestLegacyStartReceiptLazilyReservesSharedCommandNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return tx.Delete(ctx, draftScopedCommandKey(principal, "chess-raiders", start.CommandID))
+		return tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", start.CommandID))
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatal(err)
 	}
@@ -996,7 +1004,7 @@ func TestLegacyStartReceiptLazilyReservesSharedCommandNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		scope, err := loadDraftScopedCommand(ctx, tx, principal, "chess-raiders", start.CommandID)
+		scope, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders", start.CommandID)
 		if err != nil {
 			return err
 		}
@@ -1166,7 +1174,7 @@ func TestLegacyReceiptReplaysBackfillScopedLedgerOnce(t *testing.T) {
 			repository := New(db)
 			scope, replay := test.seed(repository)
 			if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-				return tx.Delete(ctx, draftScopedCommandKey(principal, scope.GameID, scope.CommandID))
+				return tx.Delete(ctx, draftScopedCommandKey(matchups.AuthenticatedDraftOwner(principal), scope.GameID, scope.CommandID))
 			}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 				t.Fatal(err)
 			}
@@ -1183,7 +1191,7 @@ func TestLegacyReceiptReplaysBackfillScopedLedgerOnce(t *testing.T) {
 				t.Fatalf("legacy replay backfill trace = %v, want only scoped ledger/commit/response %v", trace, wantTrace)
 			}
 			if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-				stored, err := loadDraftScopedCommand(ctx, tx, principal, scope.GameID, scope.CommandID)
+				stored, err := loadDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), scope.GameID, scope.CommandID)
 				if err != nil {
 					return err
 				}
@@ -1319,7 +1327,7 @@ func TestStartReceiptPinsActiveDraftRuleset(t *testing.T) {
 	var receipt *matchups.DraftCreationReceipt
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
-		receipt, _, loadErr = loadDraftStartReceipt(ctx, tx, principal, resume.GameID, resume.CommandID)
+		receipt, _, loadErr = loadDraftStartReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), resume.GameID, resume.CommandID)
 		return loadErr
 	}); err != nil {
 		t.Fatal(err)
@@ -1348,12 +1356,12 @@ func TestStartReceiptPayloadRemainsReadableByMilestoneOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		entry := newPersistedDraftStartReceiptEntry(principal, command.GameID, command.CommandID)
+		entry := newPersistedDraftStartReceiptEntry(matchups.AuthenticatedDraftOwner(principal), command.GameID, command.CommandID)
 		if err := tx.Get(ctx, entry.Record); err != nil {
 			return err
 		}
 		chunks, err := getDraftChunks(ctx, tx, func(index int) *record.Key {
-			return draftStartReceiptChunkKey(principal, command.GameID, command.CommandID, index)
+			return draftStartReceiptChunkKey(matchups.AuthenticatedDraftOwner(principal), command.GameID, command.CommandID, index)
 		}, entry.Data.ChunkCount)
 		if err != nil {
 			return err
@@ -1369,7 +1377,7 @@ func TestStartReceiptPayloadRemainsReadableByMilestoneOne(t *testing.T) {
 		if entry.Data.Action != matchups.DraftCreationActionStartOrResume || entry.Data.Snapshot == nil {
 			return fmt.Errorf("additive M2 receipt metadata = %+v", *entry.Data)
 		}
-		m2Receipt, _, err := loadDraftStartReceipt(ctx, tx, principal, command.GameID, command.CommandID)
+		m2Receipt, _, err := loadDraftStartReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), command.GameID, command.CommandID)
 		if err != nil {
 			return err
 		}
@@ -1401,17 +1409,17 @@ func TestStartResumeDoesNotApplyCreationCeilingToExistingPrimary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		ids, previous, found, err := loadDraftOwnerPage(ctx, tx, principal, 0)
+		ids, previous, found, err := loadDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0)
 		if err != nil || !found {
 			return fmt.Errorf("load primary owner page: found=%t err=%v", found, err)
 		}
 		for index := len(ids); index < maxDraftsPerOwnerPage; index++ {
 			ids = append(ids, matchups.DraftID(fmt.Sprintf("ceiling-resume-history-%02d", index)))
 		}
-		if err := writeDraftOwnerPage(ctx, tx, principal, 0, ids, previous, true, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0, ids, previous, true, repository.failDraft); err != nil {
 			return err
 		}
-		return writeDraftOwnerIndex(ctx, tx, principal, persistedDraftOwnerIndex{
+		return writeDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{
 			SchemaVersion: draftOwnerSchemaVersion,
 			Subject:       principal.Subject,
 			SpaceID:       principal.SpaceID,
@@ -1516,7 +1524,7 @@ func TestDraftOwnerIndexPreservesHistoryBeyondOnePage(t *testing.T) {
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var exists bool
 		var loadErr error
-		index, exists, loadErr = loadDraftOwnerIndex(ctx, tx, principal)
+		index, exists, loadErr = loadDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal))
 		if loadErr == nil && !exists {
 			return errors.New("owner index not found")
 		}
@@ -1580,7 +1588,7 @@ func TestAdditionalReplayExpiryClearsPromotedPrimarySlot(t *testing.T) {
 		t.Fatalf("expired additional replay = %v, want ErrDraftExpired", err)
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		slot, err := loadDraftSlot(ctx, tx, principal, "chess-raiders")
+		slot, err := loadDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 		if err != nil {
 			return err
 		}
@@ -1614,15 +1622,15 @@ func TestMakePrimaryFailsClosedWhenOwnerIndexOmitsAffectedDraft(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-				index, exists, err := loadDraftOwnerIndex(ctx, tx, principal)
+				index, exists, err := loadDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal))
 				if err != nil || !exists {
 					return fmt.Errorf("load owner index: %+v, %v", index, err)
 				}
-				_, previous, found, err := loadDraftOwnerPage(ctx, tx, principal, 0)
+				_, previous, found, err := loadDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0)
 				if err != nil || !found {
 					return fmt.Errorf("load owner page: %+v, %v", previous, err)
 				}
-				return writeDraftOwnerPage(ctx, tx, principal, 0, test.ids, previous, true, repository.failDraft)
+				return writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0, test.ids, previous, true, repository.failDraft)
 			}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 				t.Fatal(err)
 			}
@@ -1649,7 +1657,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	namespace, err := matchups.NewDraftScopedCommandNamespace(principal, draft.GameID, []matchups.DraftID{draft.ID})
+	namespace, err := matchups.NewDraftScopedCommandNamespaceForOwner(matchups.AuthenticatedDraftOwner(principal), draft.GameID, []matchups.DraftID{draft.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1662,7 +1670,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		LegacyCommands:             map[string]draftScopedCommandLegacySummary{},
 	}
 	namespaceSnapshot.LegacyCommandIndexDigest = draftScopedCommandLegacyIndexDigest(
-		principal,
+		matchups.AuthenticatedDraftOwner(principal),
 		namespace.GameID,
 		namespaceSnapshot.Digest,
 		namespaceSnapshot.LegacyCommandCount,
@@ -1677,10 +1685,10 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftSlot(ctx, tx, principal, draft.GameID, draft.ID, repository.failDraft); err != nil {
+		if err := writeDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), draft.GameID, draft.ID, repository.failDraft); err != nil {
 			return err
 		}
-		if err := deleteDraftSlot(ctx, tx, principal, draft.GameID, repository.failDraft); err != nil {
+		if err := deleteDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), draft.GameID, repository.failDraft); err != nil {
 			return err
 		}
 		receipt, err := matchups.NewDraftCreationReceipt(matchups.StartOrResumeDraftCommand{
@@ -1693,11 +1701,11 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := writeDraftStartReceipt(ctx, tx, principal, draft.GameID, receipt, repository.failDraft); err != nil {
+		if err := writeDraftStartReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), draft.GameID, receipt, repository.failDraft); err != nil {
 			return err
 		}
 		primaryReceipt := matchups.DraftPrimarySwitchReceipt{CommandID: "hook-switch-receipt", Target: draft.ID, CanonicalPayload: []byte(`{}`)}
-		if err := writeDraftPrimarySwitchReceipt(ctx, tx, principal, draft.GameID, primaryReceipt, repository.failDraft); err != nil {
+		if err := writeDraftPrimarySwitchReceipt(ctx, tx, matchups.AuthenticatedDraftOwner(principal), draft.GameID, primaryReceipt, repository.failDraft); err != nil {
 			return err
 		}
 		scope, err := matchups.DraftStartOrResumeScope(matchups.StartOrResumeDraftCommand{CommandID: "hook-scoped-command", Principal: principal, GameID: draft.GameID, RulesetVersion: draft.RulesetVersion, DraftID: draft.ID})
@@ -1707,16 +1715,16 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		if err := writeDraftScopedCommandNamespace(ctx, tx, &namespace, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftScopedCommand(ctx, tx, principal, scope, repository.failDraft); err != nil {
+		if err := writeDraftScopedCommand(ctx, tx, matchups.AuthenticatedDraftOwner(principal), scope, repository.failDraft); err != nil {
 			return err
 		}
 		if err := writeSubmittedCompetition(ctx, tx, draft.ID, competition, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftOwnerPage(ctx, tx, principal, 0, []matchups.DraftID{draft.ID}, persistedDraftOwnerPage{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, matchups.AuthenticatedDraftOwner(principal), 0, []matchups.DraftID{draft.ID}, persistedDraftOwnerPage{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
 			return err
 		}
-		return writeDraftOwnerIndex(ctx, tx, principal, persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)
+		return writeDraftOwnerIndex(ctx, tx, matchups.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)
 	}); err != nil {
 		t.Fatal(err)
 	}

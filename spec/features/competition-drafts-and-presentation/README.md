@@ -73,6 +73,28 @@ across host signing or identity-derivation key rotation; their derivation and
 rotation mechanism is outside MatchUps. MatchUps never derives an identity
 from, persists or falls back to a raw Telegram bot, user or chat ID.
 
+The released two-field `CallerContext` remains source-compatible and carries
+only the host-validated principal plus an optional intended `SpaceID`. It never
+carries a provisional chat context and `SpaceID` is never overloaded with one.
+For a provisional caller, an additive trusted authority port supplies exactly
+one context discriminator from host request context: either an intended
+`SpaceID` resolved from trusted chat mapping, or an opaque
+`ProvisionalContextRef`. Authenticated callers require an authorised `SpaceID`
+and cannot resolve a provisional context. The stable provisional owner is the
+opaque bot-profile/user tuple supplied by the host; neither component may be a
+raw Telegram numeric identifier.
+
+The application resolves provisional edit authority and claim authority
+through additive ports. Ordinary provisional operations resolve the
+server-validated provisional owner and its one context discriminator from
+trusted host request context; the public command supplies only the stable
+`CallerContext`. Claim resolution is deliberately split: the existing
+authenticated authority resolves the actor and authorised target Space from
+the command caller, while a separate claim-source authority resolves current
+server-validated Telegram proof from the host request context and returns the
+provisional source owner/context. The claim command contains no source owner,
+chat context, token or authority flag that a client could substitute.
+
 ### Durable drafts
 
 A draft is authoritative MatchUps data with:
@@ -115,6 +137,23 @@ target Space/game tuple, `ClaimAndSubmitDraft` preserves that slot and draft.
 The newly claimed draft is submitted history, not an active replacement. If no
 primary exists, the operation still does not point an active slot at the now
 submitted draft; the actor's next normal start creates a new active draft.
+
+The immutable creation snapshot continues to identify the provisional source.
+The binding is an append-only ownership-claim record containing the source
+owner/context, authenticated target actor/Space, command fingerprint, submitted
+outcome and claim timestamp. The effective owner after claim is the
+authenticated target; repository owner indexes and projections must use that
+effective owner. This preserves pre-claim command fingerprints and audit
+history without rewriting genesis. A valid ownership claim is terminal and is
+present only on a submitted draft with its atomically created competition.
+
+The Milestone 3 application capability accepts provisional callers for
+`StartOrResumeDraft`, `GetDraft`, `ListDrafts`, `UpdateDraft` and
+`AbandonDraft`. It rejects provisional direct submit, additional-draft and
+make-primary operations. `ClaimAndSubmitDraft` accepts only an authenticated
+caller plus independently resolved provisional source proof. Existing
+Milestone 1 and Milestone 2 interfaces remain source-compatible; provisional
+and claim support are additive capabilities.
 
 The normal `New competition` action resumes the primary active draft for the
 same principal, intended/owning Space context and game. The repository owns one
@@ -352,6 +391,14 @@ load its latest projection. They never pin a screen to an obsolete aggregate
 version. A projection never exposes internal command receipts, authority
 evidence, wallet account identifiers or another team's private roster.
 
+Bot, standalone-web and Mini App links may use surface-specific envelopes, but
+each resolves through the host to the same stable opaque MatchUps draft or
+competition reference and intended action. Link tokens are revocable and
+expiring authority envelopes; they are not resource identity, do not make chat
+state authoritative and cannot grant an action that the currently resolved
+principal is not allowed to perform. Returning from one surface reloads the
+latest MatchUps projection instead of restoring copied business state.
+
 ### Delivery slices
 
 The Feature is delivered as reviewable vertical slices:
@@ -453,6 +500,11 @@ the new version without copying chat state.
 
 **Then** both projections expose `aggregateVersion` for mutation and a separate
 `contentRevision` for rendering, and a launch token loads the latest values.
+
+**When** the user follows an exact bot, web or Mini App deep link
+**Then** the host resolves the same opaque draft or competition and intended
+action, MatchUps reauthorises the current principal, and the latest projection
+is loaded without treating the link token or chat record as business state.
 
 ### AC4 — Idempotent and conflict-safe updates
 

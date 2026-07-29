@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+// TestCallerContextPositionalLiteralCompiles protects the exact released
+// two-field layout. The external contract suite also asserts the field count
+// and names; this same-package compile guard avoids go vet's unkeyed-literal
+// diagnostic while still making an added field a compile failure.
+func TestCallerContextPositionalLiteralCompiles(t *testing.T) {
+	_ = CallerContext{
+		NewAuthenticatedPrincipal("m1-positional-owner"),
+		"m1-positional-space",
+	}
+}
+
 func TestPublishedCapabilitiesAreInternallyConsistent(t *testing.T) {
 	for rounds := uint8(1); rounds <= 8; rounds++ {
 		capacity, ok := FixedKnockoutCapacity(rounds)

@@ -47,6 +47,47 @@ type MultiDraftRepository interface {
 	GetPrimaryDraft(context.Context, DraftPrincipal, string, time.Time) (*Draft, error)
 }
 
+// ProvisionalDraftRepository is the additive Milestone 3 persistence
+// capability. Its distinct methods preserve every released authenticated
+// repository signature and prevent provisional callers from reaching direct
+// submit or authenticated multi-draft operations.
+type ProvisionalDraftRepository interface {
+	MultiDraftRepository
+	StartOrResumeProvisionalDraft(context.Context, ProvisionalStartOrResumeDraftCommand, time.Time) (StartOrResumeDraftOutcome, error)
+	CreateAdditionalProvisionalDraft(context.Context, ProvisionalCreateAdditionalDraftCommand, time.Time) (StartOrResumeDraftOutcome, error)
+	GetProvisionalDraft(context.Context, DraftOwner, DraftID, time.Time) (*Draft, error)
+	ListProvisionalDrafts(context.Context, DraftOwner, time.Time) ([]*Draft, error)
+	GetProvisionalPrimaryDraft(context.Context, DraftOwner, string, time.Time) (*Draft, error)
+	UpdateProvisionalDraft(context.Context, ProvisionalDraftUpdateCommand, time.Time) (DraftMutationOutcome, error)
+	AbandonProvisionalDraft(context.Context, ProvisionalDraftAbandonCommand, time.Time) (DraftMutationOutcome, error)
+	GetProvisionalDraftRulesetPin(context.Context, DraftOwner, DraftID) (string, error)
+	GetProvisionalDraftCreationReceipt(context.Context, DraftOwner, string, DraftCreationAction, string) (DraftCreationReceipt, error)
+	GetProvisionalDraftMutationResult(context.Context, DraftOwner, DraftID, string) (DraftMutationResult, error)
+	ClaimAndSubmitDraft(context.Context, DraftClaimAndSubmitCommand, time.Time) (DraftSubmissionOutcome, error)
+}
+
+// DraftOwnerStartOrResumeDraftCommand is the additive M3 owner-aware creation
+// command. Its owner is resolved by a trusted application authority.
+type DraftOwnerStartOrResumeDraftCommand struct {
+	CommandID      string
+	Principal      DraftOwner
+	GameID         string
+	RulesetVersion string
+	DraftID        DraftID
+}
+
+type ProvisionalStartOrResumeDraftCommand = DraftOwnerStartOrResumeDraftCommand
+
+type DraftOwnerCreateAdditionalDraftCommand struct {
+	CommandID      string
+	Principal      DraftOwner
+	GameID         string
+	RulesetVersion string
+	DraftID        DraftID
+}
+
+type ProvisionalCreateAdditionalDraftCommand = DraftOwnerCreateAdditionalDraftCommand
+
 // CreateAdditionalDraftCommand creates a distinct active draft without
 // changing the normal start/resume slot. DraftID is deterministic at the
 // application boundary from trusted principal, game and command ID.
@@ -123,6 +164,8 @@ type draftStartPayload struct {
 type draftStartEnvelope struct {
 	PrincipalSubject string          `json:"principalSubject"`
 	SpaceID          SpaceID         `json:"spaceID"`
+	OwnerKind        DraftOwnerKind  `json:"ownerKind,omitempty"`
+	ContextRef       string          `json:"contextRef,omitempty"`
 	GameID           string          `json:"gameID"`
 	Action           string          `json:"action"`
 	Payload          json.RawMessage `json:"payload"`
@@ -131,6 +174,31 @@ type draftStartEnvelope struct {
 func ValidateDraftPrincipal(principal DraftPrincipal) error {
 	if !validSafeID(principal.Subject, maxDraftKeyComponent) ||
 		!validSafeID(string(principal.SpaceID), maxDraftKeyComponent) {
+		return ErrInvalidDraftCommand
+	}
+	return nil
+}
+
+// ValidateDraftOwner validates the additive owner-aware M3 identity shape.
+func ValidateDraftOwner(principal DraftOwner) error {
+	if !validSafeID(principal.Subject, maxDraftKeyComponent) {
+		return ErrInvalidDraftCommand
+	}
+	switch normalizedDraftOwnerKind(principal.Kind) {
+	case DraftOwnerAuthenticated:
+		if !validSafeID(string(principal.SpaceID), maxDraftKeyComponent) ||
+			principal.ContextRef != "" {
+			return ErrInvalidDraftCommand
+		}
+	case DraftOwnerProvisional:
+		hasSpace := principal.SpaceID != ""
+		hasContext := principal.ContextRef != ""
+		if hasSpace == hasContext ||
+			hasSpace && !validSafeID(string(principal.SpaceID), maxDraftKeyComponent) ||
+			hasContext && !validSafeID(principal.ContextRef, maxDraftKeyComponent) {
+			return ErrInvalidDraftCommand
+		}
+	default:
 		return ErrInvalidDraftCommand
 	}
 	return nil
@@ -159,8 +227,37 @@ func ValidateStartOrResumeDraftCommand(command StartOrResumeDraftCommand) error 
 	return nil
 }
 
+func ValidateProvisionalStartOrResumeDraftCommand(command ProvisionalStartOrResumeDraftCommand) error {
+	if !command.Principal.IsProvisional() {
+		return ErrInvalidDraftCommand
+	}
+	return ValidateDraftOwnerStartOrResumeDraftCommand(command)
+}
+
+func ValidateDraftOwnerStartOrResumeDraftCommand(command DraftOwnerStartOrResumeDraftCommand) error {
+	if ValidateDraftCommandID(command.CommandID) != nil ||
+		ValidateDraftOwner(command.Principal) != nil ||
+		ValidateDraftID(command.DraftID) != nil ||
+		command.GameID != chessRaidersGameID ||
+		validateDraftRulesetVersion(command.RulesetVersion) != nil {
+		return ErrInvalidDraftCommand
+	}
+	return nil
+}
+
 func ValidateCreateAdditionalDraftCommand(command CreateAdditionalDraftCommand) error {
 	return ValidateStartOrResumeDraftCommand(StartOrResumeDraftCommand(command))
+}
+
+func ValidateDraftOwnerCreateAdditionalDraftCommand(command DraftOwnerCreateAdditionalDraftCommand) error {
+	return ValidateDraftOwnerStartOrResumeDraftCommand(DraftOwnerStartOrResumeDraftCommand(command))
+}
+
+func ValidateProvisionalCreateAdditionalDraftCommand(command ProvisionalCreateAdditionalDraftCommand) error {
+	if !command.Principal.IsProvisional() {
+		return ErrInvalidDraftCommand
+	}
+	return ValidateDraftOwnerCreateAdditionalDraftCommand(command)
 }
 
 func ValidateMakePrimaryDraftCommand(command MakePrimaryDraftCommand) error {
@@ -179,23 +276,62 @@ func StartOrResumeDraftPayload(command StartOrResumeDraftCommand) (json.RawMessa
 	})
 }
 
+func ProvisionalStartOrResumeDraftPayload(command ProvisionalStartOrResumeDraftCommand) (json.RawMessage, error) {
+	return DraftOwnerStartOrResumeDraftPayload(command)
+}
+
+func DraftOwnerStartOrResumeDraftPayload(command DraftOwnerStartOrResumeDraftCommand) (json.RawMessage, error) {
+	return canonicalDraftPayload(draftStartPayload{
+		DraftID:        command.DraftID,
+		RulesetVersion: command.RulesetVersion,
+	})
+}
+
 func CreateAdditionalDraftPayload(command CreateAdditionalDraftCommand) (json.RawMessage, error) {
 	return StartOrResumeDraftPayload(StartOrResumeDraftCommand(command))
 }
 
+func DraftOwnerCreateAdditionalDraftPayload(command DraftOwnerCreateAdditionalDraftCommand) (json.RawMessage, error) {
+	return DraftOwnerStartOrResumeDraftPayload(DraftOwnerStartOrResumeDraftCommand(command))
+}
+
 func StartOrResumeDraftFingerprint(command StartOrResumeDraftCommand, payload []byte) (string, error) {
-	return draftCreationFingerprint(command, draftStartOrResumeAction, payload)
+	return draftCreationFingerprintForOwner(
+		AuthenticatedDraftOwner(command.Principal),
+		command.GameID,
+		draftStartOrResumeAction,
+		payload,
+	)
 }
 
 func CreateAdditionalDraftFingerprint(command CreateAdditionalDraftCommand, payload []byte) (string, error) {
-	return draftCreationFingerprint(StartOrResumeDraftCommand(command), draftCreateAdditionalAction, payload)
+	return draftCreationFingerprintForOwner(
+		AuthenticatedDraftOwner(command.Principal),
+		command.GameID,
+		draftCreateAdditionalAction,
+		payload,
+	)
 }
 
-func draftCreationFingerprint(command StartOrResumeDraftCommand, action string, payload []byte) (string, error) {
+func DraftOwnerCreateAdditionalDraftFingerprint(command DraftOwnerCreateAdditionalDraftCommand, payload []byte) (string, error) {
+	return draftCreationFingerprintForOwner(command.Principal, command.GameID, draftCreateAdditionalAction, payload)
+}
+
+func ProvisionalStartOrResumeDraftFingerprint(command ProvisionalStartOrResumeDraftCommand, payload []byte) (string, error) {
+	return DraftOwnerStartOrResumeDraftFingerprint(command, payload)
+}
+
+func DraftOwnerStartOrResumeDraftFingerprint(command DraftOwnerStartOrResumeDraftCommand, payload []byte) (string, error) {
+	return draftCreationFingerprintForOwner(command.Principal, command.GameID, draftStartOrResumeAction, payload)
+}
+
+func draftCreationFingerprintForOwner(principal DraftOwner, gameID, action string, payload []byte) (string, error) {
 	envelope, err := json.Marshal(draftStartEnvelope{
-		PrincipalSubject: command.Principal.Subject,
-		SpaceID:          command.Principal.SpaceID,
-		GameID:           command.GameID,
+		PrincipalSubject: principal.Subject,
+		SpaceID:          principal.SpaceID,
+		OwnerKind:        persistedDraftOwnerKind(principal),
+		ContextRef:       principal.ContextRef,
+		GameID:           gameID,
 		Action:           action,
 		Payload:          payload,
 	})
@@ -207,11 +343,46 @@ func draftCreationFingerprint(command StartOrResumeDraftCommand, action string, 
 }
 
 func ValidateDraftStartReceipt(command StartOrResumeDraftCommand, receipt DraftStartReceipt) error {
-	return validateDraftCreationReceipt(command, draftStartOrResumeAction, receipt)
+	return validateDraftCreationReceiptForOwner(
+		command.CommandID,
+		AuthenticatedDraftOwner(command.Principal),
+		command.GameID,
+		command.RulesetVersion,
+		command.DraftID,
+		draftStartOrResumeAction,
+		receipt,
+	)
 }
 
 func ValidateDraftAdditionalReceipt(command CreateAdditionalDraftCommand, receipt DraftStartReceipt) error {
-	return validateDraftCreationReceipt(StartOrResumeDraftCommand(command), draftCreateAdditionalAction, receipt)
+	return validateDraftCreationReceiptForOwner(
+		command.CommandID,
+		AuthenticatedDraftOwner(command.Principal),
+		command.GameID,
+		command.RulesetVersion,
+		command.DraftID,
+		draftCreateAdditionalAction,
+		receipt,
+	)
+}
+
+func ValidateProvisionalDraftStartReceipt(command ProvisionalStartOrResumeDraftCommand, receipt DraftStartReceipt) error {
+	if !command.Principal.IsProvisional() {
+		return ErrInvalidDraft
+	}
+	return ValidateDraftOwnerStartReceipt(command, receipt)
+}
+
+func ValidateDraftOwnerStartReceipt(command DraftOwnerStartOrResumeDraftCommand, receipt DraftStartReceipt) error {
+	return validateDraftCreationReceiptForOwner(
+		command.CommandID,
+		command.Principal,
+		command.GameID,
+		command.RulesetVersion,
+		command.DraftID,
+		draftStartOrResumeAction,
+		receipt,
+	)
 }
 
 func NewDraftPrimarySwitchReceipt(command MakePrimaryDraftCommand, previous DraftID, outcome DraftMutationOutcome, now time.Time) (DraftPrimarySwitchReceipt, error) {
@@ -224,7 +395,7 @@ func NewDraftPrimarySwitchReceipt(command MakePrimaryDraftCommand, previous Draf
 		return DraftPrimarySwitchReceipt{}, ErrInvalidDraftCommand
 	}
 	fingerprint, err := draftCommandFingerprintFromCanonical(
-		command.Principal,
+		AuthenticatedDraftOwner(command.Principal),
 		draftActionMakePrimary,
 		command.Target,
 		command.ExpectedAggregateVersion,
@@ -262,7 +433,7 @@ func ValidateDraftPrimarySwitchReceipt(command MakePrimaryDraftCommand, receipt 
 		return ErrInvalidDraft
 	}
 	fingerprint, err := draftCommandFingerprintFromCanonical(
-		command.Principal,
+		AuthenticatedDraftOwner(command.Principal),
 		draftActionMakePrimary,
 		command.Target,
 		command.ExpectedAggregateVersion,
@@ -356,7 +527,7 @@ func ValidateDraftPrimarySwitchReceiptAgainstDrafts(
 		return ErrInvalidDraft
 	}
 	expectedFingerprint, err := draftCommandFingerprintFromCanonical(
-		command.Principal,
+		AuthenticatedDraftOwner(command.Principal),
 		draftActionRelinquishPrimary,
 		previous.ID,
 		local.ExpectedAggregateVersion,
@@ -382,12 +553,26 @@ func ValidateStoredDraftPrimarySwitchReceipt(principal DraftPrincipal, receipt D
 	}, receipt)
 }
 
-func validateDraftCreationReceipt(command StartOrResumeDraftCommand, action string, receipt DraftStartReceipt) error {
-	if ValidateStartOrResumeDraftCommand(command) != nil {
+func validateDraftCreationReceiptForOwner(
+	commandID string,
+	principal DraftOwner,
+	gameID, rulesetVersion string,
+	draftID DraftID,
+	action string,
+	receipt DraftStartReceipt,
+) error {
+	if ValidateDraftCommandID(commandID) != nil ||
+		ValidateDraftOwner(principal) != nil ||
+		ValidateDraftID(draftID) != nil ||
+		gameID != chessRaidersGameID ||
+		validateDraftRulesetVersion(rulesetVersion) != nil {
 		return ErrInvalidDraft
 	}
-	payload, err := StartOrResumeDraftPayload(command)
-	if err != nil || receipt.CommandID != command.CommandID ||
+	payload, err := canonicalDraftPayload(draftStartPayload{
+		DraftID:        draftID,
+		RulesetVersion: rulesetVersion,
+	})
+	if err != nil || receipt.CommandID != commandID ||
 		!validCommandHash(receipt.Fingerprint) ||
 		!json.Valid(receipt.CanonicalPayload) ||
 		string(receipt.CanonicalPayload) != string(payload) ||
@@ -396,7 +581,7 @@ func validateDraftCreationReceipt(command StartOrResumeDraftCommand, action stri
 		receipt.Outcome.ContentRevision < 1 || receipt.Outcome.ExpiresAt.IsZero() {
 		return ErrInvalidDraft
 	}
-	fingerprint, err := draftCreationFingerprint(command, action, payload)
+	fingerprint, err := draftCreationFingerprintForOwner(principal, gameID, action, payload)
 	if err != nil || fingerprint != receipt.Fingerprint {
 		return ErrInvalidDraft
 	}
@@ -417,7 +602,12 @@ func validateDraftOutcomeSnapshotFields(snapshot *DraftOutcomeSnapshot, draftID 
 		snapshot.ContentRevision != contentRevision ||
 		!snapshot.ExpiresAt.Equal(expiresAt) ||
 		ValidateDraftID(snapshot.DraftID) != nil ||
-		ValidateDraftPrincipal(DraftPrincipal{Subject: "snapshot", SpaceID: snapshot.OwnerSpaceID}) != nil ||
+		ValidateDraftOwner(DraftOwner{
+			Kind:       snapshot.OwnerKind,
+			Subject:    "snapshot",
+			SpaceID:    snapshot.OwnerSpaceID,
+			ContextRef: snapshot.OwnerContextRef,
+		}) != nil ||
 		snapshot.GameID != chessRaidersGameID || validateDraftRulesetVersion(snapshot.RulesetVersion) != nil ||
 		snapshot.CreatedAt.IsZero() || snapshot.LastMutation.IsZero() ||
 		snapshot.LastMutation.Before(snapshot.CreatedAt) ||
@@ -464,12 +654,23 @@ func DraftStartOutcomeFor(draft *Draft) StartOrResumeDraftOutcome {
 // caller command. It reconstructs the immutable candidate payload first, then
 // verifies the principal/context-bound fingerprint and outcome shape.
 func ValidateStoredDraftStartReceipt(principal DraftPrincipal, gameID string, receipt DraftStartReceipt) error {
+	return ValidateStoredDraftStartReceiptForOwner(AuthenticatedDraftOwner(principal), gameID, receipt)
+}
+
+func ValidateStoredDraftStartReceiptForOwner(principal DraftOwner, gameID string, receipt DraftStartReceipt) error {
 	command, _, err := DraftStartCommandFromReceipt(gameID, receipt)
 	if err != nil {
 		return ErrInvalidDraft
 	}
-	command.Principal = principal
-	return ValidateDraftStartReceipt(command, receipt)
+	return validateDraftCreationReceiptForOwner(
+		command.CommandID,
+		principal,
+		command.GameID,
+		command.RulesetVersion,
+		command.DraftID,
+		draftStartOrResumeAction,
+		receipt,
+	)
 }
 
 // DraftStartCommandFromReceipt reconstructs the immutable start/additional
@@ -500,10 +701,10 @@ func ValidateDraftStartReceiptAgainstDraft(command StartOrResumeDraftCommand, re
 	if ValidateDraftStartReceipt(command, receipt) != nil {
 		return ErrInvalidDraft
 	}
-	return validateDraftStartReceiptHistory(command.Principal, command.GameID, receipt, draft)
+	return validateDraftStartReceiptHistory(AuthenticatedDraftOwner(command.Principal), command.GameID, receipt, draft)
 }
 
-func validateDraftStartReceiptHistory(principal DraftPrincipal, gameID string, receipt DraftStartReceipt, draft *Draft) error {
+func validateDraftStartReceiptHistory(principal DraftOwner, gameID string, receipt DraftStartReceipt, draft *Draft) error {
 	if draft == nil || draft.ID != receipt.Outcome.DraftID ||
 		draft.OwnerSubject != principal.Subject || draft.OwnerSpaceID != principal.SpaceID || draft.GameID != gameID {
 		return ErrInvalidDraft
@@ -521,7 +722,7 @@ func ValidateDraftAdditionalReceiptAgainstDraft(command CreateAdditionalDraftCom
 	if ValidateDraftAdditionalReceipt(command, receipt) != nil {
 		return ErrInvalidDraft
 	}
-	return validateDraftStartReceiptHistory(command.Principal, command.GameID, receipt, draft)
+	return validateDraftStartReceiptHistory(AuthenticatedDraftOwner(command.Principal), command.GameID, receipt, draft)
 }
 
 // NewDraftCreationReceipt captures the M2-only action and immutable snapshot
@@ -579,6 +780,83 @@ func NewDraftCreationReceipt(
 	return CloneDraftCreationReceipt(receipt), nil
 }
 
+func NewProvisionalDraftCreationReceipt(
+	command ProvisionalStartOrResumeDraftCommand,
+	draft *Draft,
+	now time.Time,
+) (DraftCreationReceipt, error) {
+	if ValidateProvisionalStartOrResumeDraftCommand(command) != nil {
+		return DraftCreationReceipt{}, ErrInvalidDraftCommand
+	}
+	return NewDraftOwnerCreationReceipt(command, draft, now)
+}
+
+func NewDraftOwnerCreationReceipt(
+	command DraftOwnerStartOrResumeDraftCommand,
+	draft *Draft,
+	now time.Time,
+) (DraftCreationReceipt, error) {
+	if draft == nil || now.IsZero() || ValidateDraftOwnerStartOrResumeDraftCommand(command) != nil {
+		return DraftCreationReceipt{}, ErrInvalidDraftCommand
+	}
+	payload, err := DraftOwnerStartOrResumeDraftPayload(command)
+	if err != nil {
+		return DraftCreationReceipt{}, err
+	}
+	fingerprint, err := DraftOwnerStartOrResumeDraftFingerprint(command, payload)
+	if err != nil {
+		return DraftCreationReceipt{}, err
+	}
+	receipt := DraftCreationReceipt{
+		Action: DraftCreationActionStartOrResume,
+		Receipt: DraftStartReceipt{
+			CommandID:        command.CommandID,
+			Fingerprint:      fingerprint,
+			CanonicalPayload: payload,
+			Outcome:          DraftStartOutcomeFor(draft),
+			ProcessedAt:      now.UTC(),
+		},
+		Snapshot: draft.outcomeSnapshot(),
+	}
+	if err := ValidateDraftCreationReceiptAgainstDraftForOwner(command.Principal, command.GameID, receipt, draft); err != nil {
+		return DraftCreationReceipt{}, err
+	}
+	return CloneDraftCreationReceipt(receipt), nil
+}
+
+func NewDraftOwnerAdditionalCreationReceipt(
+	command DraftOwnerCreateAdditionalDraftCommand,
+	draft *Draft,
+	now time.Time,
+) (DraftCreationReceipt, error) {
+	if draft == nil || now.IsZero() || ValidateDraftOwnerCreateAdditionalDraftCommand(command) != nil {
+		return DraftCreationReceipt{}, ErrInvalidDraftCommand
+	}
+	payload, err := DraftOwnerCreateAdditionalDraftPayload(command)
+	if err != nil {
+		return DraftCreationReceipt{}, err
+	}
+	fingerprint, err := DraftOwnerCreateAdditionalDraftFingerprint(command, payload)
+	if err != nil {
+		return DraftCreationReceipt{}, err
+	}
+	receipt := DraftCreationReceipt{
+		Action: DraftCreationActionAdditional,
+		Receipt: DraftStartReceipt{
+			CommandID:        command.CommandID,
+			Fingerprint:      fingerprint,
+			CanonicalPayload: payload,
+			Outcome:          DraftStartOutcomeFor(draft),
+			ProcessedAt:      now.UTC(),
+		},
+		Snapshot: draft.outcomeSnapshot(),
+	}
+	if err := ValidateDraftCreationReceiptAgainstDraftForOwner(command.Principal, command.GameID, receipt, draft); err != nil {
+		return DraftCreationReceipt{}, err
+	}
+	return CloneDraftCreationReceipt(receipt), nil
+}
+
 // DraftCreationCommandFromReceipt reconstructs a creation command and its
 // M2 action from an additive envelope without consulting a current slot.
 func DraftCreationCommandFromReceipt(gameID string, receipt DraftCreationReceipt) (command StartOrResumeDraftCommand, action DraftCreationAction, err error) {
@@ -601,19 +879,26 @@ func DraftCreationCommandFromReceipt(gameID string, receipt DraftCreationReceipt
 // ValidateStoredDraftCreationReceipt validates a durable creation envelope
 // before it is used for an application replay or scoped command lookup.
 func ValidateStoredDraftCreationReceipt(principal DraftPrincipal, gameID string, receipt DraftCreationReceipt) error {
+	return ValidateStoredDraftCreationReceiptForOwner(AuthenticatedDraftOwner(principal), gameID, receipt)
+}
+
+func ValidateStoredDraftCreationReceiptForOwner(principal DraftOwner, gameID string, receipt DraftCreationReceipt) error {
 	command, action, err := DraftCreationCommandFromReceipt(gameID, receipt)
 	if err != nil {
 		return ErrInvalidDraft
 	}
-	command.Principal = principal
-	switch action {
-	case DraftCreationActionStartOrResume:
-		return ValidateDraftStartReceipt(command, receipt.Receipt)
-	case DraftCreationActionAdditional:
-		return ValidateDraftAdditionalReceipt(CreateAdditionalDraftCommand(command), receipt.Receipt)
-	default:
+	if action != DraftCreationActionStartOrResume && action != DraftCreationActionAdditional {
 		return ErrInvalidDraft
 	}
+	return validateDraftCreationReceiptForOwner(
+		command.CommandID,
+		principal,
+		command.GameID,
+		command.RulesetVersion,
+		command.DraftID,
+		string(action),
+		receipt.Receipt,
+	)
 }
 
 // ValidateDraftCreationReceiptAgainstDraft validates both the M1 receipt and
@@ -621,20 +906,18 @@ func ValidateStoredDraftCreationReceipt(principal DraftPrincipal, gameID string,
 // Snapshot is accepted only for origin/main compatibility records; callers
 // can reconstruct it through DraftCreationSnapshot.
 func ValidateDraftCreationReceiptAgainstDraft(principal DraftPrincipal, gameID string, receipt DraftCreationReceipt, draft *Draft) error {
-	if ValidateStoredDraftCreationReceipt(principal, gameID, receipt) != nil || draft == nil {
+	return ValidateDraftCreationReceiptAgainstDraftForOwner(AuthenticatedDraftOwner(principal), gameID, receipt, draft)
+}
+
+func ValidateDraftCreationReceiptAgainstDraftForOwner(principal DraftOwner, gameID string, receipt DraftCreationReceipt, draft *Draft) error {
+	if ValidateStoredDraftCreationReceiptForOwner(principal, gameID, receipt) != nil || draft == nil {
 		return ErrInvalidDraft
 	}
-	command, action, err := DraftCreationCommandFromReceipt(gameID, receipt)
+	command, _, err := DraftCreationCommandFromReceipt(gameID, receipt)
 	if err != nil {
 		return ErrInvalidDraft
 	}
-	command.Principal = principal
-	if action == DraftCreationActionAdditional {
-		err = ValidateDraftAdditionalReceiptAgainstDraft(CreateAdditionalDraftCommand(command), receipt.Receipt, draft)
-	} else {
-		err = ValidateDraftStartReceiptAgainstDraft(command, receipt.Receipt, draft)
-	}
-	if err != nil {
+	if validateDraftStartReceiptHistory(principal, command.GameID, receipt.Receipt, draft) != nil {
 		return ErrInvalidDraft
 	}
 	snapshot, err := ReconstructDraftStartOutcomeSnapshot(draft, receipt.Receipt.Outcome)
@@ -647,7 +930,11 @@ func ValidateDraftCreationReceiptAgainstDraft(principal DraftPrincipal, gameID s
 // DraftCreationSnapshot returns the immutable historical snapshot for a
 // creation receipt. It never substitutes the draft's current lifecycle state.
 func DraftCreationSnapshot(principal DraftPrincipal, gameID string, receipt DraftCreationReceipt, draft *Draft) (*DraftOutcomeSnapshot, error) {
-	if ValidateDraftCreationReceiptAgainstDraft(principal, gameID, receipt, draft) != nil {
+	return DraftCreationSnapshotForOwner(AuthenticatedDraftOwner(principal), gameID, receipt, draft)
+}
+
+func DraftCreationSnapshotForOwner(principal DraftOwner, gameID string, receipt DraftCreationReceipt, draft *Draft) (*DraftOutcomeSnapshot, error) {
+	if ValidateDraftCreationReceiptAgainstDraftForOwner(principal, gameID, receipt, draft) != nil {
 		return nil, ErrInvalidDraft
 	}
 	snapshot, err := ReconstructDraftStartOutcomeSnapshot(draft, receipt.Receipt.Outcome)
@@ -691,6 +978,36 @@ func NewDraftMutationResult(draft *Draft, commandID string) (DraftMutationResult
 	return CloneDraftMutationResult(result), nil
 }
 
+// NewDraftClaimMutationResult captures the immutable result of the terminal
+// ownership-claim receipt, which intentionally lives outside the provisional
+// aggregate's pre-claim CommandReceipts.
+func NewDraftClaimMutationResult(draft *Draft, commandID string) (DraftMutationResult, error) {
+	if draft == nil || draft.Validate() != nil || draft.OwnershipClaim == nil ||
+		draft.OwnershipClaim.CommandID != commandID {
+		return DraftMutationResult{}, ErrDraftNotFound
+	}
+	claim := draft.OwnershipClaim
+	snapshot, err := ReconstructDraftMutationOutcomeSnapshot(draft, claim.Outcome)
+	if err != nil {
+		return DraftMutationResult{}, ErrInvalidDraft
+	}
+	competition, err := ReconstructDraftSubmissionCompetitionSnapshot(draft, claim.Outcome)
+	if err != nil {
+		return DraftMutationResult{}, ErrInvalidDraft
+	}
+	result := DraftMutationResult{
+		CommandID:           commandID,
+		Action:              draftActionClaimAndSubmit,
+		Outcome:             CloneDraftMutationOutcome(claim.Outcome),
+		Snapshot:            snapshot,
+		CompetitionSnapshot: competition,
+	}
+	if err := ValidateDraftMutationResult(draft, result); err != nil {
+		return DraftMutationResult{}, err
+	}
+	return CloneDraftMutationResult(result), nil
+}
+
 // ValidateDraftMutationResult proves a separately stored result is exactly
 // the historical effect of its aggregate-local receipt, including the
 // immutable submission competition projection when applicable.
@@ -699,8 +1016,21 @@ func ValidateDraftMutationResult(draft *Draft, result DraftMutationResult) error
 		result.Action == "" || result.Outcome.Replayed || result.Outcome.DraftID != draft.ID {
 		return ErrInvalidDraft
 	}
-	receipt, exists := draft.CommandReceipts[result.CommandID]
-	if !exists || receipt.Action != result.Action || !reflect.DeepEqual(receipt.Outcome, result.Outcome) {
+	var expectedOutcome DraftMutationOutcome
+	if result.Action == draftActionClaimAndSubmit {
+		if draft.OwnershipClaim == nil ||
+			draft.OwnershipClaim.CommandID != result.CommandID {
+			return ErrInvalidDraft
+		}
+		expectedOutcome = draft.OwnershipClaim.Outcome
+	} else {
+		receipt, exists := draft.CommandReceipts[result.CommandID]
+		if !exists || receipt.Action != result.Action {
+			return ErrInvalidDraft
+		}
+		expectedOutcome = receipt.Outcome
+	}
+	if !reflect.DeepEqual(expectedOutcome, result.Outcome) {
 		return ErrInvalidDraft
 	}
 	snapshot, err := ReconstructDraftMutationOutcomeSnapshot(draft, result.Outcome)
@@ -708,7 +1038,7 @@ func ValidateDraftMutationResult(draft *Draft, result DraftMutationResult) error
 		!reflect.DeepEqual(snapshot, result.Snapshot) {
 		return ErrInvalidDraft
 	}
-	if result.Action == draftActionSubmit {
+	if result.Action == draftActionSubmit || result.Action == draftActionClaimAndSubmit {
 		competition, err := ReconstructDraftSubmissionCompetitionSnapshot(draft, result.Outcome)
 		if err != nil || validateCompetitionOutcomeSnapshot(result.CompetitionSnapshot, result.Outcome) != nil ||
 			!reflect.DeepEqual(competition, result.CompetitionSnapshot) {
@@ -765,6 +1095,31 @@ func ValidateCompetitionMatchesSubmittedDraft(draft *Draft, competition *Competi
 		return ErrInvalidCompetition
 	}
 
+	if claim := draft.OwnershipClaim; claim != nil {
+		if claim.Outcome.Replayed ||
+			claim.Outcome.State != DraftStateSubmitted ||
+			claim.Outcome.CompetitionID != competition.ID ||
+			claim.ClaimedAt.IsZero() {
+			return ErrInvalidCompetition
+		}
+		input := NewCompetitionInput{
+			ID:               draft.CompetitionID,
+			Name:             draft.Content.Title,
+			OwnerSpaceID:     claim.Target.SpaceID,
+			GameID:           draft.GameID,
+			RulesetVersion:   draft.RulesetVersion,
+			ParticipantKind:  draft.Content.ParticipantKind,
+			Visibility:       draft.Content.Visibility,
+			EnrollmentPolicy: draft.Content.EnrollmentPolicy,
+			Format:           draft.Content.Format,
+			RosterPolicy:     draft.Content.RosterPolicy,
+			CreatedAt:        claim.ClaimedAt.UTC(),
+		}
+		if validateCompetitionAgainstSubmittedInput(competition, input, claim.CommandID) != nil {
+			return ErrInvalidCompetition
+		}
+		return nil
+	}
 	var submitReceipt *DraftCommandReceipt
 	for _, receipt := range draft.CommandReceipts {
 		if receipt.Action != draftActionSubmit {
@@ -796,7 +1151,11 @@ func ValidateCompetitionMatchesSubmittedDraft(draft *Draft, competition *Competi
 		RosterPolicy:     draft.Content.RosterPolicy,
 		CreatedAt:        submitReceipt.ProcessedAt.UTC(),
 	}
-	if competition.Name != input.Name || competition.OwnerSpaceID != input.OwnerSpaceID ||
+	return validateCompetitionAgainstSubmittedInput(competition, input, submitReceipt.CommandID)
+}
+
+func validateCompetitionAgainstSubmittedInput(competition *Competition, input NewCompetitionInput, commandID string) error {
+	if competition == nil || competition.Name != input.Name || competition.OwnerSpaceID != input.OwnerSpaceID ||
 		competition.GameID != input.GameID || competition.RulesetVersion != input.RulesetVersion ||
 		competition.ParticipantKind != input.ParticipantKind || competition.Visibility != input.Visibility ||
 		competition.EnrollmentPolicy != input.EnrollmentPolicy || competition.Format != input.Format ||
@@ -806,7 +1165,7 @@ func ValidateCompetitionMatchesSubmittedDraft(draft *Draft, competition *Competi
 		return ErrInvalidCompetition
 	}
 
-	createReceipt, exists := competition.ProcessedCommands[submitReceipt.CommandID]
+	createReceipt, exists := competition.ProcessedCommands[commandID]
 	if !exists || createReceipt.Action != "create-competition" ||
 		createReceipt.PreviousAggregateVersion != 0 || createReceipt.ReservedAggregateVersion != 0 ||
 		createReceipt.AggregateVersion != 1 || !createReceipt.ProcessedAt.Equal(input.CreatedAt) {

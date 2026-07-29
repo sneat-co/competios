@@ -20,19 +20,26 @@ type reconstructedDraft struct {
 }
 
 func validateDraftAggregate(d *Draft) error {
+	source := d.SourcePrincipal()
 	if d == nil || ValidateDraftID(d.ID) != nil ||
-		ValidateDraftPrincipal(DraftPrincipal{Subject: d.OwnerSubject, SpaceID: d.OwnerSpaceID}) != nil ||
+		ValidateDraftOwner(source) != nil ||
 		d.GameID != chessRaidersGameID || validateDraftRulesetVersion(d.RulesetVersion) != nil ||
 		d.AggregateVersion < 1 || d.ContentRevision < 1 ||
 		d.CreatedAt.IsZero() || d.LastMutation.IsZero() || d.ExpiresAt.IsZero() {
 		return ErrInvalidDraft
 	}
-	if d.Genesis.ID != d.ID || d.Genesis.OwnerSubject != d.OwnerSubject ||
-		d.Genesis.OwnerSpaceID != d.OwnerSpaceID || d.Genesis.GameID != d.GameID ||
+	genesisOwner := DraftOwner{
+		Kind:       d.Genesis.OwnerKind,
+		Subject:    d.Genesis.OwnerSubject,
+		SpaceID:    d.Genesis.OwnerSpaceID,
+		ContextRef: d.Genesis.OwnerContextRef,
+	}
+	if d.Genesis.ID != d.ID || !genesisOwner.Equal(source) ||
+		d.Genesis.GameID != d.GameID ||
 		d.Genesis.RulesetVersion != d.RulesetVersion || !d.Genesis.CreatedAt.Equal(d.CreatedAt) ||
 		d.Genesis.DefaultContent != defaultChessRaidersDraftContent() ||
 		ValidateDraftID(d.Genesis.ID) != nil ||
-		ValidateDraftPrincipal(DraftPrincipal{Subject: d.Genesis.OwnerSubject, SpaceID: d.Genesis.OwnerSpaceID}) != nil ||
+		ValidateDraftOwner(genesisOwner) != nil ||
 		d.Genesis.GameID != chessRaidersGameID || validateDraftRulesetVersion(d.Genesis.RulesetVersion) != nil ||
 		d.Genesis.CreatedAt.IsZero() {
 		return ErrInvalidDraft
@@ -80,7 +87,7 @@ func validateDraftAggregate(d *Draft) error {
 		}
 
 		fingerprint, err := draftCommandFingerprintFromCanonical(
-			DraftPrincipal{Subject: d.OwnerSubject, SpaceID: d.OwnerSpaceID},
+			source,
 			receipt.Action,
 			receipt.Target,
 			receipt.ExpectedAggregateVersion,
@@ -145,7 +152,26 @@ func validateDraftAggregate(d *Draft) error {
 		}
 	}
 
-	if d.State == DraftStateExpired {
+	if d.OwnershipClaim != nil {
+		if reconstructed.state != DraftStateActive ||
+			validateDraftOwnershipClaim(
+				d,
+				d.OwnershipClaim,
+				reconstructed.content,
+				reconstructed.aggregateVersion,
+				reconstructed.contentRevision,
+				reconstructed.lastMutation,
+				reconstructed.expiresAt,
+			) != nil ||
+			!d.ExpiredAt.IsZero() {
+			return ErrInvalidDraft
+		}
+		reconstructed.state = DraftStateSubmitted
+		reconstructed.competitionID = DraftCompetitionID(d.ID)
+		reconstructed.aggregateVersion++
+		reconstructed.contentRevision++
+		reconstructed.lastMutation = d.OwnershipClaim.ClaimedAt
+	} else if d.State == DraftStateExpired {
 		if reconstructed.state != DraftStateActive || d.ExpiredAt.IsZero() ||
 			d.ExpiredAt.Before(reconstructed.expiresAt) {
 			return ErrInvalidDraft

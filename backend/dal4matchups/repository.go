@@ -307,7 +307,7 @@ func loadAndValidateCompetitionSource(
 	// The persisted draft shape and natural-key fields are validated by
 	// loadDraft before they are trusted to identify the authoritative owner
 	// index and page.
-	principal := matchups.DraftPrincipal{Subject: draft.OwnerSubject, SpaceID: draft.OwnerSpaceID}
+	principal := draft.EffectivePrincipal()
 	if _, _, err := loadAndValidateDraftOwnerMembership(ctx, getter, principal, draft, draftRecord); err != nil {
 		return nil, matchups.ErrInvalidCompetition
 	}

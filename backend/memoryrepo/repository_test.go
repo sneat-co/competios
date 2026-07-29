@@ -241,7 +241,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			key := draftReceiptKey{slot: draftSlot(principal, "chess-raiders"), commandID: command.CommandID}
+			key := draftReceiptKey{slot: draftSlot(matchups.AuthenticatedDraftOwner(principal), "chess-raiders"), commandID: command.CommandID}
 			repository.mu.Lock()
 			if err := test.corrupt(repository, start.DraftID, additional.DraftID, command); err != nil {
 				repository.mu.Unlock()
@@ -367,7 +367,7 @@ func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageMemoryOwner(t *testi
 	}
 	// Recreate the pre-M2 state that the migration must support: more than one
 	// page of owner history exists, but neither the seal nor direct ledgers do.
-	slot := draftSlot(principal, "chess-raiders")
+	slot := draftSlot(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 	repository.mu.Lock()
 	delete(repository.state.scopedCommandNamespaces, slot)
 	for key := range repository.state.scopedCommands {
@@ -412,7 +412,7 @@ func TestSynchronousLegacyNamespaceMigrationLimitMemory(t *testing.T) {
 		}
 		state.drafts[draft.ID] = draft
 	}
-	if _, err := prepareScopedCommandNamespace(state, principal, "chess-raiders"); !errors.Is(err, matchups.ErrDraftMigrationRequired) {
+	if _, err := prepareScopedCommandNamespace(state, matchups.AuthenticatedDraftOwner(principal), "chess-raiders"); !errors.Is(err, matchups.ErrDraftMigrationRequired) {
 		t.Fatalf("oversized synchronous memory migration = %v, want ErrDraftMigrationRequired", err)
 	}
 }
@@ -449,7 +449,7 @@ func TestLegacyAggregateReceiptMigrationSealsMemoryNamespaceAndRejectsCollisions
 
 	// Simulate an owner created before the direct ledger/seal migration: the
 	// aggregate receipt remains the historical source of truth.
-	slot := draftSlot(principal, "chess-raiders")
+	slot := draftSlot(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 	legacyKey := draftReceiptKey{slot: slot, commandID: legacyUpdate.CommandID}
 	repository.mu.Lock()
 	delete(repository.state.scopedCommandNamespaces, slot)
@@ -541,7 +541,7 @@ func TestSealedMemoryNamespaceUsesImmutableLegacyCommandSummaries(t *testing.T) 
 	if _, err := repository.UpdateDraft(ctx, legacy, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	slot := draftSlot(principal, "chess-raiders")
+	slot := draftSlot(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 	repository.mu.Lock()
 	delete(repository.state.scopedCommandNamespaces, slot)
 	for key := range repository.state.scopedCommands {
@@ -587,7 +587,7 @@ func TestSealedMemoryNamespaceUsesImmutableLegacyCommandSummaries(t *testing.T) 
 	repository.mu.Lock()
 	delete(repository.state.scopedCommands, postKey)
 	_, indexedPostSeal := repository.state.legacyScopedCommands[postKey]
-	matched, checkErr := checkScopedCommand(repository.state, principal, postScope)
+	matched, checkErr := checkScopedCommand(repository.state, matchups.AuthenticatedDraftOwner(principal), postScope)
 	repository.mu.Unlock()
 	if checkErr != nil || matched || indexedPostSeal {
 		t.Fatalf("post-seal live receipt became legacy: matched=%v indexed=%v err=%v", matched, indexedPostSeal, checkErr)
@@ -609,8 +609,8 @@ func TestScopedCommandNamespaceCloneAndStateValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slot := draftSlot(principal, "chess-raiders")
-	namespace, err := matchups.NewDraftScopedCommandNamespace(principal, "chess-raiders", []matchups.DraftID{start.DraftID})
+	slot := draftSlot(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
+	namespace, err := matchups.NewDraftScopedCommandNamespaceForOwner(matchups.AuthenticatedDraftOwner(principal), "chess-raiders", []matchups.DraftID{start.DraftID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +659,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 			if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
 				t.Fatal(err)
 			}
-			slot := draftSlot(principal, "chess-raiders")
+			slot := draftSlot(matchups.AuthenticatedDraftOwner(principal), "chess-raiders")
 			repository.mu.Lock()
 			namespace := repository.state.scopedCommandNamespaces[slot]
 			test.corrupt(&namespace, start.DraftID)
@@ -703,7 +703,7 @@ func TestLegacyStartReceiptLazilyReservesSharedCommandNamespace(t *testing.T) {
 	if _, err := repository.CreateAdditionalDraft(ctx, additional, now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	key := draftReceiptKey{slot: draftSlot(principal, "chess-raiders"), commandID: start.CommandID}
+	key := draftReceiptKey{slot: draftSlot(matchups.AuthenticatedDraftOwner(principal), "chess-raiders"), commandID: start.CommandID}
 	repository.mu.Lock()
 	delete(repository.state.scopedCommands, key)
 	repository.mu.Unlock()
@@ -858,6 +858,19 @@ func TestDraftRepositoryConformance(t *testing.T) {
 	}
 }
 
+func TestProvisionalDraftRepositoryConformance(t *testing.T) {
+	for _, violation := range matchupstest.CheckProvisionalDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		return NewWithDraftFailureHook(func(point DraftFailurePoint) error {
+			if hook == nil {
+				return nil
+			}
+			return hook(string(point))
+		})
+	}) {
+		t.Error(violation)
+	}
+}
+
 func TestMakePrimaryDraftFailsClosedForMissingPrimarySlotTarget(t *testing.T) {
 	var failureTrace []DraftFailurePoint
 	for _, violation := range matchupstest.CheckMissingPrimarySlotFailsClosed(func() matchupstest.MissingPrimarySlotFixture {
@@ -870,21 +883,21 @@ func TestMakePrimaryDraftFailsClosedForMissingPrimarySlotTarget(t *testing.T) {
 			CorruptPrimarySlot: func(principal matchups.DraftPrincipal, gameID string, missingID matchups.DraftID) error {
 				repository.mu.Lock()
 				defer repository.mu.Unlock()
-				repository.state.primaryDrafts[draftSlot(principal, gameID)] = missingID
+				repository.state.primaryDrafts[draftSlot(matchups.AuthenticatedDraftOwner(principal), gameID)] = missingID
 				failureTrace = nil
 				return nil
 			},
 			ClearPrimarySlot: func(principal matchups.DraftPrincipal, gameID string) error {
 				repository.mu.Lock()
 				defer repository.mu.Unlock()
-				delete(repository.state.primaryDrafts, draftSlot(principal, gameID))
+				delete(repository.state.primaryDrafts, draftSlot(matchups.AuthenticatedDraftOwner(principal), gameID))
 				failureTrace = nil
 				return nil
 			},
 			ReadPrimarySlot: func(principal matchups.DraftPrincipal, gameID string) (matchups.DraftID, bool, error) {
 				repository.mu.Lock()
 				defer repository.mu.Unlock()
-				id, exists := repository.state.primaryDrafts[draftSlot(principal, gameID)]
+				id, exists := repository.state.primaryDrafts[draftSlot(matchups.AuthenticatedDraftOwner(principal), gameID)]
 				return id, exists, nil
 			},
 			VerifyNoWriteTrace: func() error {

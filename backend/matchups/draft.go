@@ -59,8 +59,27 @@ const (
 	DraftSchedulingPolicyAfterDraw DraftSchedulingPolicy = "after-draw"
 )
 
-// DraftPrincipal is the trusted authenticated application context supplied by
-// the host. It deliberately contains no presentation or authority evidence.
+type DraftOwnerKind string
+
+const (
+	DraftOwnerAuthenticated DraftOwnerKind = "authenticated"
+	DraftOwnerProvisional   DraftOwnerKind = "provisional-telegram"
+)
+
+// DraftOwner is trusted owner context supplied by an application
+// authority. The zero Kind is the persisted M1/M2 authenticated form. A
+// provisional principal uses either an intended SpaceID or an opaque
+// ContextRef, never both.
+type DraftOwner struct {
+	Kind       DraftOwnerKind `json:"kind,omitempty"`
+	Subject    string         `json:"subject"`
+	SpaceID    SpaceID        `json:"spaceID,omitempty"`
+	ContextRef string         `json:"contextRef,omitempty"`
+}
+
+// DraftPrincipal is the released M1/M2 authenticated principal shape. Keep
+// this exact two-field layout source-compatible for external positional
+// literals. M3 provisional ownership uses the additive DraftOwner type.
 type DraftPrincipal struct {
 	Subject string  `json:"subject"`
 	SpaceID SpaceID `json:"spaceID"`
@@ -87,17 +106,44 @@ type NewDraftInput struct {
 	CreatedAt      time.Time
 }
 
+// NewProvisionalDraftInput is the additive M3 creation shape. The owner must
+// contain exactly one intended Space or opaque context reference.
+type NewProvisionalDraftInput struct {
+	ID             DraftID
+	Owner          DraftOwner
+	GameID         string
+	RulesetVersion string
+	CreatedAt      time.Time
+}
+
 // DraftGenesis is the immutable creation snapshot. It makes accidental
 // persistence rewrites of identity, ownership, pinned ruleset or the approved
 // defaults detectable even when a later aggregate state is otherwise valid.
 type DraftGenesis struct {
-	ID             DraftID      `json:"id"`
-	OwnerSubject   string       `json:"ownerSubject"`
-	OwnerSpaceID   SpaceID      `json:"ownerSpaceID"`
-	GameID         string       `json:"gameID"`
-	RulesetVersion string       `json:"rulesetVersion"`
-	CreatedAt      time.Time    `json:"createdAt"`
-	DefaultContent DraftContent `json:"defaultContent"`
+	ID              DraftID        `json:"id"`
+	OwnerKind       DraftOwnerKind `json:"ownerKind,omitempty"`
+	OwnerSubject    string         `json:"ownerSubject"`
+	OwnerSpaceID    SpaceID        `json:"ownerSpaceID,omitempty"`
+	OwnerContextRef string         `json:"ownerContextRef,omitempty"`
+	GameID          string         `json:"gameID"`
+	RulesetVersion  string         `json:"rulesetVersion"`
+	CreatedAt       time.Time      `json:"createdAt"`
+	DefaultContent  DraftContent   `json:"defaultContent"`
+}
+
+// DraftOwnershipClaim is the append-only, terminal ownership binding created
+// while a provisional draft is claimed and submitted. Genesis remains the
+// immutable provisional source so its pre-claim command fingerprints stay
+// verifiable. Transient Telegram proof is deliberately absent.
+type DraftOwnershipClaim struct {
+	CommandID                string               `json:"commandID"`
+	Source                   DraftOwner           `json:"source"`
+	Target                   DraftOwner           `json:"target"`
+	Fingerprint              string               `json:"fingerprint"`
+	ExpectedAggregateVersion int64                `json:"expectedAggregateVersion"`
+	CanonicalPayload         json.RawMessage      `json:"canonicalPayload"`
+	Outcome                  DraftMutationOutcome `json:"outcome"`
+	ClaimedAt                time.Time            `json:"claimedAt"`
 }
 
 // Draft is the authoritative, surface-neutral aggregate for a resumable
@@ -106,8 +152,11 @@ type DraftGenesis struct {
 type Draft struct {
 	Genesis          DraftGenesis                   `json:"genesis"`
 	ID               DraftID                        `json:"id"`
+	OwnerKind        DraftOwnerKind                 `json:"ownerKind,omitempty"`
 	OwnerSubject     string                         `json:"ownerSubject"`
-	OwnerSpaceID     SpaceID                        `json:"ownerSpaceID"`
+	OwnerSpaceID     SpaceID                        `json:"ownerSpaceID,omitempty"`
+	OwnerContextRef  string                         `json:"ownerContextRef,omitempty"`
+	OwnershipClaim   *DraftOwnershipClaim           `json:"ownershipClaim,omitempty"`
 	GameID           string                         `json:"gameID"`
 	RulesetVersion   string                         `json:"rulesetVersion"`
 	Content          DraftContent                   `json:"content"`
@@ -179,18 +228,20 @@ type CompetitionOutcomeSnapshot struct {
 // not command history or authority evidence. Replaying a receipt must return
 // this historical outcome instead of loading a later aggregate version.
 type DraftOutcomeSnapshot struct {
-	DraftID          DraftID       `json:"draftID"`
-	OwnerSpaceID     SpaceID       `json:"ownerSpaceID"`
-	GameID           string        `json:"gameID"`
-	RulesetVersion   string        `json:"rulesetVersion"`
-	Content          DraftContent  `json:"content"`
-	State            DraftState    `json:"state"`
-	CompetitionID    CompetitionID `json:"competitionID,omitempty"`
-	AggregateVersion int64         `json:"aggregateVersion"`
-	ContentRevision  int64         `json:"contentRevision"`
-	CreatedAt        time.Time     `json:"createdAt"`
-	LastMutation     time.Time     `json:"lastMutation"`
-	ExpiresAt        time.Time     `json:"expiresAt"`
+	DraftID          DraftID        `json:"draftID"`
+	OwnerKind        DraftOwnerKind `json:"ownerKind,omitempty"`
+	OwnerSpaceID     SpaceID        `json:"ownerSpaceID,omitempty"`
+	OwnerContextRef  string         `json:"ownerContextRef,omitempty"`
+	GameID           string         `json:"gameID"`
+	RulesetVersion   string         `json:"rulesetVersion"`
+	Content          DraftContent   `json:"content"`
+	State            DraftState     `json:"state"`
+	CompetitionID    CompetitionID  `json:"competitionID,omitempty"`
+	AggregateVersion int64          `json:"aggregateVersion"`
+	ContentRevision  int64          `json:"contentRevision"`
+	CreatedAt        time.Time      `json:"createdAt"`
+	LastMutation     time.Time      `json:"lastMutation"`
+	ExpiresAt        time.Time      `json:"expiresAt"`
 }
 
 type DraftUpdateCommand struct {
@@ -215,6 +266,28 @@ type DraftSubmitCommand struct {
 	ExpectedAggregateVersion int64          `json:"expectedAggregateVersion"`
 }
 
+// DraftOwnerUpdateCommand is the additive M3 owner-aware update shape.
+type DraftOwnerUpdateCommand struct {
+	CommandID                string
+	Principal                DraftOwner
+	Target                   DraftID
+	ExpectedAggregateVersion int64
+	Patch                    DraftPatch
+}
+
+type ProvisionalDraftUpdateCommand = DraftOwnerUpdateCommand
+
+// DraftOwnerAbandonCommand is the additive M3 owner-aware abandon shape.
+// Provisional drafts cannot use the authenticated submit command.
+type DraftOwnerAbandonCommand struct {
+	CommandID                string
+	Principal                DraftOwner
+	Target                   DraftID
+	ExpectedAggregateVersion int64
+}
+
+type ProvisionalDraftAbandonCommand = DraftOwnerAbandonCommand
+
 type DraftSubmission struct {
 	Outcome          DraftMutationOutcome
 	CompetitionInput NewCompetitionInput
@@ -235,42 +308,156 @@ func (e *DraftStaleVersionError) CurrentVersion() int64 {
 }
 
 func NewDraft(input NewDraftInput) (*Draft, error) {
-	if input.GameID != chessRaidersGameID ||
-		ValidateDraftPrincipal(DraftPrincipal{Subject: input.OwnerSubject, SpaceID: input.OwnerSpaceID}) != nil ||
-		validateDraftRulesetVersion(input.RulesetVersion) != nil {
+	return newDraft(
+		input.ID,
+		AuthenticatedDraftOwner(DraftPrincipal{
+			Subject: input.OwnerSubject,
+			SpaceID: input.OwnerSpaceID,
+		}),
+		input.GameID,
+		input.RulesetVersion,
+		input.CreatedAt,
+	)
+}
+
+func NewProvisionalDraft(input NewProvisionalDraftInput) (*Draft, error) {
+	owner := canonicalDraftPrincipal(input.Owner)
+	if !owner.IsProvisional() {
 		return nil, ErrInvalidDraft
 	}
-	if input.CreatedAt.IsZero() {
+	return newDraft(input.ID, owner, input.GameID, input.RulesetVersion, input.CreatedAt)
+}
+
+// NewDraftForOwner is the additive M3 constructor used by owner-aware
+// repositories after their command surface has validated the owner kind.
+func NewDraftForOwner(
+	id DraftID,
+	owner DraftOwner,
+	gameID string,
+	rulesetVersion string,
+	createdAt time.Time,
+) (*Draft, error) {
+	return newDraft(id, owner, gameID, rulesetVersion, createdAt)
+}
+
+func newDraft(
+	id DraftID,
+	owner DraftOwner,
+	gameID string,
+	rulesetVersion string,
+	createdAt time.Time,
+) (*Draft, error) {
+	owner = canonicalDraftPrincipal(owner)
+	if gameID != chessRaidersGameID ||
+		ValidateDraftOwner(owner) != nil ||
+		validateDraftRulesetVersion(rulesetVersion) != nil {
+		return nil, ErrInvalidDraft
+	}
+	if createdAt.IsZero() {
 		return nil, ErrInvalidDraft
 	}
 	draft := &Draft{
 		Genesis: DraftGenesis{
-			ID:             input.ID,
-			OwnerSubject:   input.OwnerSubject,
-			OwnerSpaceID:   input.OwnerSpaceID,
-			GameID:         input.GameID,
-			RulesetVersion: input.RulesetVersion,
-			CreatedAt:      input.CreatedAt.UTC(),
-			DefaultContent: defaultChessRaidersDraftContent(),
+			ID:              id,
+			OwnerKind:       owner.Kind,
+			OwnerSubject:    owner.Subject,
+			OwnerSpaceID:    owner.SpaceID,
+			OwnerContextRef: owner.ContextRef,
+			GameID:          gameID,
+			RulesetVersion:  rulesetVersion,
+			CreatedAt:       createdAt.UTC(),
+			DefaultContent:  defaultChessRaidersDraftContent(),
 		},
-		ID:               input.ID,
-		OwnerSubject:     input.OwnerSubject,
-		OwnerSpaceID:     input.OwnerSpaceID,
-		GameID:           input.GameID,
-		RulesetVersion:   input.RulesetVersion,
+		ID:               id,
+		OwnerKind:        owner.Kind,
+		OwnerSubject:     owner.Subject,
+		OwnerSpaceID:     owner.SpaceID,
+		OwnerContextRef:  owner.ContextRef,
+		GameID:           gameID,
+		RulesetVersion:   rulesetVersion,
 		Content:          defaultChessRaidersDraftContent(),
 		State:            DraftStateActive,
 		AggregateVersion: 1,
 		ContentRevision:  1,
-		CreatedAt:        input.CreatedAt.UTC(),
-		LastMutation:     input.CreatedAt.UTC(),
-		ExpiresAt:        input.CreatedAt.UTC().Add(draftExpiry),
+		CreatedAt:        createdAt.UTC(),
+		LastMutation:     createdAt.UTC(),
+		ExpiresAt:        createdAt.UTC().Add(draftExpiry),
 		CommandReceipts:  make(map[string]DraftCommandReceipt),
 	}
 	if err := draft.Validate(); err != nil {
 		return nil, err
 	}
 	return draft, nil
+}
+
+func normalizedDraftOwnerKind(kind DraftOwnerKind) DraftOwnerKind {
+	if kind == "" {
+		return DraftOwnerAuthenticated
+	}
+	return kind
+}
+
+func AuthenticatedDraftOwner(principal DraftPrincipal) DraftOwner {
+	return DraftOwner{Subject: principal.Subject, SpaceID: principal.SpaceID}
+}
+
+func (p DraftOwner) AuthenticatedPrincipal() (DraftPrincipal, error) {
+	if !p.IsAuthenticated() || ValidateDraftOwner(p) != nil {
+		return DraftPrincipal{}, ErrInvalidDraftCommand
+	}
+	return DraftPrincipal{Subject: p.Subject, SpaceID: p.SpaceID}, nil
+}
+
+// persistedDraftOwnerKind keeps the released authenticated JSON and
+// fingerprints byte-for-byte stable while giving provisional owners an
+// explicit namespace discriminator.
+func persistedDraftOwnerKind(principal DraftOwner) DraftOwnerKind {
+	if principal.IsProvisional() {
+		return DraftOwnerProvisional
+	}
+	return ""
+}
+
+func canonicalDraftPrincipal(principal DraftOwner) DraftOwner {
+	if principal.IsProvisional() {
+		principal.Kind = DraftOwnerProvisional
+	} else {
+		principal.Kind = ""
+	}
+	return principal
+}
+
+func (p DraftOwner) IsAuthenticated() bool {
+	return normalizedDraftOwnerKind(p.Kind) == DraftOwnerAuthenticated
+}
+
+func (p DraftOwner) IsProvisional() bool {
+	return normalizedDraftOwnerKind(p.Kind) == DraftOwnerProvisional
+}
+
+func (p DraftOwner) Equal(other DraftOwner) bool {
+	return normalizedDraftOwnerKind(p.Kind) == normalizedDraftOwnerKind(other.Kind) &&
+		p.Subject == other.Subject && p.SpaceID == other.SpaceID &&
+		p.ContextRef == other.ContextRef
+}
+
+func (d *Draft) SourcePrincipal() DraftOwner {
+	if d == nil {
+		return DraftOwner{}
+	}
+	return DraftOwner{
+		Kind:       d.OwnerKind,
+		Subject:    d.OwnerSubject,
+		SpaceID:    d.OwnerSpaceID,
+		ContextRef: d.OwnerContextRef,
+	}
+}
+
+func (d *Draft) EffectivePrincipal() DraftOwner {
+	if d != nil && d.OwnershipClaim != nil {
+		return d.OwnershipClaim.Target
+	}
+	return d.SourcePrincipal()
 }
 
 func defaultChessRaidersDraftContent() DraftContent {
@@ -292,6 +479,13 @@ func NewChessRaidersDraft(input NewDraftInput) (*Draft, error) {
 		input.GameID = chessRaidersGameID
 	}
 	return NewDraft(input)
+}
+
+func NewProvisionalChessRaidersDraft(input NewProvisionalDraftInput) (*Draft, error) {
+	if input.GameID == "" {
+		input.GameID = chessRaidersGameID
+	}
+	return NewProvisionalDraft(input)
 }
 
 func (d *Draft) Validate() error {

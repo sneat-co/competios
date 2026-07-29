@@ -39,23 +39,27 @@ type persistedDraftScopedCommandLegacyEntry struct {
 }
 
 type persistedDraftScopedCommandLegacyBucket struct {
-	SchemaVersion   int              `json:"schemaVersion" firestore:"schemaVersion"`
-	Subject         string           `json:"subject" firestore:"subject"`
-	SpaceID         matchups.SpaceID `json:"spaceID" firestore:"spaceID"`
-	GameID          string           `json:"gameID" firestore:"gameID"`
-	NamespaceDigest string           `json:"namespaceDigest" firestore:"namespaceDigest"`
-	BucketNumber    int              `json:"bucketNumber" firestore:"bucketNumber"`
-	EntryCount      int              `json:"entryCount" firestore:"entryCount"`
-	PageCount       int              `json:"pageCount" firestore:"pageCount"`
-	FirstHashes     []string         `json:"firstHashes" firestore:"firstHashes"`
-	PageDigests     []string         `json:"pageDigests" firestore:"pageDigests"`
-	BucketDigest    string           `json:"bucketDigest" firestore:"bucketDigest"`
+	SchemaVersion   int                     `json:"schemaVersion" firestore:"schemaVersion"`
+	OwnerKind       matchups.DraftOwnerKind `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
+	Subject         string                  `json:"subject" firestore:"subject"`
+	SpaceID         matchups.SpaceID        `json:"spaceID" firestore:"spaceID"`
+	ContextRef      string                  `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
+	GameID          string                  `json:"gameID" firestore:"gameID"`
+	NamespaceDigest string                  `json:"namespaceDigest" firestore:"namespaceDigest"`
+	BucketNumber    int                     `json:"bucketNumber" firestore:"bucketNumber"`
+	EntryCount      int                     `json:"entryCount" firestore:"entryCount"`
+	PageCount       int                     `json:"pageCount" firestore:"pageCount"`
+	FirstHashes     []string                `json:"firstHashes" firestore:"firstHashes"`
+	PageDigests     []string                `json:"pageDigests" firestore:"pageDigests"`
+	BucketDigest    string                  `json:"bucketDigest" firestore:"bucketDigest"`
 }
 
 type persistedDraftScopedCommandLegacyPage struct {
 	SchemaVersion   int                                      `json:"schemaVersion" firestore:"schemaVersion"`
+	OwnerKind       matchups.DraftOwnerKind                  `json:"ownerKind,omitempty" firestore:"ownerKind,omitempty"`
 	Subject         string                                   `json:"subject" firestore:"subject"`
 	SpaceID         matchups.SpaceID                         `json:"spaceID" firestore:"spaceID"`
+	ContextRef      string                                   `json:"contextRef,omitempty" firestore:"contextRef,omitempty"`
 	GameID          string                                   `json:"gameID" firestore:"gameID"`
 	NamespaceDigest string                                   `json:"namespaceDigest" firestore:"namespaceDigest"`
 	BucketNumber    int                                      `json:"bucketNumber" firestore:"bucketNumber"`
@@ -77,7 +81,7 @@ type draftScopedCommandLegacyBucket struct {
 }
 
 func draftScopedCommandLegacyBucketKey(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	bucketNumber int,
 	bucketDigest string,
@@ -95,7 +99,7 @@ func draftScopedCommandLegacyBucketKey(
 }
 
 func draftScopedCommandLegacyPageKey(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	bucketNumber int,
 	bucketDigest string,
@@ -109,7 +113,7 @@ func draftScopedCommandLegacyPageKey(
 }
 
 func newPersistedDraftScopedCommandLegacyBucketEntry(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	bucketNumber int,
 	bucketDigest string,
@@ -119,7 +123,7 @@ func newPersistedDraftScopedCommandLegacyBucketEntry(
 }
 
 func newPersistedDraftScopedCommandLegacyPageEntry(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	bucketNumber int,
 	bucketDigest string,
@@ -161,6 +165,17 @@ func appendLegacyDigestPart(target hash.Hash, value string) {
 	_, _ = target.Write([]byte(value))
 }
 
+func appendLegacyPrincipalDigest(target hash.Hash, principal matchups.DraftOwner) {
+	if principal.IsProvisional() {
+		appendLegacyDigestPart(target, string(matchups.DraftOwnerProvisional))
+	}
+	appendLegacyDigestPart(target, principal.Subject)
+	appendLegacyDigestPart(target, string(principal.SpaceID))
+	if principal.IsProvisional() {
+		appendLegacyDigestPart(target, principal.ContextRef)
+	}
+}
+
 func appendLegacyCommandEntryDigest(target hash.Hash, entry persistedDraftScopedCommandLegacyEntry) {
 	appendLegacyDigestPart(target, entry.CommandHash)
 	appendLegacyDigestPart(target, entry.Command.CommandID)
@@ -172,15 +187,14 @@ func appendLegacyCommandEntryDigest(target hash.Hash, entry persistedDraftScoped
 }
 
 func draftScopedCommandLegacyPageDigest(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	bucketNumber, pageNumber int,
 	entries []persistedDraftScopedCommandLegacyEntry,
 ) string {
 	digest := sha256.New()
 	appendLegacyDigestPart(digest, strconv.Itoa(matchups.DraftScopedCommandNamespaceSchemaVersion))
-	appendLegacyDigestPart(digest, principal.Subject)
-	appendLegacyDigestPart(digest, string(principal.SpaceID))
+	appendLegacyPrincipalDigest(digest, principal)
 	appendLegacyDigestPart(digest, gameID)
 	appendLegacyDigestPart(digest, namespaceDigest)
 	appendLegacyDigestPart(digest, strconv.Itoa(bucketNumber))
@@ -193,15 +207,14 @@ func draftScopedCommandLegacyPageDigest(
 }
 
 func draftScopedCommandLegacyBucketDigest(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	bucketNumber, entryCount int,
 	firstHashes, pageDigests []string,
 ) string {
 	digest := sha256.New()
 	appendLegacyDigestPart(digest, strconv.Itoa(matchups.DraftScopedCommandNamespaceSchemaVersion))
-	appendLegacyDigestPart(digest, principal.Subject)
-	appendLegacyDigestPart(digest, string(principal.SpaceID))
+	appendLegacyPrincipalDigest(digest, principal)
 	appendLegacyDigestPart(digest, gameID)
 	appendLegacyDigestPart(digest, namespaceDigest)
 	appendLegacyDigestPart(digest, strconv.Itoa(bucketNumber))
@@ -233,11 +246,11 @@ func draftScopedCommandLegacyPageEntryCount(entryCount, pageNumber int) int {
 }
 
 func buildDraftScopedCommandLegacyBuckets(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	commands map[string]draftScopedCommandLegacySummary,
 ) ([]draftScopedCommandLegacyBucket, []string, error) {
-	if matchups.ValidateDraftPrincipal(principal) != nil || gameID != "chess-raiders" ||
+	if matchups.ValidateDraftOwner(principal) != nil || gameID != "chess-raiders" ||
 		!validDraftScopedCommandNamespaceDigest(namespaceDigest) ||
 		len(commands) > maxPersistedLegacyScopedCommands {
 		return nil, nil, matchups.ErrInvalidDraft
@@ -328,15 +341,14 @@ func validDraftScopedCommandLegacyBucketDigests(digests []string, commandCount i
 }
 
 func draftScopedCommandLegacyIndexDigest(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID, namespaceDigest string,
 	commandCount int,
 	bucketDigests []string,
 ) string {
 	digest := sha256.New()
 	appendLegacyDigestPart(digest, strconv.Itoa(matchups.DraftScopedCommandNamespaceSchemaVersion))
-	appendLegacyDigestPart(digest, principal.Subject)
-	appendLegacyDigestPart(digest, string(principal.SpaceID))
+	appendLegacyPrincipalDigest(digest, principal)
 	appendLegacyDigestPart(digest, gameID)
 	appendLegacyDigestPart(digest, namespaceDigest)
 	appendLegacyDigestPart(digest, strconv.Itoa(commandCount))
@@ -355,9 +367,11 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 		draftScopedCommandNamespaceDigest(snapshot.Namespace.LegacyDraftIDs) != snapshot.Digest {
 		return matchups.ErrInvalidDraft
 	}
-	principal := matchups.DraftPrincipal{
-		Subject: snapshot.Namespace.Subject,
-		SpaceID: snapshot.Namespace.SpaceID,
+	principal := matchups.DraftOwner{
+		Kind:       snapshot.Namespace.OwnerKind,
+		Subject:    snapshot.Namespace.Subject,
+		SpaceID:    snapshot.Namespace.SpaceID,
+		ContextRef: snapshot.Namespace.ContextRef,
 	}
 	buckets, bucketDigests, err := buildDraftScopedCommandLegacyBuckets(
 		principal,
@@ -383,8 +397,10 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 			end := start + draftScopedCommandLegacyPageEntryCount(len(bucket.Entries), pageNumber)
 			expected := persistedDraftScopedCommandLegacyPage{
 				SchemaVersion:   snapshot.Namespace.SchemaVersion,
+				OwnerKind:       normalizedPersistedDraftOwnerKind(principal),
 				Subject:         snapshot.Namespace.Subject,
 				SpaceID:         snapshot.Namespace.SpaceID,
+				ContextRef:      snapshot.Namespace.ContextRef,
 				GameID:          snapshot.Namespace.GameID,
 				NamespaceDigest: snapshot.Digest,
 				BucketNumber:    bucket.Number,
@@ -425,8 +441,10 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 		}
 		expected := persistedDraftScopedCommandLegacyBucket{
 			SchemaVersion:   snapshot.Namespace.SchemaVersion,
+			OwnerKind:       normalizedPersistedDraftOwnerKind(principal),
 			Subject:         snapshot.Namespace.Subject,
 			SpaceID:         snapshot.Namespace.SpaceID,
+			ContextRef:      snapshot.Namespace.ContextRef,
 			GameID:          snapshot.Namespace.GameID,
 			NamespaceDigest: snapshot.Digest,
 			BucketNumber:    bucket.Number,
@@ -468,7 +486,7 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 func loadDraftScopedCommandLegacySummary(
 	ctx context.Context,
 	getter competitionGetter,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	manifest *persistedDraftScopedCommandNamespace,
 	commandID string,
 ) (*draftScopedCommandLegacySummary, error) {
@@ -502,7 +520,7 @@ func loadDraftScopedCommandLegacySummary(
 	}
 	bucket := bucketEntry.Data
 	if bucket.SchemaVersion != manifest.SchemaVersion ||
-		bucket.Subject != principal.Subject || bucket.SpaceID != principal.SpaceID ||
+		!persistedDraftPrincipalMatches(bucket.OwnerKind, bucket.Subject, bucket.SpaceID, bucket.ContextRef, principal) ||
 		bucket.GameID != manifest.GameID || bucket.NamespaceDigest != manifest.LegacyDigest ||
 		bucket.BucketNumber != bucketNumber || bucket.BucketDigest != bucketDigest ||
 		bucket.EntryCount < 1 || bucket.EntryCount > manifest.LegacyCommandCount ||
@@ -552,7 +570,7 @@ func loadDraftScopedCommandLegacySummary(
 	page := pageEntry.Data
 	expectedCount := draftScopedCommandLegacyPageEntryCount(bucket.EntryCount, pageNumber)
 	if page.SchemaVersion != manifest.SchemaVersion ||
-		page.Subject != principal.Subject || page.SpaceID != principal.SpaceID ||
+		!persistedDraftPrincipalMatches(page.OwnerKind, page.Subject, page.SpaceID, page.ContextRef, principal) ||
 		page.GameID != manifest.GameID || page.NamespaceDigest != manifest.LegacyDigest ||
 		page.BucketNumber != bucketNumber || page.BucketDigest != bucketDigest ||
 		page.PageNumber != pageNumber || page.PageDigest != bucket.PageDigests[pageNumber] ||

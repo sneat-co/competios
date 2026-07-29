@@ -40,7 +40,9 @@ func CloneDraftOutcomeSnapshot(snapshot *DraftOutcomeSnapshot) *DraftOutcomeSnap
 	}
 	return &DraftOutcomeSnapshot{
 		DraftID:          snapshot.DraftID,
+		OwnerKind:        snapshot.OwnerKind,
 		OwnerSpaceID:     snapshot.OwnerSpaceID,
+		OwnerContextRef:  snapshot.OwnerContextRef,
 		GameID:           snapshot.GameID,
 		RulesetVersion:   snapshot.RulesetVersion,
 		Content:          cloneDraftContent(snapshot.Content),

@@ -24,6 +24,11 @@ const (
 	DraftFailureBeforeScopedCommandNamespaceWrite DraftFailurePoint = "before-write:scoped-command-namespace"
 	DraftFailureBeforeScopedCommandWrite          DraftFailurePoint = "before-write:scoped-command"
 	DraftFailureBeforeCompetitionWrite            DraftFailurePoint = "before-write:competition"
+	DraftFailureBeforeClaimSourceSlotRemoval      DraftFailurePoint = "before-write:claim-source-slot:remove"
+	DraftFailureBeforeClaimOwnershipBinding       DraftFailurePoint = "before-write:claim-ownership:bind"
+	DraftFailureBeforeClaimTargetPrimaryPreserve  DraftFailurePoint = "before-write:claim-target-primary:preserve"
+	DraftFailureBeforeClaimSourceOwnerRemoval     DraftFailurePoint = "before-write:claim-source-owner:remove"
+	DraftFailureBeforeClaimTargetOwnerAddition    DraftFailurePoint = "before-write:claim-target-owner:add"
 	DraftFailureBeforeCommit                      DraftFailurePoint = "before-commit"
 	DraftFailureResponseAfterCommit               DraftFailurePoint = "response-after-commit"
 )
@@ -31,9 +36,11 @@ const (
 type DraftFailureHook func(DraftFailurePoint) error
 
 type draftSlotKey struct {
-	subject string
-	spaceID matchups.SpaceID
-	gameID  string
+	ownerKind  matchups.DraftOwnerKind
+	subject    string
+	spaceID    matchups.SpaceID
+	contextRef string
+	gameID     string
 }
 
 type draftReceiptKey struct {
@@ -174,8 +181,33 @@ func (r *Repository) Update(
 }
 
 func (r *Repository) StartOrResumeDraft(
-	_ context.Context,
+	ctx context.Context,
 	command matchups.StartOrResumeDraftCommand,
+	now time.Time,
+) (matchups.StartOrResumeDraftOutcome, error) {
+	return r.startOrResumeDraftForOwner(ctx, matchups.DraftOwnerStartOrResumeDraftCommand{
+		CommandID:      command.CommandID,
+		Principal:      matchups.AuthenticatedDraftOwner(command.Principal),
+		GameID:         command.GameID,
+		RulesetVersion: command.RulesetVersion,
+		DraftID:        command.DraftID,
+	}, now)
+}
+
+func (r *Repository) StartOrResumeProvisionalDraft(
+	ctx context.Context,
+	command matchups.ProvisionalStartOrResumeDraftCommand,
+	now time.Time,
+) (matchups.StartOrResumeDraftOutcome, error) {
+	if matchups.ValidateProvisionalStartOrResumeDraftCommand(command) != nil {
+		return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraftCommand
+	}
+	return r.startOrResumeDraftForOwner(ctx, command, now)
+}
+
+func (r *Repository) startOrResumeDraftForOwner(
+	_ context.Context,
+	command matchups.DraftOwnerStartOrResumeDraftCommand,
 	now time.Time,
 ) (matchups.StartOrResumeDraftOutcome, error) {
 	if err := validateStart(command, now); err != nil {
@@ -190,7 +222,7 @@ func (r *Repository) StartOrResumeDraft(
 	slot := draftSlot(command.Principal, command.GameID)
 	receiptKey := draftReceiptKey{slot: slot, commandID: command.CommandID}
 	if receipt, exists := state.startReceipts[receiptKey]; exists {
-		if err := validateReceipt(matchups.StartOrResumeDraftCommand{
+		if err := validateReceipt(matchups.DraftOwnerStartOrResumeDraftCommand{
 			CommandID: command.CommandID,
 			Principal: command.Principal,
 			GameID:    command.GameID,
@@ -203,10 +235,10 @@ func (r *Repository) StartOrResumeDraft(
 		}
 		canonicalCommand := command
 		canonicalCommand.RulesetVersion = target.RulesetVersion
-		if receipt.Action != matchups.DraftCreationActionStartOrResume || matchups.ValidateDraftStartReceipt(canonicalCommand, receipt.Receipt) != nil {
+		if receipt.Action != matchups.DraftCreationActionStartOrResume || matchups.ValidateDraftOwnerStartReceipt(canonicalCommand, receipt.Receipt) != nil {
 			return matchups.StartOrResumeDraftOutcome{}, matchups.ErrCommandConflict
 		}
-		scope, scopeErr := matchups.DraftStartOrResumeScope(canonicalCommand)
+		scope, scopeErr := matchups.DraftOwnerStartOrResumeScope(canonicalCommand)
 		if scopeErr != nil {
 			return matchups.StartOrResumeDraftOutcome{}, scopeErr
 		}
@@ -256,8 +288,7 @@ func (r *Repository) StartOrResumeDraft(
 		if !found || draft.Validate() != nil {
 			return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraft
 		}
-		if draft.OwnerSubject != command.Principal.Subject || draft.OwnerSpaceID != command.Principal.SpaceID ||
-			draft.GameID != command.GameID {
+		if !owns(command.Principal, draft) || draft.GameID != command.GameID {
 			return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraft
 		}
 		if now.Before(draft.CreatedAt) || now.Before(draft.LastMutation) {
@@ -269,7 +300,7 @@ func (r *Repository) StartOrResumeDraft(
 		} else {
 			canonicalCommand := command
 			canonicalCommand.RulesetVersion = draft.RulesetVersion
-			scope, scopeErr := matchups.DraftStartOrResumeScope(canonicalCommand)
+			scope, scopeErr := matchups.DraftOwnerStartOrResumeScope(canonicalCommand)
 			if scopeErr != nil {
 				return matchups.StartOrResumeDraftOutcome{}, scopeErr
 			}
@@ -295,18 +326,17 @@ func (r *Repository) StartOrResumeDraft(
 	if existing, exists := state.drafts[command.DraftID]; exists && existing != nil {
 		return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraft
 	}
-	draft, err := matchups.NewDraft(matchups.NewDraftInput{
-		ID:             command.DraftID,
-		OwnerSubject:   command.Principal.Subject,
-		OwnerSpaceID:   command.Principal.SpaceID,
-		GameID:         command.GameID,
-		RulesetVersion: command.RulesetVersion,
-		CreatedAt:      now.UTC(),
-	})
+	draft, err := matchups.NewDraftForOwner(
+		command.DraftID,
+		command.Principal,
+		command.GameID,
+		command.RulesetVersion,
+		now.UTC(),
+	)
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
-	scope, err := matchups.DraftStartOrResumeScope(command)
+	scope, err := matchups.DraftOwnerStartOrResumeScope(command)
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
@@ -326,37 +356,53 @@ func (r *Repository) StartOrResumeDraft(
 	return r.recordStartReceipt(state, command, slot, draft, scope, namespace, now, writes)
 }
 
-func (r *Repository) CreateAdditionalDraft(_ context.Context, command matchups.CreateAdditionalDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
-	if now.IsZero() || matchups.ValidateCreateAdditionalDraftCommand(command) != nil {
+func (r *Repository) CreateAdditionalDraft(ctx context.Context, command matchups.CreateAdditionalDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
+	return r.createAdditionalDraftForOwner(ctx, matchups.DraftOwnerCreateAdditionalDraftCommand{
+		CommandID: command.CommandID, Principal: matchups.AuthenticatedDraftOwner(command.Principal),
+		GameID: command.GameID, RulesetVersion: command.RulesetVersion, DraftID: command.DraftID,
+	}, now)
+}
+
+func (r *Repository) CreateAdditionalProvisionalDraft(ctx context.Context, command matchups.ProvisionalCreateAdditionalDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
+	if matchups.ValidateProvisionalCreateAdditionalDraftCommand(command) != nil {
 		return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraftCommand
 	}
+	return r.createAdditionalDraftForOwner(ctx, command, now)
+}
+
+func (r *Repository) createAdditionalDraftForOwner(_ context.Context, command matchups.DraftOwnerCreateAdditionalDraftCommand, now time.Time) (matchups.StartOrResumeDraftOutcome, error) {
+	if now.IsZero() || matchups.ValidateDraftOwnerCreateAdditionalDraftCommand(command) != nil {
+		return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraftCommand
+	}
+	owner := command.Principal
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, err := cloneState(r.state)
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
-	slot := draftSlot(command.Principal, command.GameID)
+	slot := draftSlot(owner, command.GameID)
 	key := draftReceiptKey{slot: slot, commandID: command.CommandID}
 	if receipt, exists := state.startReceipts[key]; exists {
-		if err := validateReceipt(matchups.StartOrResumeDraftCommand{CommandID: command.CommandID, Principal: command.Principal, GameID: command.GameID}, receipt, state.drafts); err != nil {
+		if err := validateReceipt(matchups.DraftOwnerStartOrResumeDraftCommand{CommandID: command.CommandID, Principal: owner, GameID: command.GameID}, receipt, state.drafts); err != nil {
 			return matchups.StartOrResumeDraftOutcome{}, err
 		}
-		if receipt.Action != matchups.DraftCreationActionAdditional || matchups.ValidateDraftAdditionalReceipt(command, receipt.Receipt) != nil {
+		if receipt.Action != matchups.DraftCreationActionAdditional ||
+			matchups.ValidateStoredDraftCreationReceiptForOwner(owner, command.GameID, receipt) != nil {
 			return matchups.StartOrResumeDraftOutcome{}, matchups.ErrCommandConflict
 		}
 		draft := state.drafts[receipt.Receipt.Outcome.DraftID]
-		scope, scopeErr := matchups.DraftCreateAdditionalScope(command)
+		scope, scopeErr := matchups.DraftOwnerCreateAdditionalScope(command)
 		if scopeErr != nil {
 			return matchups.StartOrResumeDraftOutcome{}, scopeErr
 		}
-		if _, scopeErr := checkScopedCommand(state, command.Principal, scope); scopeErr != nil {
+		if _, scopeErr := checkScopedCommand(state, owner, scope); scopeErr != nil {
 			return matchups.StartOrResumeDraftOutcome{}, scopeErr
 		}
 		_, scopedLedgerExists := state.scopedCommands[draftReceiptKey{slot: slot, commandID: scope.CommandID}]
 		var namespace *matchups.DraftScopedCommandNamespace
 		if !scopedLedgerExists {
-			namespace, scopeErr = prepareScopedCommandNamespace(state, command.Principal, scope.GameID)
+			namespace, scopeErr = prepareScopedCommandNamespace(state, owner, scope.GameID)
 			if scopeErr != nil {
 				return matchups.StartOrResumeDraftOutcome{}, scopeErr
 			}
@@ -374,7 +420,7 @@ func (r *Repository) CreateAdditionalDraft(_ context.Context, command matchups.C
 			return matchups.StartOrResumeDraftOutcome{}, matchups.ErrDraftExpired
 		}
 		writes := make([]DraftFailurePoint, 0, 1)
-		if err := recordScopedCommand(&state, command.Principal, scope, namespace, &writes); err != nil {
+		if err := recordScopedCommand(&state, owner, scope, namespace, &writes); err != nil {
 			return matchups.StartOrResumeDraftOutcome{}, err
 		}
 		if len(writes) > 0 {
@@ -389,28 +435,33 @@ func (r *Repository) CreateAdditionalDraft(_ context.Context, command matchups.C
 	if _, exists := state.drafts[command.DraftID]; exists {
 		return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraft
 	}
-	draft, err := matchups.NewDraft(matchups.NewDraftInput{ID: command.DraftID, OwnerSubject: command.Principal.Subject, OwnerSpaceID: command.Principal.SpaceID, GameID: command.GameID, RulesetVersion: command.RulesetVersion, CreatedAt: now.UTC()})
+	draft, err := matchups.NewDraftForOwner(
+		command.DraftID,
+		owner,
+		command.GameID,
+		command.RulesetVersion,
+		now.UTC(),
+	)
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
-	scope, err := matchups.DraftCreateAdditionalScope(command)
+	scope, err := matchups.DraftOwnerCreateAdditionalScope(command)
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
-	if scopeKnown, err := checkScopedCommand(state, command.Principal, scope); err != nil {
+	if scopeKnown, err := checkScopedCommand(state, owner, scope); err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	} else if scopeKnown {
 		return matchups.StartOrResumeDraftOutcome{}, matchups.ErrInvalidDraft
 	}
-	namespace, err := prepareScopedCommandNamespace(state, command.Principal, scope.GameID)
+	namespace, err := prepareScopedCommandNamespace(state, owner, scope.GameID)
 	if err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
 	writes := []DraftFailurePoint{DraftFailureBeforeDraftWrite}
 	state.drafts[draft.ID] = draft
-	receipt, err := matchups.NewDraftCreationReceipt(
-		matchups.StartOrResumeDraftCommand(command),
-		matchups.DraftCreationActionAdditional,
+	receipt, err := matchups.NewDraftOwnerAdditionalCreationReceipt(
+		command,
 		draft,
 		now,
 	)
@@ -419,7 +470,7 @@ func (r *Repository) CreateAdditionalDraft(_ context.Context, command matchups.C
 	}
 	state.startReceipts[key] = receipt
 	appendWrite(&writes, DraftFailureBeforeStartReceiptWrite)
-	if err := recordScopedCommand(&state, command.Principal, scope, namespace, &writes); err != nil {
+	if err := recordScopedCommand(&state, owner, scope, namespace, &writes); err != nil {
 		return matchups.StartOrResumeDraftOutcome{}, err
 	}
 	if err := r.commitDraftState(state, writes); err != nil {
@@ -429,7 +480,18 @@ func (r *Repository) CreateAdditionalDraft(_ context.Context, command matchups.C
 }
 
 func (r *Repository) GetPrimaryDraft(_ context.Context, principal matchups.DraftPrincipal, gameID string, now time.Time) (*matchups.Draft, error) {
-	if validatePrincipalAndNow(principal, now) != nil || gameID != "chess-raiders" {
+	return r.getPrimaryDraftForOwner(matchups.AuthenticatedDraftOwner(principal), gameID, now)
+}
+
+func (r *Repository) GetProvisionalPrimaryDraft(_ context.Context, principal matchups.DraftOwner, gameID string, now time.Time) (*matchups.Draft, error) {
+	if !principal.IsProvisional() {
+		return nil, matchups.ErrDraftNotFound
+	}
+	return r.getPrimaryDraftForOwner(principal, gameID, now)
+}
+
+func (r *Repository) getPrimaryDraftForOwner(owner matchups.DraftOwner, gameID string, now time.Time) (*matchups.Draft, error) {
+	if validatePrincipalAndNow(owner, now) != nil || gameID != "chess-raiders" {
 		return nil, matchups.ErrInvalidDraftCommand
 	}
 	r.mu.Lock()
@@ -438,12 +500,12 @@ func (r *Repository) GetPrimaryDraft(_ context.Context, principal matchups.Draft
 	if err != nil {
 		return nil, err
 	}
-	id, exists := state.primaryDrafts[draftSlot(principal, gameID)]
+	id, exists := state.primaryDrafts[draftSlot(owner, gameID)]
 	if !exists {
 		return nil, matchups.ErrDraftNotFound
 	}
 	draft, found := state.drafts[id]
-	if !found || !owns(principal, draft) || draft.GameID != gameID ||
+	if !found || !owns(owner, draft) || draft.GameID != gameID ||
 		draft.Validate() != nil || draft.State != matchups.DraftStateActive {
 		return nil, matchups.ErrInvalidDraft
 	}
@@ -457,8 +519,19 @@ func (r *Repository) GetPrimaryDraft(_ context.Context, principal matchups.Draft
 	return matchups.CloneDraft(draft)
 }
 
-func (r *Repository) GetDraftRulesetPin(_ context.Context, principal matchups.DraftPrincipal, id matchups.DraftID) (string, error) {
-	if matchups.ValidateDraftPrincipal(principal) != nil || matchups.ValidateDraftID(id) != nil {
+func (r *Repository) GetDraftRulesetPin(ctx context.Context, principal matchups.DraftPrincipal, id matchups.DraftID) (string, error) {
+	return r.getDraftRulesetPinForOwner(ctx, matchups.AuthenticatedDraftOwner(principal), id)
+}
+
+func (r *Repository) GetProvisionalDraftRulesetPin(ctx context.Context, principal matchups.DraftOwner, id matchups.DraftID) (string, error) {
+	if !principal.IsProvisional() {
+		return "", matchups.ErrDraftNotFound
+	}
+	return r.getDraftRulesetPinForOwner(ctx, principal, id)
+}
+
+func (r *Repository) getDraftRulesetPinForOwner(_ context.Context, principal matchups.DraftOwner, id matchups.DraftID) (string, error) {
+	if matchups.ValidateDraftOwner(principal) != nil || matchups.ValidateDraftID(id) != nil {
 		return "", matchups.ErrInvalidDraftCommand
 	}
 	r.mu.Lock()
@@ -475,8 +548,19 @@ func (r *Repository) GetDraftRulesetPin(_ context.Context, principal matchups.Dr
 
 // GetDraftCreationReceipt is deliberately read-only: it resolves an exact
 // creation command without expiry projection, writes, or failure hooks.
-func (r *Repository) GetDraftCreationReceipt(_ context.Context, principal matchups.DraftPrincipal, gameID string, action matchups.DraftCreationAction, commandID string) (matchups.DraftCreationReceipt, error) {
-	if matchups.ValidateDraftPrincipal(principal) != nil || gameID != "chess-raiders" ||
+func (r *Repository) GetDraftCreationReceipt(ctx context.Context, principal matchups.DraftPrincipal, gameID string, action matchups.DraftCreationAction, commandID string) (matchups.DraftCreationReceipt, error) {
+	return r.getDraftCreationReceiptForOwner(ctx, matchups.AuthenticatedDraftOwner(principal), gameID, action, commandID)
+}
+
+func (r *Repository) GetProvisionalDraftCreationReceipt(ctx context.Context, principal matchups.DraftOwner, gameID string, action matchups.DraftCreationAction, commandID string) (matchups.DraftCreationReceipt, error) {
+	if !principal.IsProvisional() {
+		return matchups.DraftCreationReceipt{}, matchups.ErrDraftNotFound
+	}
+	return r.getDraftCreationReceiptForOwner(ctx, principal, gameID, action, commandID)
+}
+
+func (r *Repository) getDraftCreationReceiptForOwner(_ context.Context, principal matchups.DraftOwner, gameID string, action matchups.DraftCreationAction, commandID string) (matchups.DraftCreationReceipt, error) {
+	if matchups.ValidateDraftOwner(principal) != nil || gameID != "chess-raiders" ||
 		(commandID == "" || action != matchups.DraftCreationActionStartOrResume && action != matchups.DraftCreationActionAdditional) {
 		return matchups.DraftCreationReceipt{}, matchups.ErrInvalidDraftCommand
 	}
@@ -488,10 +572,10 @@ func (r *Repository) GetDraftCreationReceipt(_ context.Context, principal matchu
 	}
 	draft := r.state.drafts[receipt.Receipt.Outcome.DraftID]
 	if draft == nil || !owns(principal, draft) ||
-		matchups.ValidateDraftCreationReceiptAgainstDraft(principal, gameID, receipt, draft) != nil {
+		matchups.ValidateDraftCreationReceiptAgainstDraftForOwner(principal, gameID, receipt, draft) != nil {
 		return matchups.DraftCreationReceipt{}, matchups.ErrInvalidDraft
 	}
-	snapshot, err := matchups.DraftCreationSnapshot(principal, gameID, receipt, draft)
+	snapshot, err := matchups.DraftCreationSnapshotForOwner(principal, gameID, receipt, draft)
 	if err != nil {
 		return matchups.DraftCreationReceipt{}, err
 	}
@@ -503,8 +587,19 @@ func (r *Repository) GetDraftCreationReceipt(_ context.Context, principal matchu
 // GetDraftMutationResult is the matching read-only historical result lookup.
 // Legacy receipts without a separate result record are reconstructed from the
 // immutable aggregate history but are never backfilled by this read.
-func (r *Repository) GetDraftMutationResult(_ context.Context, principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string) (matchups.DraftMutationResult, error) {
-	if matchups.ValidateDraftPrincipal(principal) != nil || matchups.ValidateDraftID(draftID) != nil || commandID == "" {
+func (r *Repository) GetDraftMutationResult(ctx context.Context, principal matchups.DraftPrincipal, draftID matchups.DraftID, commandID string) (matchups.DraftMutationResult, error) {
+	return r.getDraftMutationResultForOwner(ctx, matchups.AuthenticatedDraftOwner(principal), draftID, commandID)
+}
+
+func (r *Repository) GetProvisionalDraftMutationResult(ctx context.Context, principal matchups.DraftOwner, draftID matchups.DraftID, commandID string) (matchups.DraftMutationResult, error) {
+	if !principal.IsProvisional() {
+		return matchups.DraftMutationResult{}, matchups.ErrDraftNotFound
+	}
+	return r.getDraftMutationResultForOwner(ctx, principal, draftID, commandID)
+}
+
+func (r *Repository) getDraftMutationResultForOwner(_ context.Context, principal matchups.DraftOwner, draftID matchups.DraftID, commandID string) (matchups.DraftMutationResult, error) {
+	if matchups.ValidateDraftOwner(principal) != nil || matchups.ValidateDraftID(draftID) != nil || commandID == "" {
 		return matchups.DraftMutationResult{}, matchups.ErrInvalidDraftCommand
 	}
 	r.mu.RLock()
@@ -531,6 +626,7 @@ func (r *Repository) MakePrimaryDraft(_ context.Context, command matchups.MakePr
 	if now.IsZero() || matchups.ValidateMakePrimaryDraftCommand(command) != nil {
 		return matchups.DraftMutationOutcome{}, matchups.ErrInvalidDraftCommand
 	}
+	owner := matchups.AuthenticatedDraftOwner(command.Principal)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, err := cloneState(r.state)
@@ -538,16 +634,16 @@ func (r *Repository) MakePrimaryDraft(_ context.Context, command matchups.MakePr
 		return matchups.DraftMutationOutcome{}, err
 	}
 	target := state.drafts[command.Target]
-	if !owns(command.Principal, target) {
+	if !owns(owner, target) {
 		return matchups.DraftMutationOutcome{}, matchups.ErrDraftNotFound
 	}
-	slot := draftSlot(command.Principal, target.GameID)
+	slot := draftSlot(owner, target.GameID)
 	writes := make([]DraftFailurePoint, 0, 5)
 	if receipt, exists := state.primarySwitchReceipts[draftReceiptKey{slot: slot, commandID: command.CommandID}]; exists {
 		if target.State == matchups.DraftStateExpired {
 			return matchups.DraftMutationOutcome{}, matchups.ErrDraftExpired
 		}
-		current, err := currentPrimaryDraft(state, command.Principal, target.GameID)
+		current, err := currentPrimaryDraft(state, owner, target.GameID)
 		if err != nil {
 			return matchups.DraftMutationOutcome{}, err
 		}
@@ -589,19 +685,19 @@ func (r *Repository) MakePrimaryDraft(_ context.Context, command matchups.MakePr
 		if scopeErr != nil {
 			return matchups.DraftMutationOutcome{}, scopeErr
 		}
-		if _, scopeErr := checkScopedCommand(state, command.Principal, scope); scopeErr != nil {
+		if _, scopeErr := checkScopedCommand(state, owner, scope); scopeErr != nil {
 			return matchups.DraftMutationOutcome{}, scopeErr
 		}
 		_, scopedLedgerExists := state.scopedCommands[draftReceiptKey{slot: slot, commandID: scope.CommandID}]
 		var namespace *matchups.DraftScopedCommandNamespace
 		if !scopedLedgerExists {
-			namespace, scopeErr = prepareScopedCommandNamespace(state, command.Principal, scope.GameID)
+			namespace, scopeErr = prepareScopedCommandNamespace(state, owner, scope.GameID)
 			if scopeErr != nil {
 				return matchups.DraftMutationOutcome{}, scopeErr
 			}
 		}
 		replayWrites := make([]DraftFailurePoint, 0, 1)
-		if err := recordScopedCommand(&state, command.Principal, scope, namespace, &replayWrites); err != nil {
+		if err := recordScopedCommand(&state, owner, scope, namespace, &replayWrites); err != nil {
 			return matchups.DraftMutationOutcome{}, err
 		}
 		if len(replayWrites) > 0 {
@@ -636,7 +732,7 @@ func (r *Repository) MakePrimaryDraft(_ context.Context, command matchups.MakePr
 		previous = state.drafts[currentID]
 		if previous == nil {
 			return matchups.DraftMutationOutcome{}, matchups.ErrInvalidDraft
-		} else if !owns(command.Principal, previous) || previous.GameID != target.GameID {
+		} else if !owns(owner, previous) || previous.GameID != target.GameID {
 			return matchups.DraftMutationOutcome{}, matchups.ErrInvalidDraft
 		} else if expireDraft(state, previous, now, &writes) || previous.State == matchups.DraftStateExpired {
 			// Expiry is committed with the target promotion. Do not advertise an
@@ -655,23 +751,23 @@ func (r *Repository) MakePrimaryDraft(_ context.Context, command matchups.MakePr
 	if err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	}
-	if scopeKnown, err := checkScopedCommand(state, command.Principal, scope); err != nil {
+	if scopeKnown, err := checkScopedCommand(state, owner, scope); err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	} else if scopeKnown {
 		// A primary-switch outcome is scoped by its separate receipt. A lone
 		// ledger entry must not be allowed to recreate that receipt.
 		return matchups.DraftMutationOutcome{}, matchups.ErrInvalidDraft
 	}
-	namespace, err := prepareScopedCommandNamespace(state, command.Principal, scope.GameID)
+	namespace, err := prepareScopedCommandNamespace(state, owner, scope.GameID)
 	if err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	}
-	result, err := target.RecordPrimarySwitch(command.CommandID, command.Principal, command.ExpectedAggregateVersion, "draft.make-primary", previousID, now)
+	result, err := target.RecordPrimarySwitchForOwner(command.CommandID, owner, command.ExpectedAggregateVersion, "draft.make-primary", previousID, now)
 	if err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	}
 	if hasCurrent {
-		if _, err := previous.RecordPrimarySwitch(command.CommandID, command.Principal, previous.AggregateVersion, "draft.relinquish-primary", target.ID, now); err != nil {
+		if _, err := previous.RecordPrimarySwitchForOwner(command.CommandID, owner, previous.AggregateVersion, "draft.relinquish-primary", target.ID, now); err != nil {
 			return matchups.DraftMutationOutcome{}, err
 		}
 	}
@@ -695,7 +791,7 @@ func (r *Repository) MakePrimaryDraft(_ context.Context, command matchups.MakePr
 	appendWrite(&writes, DraftFailureBeforePrimarySlotWrite)
 	state.primarySwitchReceipts[draftReceiptKey{slot: slot, commandID: command.CommandID}] = receipt
 	appendWrite(&writes, DraftFailureBeforePrimarySwitchReceiptWrite)
-	if err := recordScopedCommand(&state, command.Principal, scope, namespace, &writes); err != nil {
+	if err := recordScopedCommand(&state, owner, scope, namespace, &writes); err != nil {
 		return matchups.DraftMutationOutcome{}, err
 	}
 	if err := r.commitDraftState(state, writes); err != nil {
@@ -704,15 +800,15 @@ func (r *Repository) MakePrimaryDraft(_ context.Context, command matchups.MakePr
 	return matchups.CloneDraftMutationOutcome(result), nil
 }
 
-func owns(principal matchups.DraftPrincipal, draft *matchups.Draft) bool {
-	return draft != nil && draft.OwnerSubject == principal.Subject && draft.OwnerSpaceID == principal.SpaceID
+func owns(principal matchups.DraftOwner, draft *matchups.Draft) bool {
+	return draft != nil && principal.Equal(draft.EffectivePrincipal())
 }
 
 // currentPrimaryDraft treats the current primary slot as required authority
 // while a historical command is replayed. Absence is corruption too: a switch
 // receipt cannot re-create or bypass a slot that a later lifecycle transition
 // legitimately removed.
-func currentPrimaryDraft(state repositoryState, principal matchups.DraftPrincipal, gameID string) (*matchups.Draft, error) {
+func currentPrimaryDraft(state repositoryState, principal matchups.DraftOwner, gameID string) (*matchups.Draft, error) {
 	id, exists := state.primaryDrafts[draftSlot(principal, gameID)]
 	if !exists {
 		return nil, matchups.ErrInvalidDraft
@@ -727,7 +823,7 @@ func currentPrimaryDraft(state repositoryState, principal matchups.DraftPrincipa
 
 func (r *Repository) recordStartReceipt(
 	state repositoryState,
-	command matchups.StartOrResumeDraftCommand,
+	command matchups.DraftOwnerStartOrResumeDraftCommand,
 	slot draftSlotKey,
 	draft *matchups.Draft,
 	scope matchups.DraftScopedCommand,
@@ -735,9 +831,8 @@ func (r *Repository) recordStartReceipt(
 	now time.Time,
 	writes []DraftFailurePoint,
 ) (matchups.StartOrResumeDraftOutcome, error) {
-	receipt, err := matchups.NewDraftCreationReceipt(
+	receipt, err := matchups.NewDraftOwnerCreationReceipt(
 		command,
-		matchups.DraftCreationActionStartOrResume,
 		draft,
 		now,
 	)
@@ -757,8 +852,29 @@ func (r *Repository) recordStartReceipt(
 }
 
 func (r *Repository) GetDraft(
-	_ context.Context,
+	ctx context.Context,
 	principal matchups.DraftPrincipal,
+	draftID matchups.DraftID,
+	now time.Time,
+) (*matchups.Draft, error) {
+	return r.getDraftForOwner(ctx, matchups.AuthenticatedDraftOwner(principal), draftID, now)
+}
+
+func (r *Repository) GetProvisionalDraft(
+	ctx context.Context,
+	principal matchups.DraftOwner,
+	draftID matchups.DraftID,
+	now time.Time,
+) (*matchups.Draft, error) {
+	if !principal.IsProvisional() {
+		return nil, matchups.ErrDraftNotFound
+	}
+	return r.getDraftForOwner(ctx, principal, draftID, now)
+}
+
+func (r *Repository) getDraftForOwner(
+	_ context.Context,
+	principal matchups.DraftOwner,
 	draftID matchups.DraftID,
 	now time.Time,
 ) (*matchups.Draft, error) {
@@ -775,7 +891,7 @@ func (r *Repository) GetDraft(
 	if !exists || draft.Validate() != nil {
 		return nil, matchups.ErrDraftNotFound
 	}
-	if principal.Subject != draft.OwnerSubject || principal.SpaceID != draft.OwnerSpaceID {
+	if !owns(principal, draft) {
 		return nil, matchups.ErrDraftNotFound
 	}
 	writes := make([]DraftFailurePoint, 0, 2)
@@ -789,8 +905,27 @@ func (r *Repository) GetDraft(
 }
 
 func (r *Repository) ListDrafts(
-	_ context.Context,
+	ctx context.Context,
 	principal matchups.DraftPrincipal,
+	now time.Time,
+) ([]*matchups.Draft, error) {
+	return r.listDraftsForOwner(ctx, matchups.AuthenticatedDraftOwner(principal), now)
+}
+
+func (r *Repository) ListProvisionalDrafts(
+	ctx context.Context,
+	principal matchups.DraftOwner,
+	now time.Time,
+) ([]*matchups.Draft, error) {
+	if !principal.IsProvisional() {
+		return nil, matchups.ErrDraftNotFound
+	}
+	return r.listDraftsForOwner(ctx, principal, now)
+}
+
+func (r *Repository) listDraftsForOwner(
+	_ context.Context,
+	principal matchups.DraftOwner,
 	now time.Time,
 ) ([]*matchups.Draft, error) {
 	if err := validatePrincipalAndNow(principal, now); err != nil {
@@ -808,7 +943,7 @@ func (r *Repository) ListDrafts(
 		if draft.Validate() != nil {
 			return nil, matchups.ErrInvalidDraft
 		}
-		if draft.OwnerSubject != principal.Subject || draft.OwnerSpaceID != principal.SpaceID {
+		if !owns(principal, draft) {
 			continue
 		}
 		expireDraft(state, draft, now, &writes)
@@ -836,10 +971,25 @@ func (r *Repository) UpdateDraft(
 	command matchups.DraftUpdateCommand,
 	now time.Time,
 ) (matchups.DraftMutationOutcome, error) {
-	return r.mutateDraft(command.Principal, command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
+	return r.mutateDraft(matchups.AuthenticatedDraftOwner(command.Principal), command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
 		return matchups.DraftUpdateScope(command, gameID)
 	}, func(draft *matchups.Draft) (matchups.DraftMutationOutcome, error) {
 		return draft.Update(command, now)
+	})
+}
+
+func (r *Repository) UpdateProvisionalDraft(
+	_ context.Context,
+	command matchups.ProvisionalDraftUpdateCommand,
+	now time.Time,
+) (matchups.DraftMutationOutcome, error) {
+	if !command.Principal.IsProvisional() {
+		return matchups.DraftMutationOutcome{}, matchups.ErrDraftNotFound
+	}
+	return r.mutateDraft(command.Principal, command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
+		return matchups.ProvisionalDraftUpdateScope(command, gameID)
+	}, func(draft *matchups.Draft) (matchups.DraftMutationOutcome, error) {
+		return draft.UpdateProvisional(command, now)
 	})
 }
 
@@ -848,15 +998,30 @@ func (r *Repository) AbandonDraft(
 	command matchups.DraftAbandonCommand,
 	now time.Time,
 ) (matchups.DraftMutationOutcome, error) {
-	return r.mutateDraft(command.Principal, command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
+	return r.mutateDraft(matchups.AuthenticatedDraftOwner(command.Principal), command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
 		return matchups.DraftAbandonScope(command, gameID)
 	}, func(draft *matchups.Draft) (matchups.DraftMutationOutcome, error) {
 		return draft.Abandon(command, now)
 	})
 }
 
+func (r *Repository) AbandonProvisionalDraft(
+	_ context.Context,
+	command matchups.ProvisionalDraftAbandonCommand,
+	now time.Time,
+) (matchups.DraftMutationOutcome, error) {
+	if !command.Principal.IsProvisional() {
+		return matchups.DraftMutationOutcome{}, matchups.ErrDraftNotFound
+	}
+	return r.mutateDraft(command.Principal, command.Target, now, func(gameID string) (matchups.DraftScopedCommand, error) {
+		return matchups.ProvisionalDraftAbandonScope(command, gameID)
+	}, func(draft *matchups.Draft) (matchups.DraftMutationOutcome, error) {
+		return draft.AbandonProvisional(command, now)
+	})
+}
+
 func (r *Repository) mutateDraft(
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	draftID matchups.DraftID,
 	now time.Time,
 	newScope func(string) (matchups.DraftScopedCommand, error),
@@ -875,7 +1040,7 @@ func (r *Repository) mutateDraft(
 	if !exists || draft.Validate() != nil {
 		return matchups.DraftMutationOutcome{}, matchups.ErrDraftNotFound
 	}
-	if principal.Subject != draft.OwnerSubject || principal.SpaceID != draft.OwnerSpaceID {
+	if !owns(principal, draft) {
 		return matchups.DraftMutationOutcome{}, matchups.ErrDraftNotFound
 	}
 	writes := make([]DraftFailurePoint, 0, 2)
@@ -969,7 +1134,8 @@ func (r *Repository) SubmitDraft(
 	command matchups.DraftSubmitCommand,
 	now time.Time,
 ) (matchups.DraftSubmissionOutcome, error) {
-	if validateRead(command.Principal, command.Target, now) != nil {
+	owner := matchups.AuthenticatedDraftOwner(command.Principal)
+	if validateRead(owner, command.Target, now) != nil {
 		return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidDraftCommand
 	}
 	r.mu.Lock()
@@ -982,7 +1148,7 @@ func (r *Repository) SubmitDraft(
 	if !exists || draft.Validate() != nil {
 		return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftNotFound
 	}
-	if command.Principal.Subject != draft.OwnerSubject || command.Principal.SpaceID != draft.OwnerSpaceID {
+	if !owns(owner, draft) {
 		return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftNotFound
 	}
 	writes := make([]DraftFailurePoint, 0, 3)
@@ -1002,7 +1168,7 @@ func (r *Repository) SubmitDraft(
 	if err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
-	ledgerPresent, err := checkScopedCommand(state, command.Principal, scope)
+	ledgerPresent, err := checkScopedCommand(state, owner, scope)
 	if err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
@@ -1012,12 +1178,12 @@ func (r *Repository) SubmitDraft(
 		}
 	}
 	_, scopedLedgerExists := state.scopedCommands[draftReceiptKey{
-		slot:      draftSlot(command.Principal, scope.GameID),
+		slot:      draftSlot(owner, scope.GameID),
 		commandID: scope.CommandID,
 	}]
 	var namespace *matchups.DraftScopedCommandNamespace
 	if !scopedLedgerExists {
-		namespace, err = prepareScopedCommandNamespace(state, command.Principal, scope.GameID)
+		namespace, err = prepareScopedCommandNamespace(state, owner, scope.GameID)
 		if err != nil {
 			return matchups.DraftSubmissionOutcome{}, err
 		}
@@ -1061,7 +1227,7 @@ func (r *Repository) SubmitDraft(
 			}
 			// This is the one-time legacy aggregate-receipt migration. The scoped
 			// record is intentionally the only changed durable state.
-			if err := recordScopedCommand(&state, command.Principal, scope, namespace, &writes); err != nil {
+			if err := recordScopedCommand(&state, owner, scope, namespace, &writes); err != nil {
 				return matchups.DraftSubmissionOutcome{}, err
 			}
 			if len(writes) > 0 {
@@ -1090,7 +1256,7 @@ func (r *Repository) SubmitDraft(
 	if err := recordMutationResult(&state, draft, scope.CommandID, &writes); err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
-	if err := recordScopedCommand(&state, command.Principal, scope, namespace, &writes); err != nil {
+	if err := recordScopedCommand(&state, owner, scope, namespace, &writes); err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
 	state.competitions[competition.ID] = competition
@@ -1098,6 +1264,149 @@ func (r *Repository) SubmitDraft(
 	appendWrite(&writes, DraftFailureBeforeDraftWrite)
 	appendWrite(&writes, DraftFailureBeforeCompetitionWrite)
 	clearPrimarySlot(state, draft, &writes)
+	if err := r.commitDraftState(state, writes); err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	return matchups.CloneDraftSubmissionOutcome(matchups.DraftSubmissionOutcome{
+		Draft:         submission.Outcome,
+		CompetitionID: competition.ID,
+	}), nil
+}
+
+func (r *Repository) ClaimAndSubmitDraft(
+	_ context.Context,
+	command matchups.DraftClaimAndSubmitCommand,
+	now time.Time,
+) (matchups.DraftSubmissionOutcome, error) {
+	if now.IsZero() || matchups.ValidateDraftClaimAndSubmitCommand(command) != nil {
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidDraftCommand
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state, err := cloneState(r.state)
+	if err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	draft := state.drafts[command.DraftID]
+	if draft == nil || draft.Validate() != nil {
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftNotFound
+	}
+	claimed := draft.OwnershipClaim != nil
+	if claimed {
+		if !command.Target.Equal(draft.EffectivePrincipal()) ||
+			!command.Source.Equal(draft.SourcePrincipal()) {
+			return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftNotFound
+		}
+	} else if !command.Source.Equal(draft.SourcePrincipal()) {
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftNotFound
+	}
+	writes := make([]DraftFailurePoint, 0, 10)
+	if draft.State == matchups.DraftStateExpired {
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftExpired
+	}
+	if !claimed && !now.Before(draft.ExpiresAt) {
+		if expireDraft(state, draft, now, &writes) {
+			if err := r.commitDraftState(state, writes); err != nil {
+				return matchups.DraftSubmissionOutcome{}, err
+			}
+			return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftExpired
+		}
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrDraftClosed
+	}
+	scope, err := matchups.DraftClaimAndSubmitScope(command, draft)
+	if err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	ledgerPresent, err := checkScopedCommand(state, command.Target, scope)
+	if err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	ledgerKey := draftReceiptKey{
+		slot:      draftSlot(command.Target, scope.GameID),
+		commandID: scope.CommandID,
+	}
+	_, scopedLedgerExists := state.scopedCommands[ledgerKey]
+	var namespace *matchups.DraftScopedCommandNamespace
+	if !scopedLedgerExists {
+		namespace, err = prepareScopedCommandNamespace(state, command.Target, scope.GameID)
+		if err != nil {
+			return matchups.DraftSubmissionOutcome{}, err
+		}
+	}
+	if scopedLedgerExists || ledgerPresent {
+		submission, submitErr := matchups.ClaimAndSubmitDraft(draft, command, now)
+		if submitErr != nil {
+			return matchups.DraftSubmissionOutcome{}, submitErr
+		}
+		if !submission.Outcome.Replayed ||
+			validateStoredMutationResult(state, draft, command.CommandID) != nil {
+			return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidDraft
+		}
+		competition := state.competitions[submission.Outcome.CompetitionID]
+		if competition == nil ||
+			state.competitionSourceDrafts[competition.ID] != draft.ID ||
+			matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition) != nil {
+			return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidCompetition
+		}
+		if !scopedLedgerExists {
+			if err := recordScopedCommand(&state, command.Target, scope, namespace, &writes); err != nil {
+				return matchups.DraftSubmissionOutcome{}, err
+			}
+			if err := r.commitDraftState(state, writes); err != nil {
+				return matchups.DraftSubmissionOutcome{}, err
+			}
+		}
+		return matchups.CloneDraftSubmissionOutcome(matchups.DraftSubmissionOutcome{
+			Replayed:      true,
+			Draft:         submission.Outcome,
+			CompetitionID: competition.ID,
+		}), nil
+	}
+
+	// The target slot is read and deliberately preserved. A corrupt target
+	// slot fails closed before the ownership binding is staged.
+	if targetPrimaryID, exists := state.primaryDrafts[draftSlot(command.Target, draft.GameID)]; exists {
+		targetPrimary := state.drafts[targetPrimaryID]
+		if targetPrimary == nil || targetPrimary.State != matchups.DraftStateActive ||
+			!owns(command.Target, targetPrimary) || targetPrimary.GameID != draft.GameID {
+			return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidDraft
+		}
+	}
+	appendWrite(&writes, DraftFailureBeforeClaimTargetPrimaryPreserve)
+	sourceSlot := draftSlot(command.Source, draft.GameID)
+	sourceSlotID, sourceSlotExists := state.primaryDrafts[sourceSlot]
+	if !sourceSlotExists || sourceSlotID != draft.ID {
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidDraft
+	}
+	submission, err := matchups.ClaimAndSubmitDraft(draft, command, now)
+	if err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	competition, err := matchups.NewCompetitionFromDraftSubmission(submission.CompetitionInput, command.CommandID)
+	if err != nil || matchups.ValidateCompetitionMatchesSubmittedDraft(draft, competition) != nil {
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrInvalidCompetition
+	}
+	if _, exists := state.competitions[competition.ID]; exists {
+		return matchups.DraftSubmissionOutcome{}, matchups.ErrCompetitionAlreadyExists
+	}
+	result, err := matchups.NewDraftClaimMutationResult(draft, command.CommandID)
+	if err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	state.mutationResults[draftMutationResultKey{draftID: draft.ID, commandID: command.CommandID}] = result
+	appendWrite(&writes, DraftFailureBeforeMutationResultWrite)
+	if err := recordScopedCommand(&state, command.Target, scope, namespace, &writes); err != nil {
+		return matchups.DraftSubmissionOutcome{}, err
+	}
+	state.competitions[competition.ID] = competition
+	state.competitionSourceDrafts[competition.ID] = draft.ID
+	appendWrite(&writes, DraftFailureBeforeClaimOwnershipBinding)
+	appendWrite(&writes, DraftFailureBeforeDraftWrite)
+	appendWrite(&writes, DraftFailureBeforeCompetitionWrite)
+	delete(state.primaryDrafts, sourceSlot)
+	appendWrite(&writes, DraftFailureBeforeClaimSourceSlotRemoval)
+	appendWrite(&writes, DraftFailureBeforeClaimSourceOwnerRemoval)
+	appendWrite(&writes, DraftFailureBeforeClaimTargetOwnerAddition)
 	if err := r.commitDraftState(state, writes); err != nil {
 		return matchups.DraftSubmissionOutcome{}, err
 	}
@@ -1130,8 +1439,27 @@ func (r *Repository) fail(point DraftFailurePoint) error {
 	return r.hook(point)
 }
 
-func draftSlot(principal matchups.DraftPrincipal, gameID string) draftSlotKey {
-	return draftSlotKey{subject: principal.Subject, spaceID: principal.SpaceID, gameID: gameID}
+func draftSlot(principal matchups.DraftOwner, gameID string) draftSlotKey {
+	ownerKind := matchups.DraftOwnerKind("")
+	if principal.IsProvisional() {
+		ownerKind = matchups.DraftOwnerProvisional
+	}
+	return draftSlotKey{
+		ownerKind:  ownerKind,
+		subject:    principal.Subject,
+		spaceID:    principal.SpaceID,
+		contextRef: principal.ContextRef,
+		gameID:     gameID,
+	}
+}
+
+func principalFromDraftSlot(slot draftSlotKey) matchups.DraftOwner {
+	return matchups.DraftOwner{
+		Kind:       slot.ownerKind,
+		Subject:    slot.subject,
+		SpaceID:    slot.spaceID,
+		ContextRef: slot.contextRef,
+	}
 }
 
 // checkScopedCommand makes the direct shared ledger authoritative while using
@@ -1139,11 +1467,11 @@ func draftSlot(principal matchups.DraftPrincipal, gameID string) draftSlotKey {
 // older aggregate-local receipt. New commands are sealed atomically with their
 // first direct ledger entry, so later owner growth cannot make valid commands
 // unprovable.
-func checkScopedCommand(state repositoryState, principal matchups.DraftPrincipal, scope matchups.DraftScopedCommand) (bool, error) {
+func checkScopedCommand(state repositoryState, principal matchups.DraftOwner, scope matchups.DraftScopedCommand) (bool, error) {
 	return checkScopedCommandLegacy(state, principal, scope)
 }
 
-func checkScopedCommandLegacy(state repositoryState, principal matchups.DraftPrincipal, scope matchups.DraftScopedCommand) (bool, error) {
+func checkScopedCommandLegacy(state repositoryState, principal matchups.DraftOwner, scope matchups.DraftScopedCommand) (bool, error) {
 	if scope.Validate() != nil {
 		return false, matchups.ErrInvalidDraft
 	}
@@ -1206,7 +1534,7 @@ func checkScopedCommandLegacy(state repositoryState, principal matchups.DraftPri
 // set. It is intentionally pure: callers attach it to the first successful
 // direct-ledger write only, so rejected/conflicting commands cannot seal a
 // namespace accidentally.
-func prepareScopedCommandNamespace(state repositoryState, principal matchups.DraftPrincipal, gameID string) (*matchups.DraftScopedCommandNamespace, error) {
+func prepareScopedCommandNamespace(state repositoryState, principal matchups.DraftOwner, gameID string) (*matchups.DraftScopedCommandNamespace, error) {
 	slot := draftSlot(principal, gameID)
 	if namespace, found := state.scopedCommandNamespaces[slot]; found {
 		if !validSealedScopedCommandNamespaceIdentity(namespace, principal, gameID) {
@@ -1225,14 +1553,14 @@ func prepareScopedCommandNamespace(state repositoryState, principal matchups.Dra
 	for index, draft := range legacyDrafts {
 		ids[index] = draft.ID
 	}
-	namespace, err := matchups.NewDraftScopedCommandNamespace(principal, gameID, ids)
+	namespace, err := matchups.NewDraftScopedCommandNamespaceForOwner(principal, gameID, ids)
 	if err != nil {
 		return nil, err
 	}
 	return &namespace, nil
 }
 
-func collectOwnedGameDrafts(state repositoryState, principal matchups.DraftPrincipal, gameID string) ([]*matchups.Draft, error) {
+func collectOwnedGameDrafts(state repositoryState, principal matchups.DraftOwner, gameID string) ([]*matchups.Draft, error) {
 	drafts := make([]*matchups.Draft, 0)
 	for _, draft := range state.drafts {
 		if !owns(principal, draft) || draft.GameID != gameID {
@@ -1249,11 +1577,11 @@ func collectOwnedGameDrafts(state repositoryState, principal matchups.DraftPrinc
 
 func buildLegacyScopedCommandSummaries(
 	state repositoryState,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	namespace matchups.DraftScopedCommandNamespace,
 	directCommandID string,
 ) (map[draftReceiptKey]legacyScopedCommandSummary, error) {
-	if namespace.Validate() != nil || !namespace.Matches(principal, namespace.GameID) {
+	if namespace.Validate() != nil || !namespace.MatchesOwner(principal, namespace.GameID) {
 		return nil, matchups.ErrInvalidDraft
 	}
 	slot := draftSlot(principal, namespace.GameID)
@@ -1287,7 +1615,7 @@ func buildLegacyScopedCommandSummaries(
 
 func recordScopedCommand(
 	state *repositoryState,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	scope matchups.DraftScopedCommand,
 	namespace *matchups.DraftScopedCommandNamespace,
 	writes *[]DraftFailurePoint,
@@ -1305,7 +1633,7 @@ func recordScopedCommand(
 			return matchups.ErrInvalidDraft
 		}
 	} else {
-		if namespace == nil || namespace.Validate() != nil || !namespace.Matches(principal, scope.GameID) {
+		if namespace == nil || namespace.Validate() != nil || !namespace.MatchesOwner(principal, scope.GameID) {
 			return matchups.ErrInvalidDraft
 		}
 		for legacyKey := range state.legacyScopedCommands {
@@ -1330,12 +1658,12 @@ func recordScopedCommand(
 
 func validSealedScopedCommandNamespaceIdentity(
 	namespace matchups.DraftScopedCommandNamespace,
-	principal matchups.DraftPrincipal,
+	principal matchups.DraftOwner,
 	gameID string,
 ) bool {
 	return namespace.SchemaVersion == matchups.DraftScopedCommandNamespaceSchemaVersion &&
-		matchups.ValidateDraftPrincipal(principal) == nil &&
-		namespace.Matches(principal, gameID) &&
+		matchups.ValidateDraftOwner(principal) == nil &&
+		namespace.MatchesOwner(principal, gameID) &&
 		gameID == "chess-raiders"
 }
 
@@ -1382,7 +1710,9 @@ func sameDraftMutationResult(left, right matchups.DraftMutationResult) bool {
 		left.Outcome == right.Outcome &&
 		left.Snapshot != nil && right.Snapshot != nil &&
 		left.Snapshot.DraftID == right.Snapshot.DraftID &&
+		left.Snapshot.OwnerKind == right.Snapshot.OwnerKind &&
 		left.Snapshot.OwnerSpaceID == right.Snapshot.OwnerSpaceID &&
+		left.Snapshot.OwnerContextRef == right.Snapshot.OwnerContextRef &&
 		left.Snapshot.GameID == right.Snapshot.GameID &&
 		left.Snapshot.RulesetVersion == right.Snapshot.RulesetVersion &&
 		left.Snapshot.Content == right.Snapshot.Content &&
@@ -1413,7 +1743,7 @@ func expireDraft(state repositoryState, draft *matchups.Draft, now time.Time, wr
 }
 
 func clearPrimarySlot(state repositoryState, draft *matchups.Draft, writes *[]DraftFailurePoint) {
-	slot := draftSlot(matchups.DraftPrincipal{Subject: draft.OwnerSubject, SpaceID: draft.OwnerSpaceID}, draft.GameID)
+	slot := draftSlot(draft.SourcePrincipal(), draft.GameID)
 	if state.primaryDrafts[slot] == draft.ID {
 		delete(state.primaryDrafts, slot)
 		appendWrite(writes, DraftFailureBeforePrimarySlotWrite)
@@ -1500,14 +1830,14 @@ func validateState(state repositoryState) error {
 	for slot, draftID := range state.primaryDrafts {
 		draft, exists := state.drafts[draftID]
 		if !exists || draft.State != matchups.DraftStateActive ||
-			slot != draftSlot(matchups.DraftPrincipal{Subject: draft.OwnerSubject, SpaceID: draft.OwnerSpaceID}, draft.GameID) {
+			slot != draftSlot(draft.EffectivePrincipal(), draft.GameID) {
 			return matchups.ErrInvalidDraft
 		}
 	}
 	for key, receipt := range state.startReceipts {
-		command := matchups.StartOrResumeDraftCommand{
+		command := matchups.DraftOwnerStartOrResumeDraftCommand{
 			CommandID: key.commandID,
-			Principal: matchups.DraftPrincipal{Subject: key.slot.subject, SpaceID: key.slot.spaceID},
+			Principal: principalFromDraftSlot(key.slot),
 			GameID:    key.slot.gameID,
 		}
 		if receipt.Receipt.CommandID != key.commandID || receipt.Receipt.Outcome.DraftID == "" {
@@ -1518,7 +1848,11 @@ func validateState(state repositoryState) error {
 		}
 	}
 	for key, receipt := range state.primarySwitchReceipts {
-		principal := matchups.DraftPrincipal{Subject: key.slot.subject, SpaceID: key.slot.spaceID}
+		principal := principalFromDraftSlot(key.slot)
+		authenticated, authErr := principal.AuthenticatedPrincipal()
+		if authErr != nil {
+			return matchups.ErrInvalidDraft
+		}
 		previousID, err := matchups.DraftPrimarySwitchPreviousDraftID(receipt)
 		if err != nil {
 			return matchups.ErrInvalidDraft
@@ -1528,10 +1862,10 @@ func validateState(state repositoryState) error {
 			previous = state.drafts[previousID]
 		}
 		if receipt.CommandID != key.commandID ||
-			matchups.ValidateStoredDraftPrimarySwitchReceipt(principal, receipt) != nil ||
+			matchups.ValidateStoredDraftPrimarySwitchReceipt(authenticated, receipt) != nil ||
 			matchups.ValidateDraftPrimarySwitchReceiptAgainstDrafts(matchups.MakePrimaryDraftCommand{
 				CommandID:                receipt.CommandID,
-				Principal:                principal,
+				Principal:                authenticated,
 				Target:                   receipt.Target,
 				ExpectedAggregateVersion: receipt.ExpectedAggregateVersion,
 			}, receipt, state.drafts[receipt.Target], previous) != nil {
@@ -1545,19 +1879,21 @@ func validateState(state repositoryState) error {
 		}
 	}
 	for slot, namespace := range state.scopedCommandNamespaces {
-		principal := matchups.DraftPrincipal{Subject: slot.subject, SpaceID: slot.spaceID}
-		if namespace.Validate() != nil || !namespace.Matches(principal, slot.gameID) {
+		principal := principalFromDraftSlot(slot)
+		if namespace.Validate() != nil || !namespace.MatchesOwner(principal, slot.gameID) {
 			return matchups.ErrInvalidDraft
 		}
 		for _, id := range namespace.LegacyDraftIDs {
 			draft, found := state.drafts[id]
-			if !found || !owns(principal, draft) || draft.GameID != slot.gameID {
+			if !found ||
+				(!owns(principal, draft) && !principal.Equal(draft.SourcePrincipal())) ||
+				draft.GameID != slot.gameID {
 				return matchups.ErrInvalidDraft
 			}
 		}
 	}
 	for key, summary := range state.legacyScopedCommands {
-		principal := matchups.DraftPrincipal{Subject: key.slot.subject, SpaceID: key.slot.spaceID}
+		principal := principalFromDraftSlot(key.slot)
 		namespace, sealed := state.scopedCommandNamespaces[key.slot]
 		if !sealed || !validSealedScopedCommandNamespaceIdentity(namespace, principal, key.slot.gameID) ||
 			summary.scope.CommandID != key.commandID || summary.scope.GameID != key.slot.gameID ||
@@ -1597,6 +1933,19 @@ func validateScopedCommandSource(
 		matched = true
 	}
 	if draft := state.drafts[command.Target]; draft != nil {
+		if claim := draft.OwnershipClaim; claim != nil && claim.CommandID == key.commandID {
+			scope, err := matchups.DraftClaimAndSubmitScope(matchups.DraftClaimAndSubmitCommand{
+				CommandID:                claim.CommandID,
+				Source:                   claim.Source,
+				Target:                   claim.Target,
+				DraftID:                  draft.ID,
+				ExpectedAggregateVersion: claim.ExpectedAggregateVersion,
+			}, draft)
+			if err != nil || !scope.Matches(command) {
+				return matchups.ErrInvalidDraft
+			}
+			matched = true
+		}
 		if receipt, found := draft.CommandReceipts[key.commandID]; found && receipt.Action != "draft.relinquish-primary" {
 			scope, err := matchups.DraftScopeFromAggregateReceipt(command.GameID, receipt)
 			if err != nil || !scope.Matches(command) {
@@ -1632,21 +1981,21 @@ func validateCompetitionSource(state repositoryState, competitionID matchups.Com
 	return nil
 }
 
-func validateStart(command matchups.StartOrResumeDraftCommand, now time.Time) error {
+func validateStart(command matchups.DraftOwnerStartOrResumeDraftCommand, now time.Time) error {
 	if now.IsZero() {
 		return matchups.ErrInvalidDraftCommand
 	}
-	return matchups.ValidateStartOrResumeDraftCommand(command)
+	return matchups.ValidateDraftOwnerStartOrResumeDraftCommand(command)
 }
 
-func validatePrincipalAndNow(principal matchups.DraftPrincipal, now time.Time) error {
-	if now.IsZero() || matchups.ValidateDraftPrincipal(principal) != nil {
+func validatePrincipalAndNow(principal matchups.DraftOwner, now time.Time) error {
+	if now.IsZero() || matchups.ValidateDraftOwner(principal) != nil {
 		return matchups.ErrInvalidDraftCommand
 	}
 	return nil
 }
 
-func validateRead(principal matchups.DraftPrincipal, draftID matchups.DraftID, now time.Time) error {
+func validateRead(principal matchups.DraftOwner, draftID matchups.DraftID, now time.Time) error {
 	if validatePrincipalAndNow(principal, now) != nil || matchups.ValidateDraftID(draftID) != nil {
 		return matchups.ErrInvalidDraftCommand
 	}
@@ -1657,11 +2006,11 @@ func startOutcome(draft *matchups.Draft) matchups.StartOrResumeDraftOutcome {
 	return matchups.DraftStartOutcomeFor(draft)
 }
 
-func validateReceiptTarget(command matchups.StartOrResumeDraftCommand, receipt matchups.DraftCreationReceipt, drafts map[matchups.DraftID]*matchups.Draft) error {
+func validateReceiptTarget(command matchups.DraftOwnerStartOrResumeDraftCommand, receipt matchups.DraftCreationReceipt, drafts map[matchups.DraftID]*matchups.Draft) error {
 	outcome := receipt.Receipt.Outcome
 	draft := drafts[outcome.DraftID]
 	if outcome.DraftID == "" || draft == nil ||
-		draft.OwnerSubject != command.Principal.Subject || draft.OwnerSpaceID != command.Principal.SpaceID ||
+		!command.Principal.Equal(draft.SourcePrincipal()) ||
 		draft.GameID != command.GameID || outcome.AggregateVersion > draft.AggregateVersion ||
 		outcome.ContentRevision > draft.ContentRevision ||
 		receipt.Receipt.ProcessedAt.Before(draft.CreatedAt) || outcome.ExpiresAt.After(draft.ExpiresAt) {
@@ -1670,26 +2019,26 @@ func validateReceiptTarget(command matchups.StartOrResumeDraftCommand, receipt m
 	return nil
 }
 
-func validateReceipt(command matchups.StartOrResumeDraftCommand, receipt matchups.DraftCreationReceipt, drafts map[matchups.DraftID]*matchups.Draft) error {
+func validateReceipt(command matchups.DraftOwnerStartOrResumeDraftCommand, receipt matchups.DraftCreationReceipt, drafts map[matchups.DraftID]*matchups.Draft) error {
 	if err := validateReceiptTarget(command, receipt, drafts); err != nil {
 		return err
 	}
-	if matchups.ValidateStoredDraftCreationReceipt(command.Principal, command.GameID, receipt) != nil {
+	if matchups.ValidateStoredDraftCreationReceiptForOwner(command.Principal, command.GameID, receipt) != nil {
 		return matchups.ErrInvalidDraft
 	}
 	draft := drafts[receipt.Receipt.Outcome.DraftID]
-	canonical, action, err := matchups.DraftCreationCommandFromReceipt(command.GameID, receipt)
+	_, action, err := matchups.DraftCreationCommandFromReceipt(command.GameID, receipt)
 	if err != nil {
 		return err
 	}
-	canonical.Principal = command.Principal
 	if action == matchups.DraftCreationActionAdditional {
-		return matchups.ValidateDraftCreationReceiptAgainstDraft(command.Principal, command.GameID, receipt, draft)
+		return matchups.ValidateDraftCreationReceiptAgainstDraftForOwner(command.Principal, command.GameID, receipt, draft)
 	}
-	return matchups.ValidateDraftCreationReceiptAgainstDraft(command.Principal, command.GameID, receipt, draft)
+	return matchups.ValidateDraftCreationReceiptAgainstDraftForOwner(command.Principal, command.GameID, receipt, draft)
 }
 
 var _ matchups.Repository = (*Repository)(nil)
 var _ matchups.DraftRepository = (*Repository)(nil)
 var _ matchups.MultiDraftRepository = (*Repository)(nil)
+var _ matchups.ProvisionalDraftRepository = (*Repository)(nil)
 var _ matchups.DraftCommandResultReader = (*Repository)(nil)

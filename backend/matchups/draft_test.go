@@ -120,6 +120,8 @@ func TestDraftGenesisRejectsIndependentImmutableFieldRewrites(t *testing.T) {
 		{"id", func(d *Draft) { d.ID = "other-draft" }},
 		{"owner-subject", func(d *Draft) { d.OwnerSubject = "other-owner" }},
 		{"owner-space", func(d *Draft) { d.OwnerSpaceID = "other-space" }},
+		{"owner-kind", func(d *Draft) { d.OwnerKind = DraftOwnerProvisional }},
+		{"owner-context", func(d *Draft) { d.OwnerContextRef = "other-context" }},
 		{"game", func(d *Draft) { d.GameID = "other-game" }},
 		{"ruleset", func(d *Draft) { d.RulesetVersion = "other-rules" }},
 		{"created-at", func(d *Draft) { d.CreatedAt = d.CreatedAt.Add(time.Second) }},

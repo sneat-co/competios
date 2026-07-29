@@ -35,7 +35,7 @@ func runMissingPrimarySlotConformance(t *testing.T, newDB func() dal.DB) {
 			Repository: repository,
 			CorruptPrimarySlot: func(principal matchups.DraftPrincipal, gameID string, missingID matchups.DraftID) error {
 				err := db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-					return writeDraftSlot(ctx, tx, principal, gameID, missingID, func(string) error { return nil })
+					return writeDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), gameID, missingID, func(string) error { return nil })
 				}, dal.TxWithIsolationLevel(dal.TxSerializable))
 				if err == nil {
 					failureTrace = nil
@@ -45,7 +45,7 @@ func runMissingPrimarySlotConformance(t *testing.T, newDB func() dal.DB) {
 			},
 			ClearPrimarySlot: func(principal matchups.DraftPrincipal, gameID string) error {
 				err := db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-					return deleteDraftSlot(ctx, tx, principal, gameID, func(string) error { return nil })
+					return deleteDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), gameID, func(string) error { return nil })
 				}, dal.TxWithIsolationLevel(dal.TxSerializable))
 				if err == nil {
 					failureTrace = nil
@@ -55,7 +55,7 @@ func runMissingPrimarySlotConformance(t *testing.T, newDB func() dal.DB) {
 			},
 			ReadPrimarySlot: func(principal matchups.DraftPrincipal, gameID string) (id matchups.DraftID, exists bool, err error) {
 				err = db.RunReadonlyTransaction(context.Background(), func(ctx context.Context, tx dal.ReadTransaction) error {
-					slot, loadErr := loadDraftSlot(ctx, tx, principal, gameID)
+					slot, loadErr := loadDraftSlot(ctx, tx, matchups.AuthenticatedDraftOwner(principal), gameID)
 					if loadErr != nil {
 						return loadErr
 					}

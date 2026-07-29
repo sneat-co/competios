@@ -70,6 +70,64 @@ type expirySubmitReplayBypassingRepository struct {
 	submitted *matchups.DraftSubmissionOutcome
 }
 
+// targetPrimaryClosingClaimRepository models the exact M3 regression where
+// claim succeeds but then closes the authenticated actor's unrelated primary.
+type targetPrimaryClosingClaimRepository struct {
+	*memoryrepo.Repository
+}
+
+// rollbackLeakingClaimRepository models an adapter that commits the claim and
+// then reports a before-commit failure. Retry alone can make this corruption
+// look healthy, so M3 conformance must inspect state before retrying.
+type rollbackLeakingClaimRepository struct {
+	*memoryrepo.Repository
+	hook func(string) error
+}
+
+func (r *rollbackLeakingClaimRepository) ClaimAndSubmitDraft(
+	ctx context.Context,
+	command matchups.DraftClaimAndSubmitCommand,
+	now time.Time,
+) (matchups.DraftSubmissionOutcome, error) {
+	point := "before-write:claim-source-owner:remove"
+	if r.hook != nil {
+		if injected := r.hook(point); injected != nil {
+			outcome, err := r.Repository.ClaimAndSubmitDraft(ctx, command, now)
+			if err != nil {
+				return matchups.DraftSubmissionOutcome{}, err
+			}
+			return outcome, injected
+		}
+	}
+	return r.Repository.ClaimAndSubmitDraft(ctx, command, now)
+}
+
+func (r *targetPrimaryClosingClaimRepository) ClaimAndSubmitDraft(
+	ctx context.Context,
+	command matchups.DraftClaimAndSubmitCommand,
+	now time.Time,
+) (matchups.DraftSubmissionOutcome, error) {
+	outcome, err := r.Repository.ClaimAndSubmitDraft(ctx, command, now)
+	if err != nil || outcome.Replayed {
+		return outcome, err
+	}
+	target, err := command.Target.AuthenticatedPrincipal()
+	if err != nil {
+		return outcome, err
+	}
+	primary, err := r.GetPrimaryDraft(ctx, target, "chess-raiders", now)
+	if err != nil {
+		return outcome, err
+	}
+	_, err = r.SubmitDraft(ctx, matchups.DraftSubmitCommand{
+		CommandID:                "unsafe-close-target-primary",
+		Principal:                target,
+		Target:                   primary.ID,
+		ExpectedAggregateVersion: primary.AggregateVersion,
+	}, now.Add(time.Second))
+	return outcome, err
+}
+
 func (r *expiryReplayBypassingRepository) UpdateDraft(ctx context.Context, command matchups.DraftUpdateCommand, now time.Time) (matchups.DraftMutationOutcome, error) {
 	if command.CommandID == "expiry-ledger-update" && r.updated != nil {
 		outcome := matchups.CloneDraftMutationOutcome(*r.updated)
@@ -327,6 +385,34 @@ func TestDraftRepositoryConformanceAcceptsMemoryImplementation(t *testing.T) {
 	if len(violations) != 0 {
 		t.Fatalf("memory draft repository violations = %v", violations)
 	}
+}
+
+func TestProvisionalConformanceRejectsTargetPrimaryClosure(t *testing.T) {
+	violations := CheckProvisionalDraftRepository(func(func(string) error) matchups.DraftRepository {
+		return &targetPrimaryClosingClaimRepository{Repository: memoryrepo.New()}
+	})
+	for _, violation := range violations {
+		if strings.Contains(violation.Error(), "claim replaced authenticated primary") {
+			return
+		}
+	}
+	t.Fatalf("target-primary-closing claim escaped conformance: %v", violations)
+}
+
+func TestProvisionalConformanceRejectsRollbackLeakBeforeRetry(t *testing.T) {
+	violations := CheckProvisionalDraftRepository(func(hook func(string) error) matchups.DraftRepository {
+		return &rollbackLeakingClaimRepository{
+			Repository: memoryrepo.New(),
+			hook:       hook,
+		}
+	})
+	for _, violation := range violations {
+		if strings.Contains(violation.Error(), "changed source draft before retry") ||
+			strings.Contains(violation.Error(), "exposed target draft before retry") {
+			return
+		}
+	}
+	t.Fatalf("rollback-leaking claim escaped conformance: %v", violations)
 }
 
 func TestLegacyScopedCommandBoundaryConformanceRejectsBrickingImplementation(t *testing.T) {

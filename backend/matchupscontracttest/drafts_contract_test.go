@@ -269,6 +269,13 @@ func TestDraftContractPrincipalAndCommandShapesDoNotExposeSurfaceAuthority(t *te
 	if _, exists := claimType.FieldByName("ProvisionalPrincipal"); exists {
 		t.Fatal("claim-and-submit accepts a caller-supplied provisional principal")
 	}
+	if claimType.NumField() != 3 {
+		t.Fatalf("claim-and-submit fields = %d, want caller, metadata and draft ID only", claimType.NumField())
+	}
+	contextType := reflect.TypeOf(matchupscontract.CallerContext{})
+	if contextType.NumField() != 2 {
+		t.Fatalf("CallerContext fields = %d, want released principal and Space only", contextType.NumField())
+	}
 }
 
 func assertNoForbiddenFields(t *testing.T, typ reflect.Type, visited map[reflect.Type]bool) {
@@ -328,5 +335,26 @@ func TestMultiDraftApplicationAddsMilestoneTwoOperations(t *testing.T) {
 	}
 	if typeName.NumMethod() != len(want) {
 		t.Errorf("MultiDraftApplication has %d methods, want the %d Milestone 2 methods", typeName.NumMethod(), len(want))
+	}
+}
+
+func TestProvisionalDraftApplicationAddsOnlyMilestoneThreeClaim(t *testing.T) {
+	typeName := reflect.TypeOf((*matchupscontract.ProvisionalDraftApplication)(nil)).Elem()
+	want := []string{
+		"GetCapabilities", "StartOrResumeDraft", "CreateAdditionalDraft",
+		"MakePrimaryDraft", "GetDraft", "ListDrafts", "UpdateDraft",
+		"AbandonDraft", "SubmitDraft", "ClaimAndSubmitDraft",
+	}
+	methods := make(map[string]bool, typeName.NumMethod())
+	for index := 0; index < typeName.NumMethod(); index++ {
+		methods[typeName.Method(index).Name] = true
+	}
+	for _, method := range want {
+		if !methods[method] {
+			t.Errorf("ProvisionalDraftApplication is missing %s", method)
+		}
+	}
+	if typeName.NumMethod() != len(want) {
+		t.Errorf("ProvisionalDraftApplication has %d methods, want %d", typeName.NumMethod(), len(want))
 	}
 }

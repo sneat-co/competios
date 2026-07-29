@@ -66,6 +66,15 @@ var _ matchups.DraftRepository = m1OnlyDraftRepository{}
 // M1 struct layouts. External callers may use positional literals, so adding
 // even an optional response field is a source-breaking change.
 func TestMilestoneOnePositionalStructLiteralsCompile(t *testing.T) {
+	_ = matchups.DraftPrincipal{"m1-positional-owner", "m1-positional-space"}
+	_ = matchups.NewDraftInput{
+		"m1-positional-draft",
+		"m1-positional-owner",
+		"m1-positional-space",
+		"chess-raiders",
+		"v1",
+		time.Time{},
+	}
 	_ = matchups.StartOrResumeDraftOutcome{
 		false,
 		matchups.DraftID("m1-positional-start"),
