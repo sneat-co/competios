@@ -1,7 +1,6 @@
 package dal4matchups
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2076,109 +2075,54 @@ func TestRepositoryRoundTripsCompetitionLargerThanFirestoreDocumentLimit(t *test
 	}
 }
 
-func TestManagedReceiptBudgetLeavesPersistenceHeadroom(t *testing.T) {
-	competition, err := matchups.NewCompetition(matchups.NewCompetitionInput{
-		ID:               "managed-envelope",
-		Name:             "Managed Envelope",
-		OwnerSpaceID:     "space-1",
-		GameID:           "chess-raiders",
-		RulesetVersion:   "standard-v1",
-		ParticipantKind:  matchups.ParticipantKindTeam,
-		Visibility:       matchups.VisibilityUnlisted,
-		EnrollmentPolicy: matchups.EnrollmentPolicyInviteOnly,
-		Format: matchups.Format{
-			Kind:           matchups.FormatKindFixedKnockout,
-			KnockoutRounds: 8,
-		},
-		RosterPolicy: matchups.RosterPolicy{
-			MinTeamMembers: 1,
-			MaxTeamMembers: 64,
-		},
-		CreatedAt: time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The managed-enrolment domain reserves at most 12 MiB for its compact
-	// receipt JSON. Exercise that complete envelope together with deliberately
-	// pessimistic accepted-entry snapshots and withdrawal history.
-	const managedReceiptBudgetBytes = 12 * 1024 * 1024
-	const receiptEnvelopeBytes = len(`{"padding":""}`)
-	competition.ProcessedCommands["managed-budget-envelope"] =
-		matchups.ProcessedCommand{
-			Action: "managed-invite-entry",
-			Outcome: json.RawMessage(
-				`{"padding":"` +
-					strings.Repeat(
-						"x",
-						managedReceiptBudgetBytes-receiptEnvelopeBytes,
-					) +
-					`"}`,
-			),
-		}
-	maximumMemberID := strings.Repeat("u", 128)
-	roster := make([]matchups.RosterMember, 64)
-	for index := range roster {
-		roster[index].UserID = maximumMemberID
-	}
-	for index := range 512 {
-		entry := matchups.Entry{
-			ID: matchups.EntryID(fmt.Sprintf(
-				"entry-%03d-%s",
-				index,
-				strings.Repeat("e", 118),
-			)),
-			ParticipantID: matchups.ParticipantID(fmt.Sprintf(
-				"team-%03d-%s",
-				index,
-				strings.Repeat("p", 119),
-			)),
-			Kind:   matchups.ParticipantKindTeam,
-			Roster: append([]matchups.RosterMember(nil), roster...),
-			Acceptance: matchups.EntryAcceptance{
-				ActorUserID: strings.Repeat("a", 128),
-				ActorRole:   strings.Repeat("r", 64),
-				EvidenceID:  strings.Repeat("v", 128),
-				AcceptedAt:  competition.CreatedAt,
-			},
-		}
-		competition.Withdrawals = append(
-			competition.Withdrawals,
-			matchups.WithdrawalRecord{
-				CommandID:     fmt.Sprintf("withdraw-%03d", index),
-				EntrySnapshot: entry,
-				WithdrawnAt:   competition.CreatedAt,
-			},
-		)
-		if index < 256 {
-			competition.Entries = append(competition.Entries, entry)
-		}
-	}
-
-	raw, err := json.Marshal(competition)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(raw) >= maxCompetitionJSONBytes {
+func TestManagedAggregateJSONBudgetFitsEffectiveChunkCapacity(t *testing.T) {
+	const managedAggregateJSONBytes = 4 * 1024 * 1024
+	const envelopeBytes = len(`{"padding":""}`)
+	raw := []byte(
+		`{"padding":"` +
+			deterministicText(
+				17,
+				managedAggregateJSONBytes-envelopeBytes,
+			) +
+			`"}`,
+	)
+	if len(raw) != managedAggregateJSONBytes {
 		t.Fatalf(
-			"managed persistence envelope = %d bytes, limit = %d",
+			"managed JSON envelope = %d bytes, want %d",
 			len(raw),
-			maxCompetitionJSONBytes,
+			managedAggregateJSONBytes,
 		)
 	}
-	if maxCompetitionJSONBytes-len(raw) < 4*1024*1024 {
+	manifest, chunks, err := encodeCompetitionJSON(
+		"managed-envelope",
+		raw,
+	)
+	if err != nil {
+		t.Fatalf("encode managed JSON envelope: %v", err)
+	}
+	if manifest.ChunkCount != len(chunks) ||
+		manifest.ChunkCount > maxPersistedCompetitionChunks {
 		t.Fatalf(
-			"managed persistence headroom = %d bytes, want at least 4 MiB",
-			maxCompetitionJSONBytes-len(raw),
+			"managed JSON chunks = %d/%d, max %d",
+			manifest.ChunkCount,
+			len(chunks),
+			maxPersistedCompetitionChunks,
 		)
 	}
-	if _, _, err := encodeCompetitionJSON(competition.ID, raw); err != nil {
-		t.Fatalf("encode managed persistence envelope: %v", err)
+	if manifest.PayloadSize >=
+		maxPersistedCompetitionChunks*persistedCompetitionChunkSize {
+		t.Fatalf(
+			"managed compressed envelope = %d bytes, capacity %d",
+			manifest.PayloadSize,
+			maxPersistedCompetitionChunks*persistedCompetitionChunkSize,
+		)
 	}
-	if bytes.Count(raw, []byte(maximumMemberID)) == 0 {
-		t.Fatal("managed persistence fixture omitted maximum member IDs")
-	}
+	t.Logf(
+		"high-entropy envelope: %d JSON bytes, %d gzip bytes, %d chunks",
+		len(raw),
+		manifest.PayloadSize,
+		manifest.ChunkCount,
+	)
 }
 
 func deterministicText(seed, length int) string {

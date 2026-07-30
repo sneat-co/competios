@@ -36,12 +36,14 @@ budget overflow before mutation.
 
 ## Enforcement
 
-The M4b domain now stores one-transition receipts, caps each at 24 KiB and all
-managed receipts at 12 MiB, and bounds opaque strings. Domain tests enforce
-byte/count boundaries and fail before aggregate growth. The DAL suite combines
-the full managed receipt budget with 512 pessimistic withdrawal snapshots and
-256 accepted entries, requires at least 4 MiB below the 32 MiB limit, and
-passes the encoded JSON through the production chunking envelope.
+The M4b domain now stores one-transition receipts, caps each at 24 KiB, all
+managed receipts at 3 MiB and the complete managed aggregate at 4 MiB, and
+bounds opaque strings. Domain tests build and validate a near-bound aggregate,
+enforce byte/count boundaries before commit, and verify gzip output remains
+below the DAL's effective 8 MiB compressed capacity. The DAL suite separately
+passes high-entropy JSON at the complete 4 MiB domain envelope through the
+production chunker. The 32 MiB decompressed safety limit is never mistaken for
+writable capacity.
 
 ---
 *This document follows the https://specscore.md/lesson-specification*

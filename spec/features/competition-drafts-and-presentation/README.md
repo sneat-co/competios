@@ -369,6 +369,11 @@ I/O or observing a different revision mid-transaction. Each callback attempt
 does recheck the reservation expiry against the current application clock; a
 retry that outlives the proof fails without committing. Replays reserve current
 authority again but retain the original committed transition proof.
+Organiser authority is reserved before an entry lookup can return existence or
+command-conflict detail. Participant mutations may use an internal attempt
+candidate only to route the correct individual or Team authority check; a
+failed candidate lookup and a rejected authority check both fail as not found,
+and command-conflict detail is returned only after current authority succeeds.
 
 M4b includes both individual and Team Space invitations. The opaque invitation
 reference is derived from and bound to the durable invite command ID, entry ID
@@ -740,11 +745,19 @@ promotion caused by M4a and legacy withdrawal commands.
 The managed ledger accepts at most 512 attempts, 16 ordinary transitions and
 18 total transitions per attempt, including reserved promotion and withdrawal
 headroom. Each delta is at most 24 KiB and all managed receipt JSON together is
-at most 12 MiB. Opaque IDs and evidence values are valid UTF-8 and at most 128
-bytes; actor roles are at most 64 bytes. A DAL regression combines the complete
-12 MiB receipt envelope with pessimistic accepted-entry and withdrawal
-snapshots and proves it remains materially below the 32 MiB serialized
-competition limit.
+at most 3 MiB. Any aggregate containing managed receipts is at most 4 MiB of
+serialized JSON, including accepted entries, withdrawal snapshots, stages and
+other command families. Opaque IDs and evidence values are valid UTF-8 and at
+most 128 bytes; actor roles are at most 64 bytes. This complete-aggregate bound
+fits below the DAL's effective 8 MiB compressed 32-chunk capacity even for
+high-entropy content; the separate 32 MiB decompressed safety limit is not
+treated as writable capacity.
+
+Aggregate validation sorts and reduces the managed command ledger once, checks
+each compact receipt during that pass and validates current bindings from the
+result. It never reconstructs the complete ledger once per receipt. A
+near-bound valid fixture with more than 4,000 receipts is a required liveness
+and persistence regression.
 
 Attempt histories are bounded while reserving two terminal audit slots after
 ordinary lifecycle work: one for an automatic waitlist promotion and one for a

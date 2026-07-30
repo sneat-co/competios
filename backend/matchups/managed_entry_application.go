@@ -415,8 +415,13 @@ func (s *ManagedEnrollmentApplicationService) AcceptEntry(
 		managedEntryActionAccept,
 	)
 	if snapshotErr != nil {
-		return matchupscontract.EntryOutcome{},
-			mapManagedEnrollmentError(snapshotErr)
+		attempt, index, err = current.managedAttemptByEntryID(
+			EntryID(command.EntryID),
+		)
+		if err != nil {
+			return matchupscontract.EntryOutcome{},
+				mapManagedEnrollmentError(err)
+		}
 	}
 	if index < 0 {
 		return matchupscontract.EntryOutcome{}, matchupscontract.ErrNotFound
@@ -461,6 +466,10 @@ func (s *ManagedEnrollmentApplicationService) AcceptEntry(
 		applyTeamAcceptanceReservation(&internal, reserved)
 		internal.AcceptedAt = reserved.AcceptedAt
 		internal.AcceptedRoster = roster
+	}
+	if snapshotErr != nil {
+		return matchupscontract.EntryOutcome{},
+			mapManagedEnrollmentError(snapshotErr)
 	}
 	now := s.now()
 	if attempt.Kind == ParticipantKindIndividual {
@@ -587,6 +596,15 @@ func (s *ManagedEnrollmentApplicationService) mutateAsOrganiser(
 	if err != nil {
 		return matchupscontract.EntryOutcome{}, mapManagedEnrollmentError(err)
 	}
+	reserved, err := s.reserveOrganiser(
+		ctx,
+		command.Caller,
+		current,
+		managedAuthorityReservationRequest(command),
+	)
+	if err != nil {
+		return matchupscontract.EntryOutcome{}, err
+	}
 	attempt, index, snapshotErr := current.managedAttemptForCommand(
 		EntryID(command.EntryID),
 		string(command.Metadata.CommandID),
@@ -598,15 +616,6 @@ func (s *ManagedEnrollmentApplicationService) mutateAsOrganiser(
 	}
 	if index < 0 {
 		return matchupscontract.EntryOutcome{}, matchupscontract.ErrNotFound
-	}
-	reserved, err := s.reserveOrganiser(
-		ctx,
-		command.Caller,
-		current,
-		managedAuthorityReservationRequest(command),
-	)
-	if err != nil {
-		return matchupscontract.EntryOutcome{}, err
 	}
 	internal := managedApplicationCommandForAttempt(command, expected, attempt)
 	applyOrganiserReservation(&internal, reserved)
@@ -690,8 +699,13 @@ func (s *ManagedEnrollmentApplicationService) WithdrawEntry(
 		managedEntryActionWithdraw,
 	)
 	if snapshotErr != nil {
-		return matchupscontract.EntryOutcome{},
-			mapManagedEnrollmentError(snapshotErr)
+		attempt, index, err = current.managedAttemptByEntryID(
+			EntryID(command.EntryID),
+		)
+		if err != nil {
+			return matchupscontract.EntryOutcome{},
+				mapManagedEnrollmentError(err)
+		}
 	}
 	if index < 0 {
 		return s.individual.WithdrawEntry(ctx, command)
@@ -728,6 +742,10 @@ func (s *ManagedEnrollmentApplicationService) WithdrawEntry(
 			return matchupscontract.EntryOutcome{}, reserveErr
 		}
 		applyTeamReservation(&internal, reserved)
+	}
+	if snapshotErr != nil {
+		return matchupscontract.EntryOutcome{},
+			mapManagedEnrollmentError(snapshotErr)
 	}
 	now := s.now()
 	if !current.validManagedAuthorityReservation(

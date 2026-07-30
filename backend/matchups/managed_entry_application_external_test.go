@@ -80,6 +80,7 @@ type managedTeamAuthority struct {
 	managerReserveCalls    int
 	proposalReserveErr     error
 	acceptanceErr          error
+	managerReserveErr      error
 	inMutation             func() bool
 	insideCalls            int
 }
@@ -187,6 +188,10 @@ func (a *managedTeamAuthority) ReserveTeamEntryManager(
 	defer a.mu.Unlock()
 	a.recordInsideMutation()
 	a.managerReserveCalls++
+	if a.managerReserveErr != nil {
+		return matchups.ReservedTeamEnrollmentIdentity{},
+			a.managerReserveErr
+	}
 	return matchups.ReservedTeamEnrollmentIdentity{
 		TeamEnrollmentIdentity: a.manager,
 		Reservation: managedExternalReservation(
@@ -737,6 +742,131 @@ func TestManagedEnrollmentReservesAuthorityBeforeRepositoryMutation(t *testing.T
 			t.Fatalf("revoked invitation mutated competition = %#v, %v", stored, getErr)
 		}
 	})
+}
+
+func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
+	t *testing.T,
+) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindTeam,
+		matchups.VisibilityUnlisted,
+		matchups.EnrollmentPolicyApprovalRequired,
+	)
+	individual, organiser, team := managedAuthorities()
+	service := newManagedApplication(t, repository, individual, organiser, team)
+	ctx := context.Background()
+	competitionID := matchupscontract.CompetitionID(competition.ID)
+	invited, err := service.InviteEntry(
+		ctx,
+		matchupscontract.InviteEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("organiser"),
+				CompetitionID: competitionID,
+				EntryID:       "protected-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID:                "invite-protected-entry",
+					ExpectedAggregateVersion: "v1",
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:              matchupscontract.ParticipantTeam,
+				TeamSpaceID:       "team-space",
+				SelectedMemberIDs: []matchupscontract.UserID{"member-a"},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	initialOrganiserReserveCalls := organiser.reserveCalls
+	organiser.reserveErr = errors.New("organiser authority revoked")
+	for name, entryID := range map[string]matchupscontract.EntryID{
+		"existing command conflict": "protected-entry",
+		"missing entry":             "missing-entry",
+	} {
+		t.Run("organiser "+name, func(t *testing.T) {
+			_, rejectErr := service.RejectEntry(
+				ctx,
+				matchupscontract.RejectEntryCommand{
+					EntryCommandBase: matchupscontract.EntryCommandBase{
+						Caller:        managedCaller("outsider"),
+						CompetitionID: competitionID,
+						EntryID:       entryID,
+						Metadata: matchupscontract.CommandMetadata{
+							CommandID: "invite-protected-entry",
+							ExpectedAggregateVersion: invited.Entry.
+								AggregateVersion,
+						},
+					},
+				},
+			)
+			if !errors.Is(rejectErr, matchupscontract.ErrNotFound) {
+				t.Fatalf(
+					"unauthorised organiser result = %v, want not found",
+					rejectErr,
+				)
+			}
+		})
+	}
+	if organiser.reserveCalls != initialOrganiserReserveCalls+2 {
+		t.Fatalf(
+			"organiser reservation calls = %d, want %d",
+			organiser.reserveCalls,
+			initialOrganiserReserveCalls+2,
+		)
+	}
+
+	team.acceptanceErr = errors.New("acceptance authority revoked")
+	_, err = service.AcceptEntry(
+		ctx,
+		matchupscontract.AcceptEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("outsider"),
+				CompetitionID: competitionID,
+				EntryID:       "protected-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID: "invite-protected-entry",
+					ExpectedAggregateVersion: invited.Entry.
+						AggregateVersion,
+				},
+			},
+		},
+	)
+	if !errors.Is(err, matchupscontract.ErrNotFound) ||
+		team.acceptanceReserveCalls != 1 {
+		t.Fatalf(
+			"unauthorised acceptance = %v, reservation calls %d",
+			err,
+			team.acceptanceReserveCalls,
+		)
+	}
+
+	team.managerReserveErr = errors.New("manager authority revoked")
+	_, err = service.WithdrawEntry(
+		ctx,
+		matchupscontract.WithdrawEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("outsider"),
+				CompetitionID: competitionID,
+				EntryID:       "protected-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID: "invite-protected-entry",
+					ExpectedAggregateVersion: invited.Entry.
+						AggregateVersion,
+				},
+			},
+		},
+	)
+	if !errors.Is(err, matchupscontract.ErrNotFound) ||
+		team.managerReserveCalls != 1 {
+		t.Fatalf(
+			"unauthorised withdrawal = %v, reservation calls %d",
+			err,
+			team.managerReserveCalls,
+		)
+	}
 }
 
 func TestManagedAuthorityReservationBindsProviderRevisionAcrossTransactionRetry(

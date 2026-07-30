@@ -164,7 +164,7 @@ func (c *Competition) validateWaitlistOrder() bool {
 		legacyHashes[hash] = entry.ID
 	}
 	enqueueVersions := make(map[EntryID]int64, len(c.Waitlist))
-	for commandID, processed := range c.ProcessedCommands {
+	for _, processed := range c.ProcessedCommands {
 		switch processed.Action {
 		case entryActionRequestIndividual:
 			var outcome IndividualEntryMutationOutcome
@@ -193,15 +193,17 @@ func (c *Competition) validateWaitlistOrder() bool {
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
 			managedEntryActionApprove:
-			outcome, err :=
-				c.managedEntryMutationOutcomeForCommand(commandID)
-			if err != nil {
+			var receipt managedEntryMutationReceipt
+			if json.Unmarshal(processed.Outcome, &receipt) != nil ||
+				receipt.Schema != managedEntryReceiptSchema {
 				return false
 			}
-			if _, exists := waitlisted[outcome.Attempt.EntryID]; exists &&
-				outcome.Attempt.State == ManagedEntryStateWaitlisted &&
-				processed.AggregateVersion > enqueueVersions[outcome.Attempt.EntryID] {
-				enqueueVersions[outcome.Attempt.EntryID] = processed.AggregateVersion
+			if _, exists := waitlisted[receipt.Attempt.EntryID]; exists &&
+				receipt.Attempt.State == ManagedEntryStateWaitlisted &&
+				processed.AggregateVersion >
+					enqueueVersions[receipt.Attempt.EntryID] {
+				enqueueVersions[receipt.Attempt.EntryID] =
+					processed.AggregateVersion
 			}
 		}
 	}
@@ -1204,6 +1206,14 @@ func qualifierIDs(placements []Placement, advanceCount int) []EntryID {
 }
 
 func (c *Competition) validateProcessedCommands() bool {
+	for _, command := range c.ProcessedCommands {
+		if isManagedEntryAction(command.Action) {
+			if _, err := c.managedEntryAttemptsSnapshot(); err != nil {
+				return false
+			}
+			break
+		}
+	}
 	occupiedVersions := make(map[int64]struct{}, len(c.ProcessedCommands)*2)
 	pendingCommandIDs := make(map[string]struct{})
 	occupy := func(version int64) bool {
@@ -1356,9 +1366,16 @@ func validateProcessedOutcome(
 		managedEntryActionAccept, managedEntryActionApprove,
 		managedEntryActionReject, managedEntryActionRevoke,
 		managedEntryActionWithdraw:
+		var receipt managedEntryMutationReceipt
 		processed, exists := c.ProcessedCommands[commandID]
 		return exists &&
-			c.validateManagedEntryMutationOutcome(commandID, action, processed, raw)
+			len(raw) > 0 &&
+			len(raw) <= maxManagedDeltaJSONBytes &&
+			json.Unmarshal(raw, &receipt) == nil &&
+			receipt.Schema == managedEntryReceiptSchema &&
+			!receipt.Replayed &&
+			receipt.AggregateVersion == processed.AggregateVersion &&
+			receipt.ContentRevision == processed.AggregateVersion
 	case "lock-enrollment":
 		var outcome LockEnrollmentOutcome
 		required, err := c.Format.RequiredEntries()
