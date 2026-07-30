@@ -471,6 +471,333 @@ func TestManagedLedgerRemainsValidAfterLegacyPostLockWithdrawal(t *testing.T) {
 	assertCompetitionValid(t, competition)
 }
 
+func TestManagedPostLockWithdrawalUsesSharedForfeitLifecycle(t *testing.T) {
+	for _, kind := range []ParticipantKind{
+		ParticipantKindIndividual,
+		ParticipantKindTeam,
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			competition := newManagedCompetition(
+				t,
+				kind,
+				EnrollmentPolicyOpen,
+			)
+			accepted := make([]ManagedEntryMutationOutcome, 0, 2)
+			for index := 1; index <= 2; index++ {
+				if kind == ParticipantKindIndividual {
+					accepted = append(
+						accepted,
+						requestManagedIndividual(
+							t,
+							competition,
+							index,
+							testNow.Add(
+								time.Duration(index)*time.Minute,
+							),
+						),
+					)
+					continue
+				}
+				suffix := fmt.Sprintf("%d", index)
+				selected := []RosterMember{{
+					UserID: "captain-" + suffix,
+				}}
+				request := managedCommand(
+					competition,
+					"request-team-"+suffix,
+					EntryID("team-entry-"+suffix),
+					ParticipantID("team-space-"+suffix),
+					ParticipantKindTeam,
+					ManagedEntryOriginRequest,
+					selected,
+					"proposer-"+suffix,
+					"delegate",
+					"proposal-evidence-"+suffix,
+				)
+				requested, err := competition.requestManagedEntry(
+					request,
+					request.AuthorityReservation.ReservedAt.Add(
+						time.Minute,
+					),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				accept := managedCommandForAttempt(
+					competition,
+					"accept-team-"+suffix,
+					requested.Attempt,
+					"captain-"+suffix,
+					"captain",
+					"acceptance-evidence-"+suffix,
+				)
+				accept.AcceptedRoster = selected
+				accept.AcceptedAt =
+					accept.AuthorityReservation.ReservedAt.Add(
+						time.Minute,
+					)
+				outcome, err := competition.acceptManagedEntry(
+					accept,
+					accept.AcceptedAt,
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				accepted = append(accepted, outcome)
+			}
+			lockWithAdminOrder(t, competition)
+			contest := &competition.Stages[0].Contests[0]
+			withdraw := managedCommandForAttempt(
+				competition,
+				"withdraw-managed-after-lock",
+				accepted[0].Attempt,
+				"withdrawer",
+				"manager",
+				"withdraw-evidence",
+			)
+			reservedAt := competition.LockedAt.Add(time.Minute)
+			withdraw.AuthorityReservation.ReservedAt = reservedAt
+			withdraw.AuthorityReservation.ExpiresAt =
+				reservedAt.Add(5 * time.Minute)
+			withdrawalAt := reservedAt.Add(time.Minute)
+			contest.PendingScheduling = &PendingSchedulingRequest{
+				CommandID: "pending-scheduling",
+			}
+			if _, err := competition.withdrawManagedEntry(
+				withdraw,
+				withdrawalAt,
+			); !errors.Is(err, ErrExternalOperationPending) {
+				t.Fatalf(
+					"managed withdrawal during scheduling = %v, want pending",
+					err,
+				)
+			}
+			if competition.Version != withdraw.ExpectedAggregateVersion ||
+				len(competition.Withdrawals) != 0 ||
+				!competition.Entries[0].WithdrawnAt.IsZero() {
+				t.Fatal("pending managed withdrawal partially mutated competition")
+			}
+			contest.PendingScheduling = nil
+			version := competition.Version
+			outcome, err := competition.withdrawManagedEntry(
+				withdraw,
+				withdrawalAt,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entryIndex := entryIndex(
+				competition.Entries,
+				accepted[0].Attempt.EntryID,
+			)
+			processed := competition.ProcessedCommands[withdraw.CommandID]
+			if outcome.Attempt.State != ManagedEntryStateWithdrawn ||
+				outcome.PromotedAttempt != nil ||
+				outcome.PromotedEntry != nil ||
+				competition.Version != version+1 ||
+				entryIndex < 0 ||
+				competition.Entries[entryIndex].WithdrawnAt !=
+					withdrawalAt ||
+				contest.Status != ContestStatusAwaitingAdjudication ||
+				processed.Action != managedEntryActionWithdraw ||
+				len(competition.Withdrawals) != 1 ||
+				!competition.Withdrawals[0].PostLock {
+				t.Fatalf(
+					"post-lock managed withdrawal = %#v / %#v",
+					outcome,
+					competition,
+				)
+			}
+			if kind == ParticipantKindIndividual {
+				snapshot, snapshotErr := competition.
+					EntryLifecycleSnapshot(
+						accepted[0].Attempt.EntryID,
+					)
+				if snapshotErr != nil ||
+					snapshot.State != EntryLifecycleWithdrawn {
+					t.Fatalf(
+						"shared lifecycle snapshot = %#v, %v",
+						snapshot,
+						snapshotErr,
+					)
+				}
+			}
+			assertCompetitionValid(t, competition)
+
+			beforeReplay, err := CloneCompetition(competition)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replayed, err := competition.withdrawManagedEntry(
+				withdraw,
+				withdrawalAt,
+			)
+			if err != nil || !replayed.Replayed ||
+				replayed.AggregateVersion != outcome.AggregateVersion {
+				t.Fatalf("withdraw replay = %#v, %v", replayed, err)
+			}
+			got, _ := json.Marshal(competition)
+			want, _ := json.Marshal(beforeReplay)
+			if !bytes.Equal(got, want) {
+				t.Fatal("post-lock managed replay mutated competition")
+			}
+			adjudicated, err := competition.adjudicate(
+				"forfeit-managed-withdrawal",
+				AdjudicationInput{
+					ID:               "managed-withdrawal-forfeit",
+					ContestID:        contest.ID,
+					Action:           AdjudicationActionForfeit,
+					ActorUserID:      "organiser",
+					Reason:           "managed entrant withdrew after lock",
+					ExpectedRevision: contest.Revision,
+					ForfeitedEntryID: accepted[0].Attempt.EntryID,
+				},
+				withdrawalAt.Add(time.Minute),
+			)
+			if err != nil || !adjudicated.CompetitionEnded {
+				t.Fatalf(
+					"managed withdrawal adjudication = %#v, %v",
+					adjudicated,
+					err,
+				)
+			}
+			assertCompetitionValid(t, competition)
+		})
+	}
+}
+
+func TestManagedPostLockExceptionIsLimitedToWithdrawal(t *testing.T) {
+	for _, testCase := range []struct {
+		name   string
+		action string
+		run    func(
+			*Competition,
+			managedEntryCommand,
+		) (ManagedEntryMutationOutcome, error)
+	}{
+		{
+			name:   "accept",
+			action: managedEntryActionAccept,
+			run: func(
+				competition *Competition,
+				command managedEntryCommand,
+			) (ManagedEntryMutationOutcome, error) {
+				return competition.acceptManagedEntry(
+					command,
+					testNow.Add(time.Minute),
+				)
+			},
+		},
+		{
+			name:   "approve",
+			action: managedEntryActionApprove,
+			run: func(
+				competition *Competition,
+				command managedEntryCommand,
+			) (ManagedEntryMutationOutcome, error) {
+				return competition.approveManagedEntry(
+					command,
+					testNow.Add(time.Minute),
+				)
+			},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			competition := newManagedCompetition(
+				t,
+				ParticipantKindIndividual,
+				EnrollmentPolicyApprovalRequired,
+			)
+			competition.Status = CompetitionStatusLocked
+			command := managedCommand(
+				competition,
+				"post-lock-"+testCase.name,
+				"entry",
+				"participant",
+				ParticipantKindIndividual,
+				ManagedEntryOriginInvitation,
+				nil,
+				"organiser",
+				"organiser",
+				"evidence",
+			)
+			if testCase.action == managedEntryActionAccept {
+				command.ActorUserID = "participant"
+				command.ActorRole = "self"
+				command.AuthorityReservation.SubjectUserID =
+					"participant"
+				command.AuthorityReservation.ActorRole = "self"
+				command.AuthorityReservation.ScopeID =
+					"participant"
+				command.AuthorityReservation.Decision =
+					EnrollmentAuthorityIndividualSelf
+			}
+			if _, err := testCase.run(
+				competition,
+				command,
+			); !errors.Is(err, ErrCompetitionNotEnrolling) {
+				t.Fatalf(
+					"%s after lock = %v, want not enrolling",
+					testCase.action,
+					err,
+				)
+			}
+		})
+	}
+}
+
+func TestManagedActiveCompetitionWithdrawalUsesSharedForfeitLifecycle(
+	t *testing.T,
+) {
+	competition := newManagedCompetition(
+		t,
+		ParticipantKindIndividual,
+		EnrollmentPolicyOpen,
+	)
+	first := requestManagedIndividual(
+		t,
+		competition,
+		1,
+		testNow.Add(time.Minute),
+	)
+	requestManagedIndividual(
+		t,
+		competition,
+		2,
+		testNow.Add(2*time.Minute),
+	)
+	lockWithAdminOrder(t, competition)
+	contest := &competition.Stages[0].Contests[0]
+	prepareContestForPlay(t, competition, contest)
+	if competition.Status != CompetitionStatusActive {
+		t.Fatalf("competition status = %q, want active", competition.Status)
+	}
+
+	withdraw := managedCommandForAttempt(
+		competition,
+		"withdraw-managed-active",
+		first.Attempt,
+		"player-1",
+		"self",
+		"withdraw-active-evidence",
+	)
+	reservedAt := competition.LockedAt.Add(2 * time.Hour)
+	withdraw.AuthorityReservation.ReservedAt = reservedAt
+	withdraw.AuthorityReservation.ExpiresAt =
+		reservedAt.Add(5 * time.Minute)
+	withdrawalAt := reservedAt.Add(time.Minute)
+	outcome, err := competition.withdrawManagedEntry(
+		withdraw,
+		withdrawalAt,
+	)
+	if err != nil ||
+		outcome.Attempt.State != ManagedEntryStateWithdrawn ||
+		contest.Status != ContestStatusAwaitingAdjudication {
+		t.Fatalf("active managed withdrawal = %#v, %v", outcome, err)
+	}
+	assertCompetitionValid(t, competition)
+}
+
 func TestManagedWithdrawalPromotesLegacyTeamWaitlistEntry(t *testing.T) {
 	competition := newManagedCompetition(
 		t,
@@ -1744,11 +2071,77 @@ func TestManagedAggregateBudgetFailureRollsBackEntryCollections(t *testing.T) {
 	}
 }
 
-func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
+func TestManagedPostLockBudgetFailureRollsBackWholeMutation(t *testing.T) {
 	competition := newManagedCompetition(
 		t,
 		ParticipantKindIndividual,
-		EnrollmentPolicyInviteOnly,
+		EnrollmentPolicyOpen,
+	)
+	first := requestManagedIndividual(
+		t,
+		competition,
+		1,
+		testNow.Add(time.Minute),
+	)
+	requestManagedIndividual(
+		t,
+		competition,
+		2,
+		testNow.Add(2*time.Minute),
+	)
+	lockWithAdminOrder(t, competition)
+	raw, err := json.Marshal(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const remainingHeadroom = 128
+	competition.Name = strings.Repeat(
+		"x",
+		maxManagedAggregateJSONBytes-len(raw)+
+			len(competition.Name)-remainingHeadroom,
+	)
+	before, err := json.Marshal(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdraw := managedCommandForAttempt(
+		competition,
+		"post-lock-aggregate-overflow",
+		first.Attempt,
+		"player-1",
+		"self",
+		"withdraw-evidence",
+	)
+	reservedAt := competition.LockedAt.Add(time.Minute)
+	withdraw.AuthorityReservation.ReservedAt = reservedAt
+	withdraw.AuthorityReservation.ExpiresAt =
+		reservedAt.Add(5 * time.Minute)
+	if _, err := competition.withdrawManagedEntry(
+		withdraw,
+		reservedAt.Add(time.Minute),
+	); !errors.Is(err, ErrCompetitionFull) {
+		t.Fatalf("post-lock aggregate overflow = %v, want full", err)
+	}
+	after, err := json.Marshal(competition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(after, before) {
+		t.Fatal("post-lock aggregate failure partially mutated competition")
+	}
+}
+
+func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
+	competition := newManagedCompetition(
+		t,
+		ParticipantKindIndividual,
+		EnrollmentPolicyOpen,
+	)
+	m4a := requestIndividual(
+		t,
+		competition,
+		900,
+		competition.CreatedAt.Add(time.Second),
 	)
 	type recordedReceipt struct {
 		commandID string
@@ -1756,7 +2149,7 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 	}
 	recorded := make([]recordedReceipt, 0, maxManagedMutationReceipts)
 	receiptBytes := 0
-	version := int64(0)
+	version := competition.Version
 	full := false
 	for attemptIndex := range maxManagedEntryAttempts {
 		entryID := EntryID(fmt.Sprintf("entry-%03d", attemptIndex))
@@ -1770,8 +2163,12 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 				transitionIndex,
 			)
 			action := managedEntryActionInvite
-			fromState := ManagedEntryStateRejected
+			fromState := ManagedEntryStateWithdrawn
 			toState := ManagedEntryStateInvited
+			actorUserID := "organiser"
+			actorRole := "organiser"
+			scopeID := string(competition.OwnerSpaceID)
+			decision := EnrollmentAuthorityOrganiser
 			var reset *managedEntryAttemptResetReceipt
 			if transitionIndex%2 == 0 {
 				if transitionIndex == 0 {
@@ -1782,9 +2179,13 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 					InvitationCommandID: commandID,
 				}
 			} else {
-				action = managedEntryActionRevoke
+				action = managedEntryActionWithdraw
 				fromState = ManagedEntryStateInvited
-				toState = ManagedEntryStateRejected
+				toState = ManagedEntryStateWithdrawn
+				actorUserID = string(participantID)
+				actorRole = "self"
+				scopeID = string(participantID)
+				decision = EnrollmentAuthorityIndividualSelf
 			}
 			version++
 			processedAt := competition.CreatedAt.Add(
@@ -1800,22 +2201,20 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 					State:         toState,
 					Transition: ManagedEntryTransition{
 						CommandID:           commandID,
-						ActorUserID:         "organiser",
-						ActorRole:           "organiser",
+						ActorUserID:         actorUserID,
+						ActorRole:           actorRole,
 						AuthorityEvidenceID: "evidence",
 						AuthorityReservation: &EnrollmentAuthorityReservation{
 							ProviderID:    "authority",
 							ReservationID: "reservation-" + commandID,
 							CommandID:     commandID,
-							SubjectUserID: "organiser",
-							ActorRole:     "organiser",
-							ScopeID: string(
-								competition.OwnerSpaceID,
-							),
-							Decision:   EnrollmentAuthorityOrganiser,
-							Revision:   "revision",
-							EvidenceID: "evidence",
-							ReservedAt: reservedAt,
+							SubjectUserID: actorUserID,
+							ActorRole:     actorRole,
+							ScopeID:       scopeID,
+							Decision:      decision,
+							Revision:      "revision",
+							EvidenceID:    "evidence",
+							ReservedAt:    reservedAt,
 							ExpiresAt: reservedAt.Add(
 								5 * time.Minute,
 							),
@@ -1885,7 +2284,7 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(recorded) < 2_000 ||
+	if len(recorded) <= 4_000 ||
 		len(raw) < maxManagedAggregateJSONBytes-256*1024 {
 		t.Fatalf(
 			"near-bound fixture = %d receipts, %d receipt bytes, %d aggregate bytes",
@@ -1897,10 +2296,26 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 
 	started := time.Now()
 	if err := competition.Validate(); err != nil {
-		t.Fatalf("near-bound managed ledger invalid: %v", err)
+		t.Fatalf("near-bound mixed ledger invalid: %v", err)
 	}
 	if elapsed := time.Since(started); elapsed > 10*time.Second {
 		t.Fatalf("near-bound validation took %v", elapsed)
+	}
+	m4aSnapshot, err := competition.EntryLifecycleSnapshot(
+		m4a.Entry.EntryID,
+	)
+	if err != nil ||
+		m4aSnapshot.State != EntryLifecycleEnrolled ||
+		m4aSnapshot.ParticipantID != m4a.Entry.ParticipantID {
+		t.Fatalf("near-bound M4a projection = %#v, %v", m4aSnapshot, err)
+	}
+	managedAttempts, err := competition.ManagedEntryAttemptsSnapshot()
+	if err != nil || len(managedAttempts) == 0 {
+		t.Fatalf(
+			"near-bound managed projection = %d attempts, %v",
+			len(managedAttempts),
+			err,
+		)
 	}
 
 	var compressed bytes.Buffer
@@ -1920,7 +2335,7 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 		)
 	}
 	t.Logf(
-		"near-bound managed ledger: %d receipts, %d JSON bytes, %d gzip bytes",
+		"near-bound mixed ledger: %d managed receipts, %d JSON bytes, %d gzip bytes",
 		len(recorded),
 		len(raw),
 		compressed.Len(),

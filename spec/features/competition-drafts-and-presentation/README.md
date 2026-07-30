@@ -369,11 +369,13 @@ I/O or observing a different revision mid-transaction. Each callback attempt
 does recheck the reservation expiry against the current application clock; a
 retry that outlives the proof fails without committing. Replays reserve current
 authority again but retain the original committed transition proof.
-Organiser authority is reserved before an entry lookup can return existence or
+Organiser authority is reserved before an entry lookup or competition-dependent
+participant-kind/roster-fit check can return existence, configuration or
 command-conflict detail. Participant mutations may use an internal attempt
 candidate only to route the correct individual or Team authority check; a
 failed candidate lookup and a rejected authority check both fail as not found,
-and command-conflict detail is returned only after current authority succeeds.
+and protected fit/conflict detail is returned only after current authority
+succeeds.
 
 M4b includes both individual and Team Space invitations. The opaque invitation
 reference is derived from and bound to the durable invite command ID, entry ID
@@ -724,6 +726,10 @@ post-lock, lock and seeding commands remain unavailable until M4b/M4c.
 
 M4b proves individual and Team Space invitations, approval-required individual
 and Team attempts, independent Team acceptance and reapplication before lock.
+After lock, an enrolled managed individual or Team uses the same retained-entry
+forfeit/adjudication withdrawal mechanics as every other entry path, while
+persisting exactly one managed withdrawal receipt and immutable authority
+snapshot. Replay does not repeat contest or withdrawal mutations.
 An organiser can read only a minimal authorised queue containing the pending
 entry identity, participant reference, state and available actions. A
 participant or authorised Team manager can read only its own attempt and
@@ -756,11 +762,12 @@ fits below the DAL's effective 8 MiB compressed 32-chunk capacity even for
 high-entropy content; the separate 32 MiB decompressed safety limit is not
 treated as writable capacity.
 
-Aggregate validation sorts and reduces the managed command ledger once, checks
-each compact receipt during that pass and validates current bindings from the
-result. It never reconstructs the complete ledger once per receipt. A
-near-bound valid fixture with more than 4,000 receipts is a required liveness
-and persistence regression.
+Aggregate validation sorts and reduces the managed command ledger once, builds
+one compact lifecycle-event projection, and reuses the resulting attempts and
+events for managed and M4a validation. It never reconstructs the complete
+ledger once per receipt or once per cross-ledger event. A near-bound valid mixed
+M4a/M4b fixture with more than 4,000 managed receipts is a required liveness and
+persistence regression.
 
 Attempt histories are bounded while reserving two terminal audit slots after
 ordinary lifecycle work: one for an automatic waitlist promotion and one for a

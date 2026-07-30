@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -865,6 +866,105 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 			"unauthorised withdrawal = %v, reservation calls %d",
 			err,
 			team.managerReserveCalls,
+		)
+	}
+}
+
+func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindTeam,
+		matchups.VisibilityUnlisted,
+		matchups.EnrollmentPolicyInviteOnly,
+	)
+	individual, organiser, team := managedAuthorities()
+	service := newManagedApplication(t, repository, individual, organiser, team)
+	ctx := context.Background()
+	invite := func(
+		commandID string,
+		competitionID matchupscontract.CompetitionID,
+		participant matchupscontract.ParticipantReference,
+	) error {
+		_, err := service.InviteEntry(
+			ctx,
+			matchupscontract.InviteEntryCommand{
+				EntryCommandBase: matchupscontract.EntryCommandBase{
+					Caller:        managedCaller("outsider"),
+					CompetitionID: competitionID,
+					EntryID: matchupscontract.EntryID(
+						"entry-" + commandID,
+					),
+					Metadata: matchupscontract.CommandMetadata{
+						CommandID: matchupscontract.CommandID(
+							commandID,
+						),
+						ExpectedAggregateVersion: "v1",
+					},
+				},
+				Participant: participant,
+			},
+		)
+		return err
+	}
+
+	organiser.reserveErr = errors.New("organiser authority revoked")
+	incompatible := []matchupscontract.ParticipantReference{
+		{
+			Kind:   matchupscontract.ParticipantIndividual,
+			UserID: "individual-player",
+		},
+		{
+			Kind:        matchupscontract.ParticipantTeam,
+			TeamSpaceID: "oversized-team",
+			SelectedMemberIDs: []matchupscontract.UserID{
+				"member-1",
+				"member-2",
+				"member-3",
+				"member-4",
+			},
+		},
+	}
+	for index, participant := range incompatible {
+		err := invite(
+			fmt.Sprintf("unauthorised-fit-%d", index),
+			matchupscontract.CompetitionID(competition.ID),
+			participant,
+		)
+		if !errors.Is(err, matchupscontract.ErrNotFound) {
+			t.Fatalf(
+				"unauthorised incompatible invite %d = %v, want not found",
+				index,
+				err,
+			)
+		}
+	}
+	if organiser.reserveCalls != len(incompatible) {
+		t.Fatalf(
+			"organiser reservation calls = %d, want %d",
+			organiser.reserveCalls,
+			len(incompatible),
+		)
+	}
+	if err := invite(
+		"missing-competition",
+		"missing-competition",
+		incompatible[0],
+	); !errors.Is(err, matchupscontract.ErrNotFound) {
+		t.Fatalf("missing competition invite = %v, want not found", err)
+	}
+	if organiser.reserveCalls != len(incompatible) {
+		t.Fatal("missing competition unexpectedly reached organiser authority")
+	}
+
+	organiser.reserveErr = nil
+	if err := invite(
+		"authorised-wrong-kind",
+		matchupscontract.CompetitionID(competition.ID),
+		incompatible[0],
+	); !errors.Is(err, matchupscontract.ErrInvalidTransition) {
+		t.Fatalf(
+			"authorised incompatible invite = %v, want invalid transition",
+			err,
 		)
 	}
 }

@@ -326,10 +326,6 @@ func (s *ManagedEnrollmentApplicationService) InviteEntry(
 	if err != nil {
 		return matchupscontract.EntryOutcome{}, mapManagedEnrollmentError(err)
 	}
-	if !managedSelectedMembersFitCompetition(current, kind, selected) {
-		return matchupscontract.EntryOutcome{},
-			matchupscontract.ErrInvalidTransition
-	}
 	reservedOrganiser, err := s.reserveOrganiser(
 		ctx,
 		command.Caller,
@@ -338,6 +334,10 @@ func (s *ManagedEnrollmentApplicationService) InviteEntry(
 	)
 	if err != nil {
 		return matchupscontract.EntryOutcome{}, err
+	}
+	if !managedSelectedMembersFitCompetition(current, kind, selected) {
+		return matchupscontract.EntryOutcome{},
+			matchupscontract.ErrInvalidTransition
 	}
 	internal := managedEntryCommand{
 		CommandID:                string(command.Metadata.CommandID),

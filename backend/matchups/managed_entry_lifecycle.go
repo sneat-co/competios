@@ -625,9 +625,6 @@ func (c *Competition) withdrawManagedEntry(
 	); err != nil {
 		return ManagedEntryMutationOutcome{}, err
 	}
-	if c.Status != CompetitionStatusEnrolling {
-		return ManagedEntryMutationOutcome{}, ErrCompetitionNotEnrolling
-	}
 	previous, index, err := c.managedAttemptByEntryID(command.EntryID)
 	if err != nil {
 		return ManagedEntryMutationOutcome{}, err
@@ -636,6 +633,43 @@ func (c *Competition) withdrawManagedEntry(
 		!managedStateCanWithdraw(previous.State) ||
 		len(command.AcceptedRoster) != 0 || !command.AcceptedAt.IsZero() {
 		return ManagedEntryMutationOutcome{}, ErrEntryTransitionNotAllowed
+	}
+	if c.Status != CompetitionStatusEnrolling {
+		if (c.Status != CompetitionStatusLocked &&
+			c.Status != CompetitionStatusActive) ||
+			previous.State != ManagedEntryStateEnrolled ||
+			previous.AcceptedEntry == nil {
+			return ManagedEntryMutationOutcome{},
+				ErrEntryTransitionNotAllowed
+		}
+		before, cloneErr := CloneCompetition(c)
+		if cloneErr != nil {
+			return ManagedEntryMutationOutcome{}, ErrInvalidCompetition
+		}
+		if _, err := c.applyPostLockWithdrawal(
+			command.CommandID,
+			command.EntryID,
+			now.UTC(),
+		); err != nil {
+			return ManagedEntryMutationOutcome{}, err
+		}
+		next := c.transitionManagedAttempt(
+			previous,
+			command,
+			ManagedEntryStateWithdrawn,
+			now,
+		)
+		outcome, commitErr := c.commitManagedEntryMutation(
+			command,
+			managedEntryActionWithdraw,
+			next,
+			nil,
+			nil,
+		)
+		if commitErr != nil {
+			*c = *before
+		}
+		return outcome, commitErr
 	}
 	var promotedAttempt *ManagedEntryAttempt
 	var promotedEntry *Entry
@@ -1980,9 +2014,26 @@ func entriesEqual(left, right Entry) bool {
 		slices.Equal(left.Roster, right.Roster)
 }
 
+func entriesMatchAcceptedPostLockSnapshot(
+	accepted, withdrawn Entry,
+) bool {
+	if !accepted.WithdrawnAt.IsZero() || withdrawn.WithdrawnAt.IsZero() {
+		return false
+	}
+	withdrawn.WithdrawnAt = time.Time{}
+	return entriesEqual(accepted, withdrawn)
+}
+
 func (c *Competition) validateManagedEntryAttempts() bool {
-	attempts, err := c.managedEntryAttemptsSnapshot()
-	if err != nil || len(attempts) > maxManagedEntryAttempts {
+	managed, err := c.managedEntryValidationProjection()
+	return err == nil &&
+		c.validateManagedEntryAttemptsFromProjection(managed.attempts)
+}
+
+func (c *Competition) validateManagedEntryAttemptsFromProjection(
+	attempts []ManagedEntryAttempt,
+) bool {
+	if len(attempts) > maxManagedEntryAttempts {
 		return false
 	}
 	if len(attempts) > 0 {
@@ -2318,9 +2369,33 @@ func (c *Competition) validManagedAttemptAction(
 		if last.FromState == ManagedEntryStateEnrolled || last.FromState == ManagedEntryStateWaitlisted {
 			withdrawal := withdrawalForCommand(c.Withdrawals, commandID)
 			if withdrawal == nil || attempt.AcceptedEntry == nil ||
-				!entriesEqual(withdrawal.EntrySnapshot, *attempt.AcceptedEntry) ||
-				withdrawal.WasWaitlisted != (last.FromState == ManagedEntryStateWaitlisted) ||
 				!withdrawal.WithdrawnAt.Equal(processed.ProcessedAt) {
+				return false
+			}
+			if withdrawal.PostLock {
+				storedIndex := entryIndex(c.Entries, attempt.EntryID)
+				return last.FromState == ManagedEntryStateEnrolled &&
+					!withdrawal.WasWaitlisted &&
+					withdrawal.PromotedEntryID == "" &&
+					len(withdrawal.AwaitingAdjudicationContestIDs) > 0 &&
+					outcome.PromotedEntry == nil &&
+					outcome.PromotedAttempt == nil &&
+					storedIndex >= 0 &&
+					entriesEqual(
+						c.Entries[storedIndex],
+						withdrawal.EntrySnapshot,
+					) &&
+					entriesMatchAcceptedPostLockSnapshot(
+						*attempt.AcceptedEntry,
+						withdrawal.EntrySnapshot,
+					)
+			}
+			if !entriesEqual(
+				withdrawal.EntrySnapshot,
+				*attempt.AcceptedEntry,
+			) ||
+				withdrawal.WasWaitlisted !=
+					(last.FromState == ManagedEntryStateWaitlisted) {
 				return false
 			}
 			if outcome.PromotedEntry == nil {
@@ -2363,15 +2438,31 @@ func (c *Competition) validManagedAttemptCurrentBinding(attempt ManagedEntryAtte
 	case ManagedEntryStateWaitlisted:
 		return entryMatches(c.Waitlist) && entryIndex(c.Entries, attempt.EntryID) < 0
 	case ManagedEntryStateWithdrawn:
-		if entryIndex(c.Entries, attempt.EntryID) >= 0 || entryIndex(c.Waitlist, attempt.EntryID) >= 0 {
-			return false
-		}
 		if attempt.AcceptedEntry == nil {
-			return true
+			return entryIndex(c.Entries, attempt.EntryID) < 0 &&
+				entryIndex(c.Waitlist, attempt.EntryID) < 0
 		}
 		last := attempt.History[len(attempt.History)-1]
 		withdrawal := withdrawalForCommand(c.Withdrawals, last.CommandID)
-		return withdrawal != nil && entriesEqual(withdrawal.EntrySnapshot, *attempt.AcceptedEntry)
+		if withdrawal == nil {
+			return false
+		}
+		if withdrawal.PostLock {
+			index := entryIndex(c.Entries, attempt.EntryID)
+			return index >= 0 &&
+				entryIndex(c.Waitlist, attempt.EntryID) < 0 &&
+				entriesEqual(c.Entries[index], withdrawal.EntrySnapshot) &&
+				entriesMatchAcceptedPostLockSnapshot(
+					*attempt.AcceptedEntry,
+					withdrawal.EntrySnapshot,
+				)
+		}
+		return entryIndex(c.Entries, attempt.EntryID) < 0 &&
+			entryIndex(c.Waitlist, attempt.EntryID) < 0 &&
+			entriesEqual(
+				withdrawal.EntrySnapshot,
+				*attempt.AcceptedEntry,
+			)
 	case ManagedEntryStateInvited, ManagedEntryStateAwaitingTeamAcceptance,
 		ManagedEntryStateAwaitingOrganiserApproval, ManagedEntryStateRejected:
 		return entryIndex(c.Entries, attempt.EntryID) < 0 && entryIndex(c.Waitlist, attempt.EntryID) < 0
