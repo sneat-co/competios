@@ -338,8 +338,11 @@ fail closed.
 Reapplication from `rejected` or `withdrawn` creates a new audited attempt and
 is allowed only while enrolment remains open. Pre-lock withdrawal from
 `enrolled` promotes the next eligible waitlisted entry through the existing
-atomic policy; post-lock withdrawal enters the existing forfeit/adjudication
-flow. Every other source/command pair fails closed.
+atomic policy, regardless of whether the withdrawn or promoted entry was
+created by the legacy, M4a or M4b enrolment path. Both lifecycle projections
+are advanced in the same aggregate commit. Post-lock withdrawal enters the
+existing forfeit/adjudication flow. Every other source/command pair fails
+closed.
 
 Surface team commands contain only the requested Team Space and selected member
 references. A direct Team Space request first requires the configured
@@ -351,6 +354,21 @@ but cannot enrol it until that independent Team acceptance succeeds.
 Caller-supplied roles, evidence, acceptance timestamps or roster snapshots do
 not exist in the published command types. Team discovery and roster
 projections are themselves authorised and redacted.
+
+Managed mutations use a short-lived, command-scoped authority reservation
+issued by the configured People/Space or Team provider before MatchUps enters
+the repository transaction. The reservation binds provider ID, reservation ID,
+command, subject, role, authority scope and decision, provider revision,
+evidence ID, issuance time and expiry. The provider guarantees that this exact
+decision remains bindable until expiry even if current membership changes
+immediately after issuance. MatchUps persists the complete reservation with
+the transition and rejects missing, expired, overlong or mismatched proofs.
+Repository transaction callbacks never call an authority provider, so a
+Firestore retry reuses the same immutable proof rather than performing network
+I/O or observing a different revision mid-transaction. Each callback attempt
+does recheck the reservation expiry against the current application clock; a
+retry that outlives the proof fails without committing. Replays reserve current
+authority again but retain the original committed transition proof.
 
 M4b includes both individual and Team Space invitations. The opaque invitation
 reference is derived from and bound to the durable invite command ID, entry ID
@@ -619,8 +637,14 @@ discovery/authority supplies the stored snapshot.
 
 **Given** a provider capability or authority changes after validation but before
 commit
-**Then** the bound attestation revision fails closed or reserve/call/bind
-reconciles it; a stale pre-transaction observation cannot commit.
+**Then** the provider-issued command reservation remains bindable only through
+its bounded expiry, MatchUps commits that immutable provider revision or fails
+closed, and a stale unreserved observation cannot commit.
+
+**Given** a repository transaction callback is retried
+**Then** it performs no authority-provider call and reuses the exact reserved
+proof captured before the first callback attempt, while a retry at or after the
+proof's expiry fails without committing.
 
 ### AC7 — Bounded approved formats
 
@@ -680,7 +704,9 @@ becomes enrolled or waitlisted.
 
 The transition conformance suite covers every row in the specified graph,
 capacity-to-waitlist outcomes, reapplication, pre-lock promotion and post-lock
-forfeit/adjudication routing.
+forfeit/adjudication routing. Mixed legacy/M4a/M4b waitlists are covered in
+both directions so one enrolment path cannot strand another path's oldest
+eligible entry.
 
 M4a proves the `open` individual subset first: a server-resolved individual may
 request only for itself, receives `enrolled` or `waitlisted` by current
@@ -699,7 +725,19 @@ participant or authorised Team manager can read only its own attempt and
 history. Public projections continue to expose counts rather than pending
 identities, and another Team's proposed members, accepted roster and authority
 evidence remain hidden. The complete organiser and Team-manager projection
-matrix remains M4c scope.
+matrix remains M4c scope. M4b organiser mutation responses use the same minimal
+redaction, and direct organiser entry-detail reads fail closed until M4c.
+
+Managed attempt state is reconstructed from complete, hash-bound post-state
+snapshots in the existing immutable competition command receipts. M4b does not
+add a field to the released `Competition` aggregate shape. Receipt
+reconstruction fails closed on an invalid aggregate and covers promotion caused
+by M4a and legacy withdrawal commands.
+
+Attempt histories are bounded while reserving two terminal audit slots after
+ordinary lifecycle work: one for an automatic waitlist promotion and one for a
+final pre-lock withdrawal. Reaching the ordinary transition bound therefore
+cannot strand an accepted entry merely because another entry promotes it.
 
 For Team Space requests, proposal authority and acceptance authority are
 separate current checks. Acceptance stores the canonical Team Space ID,

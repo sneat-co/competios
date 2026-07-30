@@ -17,15 +17,86 @@ type CompetitionOrganiserIdentity struct {
 	EvidenceID string
 }
 
-// CompetitionOrganiserAuthority resolves current organiser authority for the
-// owning Space. Implementations must authenticate the caller and must not infer
-// authority from a caller-authored Space or role.
+type EnrollmentAuthorityDecision string
+
+const (
+	EnrollmentAuthorityIndividualSelf EnrollmentAuthorityDecision = "individual-self"
+	EnrollmentAuthorityOrganiser      EnrollmentAuthorityDecision = "organiser"
+	EnrollmentAuthorityTeamProposal   EnrollmentAuthorityDecision = "team-proposal"
+	EnrollmentAuthorityTeamAcceptance EnrollmentAuthorityDecision = "team-acceptance"
+	EnrollmentAuthorityTeamManager    EnrollmentAuthorityDecision = "team-manager"
+)
+
+// EnrollmentAuthorityReservationRequest identifies one command whose
+// authority decision must remain bindable while MatchUps commits it.
+type EnrollmentAuthorityReservationRequest struct {
+	CommandID     string
+	CompetitionID CompetitionID
+	EntryID       EntryID
+}
+
+// EnrollmentAuthorityReservation is an immutable, provider-issued proof for
+// one command-scoped authority decision. The provider must issue it
+// idempotently for the same request and guarantee that the decision remains
+// authoritative and bindable through ExpiresAt, even if current membership or
+// role state changes immediately after issuance.
+//
+// Reservations are deliberately short lived. MatchUps calls the provider
+// before entering Repository.Update and persists the complete proof with the
+// resulting transition; repository transaction callbacks must remain free of
+// network calls.
+type EnrollmentAuthorityReservation struct {
+	ProviderID    string                      `json:"providerID"`
+	ReservationID string                      `json:"reservationID"`
+	CommandID     string                      `json:"commandID"`
+	SubjectUserID string                      `json:"subjectUserID"`
+	ActorRole     string                      `json:"actorRole"`
+	ScopeID       string                      `json:"scopeID"`
+	Decision      EnrollmentAuthorityDecision `json:"decision"`
+	Revision      string                      `json:"revision"`
+	EvidenceID    string                      `json:"evidenceID"`
+	ReservedAt    time.Time                   `json:"reservedAt"`
+	ExpiresAt     time.Time                   `json:"expiresAt"`
+}
+
+type ReservedIndividualEnrollmentIdentity struct {
+	IndividualEnrollmentIdentity
+	Reservation EnrollmentAuthorityReservation
+}
+
+// ManagedIndividualEnrollmentAuthority adds the durable mutation reservation
+// required by managed enrolment while retaining current identity resolution
+// for participant-scoped reads and the released M4a service.
+type ManagedIndividualEnrollmentAuthority interface {
+	IndividualEnrollmentAuthority
+	ReserveIndividualEnrollmentIdentity(
+		context.Context,
+		matchupscontract.CallerContext,
+		EnrollmentAuthorityReservationRequest,
+	) (ReservedIndividualEnrollmentIdentity, error)
+}
+
+type ReservedCompetitionOrganiserIdentity struct {
+	CompetitionOrganiserIdentity
+	Reservation EnrollmentAuthorityReservation
+}
+
+// CompetitionOrganiserAuthority resolves current organiser authority for reads
+// and reserves mutation authority for the owning Space. Implementations must
+// authenticate the caller and must not infer authority from a caller-authored
+// Space or role.
 type CompetitionOrganiserAuthority interface {
 	ResolveCompetitionOrganiser(
 		context.Context,
 		matchupscontract.CallerContext,
 		SpaceID,
 	) (CompetitionOrganiserIdentity, error)
+	ReserveCompetitionOrganiser(
+		context.Context,
+		matchupscontract.CallerContext,
+		SpaceID,
+		EnrollmentAuthorityReservationRequest,
+	) (ReservedCompetitionOrganiserIdentity, error)
 }
 
 // TeamEnrollmentIdentity is a trusted current authority snapshot for proposing
@@ -45,24 +116,42 @@ type TeamEntryAcceptance struct {
 	Roster     []RosterMember
 }
 
+type ReservedTeamEnrollmentIdentity struct {
+	TeamEnrollmentIdentity
+	Reservation EnrollmentAuthorityReservation
+}
+
+type ReservedTeamEntryAcceptance struct {
+	TeamEntryAcceptance
+	Reservation EnrollmentAuthorityReservation
+}
+
 // TeamEnrollmentAuthority separates proposal, acceptance and manager-view
 // checks. A proposal never commits the Team; acceptance independently resolves
 // current captain/manager authority and the immutable accepted roster.
 type TeamEnrollmentAuthority interface {
-	ResolveTeamEntryProposal(
+	ReserveTeamEntryProposal(
 		context.Context,
 		matchupscontract.CallerContext,
 		SpaceID,
-	) (TeamEnrollmentIdentity, error)
-	ResolveTeamEntryAcceptance(
+		EnrollmentAuthorityReservationRequest,
+	) (ReservedTeamEnrollmentIdentity, error)
+	ReserveTeamEntryAcceptance(
 		context.Context,
 		matchupscontract.CallerContext,
 		SpaceID,
 		[]string,
-	) (TeamEntryAcceptance, error)
+		EnrollmentAuthorityReservationRequest,
+	) (ReservedTeamEntryAcceptance, error)
 	ResolveTeamEntryManager(
 		context.Context,
 		matchupscontract.CallerContext,
 		SpaceID,
 	) (TeamEnrollmentIdentity, error)
+	ReserveTeamEntryManager(
+		context.Context,
+		matchupscontract.CallerContext,
+		SpaceID,
+		EnrollmentAuthorityReservationRequest,
+	) (ReservedTeamEnrollmentIdentity, error)
 }

@@ -41,6 +41,28 @@ func (entryApplicationAuthorityStub) ResolveIndividualEnrollmentIdentity(
 	}, nil
 }
 
+func (entryApplicationAuthorityStub) ReserveIndividualEnrollmentIdentity(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	request EnrollmentAuthorityReservationRequest,
+) (ReservedIndividualEnrollmentIdentity, error) {
+	identity := IndividualEnrollmentIdentity{
+		UserID:     "user",
+		EvidenceID: "evidence",
+	}
+	return ReservedIndividualEnrollmentIdentity{
+		IndividualEnrollmentIdentity: identity,
+		Reservation: managedApplicationTestReservation(
+			request,
+			identity.UserID,
+			"self",
+			identity.EvidenceID,
+			EnrollmentAuthorityIndividualSelf,
+			identity.UserID,
+		),
+	}, nil
+}
+
 func TestIndividualEnrollmentApplicationConstructorAndPureMappings(t *testing.T) {
 	repository := entryApplicationRepositoryStub{}
 	authority := entryApplicationAuthorityStub{}

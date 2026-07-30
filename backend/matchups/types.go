@@ -353,7 +353,6 @@ type Competition struct {
 	Entries                  []Entry                     `json:"entries,omitempty"`
 	Waitlist                 []Entry                     `json:"waitlist,omitempty"`
 	Withdrawals              []WithdrawalRecord          `json:"withdrawals,omitempty"`
-	ManagedEntryAttempts     []ManagedEntryAttempt       `json:"managedEntryAttempts,omitempty"`
 	Stages                   []Stage                     `json:"stages,omitempty"`
 	ProcessedCommands        map[string]ProcessedCommand `json:"processedCommands,omitempty"`
 	Seeding                  *SeedingSnapshot            `json:"seeding,omitempty"`

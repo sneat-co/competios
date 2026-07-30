@@ -116,6 +116,22 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 	}
 	if c.Status == CompetitionStatusEnrolling {
 		if index := entryIndex(c.Entries, entryID); index >= 0 {
+			if len(c.Waitlist) > 0 {
+				promoted := c.Waitlist[0]
+				managed, managedIndex, managedErr :=
+					c.managedAttemptByEntryID(promoted.ID)
+				if managedErr != nil {
+					return WithdrawalOutcome{}, managedErr
+				}
+				if managedIndex >= 0 &&
+					(managed.State != ManagedEntryStateWaitlisted ||
+						managed.AcceptedEntry == nil ||
+						!entriesEqual(*managed.AcceptedEntry, promoted) ||
+						len(managed.History) >=
+							maxManagedTransitionsPerAttempt-1) {
+					return WithdrawalOutcome{}, ErrInvalidCompetition
+				}
+			}
 			withdrawn := cloneEntry(c.Entries[index])
 			c.Entries = append(c.Entries[:index], c.Entries[index+1:]...)
 			outcome := WithdrawalOutcome{}

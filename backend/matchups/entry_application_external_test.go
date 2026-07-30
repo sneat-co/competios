@@ -55,6 +55,35 @@ func (a *individualAuthority) ResolveIndividualEnrollmentIdentity(
 	return identity, nil
 }
 
+func (a *individualAuthority) ReserveIndividualEnrollmentIdentity(
+	_ context.Context,
+	caller matchupscontract.CallerContext,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedIndividualEnrollmentIdentity, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if a.err != nil {
+		return matchups.ReservedIndividualEnrollmentIdentity{}, a.err
+	}
+	identity, exists := a.identities[caller.Principal.ActorID]
+	if !exists {
+		return matchups.ReservedIndividualEnrollmentIdentity{},
+			errors.New("unknown actor")
+	}
+	return matchups.ReservedIndividualEnrollmentIdentity{
+		IndividualEnrollmentIdentity: identity,
+		Reservation: managedExternalReservation(
+			request,
+			identity.UserID,
+			"self",
+			identity.EvidenceID,
+			matchups.EnrollmentAuthorityIndividualSelf,
+			identity.UserID,
+		),
+	}, nil
+}
+
 func newIndividualEnrollmentApplication(
 	t *testing.T,
 	visibility matchups.Visibility,

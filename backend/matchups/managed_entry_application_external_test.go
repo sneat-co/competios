@@ -2,6 +2,7 @@ package matchups_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -13,10 +14,13 @@ import (
 )
 
 type managedOrganiserAuthority struct {
-	mu       sync.Mutex
-	identity matchups.CompetitionOrganiserIdentity
-	calls    int
-	denyAt   int
+	mu           sync.Mutex
+	identity     matchups.CompetitionOrganiserIdentity
+	calls        int
+	reserveCalls int
+	reserveErr   error
+	inMutation   func() bool
+	insideCalls  int
 }
 
 func (a *managedOrganiserAuthority) ResolveCompetitionOrganiser(
@@ -26,22 +30,58 @@ func (a *managedOrganiserAuthority) ResolveCompetitionOrganiser(
 ) (matchups.CompetitionOrganiserIdentity, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.recordInsideMutation()
 	a.calls++
-	if a.denyAt > 0 && a.calls >= a.denyAt {
-		return matchups.CompetitionOrganiserIdentity{}, errors.New("revoked")
-	}
 	return a.identity, nil
 }
 
+func (a *managedOrganiserAuthority) ReserveCompetitionOrganiser(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	spaceID matchups.SpaceID,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedCompetitionOrganiserIdentity, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.recordInsideMutation()
+	a.reserveCalls++
+	if a.reserveErr != nil {
+		return matchups.ReservedCompetitionOrganiserIdentity{}, a.reserveErr
+	}
+	return matchups.ReservedCompetitionOrganiserIdentity{
+		CompetitionOrganiserIdentity: a.identity,
+		Reservation: managedExternalReservation(
+			request,
+			a.identity.UserID,
+			a.identity.Role,
+			a.identity.EvidenceID,
+			matchups.EnrollmentAuthorityOrganiser,
+			string(spaceID),
+		),
+	}, nil
+}
+
+func (a *managedOrganiserAuthority) recordInsideMutation() {
+	if a.inMutation != nil && a.inMutation() {
+		a.insideCalls++
+	}
+}
+
 type managedTeamAuthority struct {
-	mu              sync.Mutex
-	proposal        matchups.TeamEnrollmentIdentity
-	acceptance      matchups.TeamEntryAcceptance
-	manager         matchups.TeamEnrollmentIdentity
-	proposalCalls   int
-	acceptanceCalls int
-	managerCalls    int
-	denyProposalAt  int
+	mu                     sync.Mutex
+	proposal               matchups.TeamEnrollmentIdentity
+	acceptance             matchups.TeamEntryAcceptance
+	manager                matchups.TeamEnrollmentIdentity
+	proposalCalls          int
+	acceptanceCalls        int
+	managerCalls           int
+	proposalReserveCalls   int
+	acceptanceReserveCalls int
+	managerReserveCalls    int
+	proposalReserveErr     error
+	acceptanceErr          error
+	inMutation             func() bool
+	insideCalls            int
 }
 
 func (a *managedTeamAuthority) ResolveTeamEntryProposal(
@@ -51,11 +91,35 @@ func (a *managedTeamAuthority) ResolveTeamEntryProposal(
 ) (matchups.TeamEnrollmentIdentity, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.recordInsideMutation()
 	a.proposalCalls++
-	if a.denyProposalAt > 0 && a.proposalCalls >= a.denyProposalAt {
-		return matchups.TeamEnrollmentIdentity{}, errors.New("revoked")
-	}
 	return a.proposal, nil
+}
+
+func (a *managedTeamAuthority) ReserveTeamEntryProposal(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	teamID matchups.SpaceID,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedTeamEnrollmentIdentity, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.recordInsideMutation()
+	a.proposalReserveCalls++
+	if a.proposalReserveErr != nil {
+		return matchups.ReservedTeamEnrollmentIdentity{}, a.proposalReserveErr
+	}
+	return matchups.ReservedTeamEnrollmentIdentity{
+		TeamEnrollmentIdentity: a.proposal,
+		Reservation: managedExternalReservation(
+			request,
+			a.proposal.UserID,
+			a.proposal.Role,
+			a.proposal.EvidenceID,
+			matchups.EnrollmentAuthorityTeamProposal,
+			string(teamID),
+		),
+	}, nil
 }
 
 func (a *managedTeamAuthority) ResolveTeamEntryAcceptance(
@@ -66,8 +130,39 @@ func (a *managedTeamAuthority) ResolveTeamEntryAcceptance(
 ) (matchups.TeamEntryAcceptance, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.recordInsideMutation()
 	a.acceptanceCalls++
+	if a.acceptanceErr != nil {
+		return matchups.TeamEntryAcceptance{}, a.acceptanceErr
+	}
 	return a.acceptance, nil
+}
+
+func (a *managedTeamAuthority) ReserveTeamEntryAcceptance(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	teamID matchups.SpaceID,
+	_ []string,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedTeamEntryAcceptance, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.recordInsideMutation()
+	a.acceptanceReserveCalls++
+	if a.acceptanceErr != nil {
+		return matchups.ReservedTeamEntryAcceptance{}, a.acceptanceErr
+	}
+	return matchups.ReservedTeamEntryAcceptance{
+		TeamEntryAcceptance: a.acceptance,
+		Reservation: managedExternalReservation(
+			request,
+			a.acceptance.UserID,
+			a.acceptance.Role,
+			a.acceptance.EvidenceID,
+			matchups.EnrollmentAuthorityTeamAcceptance,
+			string(teamID),
+		),
+	}, nil
 }
 
 func (a *managedTeamAuthority) ResolveTeamEntryManager(
@@ -77,10 +172,127 @@ func (a *managedTeamAuthority) ResolveTeamEntryManager(
 ) (matchups.TeamEnrollmentIdentity, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.recordInsideMutation()
 	a.managerCalls++
 	return a.manager, nil
 }
 
+func (a *managedTeamAuthority) ReserveTeamEntryManager(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	teamID matchups.SpaceID,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedTeamEnrollmentIdentity, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.recordInsideMutation()
+	a.managerReserveCalls++
+	return matchups.ReservedTeamEnrollmentIdentity{
+		TeamEnrollmentIdentity: a.manager,
+		Reservation: managedExternalReservation(
+			request,
+			a.manager.UserID,
+			a.manager.Role,
+			a.manager.EvidenceID,
+			matchups.EnrollmentAuthorityTeamManager,
+			string(teamID),
+		),
+	}, nil
+}
+
+func (a *managedTeamAuthority) recordInsideMutation() {
+	if a.inMutation != nil && a.inMutation() {
+		a.insideCalls++
+	}
+}
+
+func managedExternalReservation(
+	request matchups.EnrollmentAuthorityReservationRequest,
+	userID, role, evidenceID string,
+	decision matchups.EnrollmentAuthorityDecision,
+	scopeID string,
+) matchups.EnrollmentAuthorityReservation {
+	reservedAt := time.Date(2026, 7, 30, 9, 0, 0, 0, time.UTC)
+	return matchups.EnrollmentAuthorityReservation{
+		ProviderID:    "external-test-authority",
+		ReservationID: "reservation-" + request.CommandID,
+		CommandID:     request.CommandID,
+		SubjectUserID: userID,
+		ActorRole:     role,
+		ScopeID:       scopeID,
+		Decision:      decision,
+		Revision:      "revision-1",
+		EvidenceID:    evidenceID,
+		ReservedAt:    reservedAt,
+		ExpiresAt:     reservedAt.Add(5 * time.Minute),
+	}
+}
+
+type retryingUpdateRepository struct {
+	*updateCountingRepository
+	stateMu        sync.Mutex
+	inside         bool
+	callbackCalls  int
+	beforeCallback func()
+}
+
+func (r *retryingUpdateRepository) Update(
+	ctx context.Context,
+	competitionID matchups.CompetitionID,
+	update func(*matchups.Competition) error,
+) (*matchups.Competition, error) {
+	current, err := r.Get(ctx, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(current)
+	if err != nil {
+		return nil, err
+	}
+	var trial matchups.Competition
+	if err := json.Unmarshal(raw, &trial); err != nil {
+		return nil, err
+	}
+	r.stateMu.Lock()
+	beforeCallback := r.beforeCallback
+	r.beforeCallback = nil
+	r.stateMu.Unlock()
+	if beforeCallback != nil {
+		beforeCallback()
+	}
+	if err := r.invoke(update, &trial); err != nil {
+		return nil, err
+	}
+	return r.updateCountingRepository.Update(
+		ctx,
+		competitionID,
+		func(competition *matchups.Competition) error {
+			return r.invoke(update, competition)
+		},
+	)
+}
+
+func (r *retryingUpdateRepository) invoke(
+	update func(*matchups.Competition) error,
+	competition *matchups.Competition,
+) error {
+	r.stateMu.Lock()
+	r.inside = true
+	r.callbackCalls++
+	r.stateMu.Unlock()
+	defer func() {
+		r.stateMu.Lock()
+		r.inside = false
+		r.stateMu.Unlock()
+	}()
+	return update(competition)
+}
+
+func (r *retryingUpdateRepository) inMutation() bool {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	return r.inside
+}
 func managedCaller(actorID string) matchupscontract.CallerContext {
 	return matchupscontract.CallerContext{
 		Principal: matchupscontract.NewAuthenticatedPrincipal(
@@ -136,14 +348,13 @@ func newManagedApplication(
 	team *managedTeamAuthority,
 ) *matchups.ManagedEnrollmentApplicationService {
 	t.Helper()
-	now := time.Date(2026, 7, 30, 9, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 7, 30, 9, 2, 0, 0, time.UTC)
 	service, err := matchups.NewManagedEnrollmentApplicationService(
 		repository,
 		individual,
 		organiser,
 		team,
 		func() time.Time {
-			now = now.Add(time.Minute)
 			return now
 		},
 	)
@@ -193,8 +404,8 @@ func managedAuthorities() (
 				2026,
 				7,
 				30,
-				8,
-				30,
+				9,
+				2,
 				0,
 				0,
 				time.UTC,
@@ -217,7 +428,13 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 		matchups.EnrollmentPolicyApprovalRequired,
 	)
 	individual, organiser, team := managedAuthorities()
-	tracking := &updateCountingRepository{Repository: repository}
+	tracking := &retryingUpdateRepository{
+		updateCountingRepository: &updateCountingRepository{
+			Repository: repository,
+		},
+	}
+	organiser.inMutation = tracking.inMutation
+	team.inMutation = tracking.inMutation
 	service := newManagedApplication(t, tracking, individual, organiser, team)
 	ctx := context.Background()
 	competitionID := matchupscontract.CompetitionID(competition.ID)
@@ -276,7 +493,7 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	team.manager = originalManager
 	team.mu.Unlock()
 
-	accepted, err := service.AcceptEntry(ctx, matchupscontract.AcceptEntryCommand{
+	accept := matchupscontract.AcceptEntryCommand{
 		EntryCommandBase: matchupscontract.EntryCommandBase{
 			Caller:        managedCaller("team-captain"),
 			CompetitionID: competitionID,
@@ -286,13 +503,26 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 				ExpectedAggregateVersion: requested.Entry.AggregateVersion,
 			},
 		},
-	})
+	}
+	accepted, err := service.AcceptEntry(ctx, accept)
 	if err != nil ||
 		accepted.Entry.State != matchupscontract.EntryAwaitingOrganiserApproval ||
 		len(accepted.Entry.AvailableActions) != 1 ||
 		accepted.Entry.AvailableActions[0] != "withdraw-entry" {
 		t.Fatalf("accepted Team entry = %#v, %v", accepted, err)
 	}
+	team.mu.Lock()
+	team.acceptanceErr = errors.New("acceptance authority revoked")
+	team.mu.Unlock()
+	if _, err := service.AcceptEntry(
+		ctx,
+		accept,
+	); !errors.Is(err, matchupscontract.ErrNotFound) {
+		t.Fatalf("accept replay after acceptance-authority loss = %v", err)
+	}
+	team.mu.Lock()
+	team.acceptanceErr = nil
+	team.mu.Unlock()
 
 	public, err := service.GetCompetition(ctx, matchupscontract.GetCompetitionRequest{
 		Caller: matchupscontract.CallerContext{
@@ -330,7 +560,9 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 		},
 	}
 	approved, err := service.ApproveEntry(ctx, approve)
-	if err != nil || approved.Entry.State != matchupscontract.EntryEnrolled {
+	if err != nil || approved.Entry.State != matchupscontract.EntryEnrolled ||
+		approved.Entry.InvitationID != "" ||
+		len(approved.Entry.History) != 0 {
 		t.Fatalf("approved Team entry = %#v, %v", approved, err)
 	}
 
@@ -351,14 +583,18 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	}
 
 	stored, err := repository.Get(ctx, competition.ID)
-	if err != nil || stored.Validate() != nil ||
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := managedExternalAttempts(t, stored)
+	if stored.Validate() != nil ||
 		len(stored.Entries) != 1 ||
 		len(stored.Entries[0].Roster) != 2 ||
 		stored.Entries[0].Roster[0].UserID != "member-a" ||
 		stored.Entries[0].Roster[1].UserID != "member-b" ||
 		stored.Entries[0].Acceptance.EvidenceID != "team-evidence" ||
-		len(stored.ManagedEntryAttempts) != 1 ||
-		stored.ManagedEntryAttempts[0].History[2].AuthorityEvidenceID !=
+		len(attempts) != 1 ||
+		attempts[0].History[2].AuthorityEvidenceID !=
 			"organiser-evidence" {
 		t.Fatalf("stored Team acceptance = %#v, %v", stored, err)
 	}
@@ -398,9 +634,28 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	if updates != 4 {
 		t.Fatalf("repository updates after withdrawal = %d, want four", updates)
 	}
+	tracking.stateMu.Lock()
+	callbackCalls := tracking.callbackCalls
+	tracking.stateMu.Unlock()
+	organiser.mu.Lock()
+	organiserInsideCalls := organiser.insideCalls
+	organiser.mu.Unlock()
+	team.mu.Lock()
+	teamInsideCalls := team.insideCalls
+	team.mu.Unlock()
+	if callbackCalls != 8 ||
+		organiserInsideCalls != 0 ||
+		teamInsideCalls != 0 {
+		t.Fatalf(
+			"retried callbacks/inside authority calls = %d/%d/%d, want 8/0/0",
+			callbackCalls,
+			organiserInsideCalls,
+			teamInsideCalls,
+		)
+	}
 }
 
-func TestManagedEnrollmentRechecksAuthorityInsideRepositoryMutation(t *testing.T) {
+func TestManagedEnrollmentReservesAuthorityBeforeRepositoryMutation(t *testing.T) {
 	t.Run("Team proposal", func(t *testing.T) {
 		repository, competition := newManagedCompetition(
 			t,
@@ -409,7 +664,7 @@ func TestManagedEnrollmentRechecksAuthorityInsideRepositoryMutation(t *testing.T
 			matchups.EnrollmentPolicyOpen,
 		)
 		individual, organiser, team := managedAuthorities()
-		team.denyProposalAt = 2
+		team.proposalReserveErr = errors.New("revoked")
 		service := newManagedApplication(t, repository, individual, organiser, team)
 		_, err := service.RequestEntry(
 			context.Background(),
@@ -433,8 +688,11 @@ func TestManagedEnrollmentRechecksAuthorityInsideRepositoryMutation(t *testing.T
 			t.Fatalf("revoked Team proposal = %v, want not found", err)
 		}
 		stored, getErr := repository.Get(context.Background(), competition.ID)
-		if getErr != nil || stored.Version != 1 ||
-			len(stored.ManagedEntryAttempts) != 0 {
+		if getErr != nil {
+			t.Fatal(getErr)
+		}
+		attempts := managedExternalAttempts(t, stored)
+		if stored.Version != 1 || len(attempts) != 0 {
 			t.Fatalf("revoked proposal mutated competition = %#v, %v", stored, getErr)
 		}
 	})
@@ -447,7 +705,7 @@ func TestManagedEnrollmentRechecksAuthorityInsideRepositoryMutation(t *testing.T
 			matchups.EnrollmentPolicyInviteOnly,
 		)
 		individual, organiser, team := managedAuthorities()
-		organiser.denyAt = 2
+		organiser.reserveErr = errors.New("revoked")
 		service := newManagedApplication(t, repository, individual, organiser, team)
 		_, err := service.InviteEntry(
 			context.Background(),
@@ -471,11 +729,186 @@ func TestManagedEnrollmentRechecksAuthorityInsideRepositoryMutation(t *testing.T
 			t.Fatalf("revoked organiser invitation = %v, want not found", err)
 		}
 		stored, getErr := repository.Get(context.Background(), competition.ID)
-		if getErr != nil || stored.Version != 1 ||
-			len(stored.ManagedEntryAttempts) != 0 {
+		if getErr != nil {
+			t.Fatal(getErr)
+		}
+		attempts := managedExternalAttempts(t, stored)
+		if stored.Version != 1 || len(attempts) != 0 {
 			t.Fatalf("revoked invitation mutated competition = %#v, %v", stored, getErr)
 		}
 	})
+}
+
+func TestManagedAuthorityReservationBindsProviderRevisionAcrossTransactionRetry(
+	t *testing.T,
+) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindTeam,
+		matchups.VisibilityPublic,
+		matchups.EnrollmentPolicyOpen,
+	)
+	individual, organiser, team := managedAuthorities()
+	tracking := &retryingUpdateRepository{
+		updateCountingRepository: &updateCountingRepository{
+			Repository: repository,
+		},
+	}
+	tracking.beforeCallback = func() {
+		team.mu.Lock()
+		defer team.mu.Unlock()
+		team.proposal.Role = "former-delegate"
+		team.proposal.EvidenceID = "revoked-after-reservation"
+		team.proposalReserveErr = errors.New("revoked")
+	}
+	team.inMutation = tracking.inMutation
+	service := newManagedApplication(
+		t,
+		tracking,
+		individual,
+		organiser,
+		team,
+	)
+	outcome, err := service.RequestEntry(
+		context.Background(),
+		matchupscontract.RequestEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller: managedCaller("team-delegate"),
+				CompetitionID: matchupscontract.CompetitionID(
+					competition.ID,
+				),
+				EntryID: "team-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID:                "request-team-entry",
+					ExpectedAggregateVersion: "v1",
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:        matchupscontract.ParticipantTeam,
+				TeamSpaceID: "team-space",
+			},
+		},
+	)
+	if err != nil ||
+		outcome.Entry.State !=
+			matchupscontract.EntryAwaitingTeamAcceptance {
+		t.Fatalf("reserved proposal = %#v, %v", outcome, err)
+	}
+	stored, err := repository.Get(context.Background(), competition.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := managedExternalAttempts(t, stored)
+	if len(attempts) != 1 {
+		t.Fatalf("stored reserved proposal = %#v, %v", stored, err)
+	}
+	transition := attempts[0].History[0]
+	if transition.ActorRole != "delegate" ||
+		transition.AuthorityEvidenceID != "proposal-evidence" ||
+		transition.AuthorityReservation == nil ||
+		transition.AuthorityReservation.Revision != "revision-1" ||
+		transition.AuthorityReservation.EvidenceID !=
+			"proposal-evidence" {
+		t.Fatalf("persisted reservation = %#v", transition)
+	}
+	team.mu.Lock()
+	reserveCalls := team.proposalReserveCalls
+	insideCalls := team.insideCalls
+	team.mu.Unlock()
+	tracking.stateMu.Lock()
+	callbackCalls := tracking.callbackCalls
+	tracking.stateMu.Unlock()
+	if reserveCalls != 1 || callbackCalls != 2 || insideCalls != 0 {
+		t.Fatalf(
+			"reservation/retry/inside calls = %d/%d/%d, want 1/2/0",
+			reserveCalls,
+			callbackCalls,
+			insideCalls,
+		)
+	}
+}
+
+func TestManagedAuthorityReservationExpiryDuringTransactionRetryFailsClosed(
+	t *testing.T,
+) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindTeam,
+		matchups.VisibilityPublic,
+		matchups.EnrollmentPolicyOpen,
+	)
+	individual, organiser, team := managedAuthorities()
+	tracking := &retryingUpdateRepository{
+		updateCountingRepository: &updateCountingRepository{
+			Repository: repository,
+		},
+	}
+	times := []time.Time{
+		time.Date(2026, 7, 30, 9, 2, 0, 0, time.UTC),
+		time.Date(2026, 7, 30, 9, 4, 0, 0, time.UTC),
+		time.Date(2026, 7, 30, 9, 6, 0, 0, time.UTC),
+	}
+	clockIndex := 0
+	service, err := matchups.NewManagedEnrollmentApplicationService(
+		tracking,
+		individual,
+		organiser,
+		team,
+		func() time.Time {
+			now := times[clockIndex]
+			clockIndex++
+			return now
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.RequestEntry(
+		context.Background(),
+		matchupscontract.RequestEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller: managedCaller("team-delegate"),
+				CompetitionID: matchupscontract.CompetitionID(
+					competition.ID,
+				),
+				EntryID: "team-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID:                "request-team-entry",
+					ExpectedAggregateVersion: "v1",
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:        matchupscontract.ParticipantTeam,
+				TeamSpaceID: "team-space",
+			},
+		},
+	)
+	if !errors.Is(err, matchupscontract.ErrInvalidTransition) {
+		t.Fatalf("expired retry error = %v, want invalid transition", err)
+	}
+	stored, getErr := repository.Get(
+		context.Background(),
+		competition.ID,
+	)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	attempts := managedExternalAttempts(t, stored)
+	if stored.Version != competition.Version ||
+		len(attempts) != 0 {
+		t.Fatalf("expired retry mutated competition = %#v, %v", stored, getErr)
+	}
+	tracking.stateMu.Lock()
+	callbackCalls := tracking.callbackCalls
+	tracking.stateMu.Unlock()
+	if callbackCalls != 2 || clockIndex != len(times) {
+		t.Fatalf(
+			"expired callback/clock calls = %d/%d, want 2/%d",
+			callbackCalls,
+			clockIndex,
+			len(times),
+		)
+	}
 }
 
 func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *testing.T) {
@@ -508,7 +941,8 @@ func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *te
 		},
 	)
 	if err != nil || invited.Entry.State != matchupscontract.EntryInvited ||
-		invited.Entry.InvitationID != "invite-individual" {
+		invited.Entry.InvitationID != "" ||
+		len(invited.Entry.History) != 0 {
 		t.Fatalf("individual invitation = %#v, %v", invited, err)
 	}
 	if _, err := service.GetCompetition(ctx, matchupscontract.GetCompetitionRequest{
@@ -530,8 +964,21 @@ func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *te
 	)
 	if err != nil || len(organiserView.ApprovalQueue) != 1 ||
 		organiserView.ApprovalQueue[0].AvailableActions[0] !=
-			"revoke-invitation" {
+			"revoke-invitation" ||
+		organiserView.ApprovalQueue[0].InvitationID != "" ||
+		len(organiserView.ApprovalQueue[0].History) != 0 {
 		t.Fatalf("unlisted organiser queue = %#v, %v", organiserView, err)
+	}
+	if _, err := service.GetEntry(
+		ctx,
+		matchupscontract.GetEntryRequest{
+			Caller:        managedCaller("organiser"),
+			CompetitionID: competitionID,
+			EntryID:       invited.Entry.EntryID,
+			Purpose:       matchupscontract.ProjectionPurposeOrganiser,
+		},
+	); !errors.Is(err, matchupscontract.ErrNotFound) {
+		t.Fatalf("M4b organiser entry detail = %v, want not found", err)
 	}
 	accepted, err := service.AcceptEntry(
 		ctx,
@@ -614,7 +1061,9 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 		},
 	}
 	rejected, err := service.RejectEntry(ctx, reject)
-	if err != nil || rejected.Entry.State != matchupscontract.EntryRejected {
+	if err != nil || rejected.Entry.State != matchupscontract.EntryRejected ||
+		rejected.Entry.InvitationID != "" ||
+		len(rejected.Entry.History) != 0 {
 		t.Fatalf("rejected request = %#v, %v", rejected, err)
 	}
 	replayedReject, err := service.RejectEntry(ctx, reject)
@@ -651,11 +1100,29 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 		len(withdrawn.Entry.AvailableActions) != 0 {
 		t.Fatalf("withdrawn pending request = %#v, %v", withdrawn, err)
 	}
+	reappliedAfterWithdrawal, err := request(
+		"reapply-after-withdrawal",
+		withdrawn.Entry.AggregateVersion,
+	)
+	if err != nil ||
+		reappliedAfterWithdrawal.Entry.State !=
+			matchupscontract.EntryAwaitingOrganiserApproval ||
+		len(reappliedAfterWithdrawal.Entry.History) != 5 {
+		t.Fatalf(
+			"reapplication after pending withdrawal = %#v, %v",
+			reappliedAfterWithdrawal,
+			err,
+		)
+	}
 	stored, err := repository.Get(ctx, competition.ID)
-	if err != nil || stored.Validate() != nil ||
-		len(stored.ManagedEntryAttempts) != 1 ||
-		stored.ManagedEntryAttempts[0].State !=
-			matchups.ManagedEntryStateWithdrawn {
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts := managedExternalAttempts(t, stored)
+	if stored.Validate() != nil ||
+		len(attempts) != 1 ||
+		attempts[0].State !=
+			matchups.ManagedEntryStateAwaitingOrganiserApproval {
 		t.Fatalf("stored rejected/reapplied lifecycle = %#v, %v", stored, err)
 	}
 }
@@ -710,7 +1177,9 @@ func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
 		},
 	}
 	revoked, err := service.RevokeInvitation(ctx, revoke)
-	if err != nil || revoked.Entry.State != matchupscontract.EntryRejected {
+	if err != nil || revoked.Entry.State != matchupscontract.EntryRejected ||
+		revoked.Entry.InvitationID != "" ||
+		len(revoked.Entry.History) != 0 {
 		t.Fatalf("revoked invitation = %#v, %v", revoked, err)
 	}
 	replayed, err := service.RevokeInvitation(ctx, revoke)
@@ -722,7 +1191,8 @@ func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
 		revoked.Entry.AggregateVersion,
 	)
 	if err != nil || reissued.Entry.State != matchupscontract.EntryInvited ||
-		len(reissued.Entry.History) != 3 {
+		reissued.Entry.InvitationID != "" ||
+		len(reissued.Entry.History) != 0 {
 		t.Fatalf("reissued invitation = %#v, %v", reissued, err)
 	}
 	withdrawn, err := service.WithdrawEntry(
@@ -742,4 +1212,19 @@ func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
 	if err != nil || withdrawn.Entry.State != matchupscontract.EntryWithdrawn {
 		t.Fatalf("withdrawn invitation = %#v, %v", withdrawn, err)
 	}
+}
+
+func managedExternalAttempts(
+	t *testing.T,
+	competition *matchups.Competition,
+) []matchups.ManagedEntryAttempt {
+	t.Helper()
+	if competition == nil {
+		t.Fatal("managed attempts: nil competition")
+	}
+	attempts, err := competition.ManagedEntryAttemptsSnapshot()
+	if err != nil {
+		t.Fatalf("managed attempts: %v", err)
+	}
+	return attempts
 }

@@ -11,14 +11,17 @@ import (
 	"github.com/sneat-co/matchups/backend/matchupscontract"
 )
 
-// managedEnrollmentAuthorities is deliberately stateful: every port resolves
-// authority afresh, including before a persisted command receipt is replayed.
+// managedEnrollmentAuthorities is deliberately stateful: every mutation
+// reserves authority afresh before a persisted command receipt is replayed,
+// while protected reads resolve current authority.
 type managedEnrollmentAuthorities struct {
-	mu        sync.Mutex
-	denied    map[matchupscontract.ActorID]bool
-	teams     map[matchupscontract.ActorID]matchups.SpaceID
-	rosters   map[matchups.SpaceID][]matchups.RosterMember
-	organiser matchupscontract.ActorID
+	mu         sync.Mutex
+	denied     map[matchupscontract.ActorID]bool
+	teams      map[matchupscontract.ActorID]matchups.SpaceID
+	rosters    map[matchups.SpaceID][]matchups.RosterMember
+	organiser  matchupscontract.ActorID
+	acceptedAt func() time.Time
+	reservedAt func() time.Time
 }
 
 func newManagedEnrollmentAuthorities() *managedEnrollmentAuthorities {
@@ -39,6 +42,29 @@ func (a *managedEnrollmentAuthorities) ResolveIndividualEnrollmentIdentity(_ con
 	return matchups.IndividualEnrollmentIdentity{UserID: "user-" + string(caller.Principal.ActorID), EvidenceID: "individual-" + string(caller.Principal.ActorID)}, nil
 }
 
+func (a *managedEnrollmentAuthorities) ReserveIndividualEnrollmentIdentity(
+	ctx context.Context,
+	caller matchupscontract.CallerContext,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedIndividualEnrollmentIdentity, error) {
+	identity, err := a.ResolveIndividualEnrollmentIdentity(ctx, caller)
+	if err != nil {
+		return matchups.ReservedIndividualEnrollmentIdentity{}, err
+	}
+	reservation, err := a.reservation(
+		request,
+		identity.UserID,
+		"self",
+		identity.EvidenceID,
+		matchups.EnrollmentAuthorityIndividualSelf,
+		identity.UserID,
+	)
+	return matchups.ReservedIndividualEnrollmentIdentity{
+		IndividualEnrollmentIdentity: identity,
+		Reservation:                  reservation,
+	}, err
+}
+
 func (a *managedEnrollmentAuthorities) ResolveCompetitionOrganiser(_ context.Context, caller matchupscontract.CallerContext, spaceID matchups.SpaceID) (matchups.CompetitionOrganiserIdentity, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -48,12 +74,84 @@ func (a *managedEnrollmentAuthorities) ResolveCompetitionOrganiser(_ context.Con
 	return matchups.CompetitionOrganiserIdentity{UserID: "organiser-user", SpaceID: spaceID, Role: "organiser", EvidenceID: "organiser-evidence"}, nil
 }
 
+func (a *managedEnrollmentAuthorities) ReserveCompetitionOrganiser(
+	ctx context.Context,
+	caller matchupscontract.CallerContext,
+	spaceID matchups.SpaceID,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedCompetitionOrganiserIdentity, error) {
+	identity, err := a.ResolveCompetitionOrganiser(ctx, caller, spaceID)
+	if err != nil {
+		return matchups.ReservedCompetitionOrganiserIdentity{}, err
+	}
+	reservation, err := a.reservation(
+		request,
+		identity.UserID,
+		identity.Role,
+		identity.EvidenceID,
+		matchups.EnrollmentAuthorityOrganiser,
+		string(spaceID),
+	)
+	return matchups.ReservedCompetitionOrganiserIdentity{
+		CompetitionOrganiserIdentity: identity,
+		Reservation:                  reservation,
+	}, err
+}
+
 func (a *managedEnrollmentAuthorities) ResolveTeamEntryProposal(_ context.Context, caller matchupscontract.CallerContext, teamID matchups.SpaceID) (matchups.TeamEnrollmentIdentity, error) {
 	return a.teamIdentity(caller, teamID)
 }
 
+func (a *managedEnrollmentAuthorities) ReserveTeamEntryProposal(
+	_ context.Context,
+	caller matchupscontract.CallerContext,
+	teamID matchups.SpaceID,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedTeamEnrollmentIdentity, error) {
+	identity, err := a.teamIdentity(caller, teamID)
+	if err != nil {
+		return matchups.ReservedTeamEnrollmentIdentity{}, err
+	}
+	reservation, err := a.reservation(
+		request,
+		identity.UserID,
+		identity.Role,
+		identity.EvidenceID,
+		matchups.EnrollmentAuthorityTeamProposal,
+		string(teamID),
+	)
+	return matchups.ReservedTeamEnrollmentIdentity{
+		TeamEnrollmentIdentity: identity,
+		Reservation:            reservation,
+	}, err
+}
+
 func (a *managedEnrollmentAuthorities) ResolveTeamEntryManager(_ context.Context, caller matchupscontract.CallerContext, teamID matchups.SpaceID) (matchups.TeamEnrollmentIdentity, error) {
 	return a.teamIdentity(caller, teamID)
+}
+
+func (a *managedEnrollmentAuthorities) ReserveTeamEntryManager(
+	_ context.Context,
+	caller matchupscontract.CallerContext,
+	teamID matchups.SpaceID,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedTeamEnrollmentIdentity, error) {
+	identity, err := a.teamIdentity(caller, teamID)
+	if err != nil {
+		return matchups.ReservedTeamEnrollmentIdentity{}, err
+	}
+	reservation, err := a.reservation(
+		request,
+		identity.UserID,
+		identity.Role,
+		identity.EvidenceID,
+		matchups.EnrollmentAuthorityTeamManager,
+		string(teamID),
+	)
+	return matchups.ReservedTeamEnrollmentIdentity{
+		TeamEnrollmentIdentity: identity,
+		Reservation:            reservation,
+	}, err
 }
 
 func (a *managedEnrollmentAuthorities) ResolveTeamEntryAcceptance(_ context.Context, caller matchupscontract.CallerContext, teamID matchups.SpaceID, _ []string) (matchups.TeamEntryAcceptance, error) {
@@ -63,8 +161,75 @@ func (a *managedEnrollmentAuthorities) ResolveTeamEntryAcceptance(_ context.Cont
 	}
 	a.mu.Lock()
 	roster := append([]matchups.RosterMember(nil), a.rosters[teamID]...)
+	acceptedAt := a.acceptedAt
 	a.mu.Unlock()
-	return matchups.TeamEntryAcceptance{TeamEnrollmentIdentity: identity, AcceptedAt: testTime, Roster: roster}, nil
+	if acceptedAt == nil {
+		return matchups.TeamEntryAcceptance{}, errors.New("acceptance clock unavailable")
+	}
+	return matchups.TeamEntryAcceptance{
+		TeamEnrollmentIdentity: identity,
+		AcceptedAt:             acceptedAt(),
+		Roster:                 roster,
+	}, nil
+}
+
+func (a *managedEnrollmentAuthorities) ReserveTeamEntryAcceptance(
+	ctx context.Context,
+	caller matchupscontract.CallerContext,
+	teamID matchups.SpaceID,
+	selected []string,
+	request matchups.EnrollmentAuthorityReservationRequest,
+) (matchups.ReservedTeamEntryAcceptance, error) {
+	acceptance, err := a.ResolveTeamEntryAcceptance(
+		ctx,
+		caller,
+		teamID,
+		selected,
+	)
+	if err != nil {
+		return matchups.ReservedTeamEntryAcceptance{}, err
+	}
+	reservation, err := a.reservation(
+		request,
+		acceptance.UserID,
+		acceptance.Role,
+		acceptance.EvidenceID,
+		matchups.EnrollmentAuthorityTeamAcceptance,
+		string(teamID),
+	)
+	return matchups.ReservedTeamEntryAcceptance{
+		TeamEntryAcceptance: acceptance,
+		Reservation:         reservation,
+	}, err
+}
+
+func (a *managedEnrollmentAuthorities) reservation(
+	request matchups.EnrollmentAuthorityReservationRequest,
+	userID, role, evidenceID string,
+	decision matchups.EnrollmentAuthorityDecision,
+	scopeID string,
+) (matchups.EnrollmentAuthorityReservation, error) {
+	a.mu.Lock()
+	reservedAt := a.reservedAt
+	a.mu.Unlock()
+	if reservedAt == nil {
+		return matchups.EnrollmentAuthorityReservation{},
+			errors.New("reservation clock unavailable")
+	}
+	now := reservedAt()
+	return matchups.EnrollmentAuthorityReservation{
+		ProviderID:    "conformance-authority",
+		ReservationID: "reservation-" + request.CommandID,
+		CommandID:     request.CommandID,
+		SubjectUserID: userID,
+		ActorRole:     role,
+		ScopeID:       scopeID,
+		Decision:      decision,
+		Revision:      "revision-1",
+		EvidenceID:    evidenceID,
+		ReservedAt:    now,
+		ExpiresAt:     now.Add(5 * time.Minute),
+	}, nil
 }
 
 func (a *managedEnrollmentAuthorities) teamIdentity(caller matchupscontract.CallerContext, teamID matchups.SpaceID) (matchups.TeamEnrollmentIdentity, error) {
@@ -112,6 +277,8 @@ type managedEnrollmentHarness struct {
 // open-individual lifecycle coverage.
 func CheckManagedEnrollmentApplication(factory RepositoryFactory) []error {
 	h := &managedEnrollmentHarness{ctx: context.Background(), repository: factory(), authority: newManagedEnrollmentAuthorities(), now: testTime}
+	h.authority.acceptedAt = h.currentTime
+	h.authority.reservedAt = h.currentTime
 	service, err := matchups.NewManagedEnrollmentApplicationService(h.repository, h.authority, h.authority, h.authority, func() time.Time {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -127,6 +294,12 @@ func CheckManagedEnrollmentApplication(factory RepositoryFactory) []error {
 	h.waitlistAndImmutableRoster()
 	h.organiserContention()
 	return h.violations
+}
+
+func (h *managedEnrollmentHarness) currentTime() time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.now
 }
 
 func (h *managedEnrollmentHarness) add(format string, args ...any) {
@@ -271,7 +444,11 @@ func (h *managedEnrollmentHarness) teamFlowsAndOwnership() {
 		return
 	}
 	queue, queueErr := h.service.GetCompetition(h.ctx, matchupscontract.GetCompetitionRequest{Caller: managedCaller("organiser"), CompetitionID: matchupscontract.CompetitionID(approval.ID), Purpose: matchupscontract.ProjectionPurposeOrganiser})
-	if queueErr != nil || len(queue.ApprovalQueue) != 1 || queue.ApprovalQueue[0].EntryID != a.EntryID || len(queue.Entries) != 0 {
+	if queueErr != nil || len(queue.ApprovalQueue) != 1 ||
+		queue.ApprovalQueue[0].EntryID != a.EntryID ||
+		len(queue.ApprovalQueue[0].History) != 0 ||
+		queue.ApprovalQueue[0].InvitationID != "" ||
+		len(queue.Entries) != 0 {
 		h.add("minimal organiser queue = %+v, %v", queue, queueErr)
 	}
 	if _, getErr := h.service.GetEntry(h.ctx, matchupscontract.GetEntryRequest{Caller: managedCaller("team-b-manager"), CompetitionID: matchupscontract.CompetitionID(approval.ID), EntryID: a.EntryID, Purpose: matchupscontract.ProjectionPurposeTeamManager}); !errors.Is(getErr, matchupscontract.ErrNotFound) {
@@ -293,8 +470,74 @@ func (h *managedEnrollmentHarness) teamFlowsAndOwnership() {
 	if err != nil || rejected.Entry.State != matchupscontract.EntryRejected {
 		h.add("team rejection = %+v, %v", rejected, err)
 	}
+	h.authority.allowTeam("team-c-manager", "team-c", "c")
+	invitedTeam, err := h.service.InviteEntry(
+		h.ctx,
+		matchupscontract.InviteEntryCommand{
+			EntryCommandBase: managedBase(
+				"organiser",
+				approval,
+				"team-c-entry",
+				"invite-team-c",
+				h.version(approval.ID),
+			),
+			Participant: managedTeam("team-c", "c"),
+		},
+	)
+	if err != nil {
+		h.add("approval-required Team invitation: %v", err)
+		return
+	}
+	acceptedTeam, err := h.service.AcceptEntry(
+		h.ctx,
+		matchupscontract.AcceptEntryCommand{
+			EntryCommandBase: managedBase(
+				"team-c-manager",
+				approval,
+				"team-c-entry",
+				"accept-team-c",
+				invitedTeam.Entry.AggregateVersion,
+			),
+		},
+	)
+	if err != nil ||
+		acceptedTeam.Entry.State !=
+			matchupscontract.EntryAwaitingOrganiserApproval {
+		h.add("accepted Team invitation = %+v, %v", acceptedTeam, err)
+		return
+	}
+	invitationQueue, queueErr := h.service.GetCompetition(
+		h.ctx,
+		matchupscontract.GetCompetitionRequest{
+			Caller:        managedCaller("organiser"),
+			CompetitionID: matchupscontract.CompetitionID(approval.ID),
+			Purpose:       matchupscontract.ProjectionPurposeOrganiser,
+		},
+	)
+	if queueErr != nil || len(invitationQueue.ApprovalQueue) != 1 ||
+		len(invitationQueue.ApprovalQueue[0].AvailableActions) != 1 ||
+		invitationQueue.ApprovalQueue[0].AvailableActions[0] != "approve-entry" {
+		h.add("accepted Team invitation queue = %+v, %v", invitationQueue, queueErr)
+		return
+	}
+	approvedInvitation, err := h.service.ApproveEntry(
+		h.ctx,
+		matchupscontract.ApproveEntryCommand{
+			EntryCommandBase: managedBase(
+				"organiser",
+				approval,
+				"team-c-entry",
+				"approve-team-c",
+				acceptedTeam.Entry.AggregateVersion,
+			),
+		},
+	)
+	if err != nil ||
+		approvedInvitation.Entry.State != matchupscontract.EntryEnrolled {
+		h.add("approved Team invitation = %+v, %v", approvedInvitation, err)
+	}
 	public, publicErr := h.service.GetCompetition(h.ctx, matchupscontract.GetCompetitionRequest{Caller: matchupscontract.CallerContext{Principal: matchupscontract.NewAnonymousPrincipal()}, CompetitionID: matchupscontract.CompetitionID(approval.ID), Purpose: matchupscontract.ProjectionPurposePublic})
-	if publicErr != nil || public.EnrolledCount != 1 || len(public.Entries) != 0 || len(public.ApprovalQueue) != 0 || public.Waitlist != nil {
+	if publicErr != nil || public.EnrolledCount != 2 || len(public.Entries) != 0 || len(public.ApprovalQueue) != 0 || public.Waitlist != nil {
 		h.add("redacted managed public projection = %+v, %v", public, publicErr)
 	}
 	h.validateStored(approval.ID)
@@ -360,7 +603,18 @@ func (h *managedEnrollmentHarness) waitlistAndImmutableRoster() {
 	}
 	h.authority.allowTeam("canonical-manager", "canonical-team", "changed-member")
 	stored, getErr := h.repository.Get(h.ctx, canonical.ID)
-	if getErr != nil || len(stored.ManagedEntryAttempts) != 1 || len(stored.ManagedEntryAttempts[0].SelectedMembers) != 2 || stored.ManagedEntryAttempts[0].SelectedMembers[0].UserID != "member-a" || stored.ManagedEntryAttempts[0].SelectedMembers[1].UserID != "member-b" || stored.ManagedEntryAttempts[0].AcceptedEntry == nil || len(stored.ManagedEntryAttempts[0].AcceptedEntry.Roster) != 2 || stored.ManagedEntryAttempts[0].AcceptedEntry.Roster[0].UserID != "member-a" {
+	if getErr != nil {
+		h.add("get canonical immutable roster: %v", getErr)
+		return
+	}
+	attempts, attemptsErr := stored.ManagedEntryAttemptsSnapshot()
+	if attemptsErr != nil || len(attempts) != 1 ||
+		len(attempts[0].SelectedMembers) != 2 ||
+		attempts[0].SelectedMembers[0].UserID != "member-a" ||
+		attempts[0].SelectedMembers[1].UserID != "member-b" ||
+		attempts[0].AcceptedEntry == nil ||
+		len(attempts[0].AcceptedEntry.Roster) != 2 ||
+		attempts[0].AcceptedEntry.Roster[0].UserID != "member-a" {
 		h.add("canonical immutable roster = %+v, %v", stored, getErr)
 	}
 	h.validateStored(canonical.ID)

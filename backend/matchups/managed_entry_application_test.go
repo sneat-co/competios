@@ -22,6 +22,25 @@ func (s managedOrganiserAuthorityStub) ResolveCompetitionOrganiser(
 	return s.identity, s.err
 }
 
+func (s managedOrganiserAuthorityStub) ReserveCompetitionOrganiser(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	spaceID SpaceID,
+	request EnrollmentAuthorityReservationRequest,
+) (ReservedCompetitionOrganiserIdentity, error) {
+	return ReservedCompetitionOrganiserIdentity{
+		CompetitionOrganiserIdentity: s.identity,
+		Reservation: managedApplicationTestReservation(
+			request,
+			s.identity.UserID,
+			s.identity.Role,
+			s.identity.EvidenceID,
+			EnrollmentAuthorityOrganiser,
+			string(spaceID),
+		),
+	}, s.err
+}
+
 type managedTeamAuthorityStub struct {
 	proposal   TeamEnrollmentIdentity
 	acceptance TeamEntryAcceptance
@@ -37,6 +56,25 @@ func (s managedTeamAuthorityStub) ResolveTeamEntryProposal(
 	return s.proposal, s.err
 }
 
+func (s managedTeamAuthorityStub) ReserveTeamEntryProposal(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	teamID SpaceID,
+	request EnrollmentAuthorityReservationRequest,
+) (ReservedTeamEnrollmentIdentity, error) {
+	return ReservedTeamEnrollmentIdentity{
+		TeamEnrollmentIdentity: s.proposal,
+		Reservation: managedApplicationTestReservation(
+			request,
+			s.proposal.UserID,
+			s.proposal.Role,
+			s.proposal.EvidenceID,
+			EnrollmentAuthorityTeamProposal,
+			string(teamID),
+		),
+	}, s.err
+}
+
 func (s managedTeamAuthorityStub) ResolveTeamEntryAcceptance(
 	context.Context,
 	matchupscontract.CallerContext,
@@ -44,6 +82,26 @@ func (s managedTeamAuthorityStub) ResolveTeamEntryAcceptance(
 	[]string,
 ) (TeamEntryAcceptance, error) {
 	return s.acceptance, s.err
+}
+
+func (s managedTeamAuthorityStub) ReserveTeamEntryAcceptance(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	teamID SpaceID,
+	_ []string,
+	request EnrollmentAuthorityReservationRequest,
+) (ReservedTeamEntryAcceptance, error) {
+	return ReservedTeamEntryAcceptance{
+		TeamEntryAcceptance: s.acceptance,
+		Reservation: managedApplicationTestReservation(
+			request,
+			s.acceptance.UserID,
+			s.acceptance.Role,
+			s.acceptance.EvidenceID,
+			EnrollmentAuthorityTeamAcceptance,
+			string(teamID),
+		),
+	}, s.err
 }
 
 func (s managedTeamAuthorityStub) ResolveTeamEntryManager(
@@ -54,6 +112,47 @@ func (s managedTeamAuthorityStub) ResolveTeamEntryManager(
 	return s.manager, s.err
 }
 
+func (s managedTeamAuthorityStub) ReserveTeamEntryManager(
+	_ context.Context,
+	_ matchupscontract.CallerContext,
+	teamID SpaceID,
+	request EnrollmentAuthorityReservationRequest,
+) (ReservedTeamEnrollmentIdentity, error) {
+	return ReservedTeamEnrollmentIdentity{
+		TeamEnrollmentIdentity: s.manager,
+		Reservation: managedApplicationTestReservation(
+			request,
+			s.manager.UserID,
+			s.manager.Role,
+			s.manager.EvidenceID,
+			EnrollmentAuthorityTeamManager,
+			string(teamID),
+		),
+	}, s.err
+}
+
+func managedApplicationTestReservation(
+	request EnrollmentAuthorityReservationRequest,
+	userID, role, evidenceID string,
+	decision EnrollmentAuthorityDecision,
+	scopeID string,
+) EnrollmentAuthorityReservation {
+	reservedAt := time.Date(2026, 7, 30, 8, 30, 0, 0, time.UTC)
+	return EnrollmentAuthorityReservation{
+		ProviderID:    "test-authority",
+		ReservationID: "reservation-" + request.CommandID,
+		CommandID:     request.CommandID,
+		SubjectUserID: userID,
+		ActorRole:     role,
+		ScopeID:       scopeID,
+		Decision:      decision,
+		Revision:      "revision-1",
+		EvidenceID:    evidenceID,
+		ReservedAt:    reservedAt,
+		ExpiresAt:     reservedAt.Add(5 * time.Minute),
+	}
+}
+
 func TestManagedEnrollmentApplicationRequiresEveryAuthorityPort(t *testing.T) {
 	repository := &entryApplicationRepositoryStub{}
 	individual := entryApplicationAuthorityStub{}
@@ -62,7 +161,7 @@ func TestManagedEnrollmentApplicationRequiresEveryAuthorityPort(t *testing.T) {
 	tests := []struct {
 		name       string
 		repository Repository
-		individual IndividualEnrollmentAuthority
+		individual ManagedIndividualEnrollmentAuthority
 		organiser  CompetitionOrganiserAuthority
 		team       TeamEnrollmentAuthority
 	}{
@@ -127,11 +226,16 @@ func TestManagedEnrollmentAuthoritySnapshotsFailClosed(t *testing.T) {
 	); !errors.Is(err, matchupscontract.ErrNotFound) {
 		t.Fatalf("mismatched organiser error = %v", err)
 	}
-	if _, err := service.resolveTeamAcceptance(
+	if _, err := service.reserveTeamAcceptance(
 		ctx,
 		caller,
 		"team-space",
 		nil,
+		EnrollmentAuthorityReservationRequest{
+			CommandID:     "accept-entry",
+			CompetitionID: "competition",
+			EntryID:       "entry",
+		},
 	); !errors.Is(err, matchupscontract.ErrNotFound) {
 		t.Fatalf("zero-time team acceptance error = %v", err)
 	}
@@ -203,12 +307,25 @@ func TestManagedParticipantReferenceCanonicalisesSelectedMembers(t *testing.T) {
 			TeamSpaceID:       "team",
 			SelectedMemberIDs: []matchupscontract.UserID{"member", "member"},
 		},
+		{
+			Kind:        matchupscontract.ParticipantTeam,
+			TeamSpaceID: "team",
+			SelectedMemberIDs: make(
+				[]matchupscontract.UserID,
+				maxManagedSelectedMembers+1,
+			),
+		},
 	} {
 		if _, _, _, err := managedParticipantReference(
 			participant,
 		); !errors.Is(err, matchupscontract.ErrInvalidTransition) {
 			t.Errorf("invalid participant %+v error = %v", participant, err)
 		}
+	}
+	if _, err := canonicalRosterMembers(
+		make([]RosterMember, maxManagedSelectedMembers+1),
+	); !errors.Is(err, ErrInvalidEntry) {
+		t.Fatalf("oversized trusted roster error = %v", err)
 	}
 }
 
@@ -236,7 +353,8 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		0,
 		matchupscontract.ProjectionPurposeParticipant,
 	)
-	if participant.InvitationID != "invite" ||
+	if participant.InvitationID == "" ||
+		participant.InvitationID == "invite" ||
 		participant.State != matchupscontract.EntryInvited ||
 		len(participant.AvailableActions) != 2 ||
 		participant.AvailableActions[0] != managedActionAcceptEntry ||
@@ -253,6 +371,14 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		organiser.AvailableActions[0] != managedActionRevokeInvitation {
 		t.Fatalf("organiser projection = %+v", organiser)
 	}
+	boundID := managedInvitationID(attempt)
+	if participant.InvitationID != boundID {
+		t.Fatalf(
+			"invitation ID = %q, want bound ID %q",
+			participant.InvitationID,
+			boundID,
+		)
+	}
 	attempt.Origin = ManagedEntryOriginRequest
 	attempt.InvitationCommandID = ""
 	attempt.State = ManagedEntryStateAwaitingOrganiserApproval
@@ -267,5 +393,44 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		organiser.AvailableActions[0] != managedActionApproveEntry ||
 		organiser.AvailableActions[1] != managedActionRejectEntry {
 		t.Fatalf("approval projection = %+v", organiser)
+	}
+
+	attempt.Origin = ManagedEntryOriginInvitation
+	attempt.InvitationCommandID = "invite"
+	organiser = projectManagedAttempt(
+		attempt,
+		3,
+		0,
+		matchupscontract.ProjectionPurposeOrganiser,
+	)
+	if len(organiser.AvailableActions) != 1 ||
+		organiser.AvailableActions[0] != managedActionApproveEntry ||
+		!managedAttemptNeedsOrganiserAttention(attempt) {
+		t.Fatalf("accepted Team invitation projection = %+v", organiser)
+	}
+	competition := &Competition{
+		Version: 3,
+	}
+	queue := projectManagedOrganiserQueueEntry(attempt, competition)
+	if len(queue.History) != 0 || queue.InvitationID != "" ||
+		len(queue.AvailableActions) != 1 {
+		t.Fatalf("minimal organiser queue projection = %+v", queue)
+	}
+}
+
+func TestManagedInvitationIDBindsCommandEntryAndParticipant(t *testing.T) {
+	base := ManagedEntryAttempt{
+		InvitationCommandID: "invite",
+		EntryID:             "entry",
+		ParticipantID:       "participant",
+	}
+	first := managedInvitationID(base)
+	if first == "" || first == "invite" ||
+		first != managedInvitationID(base) {
+		t.Fatalf("stable invitation ID = %q", first)
+	}
+	base.EntryID = "other-entry"
+	if managedInvitationID(base) == first {
+		t.Fatal("invitation ID did not bind entry ID")
 	}
 }
