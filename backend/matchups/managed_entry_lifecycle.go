@@ -299,7 +299,7 @@ func (c *Competition) acceptManagedEntry(
 		return ManagedEntryMutationOutcome{}, err
 	}
 	next.AcceptedEntry = &entry
-	state := ManagedEntryStateEnrolled
+	var state ManagedEntryState
 	if command.Kind == ParticipantKindTeam &&
 		c.EnrollmentPolicy == EnrollmentPolicyApprovalRequired {
 		state = ManagedEntryStateAwaitingOrganiserApproval
@@ -519,6 +519,12 @@ func (c *Competition) withdrawManagedEntry(
 		)
 		if err != nil {
 			return ManagedEntryMutationOutcome{}, err
+		}
+	} else if previous.AcceptedEntry != nil {
+		withdrawal = &WithdrawalRecord{
+			CommandID:     command.CommandID,
+			EntrySnapshot: cloneEntry(*previous.AcceptedEntry),
+			WithdrawnAt:   now.UTC(),
 		}
 	}
 	next := c.transitionManagedAttempt(

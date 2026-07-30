@@ -339,6 +339,48 @@ func TestManagedEntryWaitlistPromotionReapplicationAndReplay(t *testing.T) {
 	assertCompetitionValid(t, competition)
 }
 
+func TestManagedEntryPendingAcceptedWithdrawalPreservesAcceptanceSnapshot(
+	t *testing.T,
+) {
+	competition := newManagedCompetition(
+		t,
+		ParticipantKindIndividual,
+		EnrollmentPolicyApprovalRequired,
+	)
+	requested := requestManagedIndividual(
+		t,
+		competition,
+		1,
+		testNow.Add(time.Minute),
+	)
+	if requested.Attempt.State != ManagedEntryStateAwaitingOrganiserApproval ||
+		requested.Attempt.AcceptedEntry == nil {
+		t.Fatalf("pending accepted request = %#v", requested)
+	}
+	withdraw := managedCommandForAttempt(
+		competition,
+		"withdraw-pending",
+		requested.Attempt,
+		"user-1",
+		"self",
+		"withdraw-evidence",
+	)
+	outcome, err := competition.withdrawManagedEntry(
+		withdraw,
+		testNow.Add(2*time.Minute),
+	)
+	if err != nil ||
+		outcome.Attempt.State != ManagedEntryStateWithdrawn ||
+		len(competition.Withdrawals) != 1 ||
+		!entriesEqual(
+			competition.Withdrawals[0].EntrySnapshot,
+			*outcome.Attempt.AcceptedEntry,
+		) {
+		t.Fatalf("pending withdrawal = %#v, %v", outcome, err)
+	}
+	assertCompetitionValid(t, competition)
+}
+
 func TestManagedEntryReplayPreservesOriginalWaitlistPositionAndTrustedSnapshot(t *testing.T) {
 	competition := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyOpen)
 	requestManagedIndividual(t, competition, 1, testNow.Add(time.Minute))

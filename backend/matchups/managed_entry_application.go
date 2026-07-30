@@ -21,12 +21,11 @@ const (
 // invitations, Team Space acceptance, and organiser decisions. It retains the
 // released individual service as the authority for M4a open-individual flows.
 type ManagedEnrollmentApplicationService struct {
-	competitions        Repository
-	individual          *IndividualEnrollmentApplicationService
-	individualAuthority IndividualEnrollmentAuthority
-	organiserAuthority  CompetitionOrganiserAuthority
-	teamAuthority       TeamEnrollmentAuthority
-	clock               CompetitionClock
+	competitions       Repository
+	individual         *IndividualEnrollmentApplicationService
+	organiserAuthority CompetitionOrganiserAuthority
+	teamAuthority      TeamEnrollmentAuthority
+	clock              CompetitionClock
 }
 
 var _ matchupscontract.ManagedEnrollmentApplication = (*ManagedEnrollmentApplicationService)(nil)
@@ -56,12 +55,11 @@ func NewManagedEnrollmentApplicationService(
 		return nil, err
 	}
 	return &ManagedEnrollmentApplicationService{
-		competitions:        competitions,
-		individual:          individual,
-		individualAuthority: individualAuthority,
-		organiserAuthority:  organiserAuthority,
-		teamAuthority:       teamAuthority,
-		clock:               clock,
+		competitions:       competitions,
+		individual:         individual,
+		organiserAuthority: organiserAuthority,
+		teamAuthority:      teamAuthority,
+		clock:              clock,
 	}, nil
 }
 
