@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"time"
+	"unicode/utf8"
 )
 
 // The managed actions intentionally differ from M4a's individual actions.
@@ -24,7 +25,13 @@ const (
 	maxManagedEntryAttempts           = 512
 	maxManagedActiveTransitions       = 16
 	maxManagedTransitionsPerAttempt   = 18
+	maxManagedMutationReceipts        = maxManagedEntryAttempts * maxManagedTransitionsPerAttempt
+	maxManagedDeltaJSONBytes          = 24 * 1024
+	maxManagedReceiptBudgetBytes      = 12 * 1024 * 1024
+	maxManagedOpaqueStringBytes       = 128
+	maxManagedActorRoleBytes          = 64
 	maxManagedAuthorityReservationTTL = 5 * time.Minute
+	managedEntryReceiptSchema         = 1
 )
 
 type ManagedEntryOrigin string
@@ -60,10 +67,9 @@ type ManagedEntryTransition struct {
 	OccurredAt           time.Time                       `json:"occurredAt"`
 }
 
-// ManagedEntryMutationOutcome is intentionally a complete, durable post
-// mutation receipt. Including the exact post-attempt snapshots lets a reader
-// prove both idempotent replay and every transition without asking a mutable
-// membership provider to reconstruct history.
+// ManagedEntryMutationOutcome is the complete post-mutation domain outcome.
+// Persistence uses a compact immutable delta receipt below; readers rebuild
+// this exact outcome from those deltas for historical replay.
 type ManagedEntryMutationOutcome struct {
 	Replayed         bool                 `json:"replayed"`
 	Attempt          ManagedEntryAttempt  `json:"attempt"`
@@ -72,6 +78,42 @@ type ManagedEntryMutationOutcome struct {
 	PromotedEntry    *Entry               `json:"promotedEntry,omitempty"`
 	AggregateVersion int64                `json:"aggregateVersion"`
 	ContentRevision  int64                `json:"contentRevision"`
+}
+
+type managedEntryAttemptResetReceipt struct {
+	Origin              ManagedEntryOrigin `json:"origin"`
+	InvitationCommandID string             `json:"invitationCommandID,omitempty"`
+	SelectedMembers     []RosterMember     `json:"selectedMembers,omitempty"`
+	AcceptedEntry       *Entry             `json:"acceptedEntry,omitempty"`
+}
+
+type managedEntryAttemptReceipt struct {
+	EntryID       EntryID                          `json:"entryID"`
+	ParticipantID ParticipantID                    `json:"participantID"`
+	Kind          ParticipantKind                  `json:"kind"`
+	State         ManagedEntryState                `json:"state"`
+	Transition    ManagedEntryTransition           `json:"transition"`
+	Reset         *managedEntryAttemptResetReceipt `json:"reset,omitempty"`
+	AcceptedEntry *Entry                           `json:"acceptedEntry,omitempty"`
+}
+
+type managedPromotedAttemptReceipt struct {
+	EntryID    EntryID                `json:"entryID"`
+	Transition ManagedEntryTransition `json:"transition"`
+}
+
+// managedEntryMutationReceipt stores one transition, not the complete
+// cumulative history. This keeps aggregate growth linear while the immutable
+// transition chain still reconstructs exact historical outcomes.
+type managedEntryMutationReceipt struct {
+	Schema           uint8                          `json:"schema"`
+	Replayed         bool                           `json:"replayed"`
+	Attempt          managedEntryAttemptReceipt     `json:"attempt"`
+	WaitlistPosition uint16                         `json:"waitlistPosition,omitempty"`
+	PromotedAttempt  *managedPromotedAttemptReceipt `json:"promotedAttempt,omitempty"`
+	PromotedEntry    *Entry                         `json:"promotedEntry,omitempty"`
+	AggregateVersion int64                          `json:"aggregateVersion"`
+	ContentRevision  int64                          `json:"contentRevision"`
 }
 
 // managedEntryCommand is domain-only. Application adapters construct it from
@@ -100,11 +142,8 @@ type managedEntryCommand struct {
 // subset; validation can therefore reject evidence, invitation, roster and
 // history grafts even after later transitions have changed the live attempt.
 type managedEntryMutationPayload struct {
-	ExpectedAggregateVersion int64                `json:"expectedAggregateVersion"`
-	Attempt                  ManagedEntryAttempt  `json:"attempt"`
-	WaitlistPosition         uint16               `json:"waitlistPosition,omitempty"`
-	PromotedAttempt          *ManagedEntryAttempt `json:"promotedAttempt,omitempty"`
-	PromotedEntry            *Entry               `json:"promotedEntry,omitempty"`
+	ExpectedAggregateVersion int64                       `json:"expectedAggregateVersion"`
+	Receipt                  managedEntryMutationReceipt `json:"receipt"`
 }
 
 func (c *Competition) inviteManagedEntry(
@@ -638,9 +677,14 @@ func (c *Competition) validateManagedCommand(
 	action string,
 	now time.Time,
 ) error {
-	if c == nil || command.CommandID == "" || command.EntryID == "" ||
-		command.ParticipantID == "" || command.ActorUserID == "" ||
-		command.ActorRole == "" || command.AuthorityEvidenceID == "" ||
+	if c == nil ||
+		!validManagedOpaqueString(command.CommandID, true) ||
+		!validManagedOpaqueString(string(command.EntryID), true) ||
+		!validManagedOpaqueString(string(command.ParticipantID), true) ||
+		!validManagedOpaqueString(command.ActorUserID, true) ||
+		!validManagedActorRole(command.ActorRole) ||
+		!validManagedOpaqueString(command.AuthorityEvidenceID, true) ||
+		!validManagedOpaqueString(command.InvitationCommandID, false) ||
 		command.ExpectedAggregateVersion < 0 || now.IsZero() ||
 		now.Before(c.CreatedAt) ||
 		(command.Kind != ParticipantKindIndividual && command.Kind != ParticipantKindTeam) ||
@@ -732,8 +776,14 @@ func validEnrollmentAuthorityReservation(
 	scopeID string,
 	occurredAt, competitionCreatedAt time.Time,
 ) bool {
-	return reservation.ProviderID != "" &&
-		reservation.ReservationID != "" &&
+	return validManagedOpaqueString(reservation.ProviderID, true) &&
+		validManagedOpaqueString(reservation.ReservationID, true) &&
+		validManagedOpaqueString(reservation.CommandID, true) &&
+		validManagedOpaqueString(reservation.SubjectUserID, true) &&
+		validManagedActorRole(reservation.ActorRole) &&
+		validManagedOpaqueString(reservation.ScopeID, true) &&
+		validManagedOpaqueString(reservation.Revision, true) &&
+		validManagedOpaqueString(reservation.EvidenceID, true) &&
 		reservation.CommandID == commandID &&
 		reservation.SubjectUserID == actorUserID &&
 		reservation.ActorRole == actorRole &&
@@ -980,8 +1030,28 @@ func (c *Competition) managedEntryAttemptsSnapshot() (
 	[]ManagedEntryAttempt,
 	error,
 ) {
+	attempts, _, err := c.reconstructManagedEntryAttempts("")
+	return attempts, err
+}
+
+func (c *Competition) managedEntryMutationOutcomeForCommand(
+	commandID string,
+) (ManagedEntryMutationOutcome, error) {
+	_, outcome, err := c.reconstructManagedEntryAttempts(commandID)
+	if err != nil || outcome == nil {
+		if err != nil {
+			return ManagedEntryMutationOutcome{}, err
+		}
+		return ManagedEntryMutationOutcome{}, ErrInvalidCompetition
+	}
+	return cloneManagedEntryMutationOutcome(*outcome), nil
+}
+
+func (c *Competition) reconstructManagedEntryAttempts(
+	targetCommandID string,
+) ([]ManagedEntryAttempt, *ManagedEntryMutationOutcome, error) {
 	if c == nil {
-		return nil, ErrInvalidCompetition
+		return nil, nil, ErrInvalidCompetition
 	}
 	type receipt struct {
 		commandID string
@@ -1008,11 +1078,14 @@ func (c *Competition) managedEntryAttemptsSnapshot() (
 	})
 	attempts := make(map[EntryID]ManagedEntryAttempt)
 	order := make([]EntryID, 0)
-	store := func(attempt ManagedEntryAttempt) error {
-		if attempt.EntryID == "" {
+	store := func(attempt ManagedEntryAttempt, isReset bool) error {
+		if attempt.EntryID == "" || attempt.ParticipantID == "" {
 			return ErrInvalidCompetition
 		}
 		if _, exists := attempts[attempt.EntryID]; !exists {
+			if !isReset {
+				return ErrInvalidCompetition
+			}
 			if len(order) >= maxManagedEntryAttempts {
 				return ErrInvalidCompetition
 			}
@@ -1021,17 +1094,146 @@ func (c *Competition) managedEntryAttemptsSnapshot() (
 		attempts[attempt.EntryID] = cloneManagedEntryAttempt(attempt)
 		return nil
 	}
+	var target *ManagedEntryMutationOutcome
+	managedReceiptCount := 0
+	managedReceiptBytes := 0
+	var previousReceiptVersion int64
 	for _, receipt := range receipts {
 		processed := receipt.processed
+		if processed.AggregateVersion <= previousReceiptVersion {
+			return nil, nil, ErrInvalidCompetition
+		}
+		previousReceiptVersion = processed.AggregateVersion
 		if isManagedEntryAction(processed.Action) {
-			var outcome ManagedEntryMutationOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil ||
-				store(outcome.Attempt) != nil {
-				return nil, ErrInvalidCompetition
+			managedReceiptCount++
+			managedReceiptBytes += len(processed.Outcome)
+			if managedReceiptCount > maxManagedMutationReceipts ||
+				managedReceiptBytes > maxManagedReceiptBudgetBytes ||
+				len(processed.Outcome) == 0 ||
+				len(processed.Outcome) > maxManagedDeltaJSONBytes {
+				return nil, nil, ErrInvalidCompetition
 			}
-			if outcome.PromotedAttempt != nil &&
-				store(*outcome.PromotedAttempt) != nil {
-				return nil, ErrInvalidCompetition
+			var compact managedEntryMutationReceipt
+			if json.Unmarshal(processed.Outcome, &compact) != nil ||
+				compact.Schema != managedEntryReceiptSchema ||
+				compact.Replayed ||
+				compact.AggregateVersion != processed.AggregateVersion ||
+				compact.ContentRevision != processed.AggregateVersion ||
+				!validManagedMutationReceiptShape(
+					receipt.commandID,
+					processed.Action,
+					compact,
+				) {
+				return nil, nil, ErrInvalidCompetition
+			}
+			attemptReceipt := compact.Attempt
+			previous, exists := attempts[attemptReceipt.EntryID]
+			var attempt ManagedEntryAttempt
+			isReset := attemptReceipt.Reset != nil
+			if isReset {
+				if exists &&
+					previous.State != ManagedEntryStateRejected &&
+					previous.State != ManagedEntryStateWithdrawn {
+					return nil, nil, ErrInvalidCompetition
+				}
+				history := []ManagedEntryTransition(nil)
+				if exists {
+					history = cloneManagedEntryTransitions(previous.History)
+				}
+				reset := attemptReceipt.Reset
+				attempt = ManagedEntryAttempt{
+					EntryID:             attemptReceipt.EntryID,
+					ParticipantID:       attemptReceipt.ParticipantID,
+					Kind:                attemptReceipt.Kind,
+					Origin:              reset.Origin,
+					InvitationCommandID: reset.InvitationCommandID,
+					SelectedMembers: cloneRosterMembers(
+						reset.SelectedMembers,
+					),
+					AcceptedEntry: cloneOptionalEntry(reset.AcceptedEntry),
+					History:       history,
+				}
+			} else {
+				if !exists ||
+					previous.ParticipantID != attemptReceipt.ParticipantID ||
+					previous.Kind != attemptReceipt.Kind {
+					return nil, nil, ErrInvalidCompetition
+				}
+				attempt = cloneManagedEntryAttempt(previous)
+				if attemptReceipt.AcceptedEntry != nil {
+					if attempt.AcceptedEntry != nil {
+						return nil, nil, ErrInvalidCompetition
+					}
+					attempt.AcceptedEntry = cloneOptionalEntry(
+						attemptReceipt.AcceptedEntry,
+					)
+				}
+			}
+			expectedFrom := ManagedEntryState("")
+			if len(attempt.History) > 0 {
+				expectedFrom = attempt.History[len(attempt.History)-1].
+					ToState
+			}
+			transition := attemptReceipt.Transition
+			if transition.CommandID != receipt.commandID ||
+				transition.FromState != expectedFrom ||
+				transition.ToState != attemptReceipt.State ||
+				!transition.OccurredAt.Equal(processed.ProcessedAt) {
+				return nil, nil, ErrInvalidCompetition
+			}
+			limit := maxManagedActiveTransitions
+			if processed.Action == managedEntryActionWithdraw {
+				limit = maxManagedTransitionsPerAttempt
+			}
+			if len(attempt.History) >= limit {
+				return nil, nil, ErrInvalidCompetition
+			}
+			attempt.State = attemptReceipt.State
+			attempt.History = appendManagedEntryTransition(
+				attempt.History,
+				transition,
+			)
+			if err := store(attempt, isReset); err != nil {
+				return nil, nil, err
+			}
+			outcome := ManagedEntryMutationOutcome{
+				Attempt:          cloneManagedEntryAttempt(attempt),
+				WaitlistPosition: compact.WaitlistPosition,
+				PromotedEntry:    cloneOptionalEntry(compact.PromotedEntry),
+				AggregateVersion: compact.AggregateVersion,
+				ContentRevision:  compact.ContentRevision,
+			}
+			if compact.PromotedAttempt != nil {
+				promotion := compact.PromotedAttempt
+				promoted, promotedExists := attempts[promotion.EntryID]
+				if !promotedExists ||
+					promoted.State != ManagedEntryStateWaitlisted ||
+					len(promoted.History) >=
+						maxManagedTransitionsPerAttempt-1 ||
+					promotion.Transition.CommandID != receipt.commandID ||
+					promotion.Transition.FromState !=
+						ManagedEntryStateWaitlisted ||
+					promotion.Transition.ToState !=
+						ManagedEntryStateEnrolled ||
+					!promotion.Transition.OccurredAt.Equal(
+						processed.ProcessedAt,
+					) {
+					return nil, nil, ErrInvalidCompetition
+				}
+				promoted.State = ManagedEntryStateEnrolled
+				promoted.History = appendManagedEntryTransition(
+					promoted.History,
+					promotion.Transition,
+				)
+				if err := store(promoted, false); err != nil {
+					return nil, nil, err
+				}
+				outcome.PromotedAttempt =
+					cloneOptionalManagedEntryAttempt(&promoted)
+			}
+			if receipt.commandID == targetCommandID {
+				cloned := cloneManagedEntryMutationOutcome(outcome)
+				target = &cloned
 			}
 			continue
 		}
@@ -1042,7 +1244,7 @@ func (c *Competition) managedEntryAttemptsSnapshot() (
 				processed,
 			)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !found {
 			continue
@@ -1054,7 +1256,7 @@ func (c *Competition) managedEntryAttemptsSnapshot() (
 		if attempt.State != ManagedEntryStateWaitlisted ||
 			transition.FromState != ManagedEntryStateWaitlisted ||
 			transition.ToState != ManagedEntryStateEnrolled {
-			return nil, ErrInvalidCompetition
+			return nil, nil, ErrInvalidCompetition
 		}
 		attempt.State = ManagedEntryStateEnrolled
 		attempt.History = appendManagedEntryTransition(
@@ -1067,7 +1269,52 @@ func (c *Competition) managedEntryAttemptsSnapshot() (
 	for index, entryID := range order {
 		result[index] = cloneManagedEntryAttempt(attempts[entryID])
 	}
-	return result, nil
+	return result, target, nil
+}
+
+func validManagedMutationReceiptShape(
+	commandID, action string,
+	receipt managedEntryMutationReceipt,
+) bool {
+	attempt := receipt.Attempt
+	if !validManagedOpaqueString(commandID, true) ||
+		!validManagedOpaqueString(string(attempt.EntryID), true) ||
+		!validManagedOpaqueString(string(attempt.ParticipantID), true) ||
+		(attempt.Kind != ParticipantKindIndividual &&
+			attempt.Kind != ParticipantKindTeam) ||
+		!validManagedEntryState(attempt.State) ||
+		attempt.Transition.CommandID != commandID ||
+		attempt.Transition.ToState != attempt.State ||
+		(receipt.PromotedAttempt != nil &&
+			action != managedEntryActionWithdraw) ||
+		(receipt.PromotedEntry != nil &&
+			action != managedEntryActionWithdraw) {
+		return false
+	}
+	switch action {
+	case managedEntryActionInvite:
+		return attempt.Reset != nil &&
+			attempt.AcceptedEntry == nil &&
+			attempt.Reset.Origin == ManagedEntryOriginInvitation &&
+			attempt.Reset.InvitationCommandID == commandID &&
+			attempt.Reset.AcceptedEntry == nil
+	case managedEntryActionRequest:
+		return attempt.Reset != nil &&
+			attempt.AcceptedEntry == nil &&
+			attempt.Reset.Origin == ManagedEntryOriginRequest &&
+			attempt.Reset.InvitationCommandID == ""
+	case managedEntryActionAccept:
+		return attempt.Reset == nil && attempt.AcceptedEntry != nil
+	case managedEntryActionApprove, managedEntryActionReject,
+		managedEntryActionRevoke:
+		return attempt.Reset == nil && attempt.AcceptedEntry == nil &&
+			receipt.PromotedAttempt == nil &&
+			receipt.PromotedEntry == nil
+	case managedEntryActionWithdraw:
+		return attempt.Reset == nil && attempt.AcceptedEntry == nil
+	default:
+		return false
+	}
 }
 
 func managedPromotionFromLegacyReceipt(
@@ -1085,20 +1332,54 @@ func managedPromotionFromLegacyReceipt(
 	case entryActionWithdrawIndividual:
 		var outcome IndividualEntryMutationOutcome
 		if c == nil ||
-			!c.validateIndividualEntryMutationOutcome(
-				commandID,
-				processed.Action,
-				processed,
-				processed.Outcome,
-			) ||
-			json.Unmarshal(processed.Outcome, &outcome) != nil {
+			json.Unmarshal(processed.Outcome, &outcome) != nil ||
+			outcome.Replayed ||
+			outcome.AggregateVersion != processed.AggregateVersion ||
+			outcome.ContentRevision != processed.AggregateVersion ||
+			outcome.Entry.State != EntryLifecycleWithdrawn ||
+			len(outcome.Entry.History) < 2 {
+			return "", ManagedEntryTransition{}, false,
+				ErrInvalidCompetition
+		}
+		lastWithdrawn :=
+			outcome.Entry.History[len(outcome.Entry.History)-1]
+		withdrawal := withdrawalForCommand(c.Withdrawals, commandID)
+		payloadHash, hashErr := commandPayloadHash(
+			processed.Action,
+			individualEntryCommandPayload{
+				ExpectedAggregateVersion: processed.PreviousAggregateVersion,
+				EntryID:                  outcome.Entry.EntryID,
+				ParticipantID:            outcome.Entry.ParticipantID,
+				ActorUserID:              lastWithdrawn.ActorUserID,
+				AuthorityEvidenceID: lastWithdrawn.
+					AuthorityEvidenceID,
+			},
+		)
+		if hashErr != nil ||
+			processed.PayloadHash != payloadHash ||
+			lastWithdrawn.CommandID != commandID ||
+			!lastWithdrawn.OccurredAt.Equal(processed.ProcessedAt) ||
+			(lastWithdrawn.FromState != EntryLifecycleEnrolled &&
+				lastWithdrawn.FromState != EntryLifecycleWaitlisted) ||
+			withdrawal == nil ||
+			withdrawal.EntrySnapshot.ID != outcome.Entry.EntryID ||
+			withdrawal.EntrySnapshot.ParticipantID !=
+				outcome.Entry.ParticipantID ||
+			withdrawal.WasWaitlisted !=
+				(lastWithdrawn.FromState == EntryLifecycleWaitlisted) ||
+			!withdrawal.WithdrawnAt.Equal(processed.ProcessedAt) {
 			return "", ManagedEntryTransition{}, false,
 				ErrInvalidCompetition
 		}
 		if outcome.Promoted == nil {
+			if withdrawal.PromotedEntryID != "" {
+				return "", ManagedEntryTransition{}, false,
+					ErrInvalidCompetition
+			}
 			return "", ManagedEntryTransition{}, false, nil
 		}
-		if len(outcome.Promoted.History) == 0 {
+		if len(outcome.Promoted.History) == 0 ||
+			withdrawal.PromotedEntryID != outcome.Promoted.EntryID {
 			return "", ManagedEntryTransition{}, false,
 				ErrInvalidCompetition
 		}
@@ -1106,6 +1387,9 @@ func managedPromotionFromLegacyReceipt(
 		if last.CommandID != commandID ||
 			last.FromState != EntryLifecycleWaitlisted ||
 			last.ToState != EntryLifecycleEnrolled ||
+			last.ActorUserID != lastWithdrawn.ActorUserID ||
+			last.AuthorityEvidenceID !=
+				lastWithdrawn.AuthorityEvidenceID ||
 			!last.OccurredAt.Equal(processed.ProcessedAt) {
 			return "", ManagedEntryTransition{}, false,
 				ErrInvalidCompetition
@@ -1117,18 +1401,10 @@ func managedPromotionFromLegacyReceipt(
 	case "withdraw":
 		var outcome WithdrawalOutcome
 		if c == nil ||
-			!validateProcessedOutcome(
-				c,
-				commandID,
-				processed.Action,
-				processed.Outcome,
-			) ||
-			json.Unmarshal(processed.Outcome, &outcome) != nil {
+			json.Unmarshal(processed.Outcome, &outcome) != nil ||
+			outcome.Replayed {
 			return "", ManagedEntryTransition{}, false,
 				ErrInvalidCompetition
-		}
-		if outcome.PromotedEntryID == "" {
-			return "", ManagedEntryTransition{}, false, nil
 		}
 		withdrawal := withdrawalForCommand(c.Withdrawals, commandID)
 		if withdrawal == nil {
@@ -1141,9 +1417,18 @@ func managedPromotionFromLegacyReceipt(
 		)
 		if err != nil || processed.PayloadHash != hash ||
 			!withdrawal.WithdrawnAt.Equal(processed.ProcessedAt) ||
-			withdrawal.PromotedEntryID != outcome.PromotedEntryID {
+			withdrawal.WasWaitlisted != outcome.WasWaitlisted ||
+			withdrawal.PostLock != outcome.PostLock ||
+			withdrawal.PromotedEntryID != outcome.PromotedEntryID ||
+			!slices.Equal(
+				withdrawal.AwaitingAdjudicationContestIDs,
+				outcome.AwaitingAdjudicationContestIDs,
+			) {
 			return "", ManagedEntryTransition{}, false,
 				ErrInvalidCompetition
+		}
+		if outcome.PromotedEntryID == "" {
+			return "", ManagedEntryTransition{}, false, nil
 		}
 		transition.ActorUserID = "matchups-system"
 		transition.ActorRole = "waitlist-promotion"
@@ -1169,6 +1454,25 @@ func (c *Competition) managedAttemptByEntryID(
 	return ManagedEntryAttempt{}, -1, nil
 }
 
+func (c *Competition) managedAttemptForCommand(
+	entryID EntryID,
+	commandID, action string,
+) (ManagedEntryAttempt, int, error) {
+	processed, exists := c.ProcessedCommands[commandID]
+	if !exists {
+		return c.managedAttemptByEntryID(entryID)
+	}
+	if processed.Action != action {
+		return ManagedEntryAttempt{}, -1, ErrCommandConflict
+	}
+	outcome, err := c.managedEntryMutationOutcomeForCommand(commandID)
+	if err != nil ||
+		outcome.Attempt.EntryID != entryID {
+		return ManagedEntryAttempt{}, -1, ErrCommandConflict
+	}
+	return cloneManagedEntryAttempt(outcome.Attempt), 0, nil
+}
+
 func (c *Competition) replayManagedEntryMutation(
 	command managedEntryCommand,
 	action string,
@@ -1180,11 +1484,18 @@ func (c *Competition) replayManagedEntryMutation(
 	if processed.Action != action {
 		return ManagedEntryMutationOutcome{}, false, ErrCommandConflict
 	}
-	outcome, err := replayOutcome[ManagedEntryMutationOutcome](&processed)
+	outcome, err := c.managedEntryMutationOutcomeForCommand(command.CommandID)
 	if err != nil || !managedCommandMatchesOutcome(command, action, outcome) {
 		return ManagedEntryMutationOutcome{}, false, ErrCommandConflict
 	}
-	payload := managedMutationPayloadForOutcome(command.ExpectedAggregateVersion, outcome)
+	var receipt managedEntryMutationReceipt
+	if json.Unmarshal(processed.Outcome, &receipt) != nil {
+		return ManagedEntryMutationOutcome{}, false, ErrCommandConflict
+	}
+	payload := managedMutationPayloadForReceipt(
+		command.ExpectedAggregateVersion,
+		receipt,
+	)
 	hash, err := commandPayloadHash(action, payload)
 	if err != nil || processed.PayloadHash != hash {
 		return ManagedEntryMutationOutcome{}, false, ErrCommandConflict
@@ -1217,29 +1528,103 @@ func (c *Competition) commitManagedEntryMutation(
 		}
 		outcome.WaitlistPosition = uint16(index + 1)
 	}
-	payload := managedMutationPayloadForOutcome(command.ExpectedAggregateVersion, outcome)
+	receipt, err := managedMutationReceiptForOutcome(action, outcome)
+	if err != nil {
+		return ManagedEntryMutationOutcome{}, err
+	}
+	encoded, err := json.Marshal(receipt)
+	if err != nil || len(encoded) > maxManagedDeltaJSONBytes ||
+		!c.managedReceiptFitsBudget(len(encoded)) {
+		return ManagedEntryMutationOutcome{}, ErrCompetitionFull
+	}
+	payload := managedMutationPayloadForReceipt(
+		command.ExpectedAggregateVersion,
+		receipt,
+	)
 	hash, err := commandPayloadHash(action, payload)
 	if err != nil {
 		return ManagedEntryMutationOutcome{}, ErrInvalidCommand
 	}
-	if err := c.recordCommand(command.CommandID, action, hash, outcome,
+	if err := c.recordCommand(command.CommandID, action, hash, receipt,
 		outcome.Attempt.History[len(outcome.Attempt.History)-1].OccurredAt); err != nil {
 		return ManagedEntryMutationOutcome{}, err
 	}
 	return cloneManagedEntryMutationOutcome(outcome), nil
 }
 
-func managedMutationPayloadForOutcome(
+func managedMutationPayloadForReceipt(
 	expectedVersion int64,
-	outcome ManagedEntryMutationOutcome,
+	receipt managedEntryMutationReceipt,
 ) managedEntryMutationPayload {
 	return managedEntryMutationPayload{
 		ExpectedAggregateVersion: expectedVersion,
-		Attempt:                  cloneManagedEntryAttempt(outcome.Attempt),
-		WaitlistPosition:         outcome.WaitlistPosition,
-		PromotedAttempt:          cloneOptionalManagedEntryAttempt(outcome.PromotedAttempt),
-		PromotedEntry:            cloneOptionalEntry(outcome.PromotedEntry),
+		Receipt:                  receipt,
 	}
+}
+
+func managedMutationReceiptForOutcome(
+	action string,
+	outcome ManagedEntryMutationOutcome,
+) (managedEntryMutationReceipt, error) {
+	if len(outcome.Attempt.History) == 0 {
+		return managedEntryMutationReceipt{}, ErrInvalidCompetition
+	}
+	receipt := managedEntryMutationReceipt{
+		Schema: managedEntryReceiptSchema,
+		Attempt: managedEntryAttemptReceipt{
+			EntryID:       outcome.Attempt.EntryID,
+			ParticipantID: outcome.Attempt.ParticipantID,
+			Kind:          outcome.Attempt.Kind,
+			State:         outcome.Attempt.State,
+			Transition: cloneManagedEntryTransition(
+				outcome.Attempt.History[len(outcome.Attempt.History)-1],
+			),
+		},
+		WaitlistPosition: outcome.WaitlistPosition,
+		PromotedEntry:    cloneOptionalEntry(outcome.PromotedEntry),
+		AggregateVersion: outcome.AggregateVersion,
+		ContentRevision:  outcome.ContentRevision,
+	}
+	switch action {
+	case managedEntryActionInvite, managedEntryActionRequest:
+		receipt.Attempt.Reset = &managedEntryAttemptResetReceipt{
+			Origin:              outcome.Attempt.Origin,
+			InvitationCommandID: outcome.Attempt.InvitationCommandID,
+			SelectedMembers: cloneRosterMembers(
+				outcome.Attempt.SelectedMembers,
+			),
+			AcceptedEntry: cloneOptionalEntry(outcome.Attempt.AcceptedEntry),
+		}
+	case managedEntryActionAccept:
+		receipt.Attempt.AcceptedEntry =
+			cloneOptionalEntry(outcome.Attempt.AcceptedEntry)
+	}
+	if outcome.PromotedAttempt != nil {
+		if len(outcome.PromotedAttempt.History) == 0 {
+			return managedEntryMutationReceipt{}, ErrInvalidCompetition
+		}
+		receipt.PromotedAttempt = &managedPromotedAttemptReceipt{
+			EntryID: outcome.PromotedAttempt.EntryID,
+			Transition: cloneManagedEntryTransition(
+				outcome.PromotedAttempt.History[len(outcome.PromotedAttempt.History)-1],
+			),
+		}
+	}
+	return receipt, nil
+}
+
+func (c *Competition) managedReceiptFitsBudget(nextBytes int) bool {
+	count := 0
+	total := nextBytes
+	for _, processed := range c.ProcessedCommands {
+		if !isManagedEntryAction(processed.Action) {
+			continue
+		}
+		count++
+		total += len(processed.Outcome)
+	}
+	return count < maxManagedMutationReceipts &&
+		total <= maxManagedReceiptBudgetBytes
 }
 
 func managedCommandMatchesOutcome(
@@ -1312,11 +1697,26 @@ func managedStateCanWithdraw(state ManagedEntryState) bool {
 
 func validCanonicalRosterMembers(members []RosterMember) bool {
 	for index, member := range members {
-		if member.UserID == "" || (index > 0 && members[index-1].UserID >= member.UserID) {
+		if !validManagedOpaqueString(member.UserID, true) ||
+			(index > 0 && members[index-1].UserID >= member.UserID) {
 			return false
 		}
 	}
 	return true
+}
+
+func validManagedOpaqueString(value string, required bool) bool {
+	if value == "" {
+		return !required
+	}
+	return utf8.ValidString(value) &&
+		len(value) <= maxManagedOpaqueStringBytes
+}
+
+func validManagedActorRole(value string) bool {
+	return value != "" &&
+		utf8.ValidString(value) &&
+		len(value) <= maxManagedActorRoleBytes
 }
 
 func rosterContainsAll(roster, selected []RosterMember) bool {
@@ -1371,12 +1771,17 @@ func cloneEnrollmentAuthorityReservation(
 func cloneManagedEntryTransitions(values []ManagedEntryTransition) []ManagedEntryTransition {
 	result := append([]ManagedEntryTransition(nil), values...)
 	for index := range result {
-		result[index].AuthorityReservation =
-			cloneEnrollmentAuthorityReservation(
-				result[index].AuthorityReservation,
-			)
+		result[index] = cloneManagedEntryTransition(result[index])
 	}
 	return result
+}
+
+func cloneManagedEntryTransition(
+	value ManagedEntryTransition,
+) ManagedEntryTransition {
+	value.AuthorityReservation =
+		cloneEnrollmentAuthorityReservation(value.AuthorityReservation)
+	return value
 }
 
 func managedEntryTransitionsEqual(
@@ -1465,7 +1870,8 @@ func (c *Competition) validateManagedEntryAttempts() bool {
 }
 
 func validManagedEntryAttemptShape(c *Competition, attempt ManagedEntryAttempt) bool {
-	if attempt.EntryID == "" || attempt.ParticipantID == "" ||
+	if !validManagedOpaqueString(string(attempt.EntryID), true) ||
+		!validManagedOpaqueString(string(attempt.ParticipantID), true) ||
 		attempt.Kind != c.ParticipantKind || len(attempt.History) == 0 ||
 		len(attempt.History) > maxManagedTransitionsPerAttempt ||
 		len(attempt.SelectedMembers) > maxManagedSelectedMembers ||
@@ -1476,7 +1882,7 @@ func validManagedEntryAttemptShape(c *Competition, attempt ManagedEntryAttempt) 
 		return false
 	}
 	if attempt.Origin == ManagedEntryOriginInvitation {
-		if attempt.InvitationCommandID == "" {
+		if !validManagedOpaqueString(attempt.InvitationCommandID, true) {
 			return false
 		}
 	} else if attempt.Origin != ManagedEntryOriginRequest || attempt.InvitationCommandID != "" {
@@ -1484,7 +1890,12 @@ func validManagedEntryAttemptShape(c *Competition, attempt ManagedEntryAttempt) 
 	}
 	if attempt.AcceptedEntry != nil {
 		entry := *attempt.AcceptedEntry
-		if entry.ID != attempt.EntryID || entry.ParticipantID != attempt.ParticipantID ||
+		if !validManagedOpaqueString(string(entry.ID), true) ||
+			!validManagedOpaqueString(string(entry.ParticipantID), true) ||
+			!validManagedOpaqueString(entry.Acceptance.ActorUserID, true) ||
+			!validManagedActorRole(entry.Acceptance.ActorRole) ||
+			!validManagedOpaqueString(entry.Acceptance.EvidenceID, true) ||
+			entry.ID != attempt.EntryID || entry.ParticipantID != attempt.ParticipantID ||
 			entry.Kind != attempt.Kind ||
 			len(entry.Roster) > maxManagedSelectedMembers ||
 			!validCanonicalRosterMembers(entry.Roster) ||
@@ -1498,8 +1909,10 @@ func validManagedEntryAttemptShape(c *Competition, attempt ManagedEntryAttempt) 
 	state := ManagedEntryState("")
 	for index, transition := range attempt.History {
 		processed, exists := c.ProcessedCommands[transition.CommandID]
-		if transition.CommandID == "" || transition.ActorUserID == "" ||
-			transition.ActorRole == "" || transition.AuthorityEvidenceID == "" ||
+		if !validManagedOpaqueString(transition.CommandID, true) ||
+			!validManagedOpaqueString(transition.ActorUserID, true) ||
+			!validManagedActorRole(transition.ActorRole) ||
+			!validManagedOpaqueString(transition.AuthorityEvidenceID, true) ||
 			!exists ||
 			transition.OccurredAt.IsZero() || transition.FromState != state ||
 			(index == 0 && transition.OccurredAt.Before(c.CreatedAt)) ||
@@ -1515,6 +1928,7 @@ func validManagedEntryAttemptShape(c *Competition, attempt ManagedEntryAttempt) 
 			decision, scopeID, ok := managedStoredAuthorityExpectation(
 				c,
 				attempt,
+				transition.CommandID,
 				processed,
 			)
 			if !ok || transition.AuthorityReservation == nil ||
@@ -1551,13 +1965,14 @@ func validManagedEntryAttemptShape(c *Competition, attempt ManagedEntryAttempt) 
 func managedStoredAuthorityExpectation(
 	c *Competition,
 	attempt ManagedEntryAttempt,
+	commandID string,
 	processed ProcessedCommand,
 ) (EnrollmentAuthorityDecision, string, bool) {
 	kind := attempt.Kind
 	participantID := attempt.ParticipantID
 	if processed.Action == managedEntryActionWithdraw {
-		var outcome ManagedEntryMutationOutcome
-		if json.Unmarshal(processed.Outcome, &outcome) != nil {
+		outcome, err := c.managedEntryMutationOutcomeForCommand(commandID)
+		if err != nil {
 			return "", "", false
 		}
 		if outcome.Attempt.EntryID != attempt.EntryID {
@@ -1662,8 +2077,14 @@ func (c *Competition) validateManagedEntryMutationOutcome(
 	processed ProcessedCommand,
 	raw json.RawMessage,
 ) bool {
-	var outcome ManagedEntryMutationOutcome
-	if json.Unmarshal(raw, &outcome) != nil || outcome.Replayed ||
+	var receipt managedEntryMutationReceipt
+	outcome, outcomeErr := c.managedEntryMutationOutcomeForCommand(commandID)
+	if len(raw) == 0 || len(raw) > maxManagedDeltaJSONBytes ||
+		json.Unmarshal(raw, &receipt) != nil ||
+		receipt.Schema != managedEntryReceiptSchema ||
+		receipt.Replayed ||
+		outcomeErr != nil ||
+		outcome.Replayed ||
 		outcome.AggregateVersion != processed.AggregateVersion ||
 		outcome.ContentRevision != processed.AggregateVersion ||
 		!validManagedEntryAttemptShape(c, outcome.Attempt) ||
@@ -1679,9 +2100,9 @@ func (c *Competition) validateManagedEntryMutationOutcome(
 	if !positionOK || outcome.WaitlistPosition != position {
 		return false
 	}
-	payload := managedMutationPayloadForOutcome(
+	payload := managedMutationPayloadForReceipt(
 		processed.PreviousAggregateVersion,
-		outcome,
+		receipt,
 	)
 	hash, err := commandPayloadHash(action, payload)
 	if err != nil || processed.PayloadHash != hash ||
@@ -1888,8 +2309,8 @@ func (c *Competition) validCanonicalManagedEntryHistory(
 		if !isManagedEntryAction(processed.Action) {
 			continue
 		}
-		var outcome ManagedEntryMutationOutcome
-		if json.Unmarshal(processed.Outcome, &outcome) != nil {
+		outcome, err := c.managedEntryMutationOutcomeForCommand(commandID)
+		if err != nil {
 			return false
 		}
 		for _, candidate := range []*ManagedEntryAttempt{&outcome.Attempt, outcome.PromotedAttempt} {
@@ -1953,8 +2374,8 @@ func (c *Competition) validLatestManagedAttemptBinding(
 		if !isManagedEntryAction(processed.Action) {
 			continue
 		}
-		var outcome ManagedEntryMutationOutcome
-		if json.Unmarshal(processed.Outcome, &outcome) != nil {
+		outcome, err := c.managedEntryMutationOutcomeForCommand(commandID)
+		if err != nil {
 			return false
 		}
 		if outcome.Attempt.EntryID == attempt.EntryID ||
@@ -2151,16 +2572,18 @@ func (c *Competition) managedWaitlistPositionAtVersion(
 				return 0, false
 			}
 		case managedEntryActionRequest, managedEntryActionAccept, managedEntryActionApprove:
-			var outcome ManagedEntryMutationOutcome
-			if json.Unmarshal(command.Outcome, &outcome) != nil {
+			outcome, err :=
+				c.managedEntryMutationOutcomeForCommand(identified.id)
+			if err != nil {
 				return 0, false
 			}
 			if outcome.Attempt.State == ManagedEntryStateWaitlisted {
 				queue = append(queue, outcome.Attempt.EntryID)
 			}
 		case managedEntryActionWithdraw:
-			var outcome ManagedEntryMutationOutcome
-			if json.Unmarshal(command.Outcome, &outcome) != nil || len(outcome.Attempt.History) == 0 {
+			outcome, err :=
+				c.managedEntryMutationOutcomeForCommand(identified.id)
+			if err != nil || len(outcome.Attempt.History) == 0 {
 				return 0, false
 			}
 			last := outcome.Attempt.History[len(outcome.Attempt.History)-1]

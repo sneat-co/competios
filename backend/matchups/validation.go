@@ -164,7 +164,7 @@ func (c *Competition) validateWaitlistOrder() bool {
 		legacyHashes[hash] = entry.ID
 	}
 	enqueueVersions := make(map[EntryID]int64, len(c.Waitlist))
-	for _, processed := range c.ProcessedCommands {
+	for commandID, processed := range c.ProcessedCommands {
 		switch processed.Action {
 		case entryActionRequestIndividual:
 			var outcome IndividualEntryMutationOutcome
@@ -193,8 +193,9 @@ func (c *Competition) validateWaitlistOrder() bool {
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
 			managedEntryActionApprove:
-			var outcome ManagedEntryMutationOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil {
+			outcome, err :=
+				c.managedEntryMutationOutcomeForCommand(commandID)
+			if err != nil {
 				return false
 			}
 			if _, exists := waitlisted[outcome.Attempt.EntryID]; exists &&
@@ -335,15 +336,16 @@ func (c *Competition) validateWithdrawals() bool {
 				},
 			)
 		case managedEntryActionWithdraw:
-			var outcome ManagedEntryMutationOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil {
+			var receipt managedEntryMutationReceipt
+			if json.Unmarshal(processed.Outcome, &receipt) != nil ||
+				receipt.Schema != managedEntryReceiptSchema {
 				return false
 			}
 			payloadHash, err = commandPayloadHash(
 				managedEntryActionWithdraw,
-				managedMutationPayloadForOutcome(
+				managedMutationPayloadForReceipt(
 					processed.PreviousAggregateVersion,
-					outcome,
+					receipt,
 				),
 			)
 		default:

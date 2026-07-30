@@ -764,12 +764,15 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 
 	for name, mutate := range map[string]func(*Competition){
 		"outcome invitation graft": func(candidate *Competition) {
-			var outcome ManagedEntryMutationOutcome
-			if err := json.Unmarshal(candidate.ProcessedCommands["invite-team"].Outcome, &outcome); err != nil {
+			var receipt managedEntryMutationReceipt
+			if err := json.Unmarshal(
+				candidate.ProcessedCommands["invite-team"].Outcome,
+				&receipt,
+			); err != nil {
 				panic(err)
 			}
-			outcome.Attempt.InvitationCommandID = "other-invitation"
-			encoded, err := json.Marshal(outcome)
+			receipt.Attempt.Reset.InvitationCommandID = "other-invitation"
+			encoded, err := json.Marshal(receipt)
 			if err != nil {
 				panic(err)
 			}
@@ -804,24 +807,24 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 			if !isManagedEntryAction(processed.Action) {
 				continue
 			}
-			var outcome ManagedEntryMutationOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil ||
-				outcome.Attempt.EntryID != "entry-team" ||
-				outcome.Attempt.AcceptedEntry == nil {
+			var receipt managedEntryMutationReceipt
+			if json.Unmarshal(processed.Outcome, &receipt) != nil ||
+				receipt.Attempt.EntryID != "entry-team" ||
+				receipt.Attempt.AcceptedEntry == nil {
 				continue
 			}
-			outcome.Attempt.AcceptedEntry.Acceptance.EvidenceID =
+			receipt.Attempt.AcceptedEntry.Acceptance.EvidenceID =
 				"grafted-acceptance-evidence"
-			encoded, err := json.Marshal(outcome)
+			encoded, err := json.Marshal(receipt)
 			if err != nil {
 				t.Fatal(err)
 			}
 			processed.Outcome = encoded
 			hash, err := commandPayloadHash(
 				processed.Action,
-				managedMutationPayloadForOutcome(
+				managedMutationPayloadForReceipt(
 					processed.PreviousAggregateVersion,
-					outcome,
+					receipt,
 				),
 			)
 			if err != nil {
@@ -852,12 +855,12 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 	}
 	assertCompetitionValid(t, competition)
 
-	for name, mutate := range map[string]func(*ManagedEntryMutationOutcome){
-		"participant": func(outcome *ManagedEntryMutationOutcome) {
-			outcome.Attempt.ParticipantID = legacy.ParticipantID
+	for name, mutate := range map[string]func(*managedEntryMutationReceipt){
+		"participant": func(receipt *managedEntryMutationReceipt) {
+			receipt.Attempt.ParticipantID = legacy.ParticipantID
 		},
-		"entry": func(outcome *ManagedEntryMutationOutcome) {
-			outcome.Attempt.EntryID = legacy.ID
+		"entry": func(receipt *managedEntryMutationReceipt) {
+			receipt.Attempt.EntryID = legacy.ID
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -866,19 +869,22 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 				t.Fatal(err)
 			}
 			processed := candidate.ProcessedCommands["invite-pending"]
-			var outcome ManagedEntryMutationOutcome
-			if err := json.Unmarshal(processed.Outcome, &outcome); err != nil {
+			var receipt managedEntryMutationReceipt
+			if err := json.Unmarshal(processed.Outcome, &receipt); err != nil {
 				t.Fatal(err)
 			}
-			mutate(&outcome)
-			encoded, err := json.Marshal(outcome)
+			mutate(&receipt)
+			encoded, err := json.Marshal(receipt)
 			if err != nil {
 				t.Fatal(err)
 			}
 			processed.Outcome = encoded
 			hash, err := commandPayloadHash(
 				processed.Action,
-				managedMutationPayloadForOutcome(processed.PreviousAggregateVersion, outcome),
+				managedMutationPayloadForReceipt(
+					processed.PreviousAggregateVersion,
+					receipt,
+				),
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -1051,6 +1057,74 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 		}
 	})
 
+	t.Run("opaque strings", func(t *testing.T) {
+		for name, mutate := range map[string]func(*managedEntryCommand){
+			"command ID": func(command *managedEntryCommand) {
+				command.CommandID = strings.Repeat(
+					"x",
+					maxManagedOpaqueStringBytes+1,
+				)
+			},
+			"selected user ID": func(command *managedEntryCommand) {
+				command.SelectedMembers = []RosterMember{{
+					UserID: strings.Repeat(
+						"x",
+						maxManagedOpaqueStringBytes+1,
+					),
+				}}
+			},
+			"actor role": func(command *managedEntryCommand) {
+				command.ActorRole = strings.Repeat(
+					"x",
+					maxManagedActorRoleBytes+1,
+				)
+			},
+			"invalid UTF-8 evidence": func(command *managedEntryCommand) {
+				command.AuthorityEvidenceID = string([]byte{0xff})
+			},
+			"authority provider": func(command *managedEntryCommand) {
+				command.AuthorityReservation.ProviderID = strings.Repeat(
+					"x",
+					maxManagedOpaqueStringBytes+1,
+				)
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				competition := newManagedCompetition(
+					t,
+					ParticipantKindTeam,
+					EnrollmentPolicyInviteOnly,
+				)
+				command := managedCommand(
+					competition,
+					"bounded-command",
+					"bounded-entry",
+					"bounded-team",
+					ParticipantKindTeam,
+					ManagedEntryOriginInvitation,
+					[]RosterMember{{UserID: "captain"}},
+					"organiser",
+					"organiser",
+					"evidence",
+				)
+				mutate(&command)
+				version := competition.Version
+				if _, err := competition.inviteManagedEntry(
+					command,
+					testNow.Add(time.Minute),
+				); !errors.Is(err, ErrInvalidCommand) {
+					t.Fatalf("oversized command error = %v", err)
+				}
+				if competition.Version != version {
+					t.Fatalf(
+						"invalid command changed version to %d",
+						competition.Version,
+					)
+				}
+			})
+		}
+	})
+
 	t.Run("attempt count", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
@@ -1059,12 +1133,27 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 		)
 		for index := range maxManagedEntryAttempts {
 			commandID := fmt.Sprintf("bounded-attempt-%03d", index)
-			encoded, err := json.Marshal(ManagedEntryMutationOutcome{
-				Attempt: ManagedEntryAttempt{
+			version := int64(index + 2)
+			processedAt := testNow.Add(time.Duration(index+1) * time.Second)
+			encoded, err := json.Marshal(managedEntryMutationReceipt{
+				Schema: managedEntryReceiptSchema,
+				Attempt: managedEntryAttemptReceipt{
 					EntryID:       EntryID(fmt.Sprintf("entry-%03d", index)),
 					ParticipantID: ParticipantID(fmt.Sprintf("participant-%03d", index)),
 					Kind:          ParticipantKindIndividual,
+					State:         ManagedEntryStateInvited,
+					Transition: ManagedEntryTransition{
+						CommandID:  commandID,
+						ToState:    ManagedEntryStateInvited,
+						OccurredAt: processedAt,
+					},
+					Reset: &managedEntryAttemptResetReceipt{
+						Origin:              ManagedEntryOriginInvitation,
+						InvitationCommandID: commandID,
+					},
 				},
+				AggregateVersion: version,
+				ContentRevision:  version,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1072,7 +1161,8 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 			competition.ProcessedCommands[commandID] = ProcessedCommand{
 				Action:           managedEntryActionInvite,
 				Outcome:          encoded,
-				AggregateVersion: int64(index + 1),
+				AggregateVersion: version,
+				ProcessedAt:      processedAt,
 			}
 		}
 		command := managedCommand(
@@ -1159,6 +1249,47 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 			testNow.Add(17*time.Minute),
 		); !errors.Is(err, ErrCompetitionFull) {
 			t.Fatalf("history overflow error = %v", err)
+		}
+	})
+}
+
+func TestManagedReceiptBudgetBoundaries(t *testing.T) {
+	t.Run("bytes", func(t *testing.T) {
+		competition := &Competition{
+			ProcessedCommands: map[string]ProcessedCommand{
+				"existing": {
+					Action: managedEntryActionInvite,
+					Outcome: make(
+						json.RawMessage,
+						maxManagedReceiptBudgetBytes-1,
+					),
+				},
+			},
+		}
+		if !competition.managedReceiptFitsBudget(1) {
+			t.Fatal("exact managed receipt budget should fit")
+		}
+		if competition.managedReceiptFitsBudget(2) {
+			t.Fatal("managed receipt budget overflow should fail")
+		}
+	})
+
+	t.Run("count", func(t *testing.T) {
+		competition := &Competition{
+			ProcessedCommands: make(
+				map[string]ProcessedCommand,
+				maxManagedMutationReceipts,
+			),
+		}
+		for index := range maxManagedMutationReceipts {
+			competition.ProcessedCommands[fmt.Sprintf("receipt-%04d", index)] =
+				ProcessedCommand{
+					Action:  managedEntryActionInvite,
+					Outcome: json.RawMessage(`{}`),
+				}
+		}
+		if competition.managedReceiptFitsBudget(1) {
+			t.Fatal("managed receipt count overflow should fail")
 		}
 	})
 }

@@ -728,11 +728,23 @@ evidence remain hidden. The complete organiser and Team-manager projection
 matrix remains M4c scope. M4b organiser mutation responses use the same minimal
 redaction, and direct organiser entry-detail reads fail closed until M4c.
 
-Managed attempt state is reconstructed from complete, hash-bound post-state
-snapshots in the existing immutable competition command receipts. M4b does not
-add a field to the released `Competition` aggregate shape. Receipt
-reconstruction fails closed on an invalid aggregate and covers promotion caused
-by M4a and legacy withdrawal commands.
+Managed attempt state is reconstructed from versioned, hash-bound,
+one-transition delta receipts in the existing immutable competition command
+ledger. Identity, selected members and accepted-entry snapshots are included
+only when a transition establishes or changes them; cumulative attempt history
+is never repeated in later receipts. M4b does not add a field to the released
+`Competition` aggregate shape. Receipt reconstruction fails closed on an
+unknown schema, an invalid transition chain or an invalid aggregate, and covers
+promotion caused by M4a and legacy withdrawal commands.
+
+The managed ledger accepts at most 512 attempts, 16 ordinary transitions and
+18 total transitions per attempt, including reserved promotion and withdrawal
+headroom. Each delta is at most 24 KiB and all managed receipt JSON together is
+at most 12 MiB. Opaque IDs and evidence values are valid UTF-8 and at most 128
+bytes; actor roles are at most 64 bytes. A DAL regression combines the complete
+12 MiB receipt envelope with pessimistic accepted-entry and withdrawal
+snapshots and proves it remains materially below the 32 MiB serialized
+competition limit.
 
 Attempt histories are bounded while reserving two terminal audit slots after
 ordinary lifecycle work: one for an automatic waitlist promotion and one for a
@@ -745,6 +757,13 @@ captain/manager role, evidence revision, acceptance time and immutable roster
 returned by the trusted port. Teams of one are valid when the competition's
 roster bounds permit them. A revoked authority cannot retrieve an old protected
 receipt merely by replaying its command.
+
+An individual invited into an `open` competition remains on the managed ledger
+after withdrawal and reapplication; the M4a shortcut is used only when no
+managed history exists for that entry or participant. Retrying an earlier
+accept, approve, reject, revoke or withdrawal command after reapplication
+reconstructs and authorises against that command's historical attempt, then
+returns its original receipt without changing the current attempt.
 
 ### AC12 — Deterministic expiry
 

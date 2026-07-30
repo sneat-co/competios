@@ -431,7 +431,7 @@ func (c *Competition) EntryLifecycleSnapshot(entryID EntryID) (EntryLifecycleSna
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
 			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managedEntryLifecycleEvent(
+			event, found, eventErr := c.managedEntryLifecycleEvent(
 				identified.id,
 				command,
 				entryID,
@@ -533,7 +533,7 @@ type managedLifecycleEvent struct {
 	transition EntryTransition
 }
 
-func managedEntryLifecycleEvent(
+func (c *Competition) managedEntryLifecycleEvent(
 	commandID string,
 	processed ProcessedCommand,
 	entryID EntryID,
@@ -541,8 +541,8 @@ func managedEntryLifecycleEvent(
 	if !isManagedEntryAction(processed.Action) {
 		return managedLifecycleEvent{}, false, nil
 	}
-	var outcome ManagedEntryMutationOutcome
-	if json.Unmarshal(processed.Outcome, &outcome) != nil {
+	outcome, err := c.managedEntryMutationOutcomeForCommand(commandID)
+	if err != nil {
 		return managedLifecycleEvent{}, false, ErrInvalidCompetition
 	}
 	event := managedLifecycleEvent{}
@@ -727,7 +727,7 @@ func (c *Competition) legacyEntryLifecycleSnapshot(entryID EntryID) (EntryLifecy
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
 			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managedEntryLifecycleEvent(
+			event, found, eventErr := c.managedEntryLifecycleEvent(
 				commandID,
 				processed,
 				entryID,
@@ -914,7 +914,7 @@ func (c *Competition) validCanonicalEntryLifecycleHistory(
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
 			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managedEntryLifecycleEvent(
+			event, found, eventErr := c.managedEntryLifecycleEvent(
 				commandID,
 				processed,
 				snapshot.EntryID,
@@ -1097,7 +1097,7 @@ func (c *Competition) validEntryLifecycleHistory(
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
 			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managedEntryLifecycleEvent(
+			event, found, eventErr := c.managedEntryLifecycleEvent(
 				transition.CommandID,
 				processed,
 				snapshot.EntryID,
@@ -1110,15 +1110,16 @@ func (c *Competition) validEntryLifecycleHistory(
 					transition.AuthorityEvidenceID {
 				return false
 			}
-			var outcome ManagedEntryMutationOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil {
+			var receipt managedEntryMutationReceipt
+			if json.Unmarshal(processed.Outcome, &receipt) != nil ||
+				receipt.Schema != managedEntryReceiptSchema {
 				return false
 			}
 			payloadHash, err := commandPayloadHash(
 				processed.Action,
-				managedMutationPayloadForOutcome(
+				managedMutationPayloadForReceipt(
 					processed.PreviousAggregateVersion,
-					outcome,
+					receipt,
 				),
 			)
 			if err != nil || processed.PayloadHash != payloadHash {
@@ -1270,7 +1271,7 @@ func (c *Competition) validLatestEntryLifecycleBinding(
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
 			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managedEntryLifecycleEvent(
+			event, found, eventErr := c.managedEntryLifecycleEvent(
 				commandID,
 				processed,
 				snapshot.EntryID,

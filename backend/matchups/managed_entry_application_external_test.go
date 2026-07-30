@@ -1000,6 +1000,205 @@ func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *te
 	}
 }
 
+func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindIndividual,
+		matchups.VisibilityPublic,
+		matchups.EnrollmentPolicyOpen,
+	)
+	individual, organiser, team := managedAuthorities()
+	service := newManagedApplication(t, repository, individual, organiser, team)
+	ctx := context.Background()
+	competitionID := matchupscontract.CompetitionID(competition.ID)
+	invited, err := service.InviteEntry(
+		ctx,
+		matchupscontract.InviteEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("organiser"),
+				CompetitionID: competitionID,
+				EntryID:       "individual-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID:                "invite-open-individual",
+					ExpectedAggregateVersion: "v1",
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:   matchupscontract.ParticipantIndividual,
+				UserID: "individual-user",
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := service.AcceptEntry(
+		ctx,
+		matchupscontract.AcceptEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("individual"),
+				CompetitionID: competitionID,
+				EntryID:       invited.Entry.EntryID,
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID:                "accept-open-individual",
+					ExpectedAggregateVersion: invited.Entry.AggregateVersion,
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawn, err := service.WithdrawEntry(
+		ctx,
+		matchupscontract.WithdrawEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("individual"),
+				CompetitionID: competitionID,
+				EntryID:       accepted.Entry.EntryID,
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID: "withdraw-open-individual",
+					ExpectedAggregateVersion: accepted.Entry.
+						AggregateVersion,
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reapplied, err := service.RequestEntry(
+		ctx,
+		matchupscontract.RequestEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("individual"),
+				CompetitionID: competitionID,
+				EntryID:       withdrawn.Entry.EntryID,
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID: "reapply-open-individual",
+					ExpectedAggregateVersion: withdrawn.Entry.
+						AggregateVersion,
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:   matchupscontract.ParticipantIndividual,
+				UserID: "individual-user",
+			},
+		},
+	)
+	if err != nil || reapplied.Entry.State != matchupscontract.EntryEnrolled ||
+		len(reapplied.Entry.History) != 4 {
+		t.Fatalf("managed open reapplication = %#v, %v", reapplied, err)
+	}
+	stored, err := repository.Get(ctx, competition.ID)
+	if err != nil || stored.Validate() != nil {
+		t.Fatalf("stored managed open reapplication = %#v, %v", stored, err)
+	}
+}
+
+func TestManagedDelayedAcceptanceReplayUsesHistoricalAttempt(t *testing.T) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindTeam,
+		matchups.VisibilityPublic,
+		matchups.EnrollmentPolicyOpen,
+	)
+	individual, organiser, team := managedAuthorities()
+	service := newManagedApplication(t, repository, individual, organiser, team)
+	ctx := context.Background()
+	competitionID := matchupscontract.CompetitionID(competition.ID)
+	invited, err := service.InviteEntry(
+		ctx,
+		matchupscontract.InviteEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("organiser"),
+				CompetitionID: competitionID,
+				EntryID:       "team-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID:                "invite-team-a",
+					ExpectedAggregateVersion: "v1",
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:              matchupscontract.ParticipantTeam,
+				TeamSpaceID:       "team-space",
+				SelectedMemberIDs: []matchupscontract.UserID{"member-a"},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept := matchupscontract.AcceptEntryCommand{
+		EntryCommandBase: matchupscontract.EntryCommandBase{
+			Caller:        managedCaller("team-captain"),
+			CompetitionID: competitionID,
+			EntryID:       invited.Entry.EntryID,
+			Metadata: matchupscontract.CommandMetadata{
+				CommandID:                "accept-team-a",
+				ExpectedAggregateVersion: invited.Entry.AggregateVersion,
+			},
+		},
+	}
+	accepted, err := service.AcceptEntry(ctx, accept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawn, err := service.WithdrawEntry(
+		ctx,
+		matchupscontract.WithdrawEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("team-captain"),
+				CompetitionID: competitionID,
+				EntryID:       accepted.Entry.EntryID,
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID: "withdraw-team-a",
+					ExpectedAggregateVersion: accepted.Entry.
+						AggregateVersion,
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requested, err := service.RequestEntry(
+		ctx,
+		matchupscontract.RequestEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("team-delegate"),
+				CompetitionID: competitionID,
+				EntryID:       withdrawn.Entry.EntryID,
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID: "request-team-b",
+					ExpectedAggregateVersion: withdrawn.Entry.
+						AggregateVersion,
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:              matchupscontract.ParticipantTeam,
+				TeamSpaceID:       "team-space",
+				SelectedMemberIDs: []matchupscontract.UserID{"member-b"},
+			},
+		},
+	)
+	if err != nil ||
+		requested.Entry.State !=
+			matchupscontract.EntryAwaitingTeamAcceptance {
+		t.Fatalf("changed Team reapplication = %#v, %v", requested, err)
+	}
+	replayed, err := service.AcceptEntry(ctx, accept)
+	if err != nil || !replayed.Replayed ||
+		replayed.Entry.State != accepted.Entry.State ||
+		replayed.Entry.AggregateVersion != accepted.Entry.AggregateVersion {
+		t.Fatalf("delayed historical acceptance replay = %#v, %v", replayed, err)
+	}
+	stored, err := repository.Get(ctx, competition.ID)
+	if err != nil || stored.Validate() != nil || stored.Version != int64(5) {
+		t.Fatalf("historical replay mutated current attempt = %#v, %v", stored, err)
+	}
+}
+
 func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.T) {
 	repository, competition := newManagedCompetition(
 		t,

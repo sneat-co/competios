@@ -194,7 +194,22 @@ func (s *ManagedEnrollmentApplicationService) RequestEntry(
 	}
 	if kind == ParticipantKindIndividual &&
 		current.EnrollmentPolicy == EnrollmentPolicyOpen {
-		return s.individual.RequestEntry(ctx, command)
+		attempts, snapshotErr := current.managedEntryAttemptsSnapshot()
+		if snapshotErr != nil {
+			return matchupscontract.EntryOutcome{},
+				mapManagedEnrollmentError(snapshotErr)
+		}
+		hasManagedHistory := false
+		for _, attempt := range attempts {
+			if attempt.EntryID == EntryID(command.EntryID) ||
+				attempt.ParticipantID == participantID {
+				hasManagedHistory = true
+				break
+			}
+		}
+		if !hasManagedHistory {
+			return s.individual.RequestEntry(ctx, command)
+		}
 	}
 	internal := managedEntryCommand{
 		CommandID:                string(command.Metadata.CommandID),
@@ -394,8 +409,11 @@ func (s *ManagedEnrollmentApplicationService) AcceptEntry(
 	if err != nil {
 		return matchupscontract.EntryOutcome{}, mapManagedEnrollmentError(err)
 	}
-	attempt, index, snapshotErr :=
-		current.managedAttemptByEntryID(EntryID(command.EntryID))
+	attempt, index, snapshotErr := current.managedAttemptForCommand(
+		EntryID(command.EntryID),
+		string(command.Metadata.CommandID),
+		managedEntryActionAccept,
+	)
 	if snapshotErr != nil {
 		return matchupscontract.EntryOutcome{},
 			mapManagedEnrollmentError(snapshotErr)
@@ -569,8 +587,11 @@ func (s *ManagedEnrollmentApplicationService) mutateAsOrganiser(
 	if err != nil {
 		return matchupscontract.EntryOutcome{}, mapManagedEnrollmentError(err)
 	}
-	attempt, index, snapshotErr :=
-		current.managedAttemptByEntryID(EntryID(command.EntryID))
+	attempt, index, snapshotErr := current.managedAttemptForCommand(
+		EntryID(command.EntryID),
+		string(command.Metadata.CommandID),
+		action,
+	)
 	if snapshotErr != nil {
 		return matchupscontract.EntryOutcome{},
 			mapManagedEnrollmentError(snapshotErr)
@@ -663,8 +684,11 @@ func (s *ManagedEnrollmentApplicationService) WithdrawEntry(
 	if err != nil {
 		return matchupscontract.EntryOutcome{}, mapManagedEnrollmentError(err)
 	}
-	attempt, index, snapshotErr :=
-		current.managedAttemptByEntryID(EntryID(command.EntryID))
+	attempt, index, snapshotErr := current.managedAttemptForCommand(
+		EntryID(command.EntryID),
+		string(command.Metadata.CommandID),
+		managedEntryActionWithdraw,
+	)
 	if snapshotErr != nil {
 		return matchupscontract.EntryOutcome{},
 			mapManagedEnrollmentError(snapshotErr)

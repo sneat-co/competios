@@ -10,6 +10,7 @@ Canonical index of all lessons in this repository. Each lesson is a single Markd
 
 | Lesson | Status | Recurred | Date | Owner |
 |---|---|---|---|---|
+| [domain-bounds-must-fit-persistence-envelope](domain-bounds-must-fit-persistence-envelope.md) | Enforced | 0 | 2026-07-30 | codex |
 | [external-authority-calls-need-transaction-boundary-test](external-authority-calls-need-transaction-boundary-test.md) | Enforced | 0 | 2026-07-30 | codex |
 | [released-aggregate-shapes-need-positional-compile-guards](released-aggregate-shapes-need-positional-compile-guards.md) | Enforced | 0 | 2026-07-30 | codex |
 
