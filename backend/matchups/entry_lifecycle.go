@@ -1118,6 +1118,7 @@ func (c *Competition) validEntryLifecycleHistory(
 			payloadHash, err := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
+					c.ID,
 					processed.PreviousAggregateVersion,
 					receipt,
 				),

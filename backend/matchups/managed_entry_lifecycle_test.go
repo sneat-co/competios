@@ -855,6 +855,7 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 			hash, err := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
+					candidate.ID,
 					processed.PreviousAggregateVersion,
 					receipt,
 				),
@@ -914,6 +915,7 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 			hash, err := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
+					candidate.ID,
 					processed.PreviousAggregateVersion,
 					receipt,
 				),
@@ -927,6 +929,51 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 				t.Fatalf("Validate() = %v, want invalid competition", err)
 			}
 		})
+	}
+}
+
+func TestManagedLedgerRejectsCrossCompetitionReceiptGraft(t *testing.T) {
+	source := newManagedCompetition(
+		t,
+		ParticipantKindIndividual,
+		EnrollmentPolicyInviteOnly,
+	)
+	invite := managedCommand(
+		source,
+		"invite-source",
+		"source-entry",
+		"source-player",
+		ParticipantKindIndividual,
+		ManagedEntryOriginInvitation,
+		nil,
+		"organiser",
+		"organiser",
+		"organiser-evidence",
+	)
+	if _, err := source.inviteManagedEntry(
+		invite,
+		testNow.Add(time.Minute),
+	); err != nil {
+		t.Fatal(err)
+	}
+	assertCompetitionValid(t, source)
+
+	target := newManagedCompetition(
+		t,
+		ParticipantKindIndividual,
+		EnrollmentPolicyInviteOnly,
+	)
+	target.ID = "cup-2"
+	target.Version = source.Version
+	for commandID, processed := range source.ProcessedCommands {
+		processed.Outcome = append(json.RawMessage(nil), processed.Outcome...)
+		target.ProcessedCommands[commandID] = processed
+	}
+	if err := target.Validate(); !errors.Is(err, ErrInvalidCompetition) {
+		t.Fatalf(
+			"cross-competition graft Validate() = %v, want invalid competition",
+			err,
+		)
 	}
 }
 
@@ -1482,7 +1529,11 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 			}
 			hash, err := commandPayloadHash(
 				managedEntryActionInvite,
-				managedMutationPayloadForReceipt(version-1, receipt),
+				managedMutationPayloadForReceipt(
+					competition.ID,
+					version-1,
+					receipt,
+				),
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -1790,7 +1841,11 @@ func TestMaximumValidManagedLedgerStaysLiveAndPersistable(t *testing.T) {
 			}
 			hash, err := commandPayloadHash(
 				action,
-				managedMutationPayloadForReceipt(version-1, receipt),
+				managedMutationPayloadForReceipt(
+					competition.ID,
+					version-1,
+					receipt,
+				),
 			)
 			if err != nil {
 				t.Fatal(err)

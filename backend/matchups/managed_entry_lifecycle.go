@@ -139,10 +139,12 @@ type managedEntryCommand struct {
 }
 
 // managedEntryMutationPayload is the canonical persisted request payload. It
-// intentionally hashes the complete post state rather than a lossy command
-// subset; validation can therefore reject evidence, invitation, roster and
-// history grafts even after later transitions have changed the live attempt.
+// intentionally hashes the aggregate identity and complete post state rather
+// than a lossy command subset; validation can therefore reject
+// cross-competition, evidence, invitation, roster and history grafts even
+// after later transitions have changed the live attempt.
 type managedEntryMutationPayload struct {
+	CompetitionID            CompetitionID               `json:"competitionID"`
 	ExpectedAggregateVersion int64                       `json:"expectedAggregateVersion"`
 	Receipt                  managedEntryMutationReceipt `json:"receipt"`
 }
@@ -1257,6 +1259,7 @@ func (c *Competition) reconstructManagedEntryAttempts(
 			payloadHash, hashErr := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
+					c.ID,
 					processed.PreviousAggregateVersion,
 					compact,
 				),
@@ -1542,6 +1545,7 @@ func (c *Competition) replayManagedEntryMutation(
 		return ManagedEntryMutationOutcome{}, false, ErrCommandConflict
 	}
 	payload := managedMutationPayloadForReceipt(
+		c.ID,
 		command.ExpectedAggregateVersion,
 		receipt,
 	)
@@ -1587,6 +1591,7 @@ func (c *Competition) commitManagedEntryMutation(
 		return ManagedEntryMutationOutcome{}, ErrCompetitionFull
 	}
 	payload := managedMutationPayloadForReceipt(
+		c.ID,
 		command.ExpectedAggregateVersion,
 		receipt,
 	)
@@ -1675,10 +1680,12 @@ func cloneWithdrawalRecords(
 }
 
 func managedMutationPayloadForReceipt(
+	competitionID CompetitionID,
 	expectedVersion int64,
 	receipt managedEntryMutationReceipt,
 ) managedEntryMutationPayload {
 	return managedEntryMutationPayload{
+		CompetitionID:            competitionID,
 		ExpectedAggregateVersion: expectedVersion,
 		Receipt:                  receipt,
 	}

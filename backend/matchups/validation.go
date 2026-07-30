@@ -346,6 +346,7 @@ func (c *Competition) validateWithdrawals() bool {
 			payloadHash, err = commandPayloadHash(
 				managedEntryActionWithdraw,
 				managedMutationPayloadForReceipt(
+					c.ID,
 					processed.PreviousAggregateVersion,
 					receipt,
 				),

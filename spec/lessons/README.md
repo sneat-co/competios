@@ -10,6 +10,7 @@ Canonical index of all lessons in this repository. Each lesson is a single Markd
 
 | Lesson | Status | Recurred | Date | Owner |
 |---|---|---|---|---|
+| [aggregate-local-receipts-must-bind-aggregate-identity](aggregate-local-receipts-must-bind-aggregate-identity.md) | Enforced | 0 | 2026-07-30 | alex |
 | [bounded-ledgers-need-near-bound-liveness-tests](bounded-ledgers-need-near-bound-liveness-tests.md) | Enforced | 0 | 2026-07-30 | codex |
 | [domain-bounds-must-fit-persistence-envelope](domain-bounds-must-fit-persistence-envelope.md) | Enforced | 0 | 2026-07-30 | codex |
 | [external-authority-calls-need-transaction-boundary-test](external-authority-calls-need-transaction-boundary-test.md) | Enforced | 0 | 2026-07-30 | codex |

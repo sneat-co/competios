@@ -735,12 +735,15 @@ redaction, and direct organiser entry-detail reads fail closed until M4c.
 
 Managed attempt state is reconstructed from versioned, hash-bound,
 one-transition delta receipts in the existing immutable competition command
-ledger. Identity, selected members and accepted-entry snapshots are included
-only when a transition establishes or changes them; cumulative attempt history
-is never repeated in later receipts. M4b does not add a field to the released
-`Competition` aggregate shape. Receipt reconstruction fails closed on an
-unknown schema, an invalid transition chain or an invalid aggregate, and covers
-promotion caused by M4a and legacy withdrawal commands.
+ledger. Every receipt fingerprint binds the owning Competition ID as well as
+the action, prior aggregate version and transition delta, so a valid receipt
+cannot be grafted onto an otherwise aligned competition. Identity, selected
+members and accepted-entry snapshots are included only when a transition
+establishes or changes them; cumulative attempt history is never repeated in
+later receipts. M4b does not add a field to the released `Competition`
+aggregate shape. Receipt reconstruction fails closed on an unknown schema, an
+invalid transition chain, a cross-competition graft or an invalid aggregate,
+and covers promotion caused by M4a and legacy withdrawal commands.
 
 The managed ledger accepts at most 512 attempts, 16 ordinary transitions and
 18 total transitions per attempt, including reserved promotion and withdrawal
