@@ -234,6 +234,13 @@ func TestFirestoreEmulatorRepositoryConformance(t *testing.T) {
 	) {
 		t.Error(violation)
 	}
+	for _, violation := range matchupstest.CheckManagedEnrollmentApplication(
+		func() matchups.Repository {
+			return New(dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient()))
+		},
+	) {
+		t.Error(violation)
+	}
 	for _, violation := range matchupstest.CheckMultiDraftRepository(func(hook func(string) error) matchups.DraftRepository {
 		return NewWithDraftFailureHook(dalgo2firestore.NewDatabase("matchups-firestore-emulator", newClient()), hook)
 	}) {

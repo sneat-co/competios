@@ -29,14 +29,19 @@ const (
 
 // Repository is the production MatchUps repository backed by a DALgo database.
 type Repository struct {
-	_                noCopy
-	DB               dal.DB
-	draftFailureHook func(string) error
-	draftStarts      *draftStartContentionGate
+	_                  noCopy
+	DB                 dal.DB
+	draftFailureHook   func(string) error
+	draftStarts        *draftStartContentionGate
+	competitionUpdates *competitionUpdateContentionGate
 }
 
 func New(db dal.DB) *Repository {
-	return &Repository{DB: db, draftStarts: new(draftStartContentionGate)}
+	return &Repository{
+		DB:                 db,
+		draftStarts:        new(draftStartContentionGate),
+		competitionUpdates: new(competitionUpdateContentionGate),
+	}
 }
 
 // NewWithDraftFailureHook exists only for deterministic physical-write
@@ -44,9 +49,10 @@ func New(db dal.DB) *Repository {
 // Create/Update persistence. Production composition must use New.
 func NewWithDraftFailureHook(db dal.DB, hook func(string) error) *Repository {
 	return &Repository{
-		DB:               db,
-		draftFailureHook: hook,
-		draftStarts:      new(draftStartContentionGate),
+		DB:                 db,
+		draftFailureHook:   hook,
+		draftStarts:        new(draftStartContentionGate),
+		competitionUpdates: new(competitionUpdateContentionGate),
 	}
 }
 
@@ -411,6 +417,11 @@ func (r *Repository) Update(
 	if r == nil || r.DB == nil {
 		return nil, matchups.ErrPortNotConfigured
 	}
+	release, err := r.acquireCompetitionUpdate(ctx, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		competition, previous, err := loadCompetition(ctx, tx, competitionID)
 		if err != nil {

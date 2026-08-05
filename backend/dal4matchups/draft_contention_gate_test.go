@@ -99,13 +99,59 @@ func TestDraftStartContentionKeyCanonicalizesAuthenticatedOwnerKind(t *testing.T
 	}
 }
 
+func TestCompetitionUpdateContentionGateSerializesOnlyMatchingCompetition(
+	t *testing.T,
+) {
+	var gate competitionUpdateContentionGate
+	releaseFirst, err := gate.acquire(context.Background(), "competition-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseFirst()
+
+	acquiredSame := make(chan func(), 1)
+	go func() {
+		release, acquireErr := gate.acquire(
+			context.Background(),
+			"competition-a",
+		)
+		if acquireErr == nil {
+			acquiredSame <- release
+		}
+	}()
+	select {
+	case release := <-acquiredSame:
+		release()
+		t.Fatal("matching competition entered before the first caller released")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	releaseOther, err := gate.acquire(context.Background(), "competition-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	releaseOther()
+
+	releaseFirst()
+	select {
+	case release := <-acquiredSame:
+		release()
+	case <-time.After(time.Second):
+		t.Fatal("matching competition did not enter after release")
+	}
+}
+
 func TestRepositoryConstructorsInstallIndependentContentionGates(t *testing.T) {
 	first := New(nil)
 	second := NewWithDraftFailureHook(nil, nil)
-	if first.draftStarts == nil || second.draftStarts == nil {
+	if first.draftStarts == nil || second.draftStarts == nil ||
+		first.competitionUpdates == nil || second.competitionUpdates == nil {
 		t.Fatal("repository constructor left contention gate uninitialized")
 	}
 	if first.draftStarts == second.draftStarts {
 		t.Fatal("independent repositories unexpectedly share a contention gate")
+	}
+	if first.competitionUpdates == second.competitionUpdates {
+		t.Fatal("independent repositories share a competition update gate")
 	}
 }

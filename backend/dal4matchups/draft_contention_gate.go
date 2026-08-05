@@ -81,6 +81,16 @@ func (g *draftStartContentionGate) acquire(
 
 var uninitializedRepositoryDraftStarts draftStartContentionGate
 
+// competitionUpdateContentionGate collapses same-process write contention on
+// one competition aggregate. Firestore transactions remain the cross-process
+// authority; serialising local callers prevents avoidable retry herds from
+// exhausting time-bounded authority reservations before either writer commits.
+type competitionUpdateContentionGate struct {
+	draftStartContentionGate
+}
+
+var uninitializedRepositoryCompetitionUpdates competitionUpdateContentionGate
+
 func (r *Repository) acquireDraftStart(
 	ctx context.Context,
 	owner matchups.DraftOwner,
@@ -94,6 +104,25 @@ func (r *Repository) acquireDraftStart(
 		// lazily initialized pointer under concurrent first use.
 		gate = &uninitializedRepositoryDraftStarts
 		key = hashedDraftStorageID("uninitialized-repository", fmt.Sprintf("%p", r), key)
+	}
+	return gate.acquire(ctx, key)
+}
+
+func (r *Repository) acquireCompetitionUpdate(
+	ctx context.Context,
+	competitionID matchups.CompetitionID,
+) (func(), error) {
+	gate := r.competitionUpdates
+	key := string(competitionID)
+	if gate == nil {
+		// Constructors install a repository-owned gate. Keep package-internal
+		// direct literals safe without racing to initialise a pointer lazily.
+		gate = &uninitializedRepositoryCompetitionUpdates
+		key = hashedDraftStorageID(
+			"uninitialized-competition-repository",
+			fmt.Sprintf("%p", r),
+			key,
+		)
 	}
 	return gate.acquire(ctx, key)
 }

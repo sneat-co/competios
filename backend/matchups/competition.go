@@ -116,6 +116,22 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 	}
 	if c.Status == CompetitionStatusEnrolling {
 		if index := entryIndex(c.Entries, entryID); index >= 0 {
+			if len(c.Waitlist) > 0 {
+				promoted := c.Waitlist[0]
+				managed, managedIndex, managedErr :=
+					c.managedAttemptByEntryID(promoted.ID)
+				if managedErr != nil {
+					return WithdrawalOutcome{}, managedErr
+				}
+				if managedIndex >= 0 &&
+					(managed.State != ManagedEntryStateWaitlisted ||
+						managed.AcceptedEntry == nil ||
+						!entriesEqual(*managed.AcceptedEntry, promoted) ||
+						len(managed.History) >=
+							maxManagedTransitionsPerAttempt-1) {
+					return WithdrawalOutcome{}, ErrInvalidCompetition
+				}
+			}
 			withdrawn := cloneEntry(c.Entries[index])
 			c.Entries = append(c.Entries[:index], c.Entries[index+1:]...)
 			outcome := WithdrawalOutcome{}
@@ -153,7 +169,26 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 		}
 		return WithdrawalOutcome{}, ErrEntryNotFound
 	}
-	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
+	outcome, err := c.applyPostLockWithdrawal(commandID, entryID, now)
+	if err != nil {
+		return WithdrawalOutcome{}, err
+	}
+	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
+		return WithdrawalOutcome{}, err
+	}
+	return outcome, nil
+}
+
+// applyPostLockWithdrawal owns the shared in-aggregate forfeit/adjudication
+// mechanics. The caller records exactly one command receipt in its own command
+// vocabulary after this mutation succeeds.
+func (c *Competition) applyPostLockWithdrawal(
+	commandID string,
+	entryID EntryID,
+	now time.Time,
+) (WithdrawalOutcome, error) {
+	if c.Status != CompetitionStatusLocked &&
+		c.Status != CompetitionStatusActive {
 		return WithdrawalOutcome{}, ErrCompetitionNotLocked
 	}
 	if c.PostLockWithdrawalPolicy != PostLockWithdrawalPolicyForfeit {
@@ -170,7 +205,8 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 		for contestIndex := range c.Stages[stageIndex].Contests {
 			contest := &c.Stages[stageIndex].Contests[contestIndex]
 			if contestHasEntry(contest, entryID) &&
-				(contest.PendingScheduling != nil || contest.PendingGameLaunch != nil) {
+				(contest.PendingScheduling != nil ||
+					contest.PendingGameLaunch != nil) {
 				return WithdrawalOutcome{}, ErrExternalOperationPending
 			}
 		}
@@ -213,15 +249,15 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 		)
 	}
 	c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
-		CommandID:                      commandID,
-		EntrySnapshot:                  cloneEntry(c.Entries[index]),
-		PostLock:                       true,
-		AwaitingAdjudicationContestIDs: append([]ContestID(nil), outcome.AwaitingAdjudicationContestIDs...),
-		WithdrawnAt:                    now,
+		CommandID:     commandID,
+		EntrySnapshot: cloneEntry(c.Entries[index]),
+		PostLock:      true,
+		AwaitingAdjudicationContestIDs: append(
+			[]ContestID(nil),
+			outcome.AwaitingAdjudicationContestIDs...,
+		),
+		WithdrawnAt: now,
 	})
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return WithdrawalOutcome{}, err
-	}
 	return outcome, nil
 }
 

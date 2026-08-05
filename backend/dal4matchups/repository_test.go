@@ -49,6 +49,16 @@ func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
 	}
 }
 
+func TestManagedEnrollmentApplicationConformance(t *testing.T) {
+	for _, violation := range matchupstest.CheckManagedEnrollmentApplication(
+		func() matchups.Repository {
+			return New(dalgo2memory.NewDB())
+		},
+	) {
+		t.Error(violation)
+	}
+}
+
 func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
 	ctx := context.Background()
 	injected := errors.New("physical write must not run")
@@ -2063,6 +2073,56 @@ func TestRepositoryRoundTripsCompetitionLargerThanFirestoreDocumentLimit(t *test
 	if !reflect.DeepEqual(stored, want) {
 		t.Fatal("large chunked competition did not round trip")
 	}
+}
+
+func TestManagedAggregateJSONBudgetFitsEffectiveChunkCapacity(t *testing.T) {
+	const managedAggregateJSONBytes = 4 * 1024 * 1024
+	const envelopeBytes = len(`{"padding":""}`)
+	raw := []byte(
+		`{"padding":"` +
+			deterministicText(
+				17,
+				managedAggregateJSONBytes-envelopeBytes,
+			) +
+			`"}`,
+	)
+	if len(raw) != managedAggregateJSONBytes {
+		t.Fatalf(
+			"managed JSON envelope = %d bytes, want %d",
+			len(raw),
+			managedAggregateJSONBytes,
+		)
+	}
+	manifest, chunks, err := encodeCompetitionJSON(
+		"managed-envelope",
+		raw,
+	)
+	if err != nil {
+		t.Fatalf("encode managed JSON envelope: %v", err)
+	}
+	if manifest.ChunkCount != len(chunks) ||
+		manifest.ChunkCount > maxPersistedCompetitionChunks {
+		t.Fatalf(
+			"managed JSON chunks = %d/%d, max %d",
+			manifest.ChunkCount,
+			len(chunks),
+			maxPersistedCompetitionChunks,
+		)
+	}
+	if manifest.PayloadSize >=
+		maxPersistedCompetitionChunks*persistedCompetitionChunkSize {
+		t.Fatalf(
+			"managed compressed envelope = %d bytes, capacity %d",
+			manifest.PayloadSize,
+			maxPersistedCompetitionChunks*persistedCompetitionChunkSize,
+		)
+	}
+	t.Logf(
+		"high-entropy envelope: %d JSON bytes, %d gzip bytes, %d chunks",
+		len(raw),
+		manifest.PayloadSize,
+		manifest.ChunkCount,
+	)
 }
 
 func deterministicText(seed, length int) string {

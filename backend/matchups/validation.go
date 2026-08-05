@@ -132,7 +132,14 @@ func (c *Competition) Validate() error {
 			return ErrInvalidCompetition
 		}
 	}
-	if !c.validateProcessedCommands() {
+	managed, err := c.managedEntryValidationProjection()
+	if err != nil ||
+		!c.validateProcessedCommandsWithManaged(
+			managed.lifecycle,
+		) ||
+		!c.validateManagedEntryAttemptsFromProjection(
+			managed.attempts,
+		) {
 		return ErrInvalidCompetition
 	}
 	return nil
@@ -190,6 +197,20 @@ func (c *Competition) validateWaitlistOrder() bool {
 			if outcome.Waitlisted &&
 				processed.AggregateVersion > enqueueVersions[entryID] {
 				enqueueVersions[entryID] = processed.AggregateVersion
+			}
+		case managedEntryActionRequest, managedEntryActionAccept,
+			managedEntryActionApprove:
+			var receipt managedEntryMutationReceipt
+			if json.Unmarshal(processed.Outcome, &receipt) != nil ||
+				receipt.Schema != managedEntryReceiptSchema {
+				return false
+			}
+			if _, exists := waitlisted[receipt.Attempt.EntryID]; exists &&
+				receipt.Attempt.State == ManagedEntryStateWaitlisted &&
+				processed.AggregateVersion >
+					enqueueVersions[receipt.Attempt.EntryID] {
+				enqueueVersions[receipt.Attempt.EntryID] =
+					processed.AggregateVersion
 			}
 		}
 	}
@@ -322,6 +343,20 @@ func (c *Competition) validateWithdrawals() bool {
 					ActorUserID:              transition.ActorUserID,
 					AuthorityEvidenceID:      transition.AuthorityEvidenceID,
 				},
+			)
+		case managedEntryActionWithdraw:
+			var receipt managedEntryMutationReceipt
+			if json.Unmarshal(processed.Outcome, &receipt) != nil ||
+				receipt.Schema != managedEntryReceiptSchema {
+				return false
+			}
+			payloadHash, err = commandPayloadHash(
+				managedEntryActionWithdraw,
+				managedMutationPayloadForReceipt(
+					c.ID,
+					processed.PreviousAggregateVersion,
+					receipt,
+				),
 			)
 		default:
 			return false
@@ -1179,6 +1214,16 @@ func qualifierIDs(placements []Placement, advanceCount int) []EntryID {
 }
 
 func (c *Competition) validateProcessedCommands() bool {
+	managed, err := c.managedEntryValidationProjection()
+	if err != nil {
+		return false
+	}
+	return c.validateProcessedCommandsWithManaged(managed.lifecycle)
+}
+
+func (c *Competition) validateProcessedCommandsWithManaged(
+	managed managedLifecycleEventIndex,
+) bool {
 	occupiedVersions := make(map[int64]struct{}, len(c.ProcessedCommands)*2)
 	pendingCommandIDs := make(map[string]struct{})
 	occupy := func(version int64) bool {
@@ -1196,7 +1241,13 @@ func (c *Competition) validateProcessedCommands() bool {
 			!validCommandHash(command.PayloadHash) ||
 			command.PreviousAggregateVersion != command.AggregateVersion-1 ||
 			command.ProcessedAt.IsZero() ||
-			!validateProcessedOutcome(c, commandID, command.Action, command.Outcome) ||
+			!validateProcessedOutcome(
+				c,
+				commandID,
+				command.Action,
+				command.Outcome,
+				managed,
+			) ||
 			!occupy(command.AggregateVersion) {
 			return false
 		}
@@ -1249,6 +1300,10 @@ func validCommandAction(action string) bool {
 	switch action {
 	case "create-competition", "enroll", "withdraw",
 		entryActionRequestIndividual, entryActionWithdrawIndividual,
+		managedEntryActionInvite, managedEntryActionRequest,
+		managedEntryActionAccept, managedEntryActionApprove,
+		managedEntryActionReject, managedEntryActionRevoke,
+		managedEntryActionWithdraw,
 		"lock-enrollment", "submit-result",
 		"request-scheduling", "confirm-schedule", "mark-scheduling-deadline-missed",
 		"lock-lineups", "start-contest", "acknowledge-contest-start", "launch-contest",
@@ -1271,6 +1326,7 @@ func validateProcessedOutcome(
 	c *Competition,
 	commandID, action string,
 	raw json.RawMessage,
+	managed managedLifecycleEventIndex,
 ) bool {
 	switch action {
 	case "create-competition":
@@ -1322,7 +1378,27 @@ func validateProcessedOutcome(
 	case entryActionRequestIndividual, entryActionWithdrawIndividual:
 		processed, exists := c.ProcessedCommands[commandID]
 		return exists &&
-			c.validateIndividualEntryMutationOutcome(commandID, action, processed, raw)
+			c.validateIndividualEntryMutationOutcome(
+				commandID,
+				action,
+				processed,
+				raw,
+				managed,
+			)
+	case managedEntryActionInvite, managedEntryActionRequest,
+		managedEntryActionAccept, managedEntryActionApprove,
+		managedEntryActionReject, managedEntryActionRevoke,
+		managedEntryActionWithdraw:
+		var receipt managedEntryMutationReceipt
+		processed, exists := c.ProcessedCommands[commandID]
+		return exists &&
+			len(raw) > 0 &&
+			len(raw) <= maxManagedDeltaJSONBytes &&
+			json.Unmarshal(raw, &receipt) == nil &&
+			receipt.Schema == managedEntryReceiptSchema &&
+			!receipt.Replayed &&
+			receipt.AggregateVersion == processed.AggregateVersion &&
+			receipt.ContentRevision == processed.AggregateVersion
 	case "lock-enrollment":
 		var outcome LockEnrollmentOutcome
 		required, err := c.Format.RequiredEntries()
