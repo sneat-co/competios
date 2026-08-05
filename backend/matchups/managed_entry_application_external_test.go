@@ -870,6 +870,71 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 	}
 }
 
+func TestManagedRequestAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindTeam,
+		matchups.VisibilityPublic,
+		matchups.EnrollmentPolicyOpen,
+	)
+	individual, organiser, team := managedAuthorities()
+	service := newManagedApplication(t, repository, individual, organiser, team)
+	request := func(commandID string) error {
+		_, err := service.RequestEntry(
+			context.Background(),
+			matchupscontract.RequestEntryCommand{
+				EntryCommandBase: matchupscontract.EntryCommandBase{
+					Caller: managedCaller("outsider"),
+					CompetitionID: matchupscontract.CompetitionID(
+						competition.ID,
+					),
+					EntryID: "oversized-entry-" + matchupscontract.EntryID(commandID),
+					Metadata: matchupscontract.CommandMetadata{
+						CommandID:                matchupscontract.CommandID(commandID),
+						ExpectedAggregateVersion: "v1",
+					},
+				},
+				Participant: matchupscontract.ParticipantReference{
+					Kind:        matchupscontract.ParticipantTeam,
+					TeamSpaceID: "team-space",
+					SelectedMemberIDs: []matchupscontract.UserID{
+						"member-1",
+						"member-2",
+						"member-3",
+						"member-4",
+					},
+				},
+			},
+		)
+		return err
+	}
+
+	team.proposalReserveErr = errors.New("team proposal authority revoked")
+	if err := request("unauthorised-oversized-request"); !errors.Is(err, matchupscontract.ErrNotFound) {
+		t.Fatalf("unauthorised oversized request = %v, want not found", err)
+	}
+	if team.proposalReserveCalls != 1 {
+		t.Fatalf(
+			"team proposal reservation calls = %d, want 1",
+			team.proposalReserveCalls,
+		)
+	}
+
+	team.proposalReserveErr = nil
+	if err := request("authorised-oversized-request"); !errors.Is(err, matchupscontract.ErrInvalidTransition) {
+		t.Fatalf(
+			"authorised oversized request = %v, want invalid transition",
+			err,
+		)
+	}
+	if team.proposalReserveCalls != 2 {
+		t.Fatalf(
+			"team proposal reservation calls = %d, want 2",
+			team.proposalReserveCalls,
+		)
+	}
+}
+
 func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	repository, competition := newManagedCompetition(
 		t,

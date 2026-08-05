@@ -188,10 +188,6 @@ func (s *ManagedEnrollmentApplicationService) RequestEntry(
 	if err != nil || current.Visibility != VisibilityPublic {
 		return matchupscontract.EntryOutcome{}, mapManagedEnrollmentError(err)
 	}
-	if !managedSelectedMembersFitCompetition(current, kind, selected) {
-		return matchupscontract.EntryOutcome{},
-			matchupscontract.ErrInvalidTransition
-	}
 	if kind == ParticipantKindIndividual &&
 		current.EnrollmentPolicy == EnrollmentPolicyOpen {
 		attempts, snapshotErr := current.managedEntryAttemptsSnapshot()
@@ -245,6 +241,13 @@ func (s *ManagedEnrollmentApplicationService) RequestEntry(
 			return matchupscontract.EntryOutcome{}, reserveErr
 		}
 		applyTeamReservation(&internal, reserved)
+	}
+	// Competition-fit details are protected application data. Resolve and
+	// reserve the participant authority first so an unauthorised caller cannot
+	// probe roster bounds or participant-kind compatibility by varying input.
+	if !managedSelectedMembersFitCompetition(current, kind, selected) {
+		return matchupscontract.EntryOutcome{},
+			matchupscontract.ErrInvalidTransition
 	}
 	now := s.now()
 	if kind == ParticipantKindIndividual {
