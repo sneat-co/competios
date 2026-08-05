@@ -648,6 +648,22 @@ func (s *ManagedEnrollmentApplicationService) mutateAsOrganiser(
 		ctx,
 		CompetitionID(command.CompetitionID),
 		func(competition *Competition) error {
+			replayed, found, replayErr := competition.replayManagedEntryMutation(
+				internal,
+				action,
+			)
+			if replayErr != nil {
+				return replayErr
+			}
+			if found {
+				outcome = replayed
+				return nil
+			}
+			if internal.ExpectedAggregateVersion != competition.Version {
+				return &CompetitionStaleVersionError{
+					CurrentAggregateVersion: competition.Version,
+				}
+			}
 			liveAttempt, liveIndex, snapshotErr :=
 				competition.managedAttemptByEntryID(
 					EntryID(command.EntryID),

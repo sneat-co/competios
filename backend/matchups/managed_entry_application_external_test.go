@@ -1206,6 +1206,141 @@ func TestManagedAuthorityReservationExpiryDuringTransactionRetryFailsClosed(
 	}
 }
 
+func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
+	t *testing.T,
+) {
+	repository, competition := newManagedCompetition(
+		t,
+		matchups.ParticipantKindIndividual,
+		matchups.VisibilityPublic,
+		matchups.EnrollmentPolicyApprovalRequired,
+	)
+	individual, organiser, team := managedAuthorities()
+	ctx := context.Background()
+	competitionID := matchupscontract.CompetitionID(competition.ID)
+	requestService := newManagedApplication(
+		t,
+		repository,
+		individual,
+		organiser,
+		team,
+	)
+	requested, err := requestService.RequestEntry(
+		ctx,
+		matchupscontract.RequestEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("individual"),
+				CompetitionID: competitionID,
+				EntryID:       "individual-entry",
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID:                "request-individual-entry",
+					ExpectedAggregateVersion: "v1",
+				},
+			},
+			Participant: matchupscontract.ParticipantReference{
+				Kind:   matchupscontract.ParticipantIndividual,
+				UserID: "individual-user",
+			},
+		},
+	)
+	if err != nil ||
+		requested.Entry.State !=
+			matchupscontract.EntryAwaitingOrganiserApproval {
+		t.Fatalf("approval request = %#v, %v", requested, err)
+	}
+
+	competingService := newManagedApplication(
+		t,
+		repository,
+		individual,
+		organiser,
+		team,
+	)
+	tracking := &retryingUpdateRepository{
+		updateCountingRepository: &updateCountingRepository{
+			Repository: repository,
+		},
+	}
+	var competingErr error
+	tracking.beforeCallback = func() {
+		_, competingErr = competingService.ApproveEntry(
+			ctx,
+			matchupscontract.ApproveEntryCommand{
+				EntryCommandBase: matchupscontract.EntryCommandBase{
+					Caller:        managedCaller("organiser"),
+					CompetitionID: competitionID,
+					EntryID:       requested.Entry.EntryID,
+					Metadata: matchupscontract.CommandMetadata{
+						CommandID: "approve-individual-entry",
+						ExpectedAggregateVersion: requested.Entry.
+							AggregateVersion,
+					},
+				},
+			},
+		)
+	}
+	times := []time.Time{
+		time.Date(2026, 7, 30, 9, 2, 0, 0, time.UTC),
+		time.Date(2026, 7, 30, 9, 4, 0, 0, time.UTC),
+		time.Date(2026, 7, 30, 9, 6, 0, 0, time.UTC),
+	}
+	clockIndex := 0
+	retryingService, err := matchups.NewManagedEnrollmentApplicationService(
+		tracking,
+		individual,
+		organiser,
+		team,
+		func() time.Time {
+			now := times[clockIndex]
+			clockIndex++
+			return now
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = retryingService.RejectEntry(
+		ctx,
+		matchupscontract.RejectEntryCommand{
+			EntryCommandBase: matchupscontract.EntryCommandBase{
+				Caller:        managedCaller("organiser"),
+				CompetitionID: competitionID,
+				EntryID:       requested.Entry.EntryID,
+				Metadata: matchupscontract.CommandMetadata{
+					CommandID: "reject-individual-entry",
+					ExpectedAggregateVersion: requested.Entry.
+						AggregateVersion,
+				},
+			},
+		},
+	)
+	if competingErr != nil {
+		t.Fatalf("competing approval = %v", competingErr)
+	}
+	if !errors.Is(err, matchupscontract.ErrStaleVersion) {
+		t.Fatalf("retried rejection = %v, want stale version", err)
+	}
+	stored, getErr := repository.Get(ctx, competition.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	attempts := managedExternalAttempts(t, stored)
+	if len(attempts) != 1 ||
+		attempts[0].State != matchups.ManagedEntryStateEnrolled {
+		t.Fatalf("stored competing approval = %#v", stored)
+	}
+	tracking.stateMu.Lock()
+	callbackCalls := tracking.callbackCalls
+	tracking.stateMu.Unlock()
+	if callbackCalls != 2 || clockIndex != 2 {
+		t.Fatalf(
+			"retry callback/clock calls = %d/%d, want 2/2",
+			callbackCalls,
+			clockIndex,
+		)
+	}
+}
+
 func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *testing.T) {
 	repository, competition := newManagedCompetition(
 		t,
