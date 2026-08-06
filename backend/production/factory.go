@@ -5,7 +5,9 @@ package production
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"time"
 
@@ -51,9 +53,11 @@ type Config struct {
 	BootstrapAssociation          series.OfficialAssociationBootstrapPort
 	BootstrapCompetitionAuthority competios.CompetitionCreationAuthority
 	Presentation                  []api4competiosapp.SeriesPresentationConfig
-	CursorKey                     []byte
-	IdentityKey                   []byte
-	DeploymentScope               string
+	// PlatformCryptoKey is the 32-byte platform root supplied by the host.
+	// Competios derives purpose-specific keys from it; hosts must not reuse an
+	// integration credential or provision independent per-purpose values.
+	PlatformCryptoKey []byte
+	DeploymentScope   string
 	// RateLimit is immutable host policy. Competios owns the durable counter
 	// implementation and maintenance; hosts must not substitute process-local
 	// state for it.
@@ -107,8 +111,12 @@ func New(config Config) (*Application, error) {
 		config.Enrollment == nil || config.Teams == nil || config.Adjudication == nil || config.Results == nil || config.Rulesets == nil || config.Scheduling == nil || config.GameLauncher == nil ||
 		config.QualificationAuth == nil || config.QualificationEvidence == nil || config.QualificationMirror == nil || config.QualificationOutboxAuthority == nil || config.OrganiserAuthority == nil || config.BootstrapValidator == nil || config.BootstrapCompetitionValidator == nil ||
 		config.BootstrapAuthority == nil || config.BootstrapSpaces == nil || config.BootstrapCompetitionAuthority == nil ||
-		config.Now == nil || len(config.CursorKey) < 16 || len(config.IdentityKey) < 32 || config.DeploymentScope == "" || len(config.Presentation) == 0 {
+		config.Now == nil || len(config.PlatformCryptoKey) != 32 || config.DeploymentScope == "" || len(config.Presentation) == 0 {
 		return nil, errors.New("competios production: incomplete configuration")
+	}
+	cursorKey, identityKey, err := deriveKeyMaterial(config.PlatformCryptoKey)
+	if err != nil {
+		return nil, err
 	}
 	if config.QualificationOutboxJob.DeploymentID != config.DeploymentScope {
 		return nil, errors.New("competios production: qualification outbox job has another deployment")
@@ -116,7 +124,7 @@ func New(config Config) (*Application, error) {
 	if config.Random == nil {
 		config.Random = func(bytes []byte) error { _, err := rand.Read(bytes); return err }
 	}
-	rateLimiter, err := dal4competios.NewRateLimiter(dal4competios.RateLimiterConfig{DB: config.DB, Policy: config.RateLimit, DeploymentScope: config.DeploymentScope, IdentityKey: config.IdentityKey, Now: config.Now})
+	rateLimiter, err := dal4competios.NewRateLimiter(dal4competios.RateLimiterConfig{DB: config.DB, Policy: config.RateLimit, DeploymentScope: config.DeploymentScope, IdentityKey: identityKey, Now: config.Now})
 	if err != nil {
 		return nil, err
 	}
@@ -157,11 +165,11 @@ func New(config Config) (*Application, error) {
 	}
 	plans := dal4competios.NewOrganiserOperationPlanRepository(config.DB)
 	handles := dal4competios.NewOrganiserOperationsRepository(config.DB)
-	operations, err := api4competiosapp.NewProductionOrganiserOperations(api4competiosapp.ProductionOrganiserOperationsConfig{Authority: config.OrganiserAuthority, Series: seriesRepository, Editions: repository, Plans: plans, Handles: handles, Qualifications: qualificationService, Competitions: competitionService, IdentityKey: config.IdentityKey, DeploymentScope: config.DeploymentScope, Now: config.Now, Random: config.Random})
+	operations, err := api4competiosapp.NewProductionOrganiserOperations(api4competiosapp.ProductionOrganiserOperationsConfig{Authority: config.OrganiserAuthority, Series: seriesRepository, Editions: repository, Plans: plans, Handles: handles, Qualifications: qualificationService, Competitions: competitionService, IdentityKey: identityKey, DeploymentScope: config.DeploymentScope, Now: config.Now, Random: config.Random})
 	if err != nil {
 		return nil, err
 	}
-	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Editions: editionResolver, Public: public, Operations: operations, Now: config.Now, CursorKey: config.CursorKey})
+	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Editions: editionResolver, Public: public, Operations: operations, Now: config.Now, CursorKey: cursorKey})
 	if err != nil {
 		return nil, err
 	}
@@ -192,4 +200,19 @@ func New(config Config) (*Application, error) {
 		compactHandles:          handles.CompactOrganiserOperations,
 		compactRates:            rateLimiter.CompactRateLimits,
 	}, nil
+}
+
+func deriveKeyMaterial(platformRoot []byte) (cursorKey, identityKey []byte, err error) {
+	if len(platformRoot) != 32 {
+		return nil, nil, errors.New("competios production: platform cryptographic root must be 32 bytes")
+	}
+	cursorKey, err = hkdf.Key(sha256.New, platformRoot, nil, "sneat-co/competios/cursor/v1", 32)
+	if err != nil {
+		return nil, nil, err
+	}
+	identityKey, err = hkdf.Key(sha256.New, platformRoot, nil, "sneat-co/competios/identity/v1", 32)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cursorKey, identityKey, nil
 }

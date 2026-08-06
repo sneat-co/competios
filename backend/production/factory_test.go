@@ -112,7 +112,28 @@ func (*ports) ReserveCompetitionCreation(context.Context, competioscontract.Call
 
 func validConfig() Config {
 	p := new(ports)
-	return Config{DB: dalgo2memory.NewDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Results: p, Rulesets: p, Scheduling: p, GameLauncher: p, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapCompetitionValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, CursorKey: []byte("at-least-sixteen-bytes"), IdentityKey: []byte("at-least-thirty-two-bytes-long-key"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
+	return Config{DB: dalgo2memory.NewDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Results: p, Rulesets: p, Scheduling: p, GameLauncher: p, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapCompetitionValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, PlatformCryptoKey: []byte("0123456789abcdef0123456789abcdef"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
+}
+
+func TestDeriveKeyMaterialIsStableAndPurposeSeparated(t *testing.T) {
+	root := []byte("0123456789abcdef0123456789abcdef")
+	cursor, identity, err := deriveKeyMaterial(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	againCursor, againIdentity, err := deriveKeyMaterial(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cursor) != 32 || len(identity) != 32 {
+		t.Fatalf("derived lengths = cursor:%d identity:%d", len(cursor), len(identity))
+	}
+	if string(cursor) == string(identity) {
+		t.Fatal("cursor and identity keys are not purpose-separated")
+	}
+	if string(cursor) != string(againCursor) || string(identity) != string(againIdentity) {
+		t.Fatal("key derivation is not stable")
+	}
 }
 
 func TestNewFailsClosedForMissingProductionPorts(t *testing.T) {
@@ -153,6 +174,11 @@ func TestNewFailsClosedForMissingProductionPorts(t *testing.T) {
 	config.RateLimit = api4competios.RateLimitPolicy{}
 	if _, err := New(config); err == nil {
 		t.Fatal("missing immutable rate-limit policy was accepted")
+	}
+	config = validConfig()
+	config.PlatformCryptoKey = config.PlatformCryptoKey[:31]
+	if _, err := New(config); err == nil {
+		t.Fatal("short platform cryptographic root was accepted")
 	}
 }
 
