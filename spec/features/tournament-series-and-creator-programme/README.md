@@ -436,6 +436,17 @@ deep link opens the same web surface without leaking trusted context.
 
 ## Open Questions
 
+- **Which production integration configuration binds Competios to the Sneat Go
+  host?** `production.New` correctly fails closed until it receives the real
+  database, Space/role/association/edition, game, qualification, bootstrap,
+  rate-policy, deployment, cursor-key and identity-key ports. No published
+  Competios host adapter/configuration bundle or existing Sneat Go consumer
+  supplies those bindings. Decide whether Competios should publish the
+  production integration contract/configuration bundle, or provide the
+  authoritative Sneat Go composition mapping and production values. Until
+  then, Sneat Go must not register a fake `/v0/api4competios` route that cannot
+  serve the product.
+
 - **Which Firebase project must receive the qualification-outbox composite
   index?** The legacy deployment script names `sneat-euTODO1`, while repository
   evidence also references `sneat-eu` and `sneat-eur3-1`. Confirm the production
