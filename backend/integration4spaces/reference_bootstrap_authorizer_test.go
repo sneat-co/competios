@@ -14,14 +14,17 @@ import (
 )
 
 type authorityStub struct {
-	request                    contract4spaceus.ReserveCapabilityRequest
+	request                    contract4spaceus.ReserveRoleCapabilityRequest
 	reservation                contract4spaceus.Reservation
 	transactionalReservation   contract4spaceus.Reservation
 	transactionalObservationAt time.Time
 	validate                   error
 }
 
-func (s *authorityStub) Reserve(_ facade.ContextWithUser, request contract4spaceus.ReserveCapabilityRequest) (contract4spaceus.Reservation, error) {
+func (s *authorityStub) Reserve(_ facade.ContextWithUser, _ contract4spaceus.ReserveCapabilityRequest) (contract4spaceus.Reservation, error) {
+	return s.reservation, nil
+}
+func (s *authorityStub) ReserveRoleCapability(_ facade.ContextWithUser, request contract4spaceus.ReserveRoleCapabilityRequest) (contract4spaceus.Reservation, error) {
 	s.request = request
 	return s.reservation, nil
 }
@@ -38,7 +41,7 @@ func (s *authorityStub) ValidateReservationInTransaction(_ context.Context, _ da
 func TestReferenceBootstrapAuthorizerBindsEveryCoreReservationField(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	stub := &authorityStub{reservation: contract4spaceus.Reservation{ID: "reservation", EvidenceID: "evidence", CommandDigest: "digest", SpaceID: "space", ActorID: "organiser", Capability: CapabilityNamespace(), Purpose: purposeReferenceBootstrap, Stage: string(series.BootstrapStageSeries), TTL: time.Minute, IssuedAt: now, ExpiresAt: now.Add(time.Minute), SpaceRevision: 7}}
-	authorizer, err := NewReferenceBootstrapAuthorizer(stub, func() time.Time { return now.Add(time.Second) })
+	authorizer, err := NewReferenceBootstrapAuthorizer(stub, []string{"owner"}, func() time.Time { return now.Add(time.Second) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +50,7 @@ func TestReferenceBootstrapAuthorizerBindsEveryCoreReservationField(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stub.request.CommandID != coreCommandID(provenance.StageCommandID) || len(stub.request.CommandID) != 64 || stub.request.Capability != CapabilityNamespace() || value.EvidenceID != "evidence" || value.Revision != "7" || value.Stage != provenance.Stage {
+	if stub.request.CommandID != coreCommandID(provenance.StageCommandID) || len(stub.request.CommandID) != 64 || stub.request.Capability != CapabilityNamespace() || len(stub.request.RequiredRoles) != 1 || stub.request.RequiredRoles[0] != "owner" || value.EvidenceID != "evidence" || value.Revision != "7" || value.Stage != provenance.Stage {
 		t.Fatalf("unexpected binding: request=%+v reservation=%+v", stub.request, value)
 	}
 }
@@ -55,7 +58,7 @@ func TestReferenceBootstrapAuthorizerBindsEveryCoreReservationField(t *testing.T
 func TestReferenceBootstrapAuthorizerFailsWhenCoreValidationSeesRevocation(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	stub := &authorityStub{reservation: contract4spaceus.Reservation{ID: "reservation", EvidenceID: "evidence", CommandDigest: "digest", SpaceID: "space", ActorID: "organiser", Capability: CapabilityNamespace(), Purpose: purposeReferenceBootstrap, Stage: string(series.BootstrapStageSeries), TTL: time.Minute, IssuedAt: now, ExpiresAt: now.Add(time.Minute)}, validate: errors.New("revoked")}
-	authorizer, _ := NewReferenceBootstrapAuthorizer(stub, func() time.Time { return now })
+	authorizer, _ := NewReferenceBootstrapAuthorizer(stub, []string{"owner"}, func() time.Time { return now })
 	_, err := authorizer.ReserveReferenceBootstrapAuthority(context.Background(), series.BootstrapProvenance{RootCommandID: "root", StageCommandID: series.BootstrapStageCommandID("root", series.BootstrapStageSeries), ActorID: "organiser", Stage: series.BootstrapStageSeries}, "space")
 	if err == nil {
 		t.Fatal("revoked Core reservation was accepted")
@@ -78,7 +81,7 @@ func TestCoreCommandIDIsStableSafeAndSeparatesStageCommands(t *testing.T) {
 func TestReferenceBootstrapAuthorizerValidatesTheExactReservationInTheWriteTransaction(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	stub := &authorityStub{}
-	authorizer, err := NewReferenceBootstrapAuthorizer(stub, func() time.Time { return now })
+	authorizer, err := NewReferenceBootstrapAuthorizer(stub, []string{"owner"}, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}

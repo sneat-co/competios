@@ -7,7 +7,7 @@ require (
 	github.com/dal-go/dalgo v0.64.5
 	github.com/dal-go/dalgo2firestore v0.10.4
 	github.com/dal-go/record v0.1.2
-	github.com/sneat-co/sneat-core-modules v0.59.3
+	github.com/sneat-co/sneat-core-modules v0.59.4
 	github.com/sneat-co/sneat-go-core v0.62.1
 	google.golang.org/grpc v1.83.0
 )
@@ -21,6 +21,7 @@ require (
 	github.com/RoaringBitmap/roaring/v2 v2.24.0 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/crediterra/money v0.3.5 // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -30,8 +31,11 @@ require (
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/strongo/analytics v0.2.5 // indirect
+	github.com/strongo/decimal v0.1.2 // indirect
 	github.com/strongo/logus v0.4.1 // indirect
 	github.com/strongo/random v0.0.1 // indirect
+	github.com/strongo/slice v0.3.5 // indirect
+	github.com/strongo/strongoapp v0.31.50 // indirect
 	github.com/strongo/validation v0.0.10 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.67.0 // indirect

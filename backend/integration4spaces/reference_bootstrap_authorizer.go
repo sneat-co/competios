@@ -20,7 +20,10 @@ import (
 )
 
 const (
-	capabilityTournamentSeriesBootstrap = "competios.tournament-series.bootstrap"
+	// capabilityTournamentSeriesBootstrap is the normal extension marker. A
+	// successful role-aware bootstrap therefore makes the Space usable by the
+	// same current-Space verifier that guards every later Series operation.
+	capabilityTournamentSeriesBootstrap = "competios"
 	purposeReferenceBootstrap           = "reference-bootstrap"
 )
 
@@ -28,17 +31,19 @@ const (
 // Competios' provider-neutral bootstrap evidence. The actor comes only from
 // trusted bootstrap provenance, never a browser field.
 type ReferenceBootstrapAuthorizer struct {
-	authority contract4spaceus.CapabilityAuthority
+	authority contract4spaceus.RoleCapabilityAuthority
 	validator contract4spaceus.TransactionalReservationValidator
+	roles     []string
 	now       func() time.Time
 }
 
-func NewReferenceBootstrapAuthorizer(authority contract4spaceus.CapabilityAuthority, now func() time.Time) (*ReferenceBootstrapAuthorizer, error) {
+func NewReferenceBootstrapAuthorizer(authority contract4spaceus.RoleCapabilityAuthority, requiredRoles []string, now func() time.Time) (*ReferenceBootstrapAuthorizer, error) {
 	validator, ok := authority.(contract4spaceus.TransactionalReservationValidator)
-	if authority == nil || !ok || now == nil {
-		return nil, errors.New("integration4spaces: capability authority and clock are required")
+	roles := canonicalRoles(requiredRoles)
+	if authority == nil || !ok || now == nil || len(roles) == 0 {
+		return nil, errors.New("integration4spaces: role capability authority, standard roles, and clock are required")
 	}
-	return &ReferenceBootstrapAuthorizer{authority: authority, validator: validator, now: now}, nil
+	return &ReferenceBootstrapAuthorizer{authority: authority, validator: validator, roles: roles, now: now}, nil
 }
 
 func (a *ReferenceBootstrapAuthorizer) ReserveReferenceBootstrapAuthority(ctx context.Context, provenance series.BootstrapProvenance, spaceID series.SpaceID) (series.ReferenceBootstrapAuthorityReservation, error) {
@@ -47,13 +52,16 @@ func (a *ReferenceBootstrapAuthorizer) ReserveReferenceBootstrapAuthority(ctx co
 	}
 	// Core owns current membership and ordinary-space/capability validation.
 	// A Competios stage can never request an unbounded authority window.
-	reservation, err := a.authority.Reserve(facade.NewContextWithUserID(ctx, provenance.ActorID), contract4spaceus.ReserveCapabilityRequest{
-		SpaceID:    coretypes.SpaceID(spaceID),
-		Capability: capabilityTournamentSeriesBootstrap,
-		Purpose:    purposeReferenceBootstrap,
-		Stage:      string(provenance.Stage),
-		CommandID:  coreCommandID(provenance.StageCommandID),
-		TTL:        series.MaxReferenceBootstrapAuthorityReservationTTL,
+	reservation, err := a.authority.ReserveRoleCapability(facade.NewContextWithUserID(ctx, provenance.ActorID), contract4spaceus.ReserveRoleCapabilityRequest{
+		ReserveCapabilityRequest: contract4spaceus.ReserveCapabilityRequest{
+			SpaceID:    coretypes.SpaceID(spaceID),
+			Capability: capabilityTournamentSeriesBootstrap,
+			Purpose:    purposeReferenceBootstrap,
+			Stage:      string(provenance.Stage),
+			CommandID:  coreCommandID(provenance.StageCommandID),
+			TTL:        series.MaxReferenceBootstrapAuthorityReservationTTL,
+		},
+		RequiredRoles: a.roles,
 	})
 	if err != nil {
 		return series.ReferenceBootstrapAuthorityReservation{}, fmt.Errorf("reserve Core Spaces capability: %w", err)
@@ -90,16 +98,42 @@ func (a *ReferenceBootstrapAuthorizer) ValidateReferenceBootstrapAuthorityInTran
 		value.ReservedAt.IsZero() || value.ExpiresAt.IsZero() || !value.ExpiresAt.After(value.ReservedAt) || value.ExpiresAt.Sub(value.ReservedAt) > series.MaxReferenceBootstrapAuthorityReservationTTL {
 		return series.ErrReferenceBootstrapAuthority
 	}
-	revision, err := strconv.Atoi(value.Revision)
-	if err != nil || revision < 0 {
+	reservation, err := coreReservation(value)
+	if err != nil {
 		return series.ErrReferenceBootstrapAuthority
 	}
-	return a.validator.ValidateReservationInTransaction(ctx, tx, contract4spaceus.Reservation{
+	return a.validator.ValidateReservationInTransaction(ctx, tx, reservation, observedAt.UTC())
+}
+
+// ValidateReferenceBootstrapAuthority rechecks a reservation outside a
+// caller-owned transaction. It is appropriate only for a read-only bootstrap
+// boundary; durable Competios writes continue to use the transaction-bound
+// method above.
+func (a *ReferenceBootstrapAuthorizer) ValidateReferenceBootstrapAuthority(ctx context.Context, value series.ReferenceBootstrapAuthorityReservation) error {
+	if a == nil || a.authority == nil || value.ProviderID != "core-spaces-capability-v1" {
+		return series.ErrReferenceBootstrapAuthority
+	}
+	reservation, err := coreReservation(value)
+	if err != nil {
+		return series.ErrReferenceBootstrapAuthority
+	}
+	if err = a.authority.ValidateReservation(ctx, reservation); err != nil {
+		return errors.Join(series.ErrReferenceBootstrapAuthority, err)
+	}
+	return nil
+}
+
+func coreReservation(value series.ReferenceBootstrapAuthorityReservation) (contract4spaceus.Reservation, error) {
+	revision, err := strconv.Atoi(value.Revision)
+	if err != nil || revision < 0 {
+		return contract4spaceus.Reservation{}, errors.New("invalid Core Space revision")
+	}
+	return contract4spaceus.Reservation{
 		ID: value.ReservationID, EvidenceID: value.EvidenceID, CommandDigest: value.CommandDigest,
 		SpaceID: coretypes.SpaceID(value.SpaceID), ActorID: value.ActorID,
 		Capability: capabilityTournamentSeriesBootstrap, Purpose: purposeReferenceBootstrap, Stage: string(value.Stage),
 		IssuedAt: value.ReservedAt, ExpiresAt: value.ExpiresAt, TTL: value.ExpiresAt.Sub(value.ReservedAt), SpaceRevision: revision,
-	}, observedAt.UTC())
+	}, nil
 }
 
 var _ series.ReferenceBootstrapAuthorizer = (*ReferenceBootstrapAuthorizer)(nil)
