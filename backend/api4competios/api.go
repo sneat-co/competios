@@ -1072,7 +1072,7 @@ func validInitialMetrics(values []initialMetricBody) bool {
 func mapInitialMetrics(values []initialMetricBody) []InitialMetricInput {
 	result := make([]InitialMetricInput, 0, len(values))
 	for _, value := range values {
-		result = append(result, InitialMetricInput{Type: value.Type, ExactValue: value.ExactValue})
+		result = append(result, InitialMetricInput(value))
 	}
 	return result
 }

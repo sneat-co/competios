@@ -63,7 +63,7 @@ func TestCoreCommandIDIsStableSafeAndSeparatesStageCommands(t *testing.T) {
 		t.Fatalf("unsafe Core command mapping: %q %q", first, second)
 	}
 	for _, char := range first {
-		if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '.') {
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '.' {
 			t.Fatalf("Core command mapping contains invalid label character %q", char)
 		}
 	}
