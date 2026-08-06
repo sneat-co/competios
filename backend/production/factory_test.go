@@ -13,6 +13,7 @@ import (
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/competiostest"
+	"github.com/sneat-co/competios/backend/dal4competios"
 	"github.com/sneat-co/competios/backend/series"
 )
 
@@ -192,5 +193,61 @@ func TestNewComposesReachableBoundedQualificationOutboxRepair(t *testing.T) {
 	noWork, err := app.QualificationOutboxCron.Run(context.Background())
 	if err != nil || noWork != (competios.QualificationOutboxRepairStats{}) || p.outboxReservations != 2 {
 		t.Fatalf("bounded no-op = %+v, %v, reservations=%d", noWork, err, p.outboxReservations)
+	}
+}
+
+func TestMaintenanceCallbacksFailClosedAndPreserveBoundedRequests(t *testing.T) {
+	ctx := context.Background()
+	before := time.Date(2026, 8, 6, 14, 0, 0, 0, time.UTC)
+	caller := series.CallerContext{SubjectID: "retention-worker"}
+	cursor := series.PrivateDataRedactionCursor("cursor")
+
+	if _, err := (*Application)(nil).CompactRateLimits(ctx, before, 1); err == nil {
+		t.Fatal("nil application exposed rate-limit compaction")
+	}
+	if _, err := (&Application{}).SweepExpiredPrivateData(ctx, caller, cursor, 1); err == nil {
+		t.Fatal("unconfigured application exposed private-data sweep")
+	}
+	if _, err := (&Application{}).CompactOrganiserHandles(ctx, before, 1); err == nil {
+		t.Fatal("unconfigured application exposed organiser compaction")
+	}
+
+	var gotRates struct {
+		before time.Time
+		limit  int
+	}
+	var gotPrivate struct {
+		caller series.CallerContext
+		cursor series.PrivateDataRedactionCursor
+		limit  int
+	}
+	var gotHandles struct {
+		before time.Time
+		limit  int
+	}
+	sentinel := errors.New("maintenance failure")
+	app := &Application{
+		compactRates: func(_ context.Context, receivedBefore time.Time, limit int) (dal4competios.RateLimitCompactionOutcome, error) {
+			gotRates.before, gotRates.limit = receivedBefore, limit
+			return dal4competios.RateLimitCompactionOutcome{Processed: 3, More: true}, sentinel
+		},
+		privateData: func(_ context.Context, receivedCaller series.CallerContext, receivedCursor series.PrivateDataRedactionCursor, limit int) (series.PrivateDataRedactionSweepOutcome, error) {
+			gotPrivate.caller, gotPrivate.cursor, gotPrivate.limit = receivedCaller, receivedCursor, limit
+			return series.PrivateDataRedactionSweepOutcome{Scanned: 4, Redacted: 2, NextCursor: "next"}, sentinel
+		},
+		compactHandles: func(_ context.Context, receivedBefore time.Time, limit int) (api4competiosapp.OrganiserOperationCompactionOutcome, error) {
+			gotHandles.before, gotHandles.limit = receivedBefore, limit
+			return api4competiosapp.OrganiserOperationCompactionOutcome{Processed: 5, More: true}, sentinel
+		},
+	}
+
+	if outcome, err := app.CompactRateLimits(ctx, before, 7); !errors.Is(err, sentinel) || outcome != (dal4competios.RateLimitCompactionOutcome{Processed: 3, More: true}) || gotRates.before != before || gotRates.limit != 7 {
+		t.Fatalf("rate-limit delegation = (%+v, %v), request=%+v", outcome, err, gotRates)
+	}
+	if outcome, err := app.SweepExpiredPrivateData(ctx, caller, cursor, 8); !errors.Is(err, sentinel) || outcome != (series.PrivateDataRedactionSweepOutcome{Scanned: 4, Redacted: 2, NextCursor: "next"}) || gotPrivate.caller != caller || gotPrivate.cursor != cursor || gotPrivate.limit != 8 {
+		t.Fatalf("private-data delegation = (%+v, %v), request=%+v", outcome, err, gotPrivate)
+	}
+	if outcome, err := app.CompactOrganiserHandles(ctx, before, 9); !errors.Is(err, sentinel) || outcome != (api4competiosapp.OrganiserOperationCompactionOutcome{Processed: 5, More: true}) || gotHandles.before != before || gotHandles.limit != 9 {
+		t.Fatalf("organiser compaction delegation = (%+v, %v), request=%+v", outcome, err, gotHandles)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
@@ -13,9 +14,11 @@ import (
 )
 
 type authorityStub struct {
-	request     contract4spaceus.ReserveCapabilityRequest
-	reservation contract4spaceus.Reservation
-	validate    error
+	request                    contract4spaceus.ReserveCapabilityRequest
+	reservation                contract4spaceus.Reservation
+	transactionalReservation   contract4spaceus.Reservation
+	transactionalObservationAt time.Time
+	validate                   error
 }
 
 func (s *authorityStub) Reserve(_ facade.ContextWithUser, request contract4spaceus.ReserveCapabilityRequest) (contract4spaceus.Reservation, error) {
@@ -25,7 +28,10 @@ func (s *authorityStub) Reserve(_ facade.ContextWithUser, request contract4space
 func (s *authorityStub) ValidateReservation(context.Context, contract4spaceus.Reservation) error {
 	return s.validate
 }
-func (s *authorityStub) ValidateReservationInTransaction(context.Context, dal.ReadwriteTransaction, contract4spaceus.Reservation, time.Time) error {
+
+func (s *authorityStub) ValidateReservationInTransaction(_ context.Context, _ dal.ReadwriteTransaction, reservation contract4spaceus.Reservation, observedAt time.Time) error {
+	s.transactionalReservation = reservation
+	s.transactionalObservationAt = observedAt
 	return s.validate
 }
 
@@ -66,5 +72,50 @@ func TestCoreCommandIDIsStableSafeAndSeparatesStageCommands(t *testing.T) {
 		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '.' {
 			t.Fatalf("Core command mapping contains invalid label character %q", char)
 		}
+	}
+}
+
+func TestReferenceBootstrapAuthorizerValidatesTheExactReservationInTheWriteTransaction(t *testing.T) {
+	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
+	stub := &authorityStub{}
+	authorizer, err := NewReferenceBootstrapAuthorizer(stub, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := series.ReferenceBootstrapAuthorityReservation{
+		ProviderID: "core-spaces-capability-v1", ReservationID: "reservation", CommandDigest: "digest",
+		RootCommandID: "root", StageCommandID: "stage-command", ActorID: "organiser", SpaceID: "space",
+		Stage: series.BootstrapStageSeries, Revision: "7", EvidenceID: "evidence",
+		ReservedAt: now, ExpiresAt: now.Add(time.Minute),
+	}
+	observedAt := now.Add(30 * time.Second)
+	db := dalgo2memory.NewDB()
+	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return authorizer.ValidateReferenceBootstrapAuthorityInTransaction(ctx, tx, value, observedAt)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := stub.transactionalReservation
+	if got.ID != value.ReservationID || got.EvidenceID != value.EvidenceID || got.CommandDigest != value.CommandDigest ||
+		string(got.SpaceID) != string(value.SpaceID) || got.ActorID != value.ActorID || got.Capability != CapabilityNamespace() ||
+		got.Purpose != purposeReferenceBootstrap || got.Stage != string(value.Stage) || got.SpaceRevision != 7 ||
+		!got.IssuedAt.Equal(value.ReservedAt) || !got.ExpiresAt.Equal(value.ExpiresAt) || got.TTL != value.ExpiresAt.Sub(value.ReservedAt) ||
+		!stub.transactionalObservationAt.Equal(observedAt) {
+		t.Fatalf("transaction reservation = %+v, observedAt=%s", got, stub.transactionalObservationAt)
+	}
+
+	invalidRevision := value
+	invalidRevision.Revision = "not-a-number"
+	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return authorizer.ValidateReferenceBootstrapAuthorityInTransaction(ctx, tx, invalidRevision, observedAt)
+	}); !errors.Is(err, series.ErrReferenceBootstrapAuthority) {
+		t.Fatalf("invalid revision error = %v", err)
+	}
+
+	stub.validate = errors.New("revoked in transaction")
+	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return authorizer.ValidateReferenceBootstrapAuthorityInTransaction(ctx, tx, value, observedAt)
+	}); !errors.Is(err, stub.validate) {
+		t.Fatalf("transaction revocation error = %v", err)
 	}
 }

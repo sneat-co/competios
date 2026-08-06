@@ -39,6 +39,28 @@ func TestRepositorySeriesCatalogueConformance(t *testing.T) {
 	}
 }
 
+func TestEditionRepositoryConformanceResolvesOnlyClosedSlugIdentity(t *testing.T) {
+	var repository *seriesmemory.EditionRepository
+	for _, violation := range seriestest.CheckEditionRepository(func(clock func() time.Time) seriestest.EditionStorage {
+		repository = seriesmemory.NewEditionRepository(clock)
+		return repository
+	}) {
+		t.Error(violation)
+	}
+	if t.Failed() {
+		return
+	}
+	if id, err := repository.ResolveEditionIDBySlug(context.Background(), "series-space", "concurrent"); err != nil || id != "concurrent-edition" {
+		t.Fatalf("resolved concurrent edition = (%q, %v)", id, err)
+	}
+	if _, err := repository.ResolveEditionIDBySlug(context.Background(), "series-space", "missing"); !errors.Is(err, series.ErrEditionNotFound) {
+		t.Fatalf("missing edition resolution = %v", err)
+	}
+	if _, err := repository.ResolveEditionIDBySlug(context.Background(), "series-space", ""); !errors.Is(err, series.ErrInvalidSeries) {
+		t.Fatalf("empty edition slug resolution = %v", err)
+	}
+}
+
 func TestRepositoryRejectsConcurrentGlobalSlugCollision(t *testing.T) {
 	repository := seriesmemory.NewRepository()
 	var wait sync.WaitGroup
