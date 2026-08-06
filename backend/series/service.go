@@ -619,6 +619,14 @@ func validatePublicDocument(document PublicDocument, version string) error {
 	}
 	return nil
 }
+
+// ValidatePublicDocument validates the bounded public projection shared by an
+// application privacy notice and edition participation requirements. Production
+// configuration adapters use it at construction time so malformed configured
+// copy cannot leave a route mounted only to fail when a creator first reads it.
+func ValidatePublicDocument(document PublicDocument, version string) error {
+	return validatePublicDocument(document, version)
+}
 func (s *Service) Confirm(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
 	if e := s.creatorCaller(caller, c); e != nil {
 		return Outcome{}, e
