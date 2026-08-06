@@ -1,4 +1,4 @@
-name: MatchUps backend CI
+name: Competios backend CI
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: matchups-backend-${{ github.ref }}
+  group: competios-backend-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,12 +45,12 @@ jobs:
           forbidden="$(scan 'github\.com/sneat-co/sneat-go(/|"|$)|github\.com/bots-go-framework/')"
           if [[ -n "$forbidden" ]]; then
             printf '%s\n' "$forbidden" >&2
-            echo 'MatchUps backend must not import Sneat-Go or bot frameworks.' >&2
+            echo 'Competios backend must not import Sneat-Go or bot frameworks.' >&2
             exit 1
           fi
 
           backend_imports="$(scan 'github\.com/sneat-co/[a-z0-9-]+/backend')"
-          violations="$(printf '%s\n' "$backend_imports" | awk '$0 !~ /github\.com\/sneat-co\/(matchups|ext-[a-z0-9-]+)\/backend/ { print }')"
+          violations="$(printf '%s\n' "$backend_imports" | awk '$0 !~ /github\.com\/sneat-co\/(competios|ext-[a-z0-9-]+)\/backend/ { print }')"
           if [[ -n "$violations" ]]; then
             printf '%s\n' "$violations" >&2
             echo 'Use ext-<id>/backend contracts or injected ports, not sibling implementations.' >&2
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
-      FIREBASE_PROJECT_ID: matchups-ci
+      FIREBASE_PROJECT_ID: competios-ci
     steps:
       - uses: actions/checkout@v6
 
@@ -121,5 +121,5 @@ jobs:
         working-directory: backend
         run: >
           go test -race -count=1
-          ./dal4matchups
+          ./dal4competios
           -run '^TestFirestoreEmulator'

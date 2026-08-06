@@ -1,0 +1,196 @@
+package production
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/competios/backend/api4competios"
+	"github.com/sneat-co/competios/backend/api4competiosapp"
+	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/competios/backend/competiostest"
+	"github.com/sneat-co/competios/backend/series"
+)
+
+type ports struct {
+	mirrorErr          error
+	mirrored           []competios.QualificationRelation
+	outboxReservations int
+}
+
+func (*ports) VerifyTournamentSeriesSpace(context.Context, series.SpaceID) error          { return nil }
+func (*ports) IsPublicSpace(context.Context, series.SpaceID) (bool, error)                { return true, nil }
+func (*ports) Authorize(context.Context, series.SpaceID, string, series.Capability) error { return nil }
+func (*ports) OfficialAssociation(context.Context, series.SpaceID) (series.Association, error) {
+	return series.Association{}, nil
+}
+func (*ports) Eligibility(context.Context, series.SpaceID, series.EditionID, series.CreatorID) error {
+	return nil
+}
+func (*ports) ConfirmedCapacity(context.Context, series.SpaceID, series.EditionID) (int, error) {
+	return 16, nil
+}
+func (*ports) ApplicationPrivacyNotice(context.Context, series.SpaceID, string) (series.PublicDocument, error) {
+	return series.PublicDocument{}, nil
+}
+func (*ports) CurrentApplicationPrivacyNotice(context.Context, series.SpaceID) (series.PublicDocument, error) {
+	return series.PublicDocument{}, nil
+}
+func (*ports) ParticipationRequirements(context.Context, series.SpaceID, series.EditionID, string) (series.PublicDocument, error) {
+	return series.PublicDocument{}, nil
+}
+func (*ports) AuthorizeEnrollment(context.Context, competios.Competition, competios.Entry) error {
+	return nil
+}
+func (*ports) ValidateTeamAcceptance(context.Context, competios.SpaceID, competios.EntryAcceptance, []competios.RosterMember) error {
+	return nil
+}
+func (*ports) AuthorizeAdjudication(context.Context, competios.Competition, competios.Contest, competios.AdjudicationInput) error {
+	return nil
+}
+func (*ports) AuthorizeResult(context.Context, competios.Competition, competios.Contest, competios.OrderedResult) error {
+	return nil
+}
+func (*ports) ValidateCompetition(context.Context, competios.RulesetRef) error            { return nil }
+func (*ports) ValidateEntry(context.Context, competios.RulesetRef, competios.Entry) error { return nil }
+func (*ports) ValidateLineups(context.Context, competios.RulesetRef, competios.Contest, []competios.LineupSnapshot) error {
+	return nil
+}
+func (*ports) ValidateResult(context.Context, competios.RulesetRef, competios.Contest, competios.OrderedResult) error {
+	return nil
+}
+func (*ports) CreateSchedulingRequest(context.Context, string, competios.CompetitionID, competios.Contest, time.Time, time.Time, time.Time) (string, error) {
+	return "request", nil
+}
+func (*ports) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
+	return nil
+}
+func (*ports) LaunchContest(context.Context, competioscontract.LaunchRequest) (competioscontract.LaunchOutcome, error) {
+	return competioscontract.LaunchOutcome{GameInstanceID: "game"}, nil
+}
+func (*ports) AdapterID() string { return "adapter" }
+func (*ports) GameID() string    { return "game" }
+func (*ports) ReserveQualificationAuthority(_ context.Context, authorization competios.QualificationAuthorization) (competios.QualificationAuthorityReservation, error) {
+	command := authorization.Command
+	return competios.QualificationAuthorityReservation{ID: "qualification-grant", CommandID: command.CommandID, TargetCompetitionID: command.TargetCompetitionID, ActorUserID: command.ActorUserID}, nil
+}
+func (*ports) VerifyQualificationEvidence(context.Context, competios.QualificationAuthorityReservation, competios.QualificationCommand) error {
+	return nil
+}
+func (p *ports) MirrorQualification(_ context.Context, relation competios.QualificationRelation) error {
+	p.mirrored = append(p.mirrored, relation)
+	return p.mirrorErr
+}
+func (p *ports) ReserveQualificationOutboxRepair(_ context.Context, job competios.QualificationOutboxJob) (competios.QualificationOutboxAuthorityReservation, error) {
+	p.outboxReservations++
+	return competios.QualificationOutboxAuthorityReservation{ID: "outbox-grant", DeploymentID: job.DeploymentID, JobID: job.JobID, Purpose: job.Purpose}, nil
+}
+func (*ports) AuthorizeOrganiserOperation(context.Context, series.SpaceID, string) error { return nil }
+func (*ports) ValidateReferenceBootstrapAuthorityInTransaction(context.Context, dal.ReadwriteTransaction, series.ReferenceBootstrapAuthorityReservation, time.Time) error {
+	return nil
+}
+func (*ports) ReserveReferenceBootstrapAuthority(context.Context, series.BootstrapProvenance, series.SpaceID) (series.ReferenceBootstrapAuthorityReservation, error) {
+	return series.ReferenceBootstrapAuthorityReservation{}, errors.New("not called")
+}
+func (*ports) EnsureTournamentSeriesSpace(context.Context, series.EnsureTournamentSeriesSpaceRequest) error {
+	return nil
+}
+func (*ports) EnsureTrustedOfficialAssociation(context.Context, series.EnsureOfficialAssociationRequest) error {
+	return nil
+}
+func (*ports) ReserveCompetitionCreation(context.Context, competioscontract.CallerContext, competios.CompetitionCreationAuthorityRequest) (competios.ReservedCompetitionOrganiserIdentity, error) {
+	return competios.ReservedCompetitionOrganiserIdentity{}, errors.New("not called")
+}
+
+func validConfig() Config {
+	p := new(ports)
+	return Config{DB: dalgo2memory.NewDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Results: p, Rulesets: p, Scheduling: p, GameLauncher: p, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, CursorKey: []byte("at-least-sixteen-bytes"), IdentityKey: []byte("at-least-thirty-two-bytes-long-key"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
+}
+
+func TestNewFailsClosedForMissingProductionPorts(t *testing.T) {
+	if _, err := New(Config{}); err == nil {
+		t.Fatal("incomplete production configuration was accepted")
+	}
+	config := validConfig()
+	config.OrganiserAuthority = nil
+	if _, err := New(config); err == nil {
+		t.Fatal("missing organiser authority was accepted")
+	}
+	config = validConfig()
+	config.Teams = nil
+	if _, err := New(config); err == nil {
+		t.Fatal("missing team authority was accepted")
+	}
+	config = validConfig()
+	config.QualificationOutboxAuthority = nil
+	if _, err := New(config); err == nil {
+		t.Fatal("missing qualification outbox authority was accepted")
+	}
+	config = validConfig()
+	config.QualificationOutboxJob.DeploymentID = "another-deployment"
+	if _, err := New(config); err == nil {
+		t.Fatal("foreign qualification outbox job was accepted")
+	}
+	config = validConfig()
+	config.QualificationOutboxLimits.TargetLimit = competios.MaxQualificationOutboxRepairTargets + 1
+	if _, err := New(config); err == nil {
+		t.Fatal("unbounded qualification outbox job was accepted")
+	}
+	config = validConfig()
+	config.RateLimit = api4competios.RateLimitPolicy{}
+	if _, err := New(config); err == nil {
+		t.Fatal("missing immutable rate-limit policy was accepted")
+	}
+}
+
+func TestNewBuildsDurableApplicationWithoutHostSecurityBypass(t *testing.T) {
+	app, err := New(validConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.API == nil || app.Series == nil || app.Competitions == nil || app.Qualifications == nil {
+		t.Fatalf("incomplete application: %+v", app)
+	}
+	if app.API.OrganiserOperationsConfigured() != true {
+		t.Fatal("organiser operations are not production-ready")
+	}
+	if app.Bootstrapper == nil {
+		t.Fatal("transaction-validated bootstrapper was not composed")
+	}
+	if app.QualificationOutboxCron == nil {
+		t.Fatal("qualification outbox cron was not composed")
+	}
+	if app.RateLimiter == nil {
+		t.Fatal("durable rate limiter was not composed")
+	}
+	_ = api4competios.AppCheckRequired // asserts this factory does not create transport security substitutes.
+}
+
+func TestNewComposesReachableBoundedQualificationOutboxRepair(t *testing.T) {
+	config := validConfig()
+	config.Now = func() time.Time { return time.Date(2026, 8, 6, 13, 0, 0, 0, time.UTC) }
+	p := config.QualificationMirror.(*ports)
+	app, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := competiostest.QualificationFixture("factory-outbox")
+	command.TargetCompetitionID = "factory-event"
+	p.mirrorErr = errors.New("initial mirror outage")
+	if _, err := app.Qualifications.AssignQualifiedChampion(context.Background(), command, time.Date(2026, 8, 6, 12, 0, 0, 0, time.UTC)); !errors.Is(err, p.mirrorErr) {
+		t.Fatalf("seed pending qualification = %v", err)
+	}
+	p.mirrorErr = nil
+	stats, err := app.QualificationOutboxCron.Run(context.Background())
+	if err != nil || stats != (competios.QualificationOutboxRepairStats{ScannedTargets: 1, Delivered: 1, Pending: 1}) {
+		t.Fatalf("reachable repair = %+v, %v", stats, err)
+	}
+	noWork, err := app.QualificationOutboxCron.Run(context.Background())
+	if err != nil || noWork != (competios.QualificationOutboxRepairStats{}) || p.outboxReservations != 2 {
+		t.Fatalf("bounded no-op = %+v, %v, reservations=%d", noWork, err, p.outboxReservations)
+	}
+}

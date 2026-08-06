@@ -1,12 +1,12 @@
-# MatchUps.center
+# Competios.com
 
 Game-agnostic competitions, stages, N-participant contests, progression,
 standings and brackets.
 
-MatchUps sits between organisation membership and an individual game:
+Competios sits between organisation membership and an individual game:
 
 - Spaces/Sportius own leagues, teams, members and current rosters.
-- MatchUps owns competitions, stages, contests, enrolment, schedules, ordered
+- Competios owns competitions, stages, contests, enrolment, schedules, ordered
   results, qualification and adjudication.
 - Game backends own gameplay and authoritative result production.
 - ToGethered owns availability negotiation.

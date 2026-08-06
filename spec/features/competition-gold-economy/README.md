@@ -5,7 +5,7 @@ status: Draft
 
 # Feature: Competition Gold economy
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-gold-economy?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-gold-economy?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-gold-economy?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-gold-economy?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-gold-economy?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-gold-economy?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-gold-economy?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-gold-economy?op=request-change) |
 **Status:** Draft
 **Source Ideas:** —
 
@@ -16,7 +16,7 @@ Integrate immutable competition terms with the shared wallet ledger for Gold res
 ## Problem
 
 Competition entry, organiser commitments, refunds and prizes move value across
-people, teams, leagues and the platform. If MatchUps mutates balances itself or
+people, teams, leagues and the platform. If Competios mutates balances itself or
 uses game command idempotency, retries and partial failures can duplicate value
 or leave a bracket funded differently from its published terms.
 
@@ -25,7 +25,7 @@ or leave a bracket funded differently from its published terms.
 The target shared-wallet ledger owns internal game currencies, but its current
 published capability recognises `COIN` only. `GOLD` therefore remains an
 upstream wallet capability and ledger extension required by this Feature; no
-MatchUps implementation, capability response or product copy may imply that a
+Competios implementation, capability response or product copy may imply that a
 Gold account exists until the shared wallet advertises and enforces it.
 
 The target currency policy is:
@@ -53,15 +53,15 @@ Terms include organiser contribution, entry fee, platform fee, prize
 allocations, cancellation rules and post-lock withdrawal policy. Terms become
 immutable when the first participant enrols.
 
-MatchUps requests durable wallet reservations but never edits wallet balances.
+Competios requests durable wallet reservations but never edits wallet balances.
 For team competitions the Team Space wallet pays entry and receives prizes.
 For individual competitions the personal Space wallet does so. The actor
 authorising a team transaction does not personally own its value.
 Marketplace offers, purchases, orders, settlement and entitlements remain
-outside MatchUps. Its wallet port requests only competition-specific
+outside Competios. Its wallet port requests only competition-specific
 reservations, releases, contributions, fees and payouts.
 
-Before MatchUps can advertise `GOLD`, shared-wallet contract and adapter
+Before Competios can advertise `GOLD`, shared-wallet contract and adapter
 conformance must prove the real-money hard wall: Gold cannot be bought, topped
 up, cashed out, settled to a payment provider or minted by Telegram Stars.
 Unknown or unavailable currency capabilities fail closed at startup and again
@@ -79,7 +79,7 @@ treasury may later fund controlled grants and rewards. Reporting distinguishes
 circulating, reserved and treasury-held supply.
 
 Prize templates support multiple paid final placements. If the authoritative
-final result declares a tie across paid positions, MatchUps combines the
+final result declares a tie across paid positions, Competios combines the
 affected allocations and divides them equally. Any indivisible remainder is
 assigned deterministically by the published template rule.
 
@@ -106,7 +106,7 @@ assigned deterministically by the published template rule.
 7. Real-money top-up, withdrawal, provider settlement and currency conversion
    APIs reject both `COIN` and `GOLD`.
 8. Wallet fakes and real adapters run the same negative conformance suite.
-9. Without an advertised upstream `GOLD` capability, MatchUps omits every Gold
+9. Without an advertised upstream `GOLD` capability, Competios omits every Gold
    option and rejects crafted Gold terms without creating a wallet reservation.
 10. Gold reservations, entry and payouts cannot satisfy community validation,
     influence game/market rank or create promotional placement evidence.

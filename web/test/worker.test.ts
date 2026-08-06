@@ -1,0 +1,327 @@
+import { describe, expect, it } from "vitest";
+import type {
+  PublicCatalogueProjection,
+  PublicCompetitionProjection,
+  PublicEditionProjection,
+  PublicSeriesProjection,
+} from "../src/contracts";
+import { handleRequest, type WorkerEnv } from "../src/worker";
+
+const seriesSlug = "chess-raiders-creators-cup";
+const editionSlug = "season-1";
+const competitionSlug = "crcc-season-1";
+
+const capacity = { minimum: 8, target: 16, maximum: 16, confirmed: 1 } as const;
+const edition: PublicEditionProjection = {
+  slug: editionSlug,
+  competitionSlug,
+  title: "CRCC Season 1",
+  revision: "edition-r4",
+  status: "enrolling",
+  dates: "not-announced",
+  capacity,
+  entrants: [],
+  qualifiers: [{ creatorDisplayName: "A Creator", status: "enrolling", sourceLabel: "A Creator community qualifier", competitionSlug: "creator-qualifier" }],
+  fixtures: [],
+};
+const series: PublicSeriesProjection = {
+  slug: seriesSlug,
+  title: "Chess Raiders Creators Cup",
+  revision: "series-r9",
+  editorialRank: 1,
+  official: true,
+  description: "Creators host community qualifiers. The winner becomes their Community Champion, and creator and champion fight together in CRCC.",
+  rules: ["One creator and one Community Champion form an event-local entry.", "Season 1 starts with 8–16 confirmed entries."],
+  currentEdition: edition,
+  history: [],
+  creators: [{ displayName: "A Creator", primary: { platform: "YouTube", url: "https://youtube.example/creator" }, status: "applied", metrics: [{ type: "subscribers", exactValue: 1200, source: "creator-reported", verificationStatus: "unverified", reportedAt: "2026-08-01T00:00:00Z" }] }],
+  momentum: { appliedCreators: 1, confirmedCreators: 0, subscribersFollowers: 1200, monthlyViews: 0, receipt: { sourceRevision: "series-r9", countingRuleVersion: "consented-primary-channel-v1" } },
+  actions: [
+    { label: "Apply as a creator", target: { kind: "creator-application", seriesSlug, editionSlug } },
+    { label: "Find a qualifier", target: { kind: "player-qualifier", seriesSlug, editionSlug } },
+    { label: "Read series rules", target: { kind: "series-rules", seriesSlug } },
+  ],
+};
+const competition: PublicCompetitionProjection = {
+  slug: competitionSlug,
+  title: "CRCC Season 1",
+  revision: "competition-r3",
+  status: "enrolling",
+  dates: "not-announced",
+  capacity,
+  seriesSlug,
+  legacyAliases: [competitionSlug],
+  entrants: [],
+  fixtures: [],
+};
+const catalogue: PublicCatalogueProjection = {
+  revision: "catalogue-r7",
+  series: [
+    { slug: "crcc-community", title: "CRCC Community Nights", revision: "series-r2", official: false, description: "A community-run series." },
+    { slug: series.slug, title: series.title, revision: series.revision, editorialRank: 1, official: true, description: series.description, currentEdition: edition },
+  ],
+  competitions: [competition],
+};
+const applicationPrivacyNotice = {
+  version: "application-privacy-v1",
+  title: "Application privacy notice",
+  blocks: [
+    "Public profile and consented metrics may be public. Contacts and free text are never public.",
+    "On decline or withdrawal, the public listing disappears immediately. Private contact and free text are physically redacted no later than 90 days after the terminal event.",
+  ],
+};
+const participationRequirements = { version: "crcc-season-1-participation-v1", title: "Edition participation requirements", blocks: ["Read these requirements before accepting an invitation."] };
+
+type ApiObservation = { requests: Request[]; response?: (request: Request) => Response | Promise<Response> };
+
+function testEnv(observation: ApiObservation = { requests: [] }, overrides: Partial<WorkerEnv> = {}): WorkerEnv {
+  return {
+    ASSETS: { fetch: async () => new Response("body { color: white; }", { headers: { "content-type": "text/css" } }) },
+    COMPETIOS_API: {
+      fetch: async (request) => {
+        observation.requests.push(request);
+        if (observation.response) return observation.response(request);
+        const path = new URL(request.url).pathname;
+        if (path === "/v0/api4competios/v1/public/catalogue") return Response.json(catalogue);
+        if (path === `/v0/api4competios/v1/public/series/${seriesSlug}`) return Response.json(series);
+        if (path === `/v0/api4competios/v1/public/series/${seriesSlug}/editions/${editionSlug}`) return Response.json(edition);
+        if (path === `/v0/api4competios/v1/public/series/${seriesSlug}/application-privacy-notices/current`) return Response.json(applicationPrivacyNotice);
+        if (path === `/v0/api4competios/v1/public/series/${seriesSlug}/application-privacy-notices/${applicationPrivacyNotice.version}`) return Response.json(applicationPrivacyNotice);
+        if (path === `/v0/api4competios/v1/public/series/${seriesSlug}/editions/${editionSlug}/participation-requirements/${participationRequirements.version}`) return Response.json(participationRequirements);
+        if (path === `/v0/api4competios/v1/public/competitions/${competitionSlug}`) return Response.json(competition);
+        if (path === `/v0/api4competios/v1/public/competition-aliases/${competitionSlug}`) return Response.json({ canonicalSlug: competitionSlug });
+        return Response.json({ error: { code: "not_found" } }, { status: 404 });
+      },
+    },
+    ...overrides,
+  };
+}
+
+describe("origin-neutral Competios public root mount", () => {
+  it("orders the backend-verified, explicitly ranked CRCC series before a lookalike", async () => {
+    const response = await handleRequest(new Request("https://competios.com/"), testEnv());
+    const page = await response.text();
+    expect(response.status).toBe(200);
+    expect(page.indexOf("Chess Raiders Creators Cup")).toBeLessThan(page.indexOf("CRCC Community Nights"));
+    expect(page).toContain("Official association");
+    expect(page).not.toContain("seriesSpaceID");
+    expect(page).not.toContain("/assets/site.js");
+  });
+
+  it("uses host-configured product copy without changing projection routes", async () => {
+    const response = await handleRequest(new Request(`https://preview.example/series/${seriesSlug}`), testEnv({ requests: [] }, { PRODUCT_NAME: "Competios.com" }));
+    const page = await response.text();
+    expect(page).toContain("<title>Chess Raiders Creators Cup · Competios.com</title>");
+    expect(page).toContain(`href="/series/${seriesSlug}/apply?edition=season-1"`);
+    expect(page).toContain(`href="/series/${seriesSlug}#rules"`);
+    expect(page).not.toContain("https://competios.com");
+  });
+
+  it("renders the Season 1 null state, qualifiers, and creator/champion explanation from authoritative reads", async () => {
+    const observation: ApiObservation = { requests: [] };
+    const response = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}/editions/${editionSlug}`), testEnv(observation));
+    const page = await response.text();
+    expect(page).toContain("Dates not announced");
+    expect(page).toContain("8 minimum · 16 target · 16 maximum");
+    expect(page).toContain("Community Champion");
+    expect(page).toContain("The bracket appears after entries lock. Nobody needs to do anything here yet.");
+    expect(observation.requests.map((request) => new URL(request.url).pathname)).toEqual([
+      `/v0/api4competios/v1/public/series/${seriesSlug}`,
+      `/v0/api4competios/v1/public/series/${seriesSlug}/editions/${editionSlug}`,
+    ]);
+  });
+
+  it("serves an anonymous application form with local-draft support and no pre-submit auth request", async () => {
+    const observation: ApiObservation = { requests: [] };
+    const response = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}/apply?edition=${editionSlug}`), testEnv(observation));
+    const page = await response.text();
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(page).toContain("Fill this in without an account");
+    expect(page).toContain("Sign in and submit");
+    expect(page).toContain("data-creator-application");
+		expect(page).toContain("Self-reported primary-channel metrics");
+		expect(page).toContain('name="audienceMetricType"');
+		expect(page).toContain('name="audienceCount"');
+		expect(page).toContain('name="monthlyViews"');
+		expect(page).toContain("creator-reported, not verified by the platform");
+    expect(page).toContain('name="applicationNoticeAccepted"');
+    expect(page).toContain('name="applicationNoticeVersion" value="application-privacy-v1"');
+    expect(page).toContain(`/series/${seriesSlug}/application-privacy-notices/application-privacy-v1`);
+    expect(page).toContain("Edition participation requirements are sent separately");
+    expect(page).not.toContain('name="termsAccepted"');
+    expect(page).toContain("/assets/site.js");
+    expect(observation.requests).toHaveLength(2);
+    expect(observation.requests.every((request) => request.headers.get("authorization") === null)).toBe(true);
+  });
+
+  it("renders origin-neutral immutable document pages from bounded public routes", async () => {
+    const notice = await handleRequest(new Request(`https://preview.example/series/${seriesSlug}/application-privacy-notices/${applicationPrivacyNotice.version}`), testEnv());
+    const requirements = await handleRequest(new Request(`https://preview.example/series/${seriesSlug}/editions/${editionSlug}/participation-requirements/${participationRequirements.version}`), testEnv());
+    expect(notice.status).toBe(200);
+    expect(notice.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(await notice.text()).toContain("Contacts and free text are never public");
+    expect(requirements.status).toBe(200);
+    expect(await requirements.text()).toContain("Edition participation requirements");
+  });
+
+  it("serves private creator-status and reviewer shells without embedding protected data", async () => {
+    const observation: ApiObservation = { requests: [] };
+    const env = testEnv(observation);
+    const creator = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}/my-application?edition=${editionSlug}`), env);
+    const reviewer = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}/admin/applications?edition=${editionSlug}`), env);
+    const creatorPage = await creator.text();
+    const reviewerPage = await reviewer.text();
+
+    expect(creator.status).toBe(200);
+    expect(creator.headers.get("cache-control")).toBe("private, no-store");
+    expect(creatorPage).toContain("data-creator-application-status");
+    expect(creatorPage).toContain("Sign in and view status");
+    expect(creatorPage).toContain(`data-edition="${editionSlug}"`);
+    expect(reviewer.status).toBe(200);
+    expect(reviewer.headers.get("cache-control")).toBe("private, no-store");
+    expect(reviewerPage).toContain("data-reviewer-queue");
+    expect(reviewerPage).toContain("Reviewer sign-in is required");
+    expect(reviewerPage).toContain(`data-reviewer-edition required maxlength="64" pattern="[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?" value="${editionSlug}"`);
+    expect(reviewerPage).not.toContain("Private contact");
+    expect(observation.requests).toHaveLength(0);
+  });
+
+  it("renders an organiser shell that accepts only protected selection handles", async () => {
+    const observation: ApiObservation = { requests: [] };
+    const response = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}/admin/operations?edition=${editionSlug}`), testEnv(observation));
+    const page = await response.text();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(page).toContain("Protected operation choices");
+    expect(page).toContain("Organisers never type internal IDs");
+    expect(page).not.toContain('name="creatorID"');
+    expect(page).not.toContain('name="championUserID"');
+    expect(page).toContain('data-organiser-operations');
+    expect(observation.requests).toHaveLength(0);
+  });
+
+  it("rejects malformed private-shell context and links status from the public series", async () => {
+    const malformed = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}/my-application?edition=../../secret`), testEnv());
+    const seriesResponse = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}`), testEnv());
+    expect(malformed.status).toBe(404);
+    expect(await seriesResponse.text()).toContain(`/series/${seriesSlug}/my-application?edition=${editionSlug}`);
+  });
+
+  it("redirects a backend-resolved legacy alias and strips unsafe query data", async () => {
+    const response = await handleRequest(new Request(`https://competios.com/${competitionSlug}?token=leak&action=player-qualifier&ref=season-1`), testEnv());
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(`https://competios.com/competitions/${competitionSlug}?action=player-qualifier&ref=season-1`);
+  });
+
+  it("normalises a trailing slash without changing the incoming origin", async () => {
+    const response = await handleRequest(new Request(`https://preview.example/series/${seriesSlug}/`), testEnv());
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(`https://preview.example/series/${seriesSlug}`);
+  });
+
+  it("redirects the www custom domain to the HTTPS apex without losing route context", async () => {
+    const response = await handleRequest(new Request(`http://www.competios.com/series/${seriesSlug}?ref=season-1`), testEnv());
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(`https://competios.com/series/${seriesSlug}?ref=season-1`);
+  });
+
+  it("uses the same not-found page for absent and unlisted resources", async () => {
+    const env = testEnv();
+    const absent = await handleRequest(new Request("https://competios.com/competitions/missing"), env);
+    const unlisted = await handleRequest(new Request("https://competios.com/series/not-published"), env);
+    expect(absent.status).toBe(404);
+    expect(await absent.text()).toBe(await unlisted.text());
+    expect(absent.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("preserves body-free HEAD semantics for misses and public client configuration", async () => {
+    const missing = await handleRequest(new Request("https://competios.com/series/missing", { method: "HEAD" }), testEnv());
+    const config = await handleRequest(new Request("https://competios.com/api/v1/public/client-config", { method: "HEAD" }), testEnv());
+    expect(missing.status).toBe(404);
+    expect(await missing.text()).toBe("");
+    expect(config.status).toBe(200);
+    expect(config.headers.get("content-type")).toContain("application/json");
+    expect(await config.text()).toBe("");
+  });
+
+  it("fails closed instead of rendering a fixture when the projection service is absent or malformed", async () => {
+    const absent = await handleRequest(new Request("https://competios.com/"), { ASSETS: testEnv().ASSETS });
+    const malformed = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ series: [], competitions: [] }) }));
+    expect(absent.status).toBe(503);
+    expect(malformed.status).toBe(503);
+    expect(await absent.text()).toContain("Public listings are catching up");
+  });
+
+  it("derives ETags from both authoritative revisions and safe deep-link context", async () => {
+    const plain = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}`), testEnv());
+    const deepLink = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}?action=creator-application&ref=season-1`), testEnv());
+    const etag = plain.headers.get("etag");
+    expect(etag).toMatch(/^W\//);
+    expect(deepLink.headers.get("etag")).not.toBe(etag);
+    expect(plain.headers.get("cache-control")).toContain("s-maxage=300");
+    const replay = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}`, { headers: { "if-none-match": etag ?? "" } }), testEnv());
+    expect(replay.status).toBe(304);
+  });
+
+  it("proxies protected APIs with bearer/idempotency context but never cookies or cacheability", async () => {
+    const observation: ApiObservation = {
+      requests: [],
+      response: async (request) => Response.json({ accepted: true, body: await request.json() }, { status: 202 }),
+    };
+    const response = await handleRequest(new Request(`https://competios.com/api/v1/series/${seriesSlug}/creator-applications`, {
+      method: "POST",
+      headers: { authorization: "Bearer verified-token", cookie: "private=session", "content-type": "application/json", "idempotency-key": "stable-command", "x-firebase-appcheck": "verified-app-token", "x-competios-client-key": "spoofed-browser-value" },
+      body: JSON.stringify({ displayName: "Creator" }),
+    }), testEnv(observation));
+    expect(response.status).toBe(202);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const upstream = observation.requests[0];
+    expect(new URL(upstream?.url ?? "").pathname).toBe(`/v0/api4competios/v1/series/${seriesSlug}/creator-applications`);
+    expect(upstream?.headers.get("authorization")).toBe("Bearer verified-token");
+    expect(upstream?.headers.get("idempotency-key")).toBe("stable-command");
+    expect(upstream?.headers.get("x-firebase-appcheck")).toBe("verified-app-token");
+    expect(upstream?.headers.get("cookie")).toBeNull();
+    expect(upstream?.headers.get("x-competios-client-key")).toBeNull();
+  });
+
+  it("publishes only validated client auth configuration", async () => {
+    const siteKey = "6LcPublicKey_123456789012345678901234567890";
+    const valid = await handleRequest(new Request("https://competios.com/api/v1/public/client-config"), testEnv({ requests: [] }, { FIREBASE_WEB_CONFIG: JSON.stringify({ apiKey: "key", authDomain: "auth.example", projectId: "project", appId: "app" }), FIREBASE_APP_CHECK_SITE_KEY: siteKey }));
+    const withoutAppCheck = await handleRequest(new Request("https://competios.com/api/v1/public/client-config"), testEnv({ requests: [] }, { FIREBASE_WEB_CONFIG: JSON.stringify({ apiKey: "key", authDomain: "auth.example", projectId: "project", appId: "app" }) }));
+    const invalid = await handleRequest(new Request("https://competios.com/api/v1/public/client-config"), testEnv({ requests: [] }, { FIREBASE_WEB_CONFIG: "{secret-broken", FIREBASE_APP_CHECK_SITE_KEY: "unsafe key" }));
+    expect(await valid.json()).toMatchObject({ productName: "Competios.com", firebase: { projectId: "project" }, appCheck: { siteKey } });
+    expect(await withoutAppCheck.json()).toEqual({ productName: "Competios.com", firebase: { apiKey: "key", authDomain: "auth.example", projectId: "project", appId: "app" } });
+    expect(await invalid.json()).toEqual({ productName: "Competios.com" });
+
+    for (const rejectedSiteKey of [` ${siteKey}`, `${siteKey} `, "https://example.com/app-check", "secret_app_check_value_12345678901234567890"]) {
+      const rejected = await handleRequest(new Request("https://competios.com/api/v1/public/client-config"), testEnv({ requests: [] }, { FIREBASE_WEB_CONFIG: JSON.stringify({ apiKey: "key", authDomain: "auth.example", projectId: "project", appId: "app" }), FIREBASE_APP_CHECK_SITE_KEY: rejectedSiteKey }));
+      expect(await rejected.json()).not.toHaveProperty("appCheck");
+    }
+  });
+
+  it("keeps deep links non-authoritative and applies security headers", async () => {
+    const page = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}?tg_user_id=42&action=creator-application&ref=season-1`), testEnv());
+    expect(await page.text()).toContain("It grants no authority");
+    const csp = page.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/");
+    expect(csp).toContain("https://content-firebaseappcheck.googleapis.com");
+    expect(csp).toContain("https://www.google.com/recaptcha/");
+    expect(csp).toContain("https://recaptcha.google.com/recaptcha/");
+    expect(csp).not.toContain("https://*.googleapis.com");
+    expect(page.headers.get("permissions-policy")).toContain("camera=()");
+  });
+
+  it("does not turn an unsafe projected channel URL into a link", async () => {
+    const unsafeSeries = { ...series, creators: [{ ...series.creators?.[0], displayName: "Unsafe Creator", status: "applied", primary: { platform: "Other", url: "javascript:alert(1)" } }] };
+    const response = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}`), testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/series/${seriesSlug}` ? Response.json(unsafeSeries) : Response.json({ error: {} }, { status: 404 }) }));
+    const page = await response.text();
+    expect(page).toContain("Unsafe Creator");
+    expect(page).not.toContain("javascript:");
+  });
+
+  it("serves static assets with security headers", async () => {
+    const response = await handleRequest(new Request("https://competios.com/assets/site.css"), testEnv());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+});

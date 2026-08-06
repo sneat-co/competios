@@ -1,0 +1,25 @@
+{
+  "name": "@competios/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Competios.com public Cloudflare Worker root mount",
+  "scripts": {
+    "build": "wrangler types && tsc --noEmit && esbuild src/client.ts --bundle --format=esm --platform=browser --target=es2023 --outdir=public/assets --entry-names=site --chunk-names=firebase-[hash] --splitting && node scripts/size-budget.mjs",
+    "check:types": "wrangler types --check",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dry-run": "wrangler deploy --dry-run",
+    "startup": "wrangler check startup"
+  },
+  "dependencies": {
+    "firebase": "12.2.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "0.20.2",
+    "@types/node": "26.1.2",
+    "esbuild": "0.25.8",
+    "typescript": "7.0.2",
+    "vitest": "4.1.10",
+    "wrangler": "4.119.0"
+  }
+}
