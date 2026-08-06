@@ -439,10 +439,11 @@ deep link opens the same web surface without leaking trusted context.
 - **Which production integration configuration binds Competios to the Sneat Go
   host?** `production.New` correctly fails closed until it receives the real
   database, Space/role/association/edition, game, qualification, bootstrap,
-  rate-policy, deployment, cursor-key and identity-key ports. No published
-  Competios host adapter/configuration bundle or existing Sneat Go consumer
-  supplies those bindings. Decide whether Competios should publish the
-  production integration contract/configuration bundle, or provide the
+  rate-policy, deployment and platform-cryptographic-root ports. The approved
+  `SNEAT_PLATFORM_CRYPTO_KEY` is one 32-byte root; Competios derives separate,
+  versioned cursor and identity keys and never reuses an integration
+  credential. No published Competios host adapter/configuration bundle or
+  existing Sneat Go consumer supplies the remaining bindings. Decide the
   authoritative Sneat Go composition mapping and production values. Until
   then, Sneat Go must not register a fake `/v0/api4competios` route that cannot
   serve the product.
