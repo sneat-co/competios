@@ -127,6 +127,42 @@ func TestRepositoryPublicPresentationDerivesPublicMutableFacts(t *testing.T) {
 		t.Fatalf("CompetitionAlias() = (%q, %v)", alias, err)
 	}
 
+	// Exercise the public facade with the real durable presentation adapters.
+	// The HTTP layer must never construct these DTOs from host configuration;
+	// every mutable fact above remains resolved from the trusted repositories.
+	resolver, err := NewProductionEditionSlugResolver(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	application, err := New(Config{Service: service, Editions: resolver, Public: presentation, Now: func() time.Time { return now }, CursorKey: []byte("public-presentation-cursor-key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalogue, err := application.PublicCatalogue(ctx)
+	if err != nil || len(catalogue.Series) != 1 || catalogue.Series[0].Slug != "series-one" || catalogue.Revision == "" {
+		t.Fatalf("PublicCatalogue() = (%+v, %v)", catalogue, err)
+	}
+	publicSeriesView, err := application.PublicSeries(ctx, "series-one")
+	if err != nil || publicSeriesView.CurrentEdition == nil || publicSeriesView.CurrentEdition.CompetitionSlug != "cup" {
+		t.Fatalf("PublicSeries() = (%+v, %v)", publicSeriesView, err)
+	}
+	editionView, err := application.PublicEdition(ctx, "series-one", "season-one")
+	if err != nil || editionView.CompetitionSlug != "cup" || editionView.Capacity.Maximum != 4 {
+		t.Fatalf("PublicEdition() = (%+v, %v)", editionView, err)
+	}
+	publicCompetition, err := application.PublicCompetition(ctx, "cup")
+	if err != nil || publicCompetition.SeriesSlug != "series-one" || publicCompetition.Title != "Repository competition title" {
+		t.Fatalf("PublicCompetition() = (%+v, %v)", publicCompetition, err)
+	}
+	aliasView, err := application.PublicCompetitionAlias(ctx, "old-cup")
+	if err != nil || aliasView.CanonicalSlug != "cup" {
+		t.Fatalf("PublicCompetitionAlias() = (%+v, %v)", aliasView, err)
+	}
+	notice, err := application.CurrentApplicationPrivacyNotice(ctx, "series-one")
+	if err != nil || notice.Version != "application-privacy-v1" || len(notice.Blocks) == 0 {
+		t.Fatalf("CurrentApplicationPrivacyNotice() = (%+v, %v)", notice, err)
+	}
+
 	// Turning off Space visibility makes both the direct Series and configured
 	// legacy route indistinguishable from an unknown public resource.
 	spaces.Public["space"] = false
