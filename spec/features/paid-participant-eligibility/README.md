@@ -5,7 +5,7 @@ status: Draft
 
 # Feature: Paid participant eligibility
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/paid-participant-eligibility?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/paid-participant-eligibility?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/paid-participant-eligibility?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/paid-participant-eligibility?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=request-change) |
 **Status:** Draft
 **Source Ideas:** —
 

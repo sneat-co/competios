@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "competios-com",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-08-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "PRODUCT_NAME": "Competios.com",
+    "COMPETIOS_API_BASE_PATH": "/v0/api4competios"
+  },
+  "services": [
+    {
+      "binding": "COMPETIOS_API",
+      "service": "sneat-api-proxy"
+    }
+  ],
+  "routes": [
+    { "pattern": "competios.com", "custom_domain": true },
+    { "pattern": "www.competios.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  }
+}

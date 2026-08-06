@@ -1,0 +1,34 @@
+name: Competios.com web
+
+on:
+  pull_request:
+    paths:
+      - web/**
+      - .github/workflows/competios-web.yml
+  push:
+    branches: [main]
+    paths:
+      - web/**
+      - .github/workflows/competios-web.yml
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm check:types
+      - run: pnpm dry-run

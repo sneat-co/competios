@@ -1,0 +1,194 @@
+// Package production contains Competios-owned production composition. Hosts
+// inject their narrow authority and game ports; this package owns durable
+// Competios repositories and cannot silently fall back to memory state.
+package production
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"time"
+
+	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/competios/backend/api4competios"
+	"github.com/sneat-co/competios/backend/api4competiosapp"
+	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/competios/backend/dal4competios"
+	"github.com/sneat-co/competios/backend/series"
+)
+
+// Config contains only the ports whose authority belongs outside Competios and
+// immutable public presentation. The factory owns every Competios durable
+// repository, so production cannot accidentally split state across adapters.
+type Config struct {
+	DB dal.DB
+
+	Spaces       series.SpacePort
+	SeriesAuth   series.AuthorityPort
+	Associations series.AssociationPort
+	Editions     series.EditionPort
+
+	Enrollment   competios.EnrollmentAuthorizer
+	Teams        competios.TeamAuthority
+	Adjudication competios.AdjudicationAuthorizer
+	Results      competios.ResultAuthorizer
+	Rulesets     competios.RulesetValidator
+	Scheduling   competios.SchedulingPort
+	GameLauncher competios.GameLauncher
+
+	QualificationAuth            competios.QualificationAuthorizer
+	QualificationEvidence        competios.QualificationEvidenceVerifier
+	QualificationMirror          competios.QualificationLinkMirror
+	QualificationOutboxAuthority competios.QualificationOutboxAuthority
+	QualificationOutboxJob       competios.QualificationOutboxJob
+	QualificationOutboxLimits    competios.QualificationOutboxRepairLimits
+
+	OrganiserAuthority            api4competiosapp.OrganiserOperationAuthority
+	BootstrapValidator            dal4competios.ReferenceBootstrapTransactionValidator
+	BootstrapAuthority            series.ReferenceBootstrapAuthorizer
+	BootstrapSpaces               series.TournamentSeriesSpaceBootstrapPort
+	BootstrapAssociation          series.OfficialAssociationBootstrapPort
+	BootstrapCompetitionAuthority competios.CompetitionCreationAuthority
+	Presentation                  []api4competiosapp.SeriesPresentationConfig
+	CursorKey                     []byte
+	IdentityKey                   []byte
+	DeploymentScope               string
+	// RateLimit is immutable host policy. Competios owns the durable counter
+	// implementation and maintenance; hosts must not substitute process-local
+	// state for it.
+	RateLimit api4competios.RateLimitPolicy
+	Now       func() time.Time
+	Random    func([]byte) error
+}
+
+// Application is the fully assembled Competios application and the bounded
+// maintenance callbacks a host may schedule. HTTP auth, App Check, and
+// trusted client-key resolution stay host-owned API concerns.
+type Application struct {
+	API                     *api4competiosapp.Application
+	Series                  *series.Service
+	Competitions            *competios.Service
+	Qualifications          *competios.QualificationService
+	Bootstrapper            *series.ReferenceBootstrapper
+	QualificationOutboxCron *api4competiosapp.QualificationOutboxCron
+	RateLimiter             api4competios.RateLimiter
+
+	privateData    func(context.Context, series.CallerContext, series.PrivateDataRedactionCursor, int) (series.PrivateDataRedactionSweepOutcome, error)
+	compactHandles func(context.Context, time.Time, int) (api4competiosapp.OrganiserOperationCompactionOutcome, error)
+	compactRates   func(context.Context, time.Time, int) (dal4competios.RateLimitCompactionOutcome, error)
+}
+
+func (a *Application) CompactRateLimits(ctx context.Context, before time.Time, limit int) (dal4competios.RateLimitCompactionOutcome, error) {
+	if a == nil || a.compactRates == nil {
+		return dal4competios.RateLimitCompactionOutcome{}, errors.New("competios production: rate-limit compaction is unavailable")
+	}
+	return a.compactRates(ctx, before, limit)
+}
+
+func (a *Application) SweepExpiredPrivateData(ctx context.Context, caller series.CallerContext, cursor series.PrivateDataRedactionCursor, limit int) (series.PrivateDataRedactionSweepOutcome, error) {
+	if a == nil || a.privateData == nil {
+		return series.PrivateDataRedactionSweepOutcome{}, errors.New("competios production: private-data sweep is unavailable")
+	}
+	return a.privateData(ctx, caller, cursor, limit)
+}
+
+func (a *Application) CompactOrganiserHandles(ctx context.Context, before time.Time, limit int) (api4competiosapp.OrganiserOperationCompactionOutcome, error) {
+	if a == nil || a.compactHandles == nil {
+		return api4competiosapp.OrganiserOperationCompactionOutcome{}, errors.New("competios production: organiser compaction is unavailable")
+	}
+	return a.compactHandles(ctx, before, limit)
+}
+
+// New fails closed: no service, facade, bootstrapper, or maintenance callback
+// is returned until all externally-owned trust ports and local secrets exist.
+func New(config Config) (*Application, error) {
+	if config.DB == nil || config.Spaces == nil || config.SeriesAuth == nil || config.Associations == nil || config.Editions == nil ||
+		config.Enrollment == nil || config.Teams == nil || config.Adjudication == nil || config.Results == nil || config.Rulesets == nil || config.Scheduling == nil || config.GameLauncher == nil ||
+		config.QualificationAuth == nil || config.QualificationEvidence == nil || config.QualificationMirror == nil || config.QualificationOutboxAuthority == nil || config.OrganiserAuthority == nil || config.BootstrapValidator == nil ||
+		config.BootstrapAuthority == nil || config.BootstrapSpaces == nil || config.BootstrapCompetitionAuthority == nil ||
+		config.Now == nil || len(config.CursorKey) < 16 || len(config.IdentityKey) < 32 || config.DeploymentScope == "" || len(config.Presentation) == 0 {
+		return nil, errors.New("competios production: incomplete configuration")
+	}
+	if config.QualificationOutboxJob.DeploymentID != config.DeploymentScope {
+		return nil, errors.New("competios production: qualification outbox job has another deployment")
+	}
+	if config.Random == nil {
+		config.Random = func(bytes []byte) error { _, err := rand.Read(bytes); return err }
+	}
+	rateLimiter, err := dal4competios.NewRateLimiter(dal4competios.RateLimiterConfig{DB: config.DB, Policy: config.RateLimit, DeploymentScope: config.DeploymentScope, IdentityKey: config.IdentityKey, Now: config.Now})
+	if err != nil {
+		return nil, err
+	}
+
+	repository := dal4competios.NewWithReferenceBootstrapValidator(config.DB, config.BootstrapValidator)
+	seriesRepository := dal4competios.NewSeriesRepository(repository)
+	seriesService, err := series.NewService(seriesRepository, config.Spaces, config.SeriesAuth, config.Associations, config.Editions, config.Now)
+	if err != nil {
+		return nil, err
+	}
+	competitionService, err := competios.NewService(repository, config.Enrollment, config.Teams, config.Adjudication, config.Results, config.Rulesets, config.Scheduling, config.GameLauncher)
+	if err != nil {
+		return nil, err
+	}
+	qualificationService, err := competios.NewQualificationService(repository, config.QualificationAuth, config.QualificationEvidence, config.QualificationMirror, repository)
+	if err != nil {
+		return nil, err
+	}
+	qualificationOutboxService, err := competios.NewQualificationOutboxRepairService(repository, config.QualificationOutboxAuthority, config.QualificationMirror, config.Now)
+	if err != nil {
+		return nil, err
+	}
+	qualificationOutboxCron, err := api4competiosapp.NewQualificationOutboxCron(api4competiosapp.QualificationOutboxCronConfig{
+		Service: qualificationOutboxService,
+		Job:     config.QualificationOutboxJob,
+		Limits:  config.QualificationOutboxLimits,
+	})
+	if err != nil {
+		return nil, err
+	}
+	editionResolver, err := api4competiosapp.NewProductionEditionSlugResolver(repository)
+	if err != nil {
+		return nil, err
+	}
+	public, err := api4competiosapp.NewRepositoryPublicPresentation(api4competiosapp.RepositoryPublicPresentationConfig{SeriesService: seriesService, Editions: repository, Competitions: repository, Series: config.Presentation})
+	if err != nil {
+		return nil, err
+	}
+	plans := dal4competios.NewOrganiserOperationPlanRepository(config.DB)
+	handles := dal4competios.NewOrganiserOperationsRepository(config.DB)
+	operations, err := api4competiosapp.NewProductionOrganiserOperations(api4competiosapp.ProductionOrganiserOperationsConfig{Authority: config.OrganiserAuthority, Series: seriesRepository, Editions: repository, Plans: plans, Handles: handles, Qualifications: qualificationService, Competitions: competitionService, IdentityKey: config.IdentityKey, DeploymentScope: config.DeploymentScope, Now: config.Now, Random: config.Random})
+	if err != nil {
+		return nil, err
+	}
+	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Editions: editionResolver, Public: public, Operations: operations, Now: config.Now, CursorKey: config.CursorKey})
+	if err != nil {
+		return nil, err
+	}
+	seriesPort, err := series.NewServiceCatalogueBootstrapPort(seriesService)
+	if err != nil {
+		return nil, err
+	}
+	creationService, err := competios.NewCompetitionCreationService(competitionService, config.BootstrapCompetitionAuthority, config.Now)
+	if err != nil {
+		return nil, err
+	}
+	competitionPort, err := series.NewServiceTargetCompetitionBootstrapPort(creationService, repository)
+	if err != nil {
+		return nil, err
+	}
+	editionService, err := series.NewEditionService(repository, config.Now)
+	if err != nil {
+		return nil, err
+	}
+	bootstrapper, err := series.NewReferenceBootstrapper(repository, config.BootstrapAuthority, config.BootstrapSpaces, config.BootstrapAssociation, seriesPort, editionService, competitionPort)
+	if err != nil {
+		return nil, err
+	}
+	return &Application{API: api, Series: seriesService, Competitions: competitionService, Qualifications: qualificationService, RateLimiter: rateLimiter,
+		Bootstrapper:            bootstrapper,
+		QualificationOutboxCron: qualificationOutboxCron,
+		privateData:             seriesService.SweepExpiredPrivateData,
+		compactHandles:          handles.CompactOrganiserOperations,
+		compactRates:            rateLimiter.CompactRateLimits,
+	}, nil
+}

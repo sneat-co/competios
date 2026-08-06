@@ -1,4 +1,4 @@
-# MatchUps working agreements
+# Competios working agreements
 
 ## Domain ownership
 
@@ -22,7 +22,7 @@ implementations out of this repository.
 
 - A Contest is first-class N-participant; never encode home/away,
   white/black or winner/loser in the generic domain.
-- A game adapter submits an immutable ordered result. MatchUps derives
+- A game adapter submits an immutable ordered result. Competios derives
   qualification and progression.
 - Every mutation is idempotent by a durable business ID. Conflicting reuse of an
   ID fails closed.

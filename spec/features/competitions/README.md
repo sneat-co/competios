@@ -1,12 +1,12 @@
 ---
 format: https://specscore.md/feature-specification
-status: Stable
+status: Amending
 ---
 
 # Feature: Game-agnostic competitions
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competitions?op=request-change) |
-**Status:** Stable
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competitions?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competitions?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competitions?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competitions?op=request-change) |
+**Status:** Amending
 **Source Ideas:** —
 
 ## Summary
@@ -25,7 +25,7 @@ winner, which does not serve Poker, Preferans or GreedGame.
 
 ### Ownership and boundaries
 
-MatchUps is the authority for competition structure and lifecycle:
+Competios is the authority for competition structure and lifecycle:
 
 - competitions, stages, contests, enrolment, seeding and waitlists;
 - schedules and scheduling deadlines;
@@ -34,14 +34,14 @@ MatchUps is the authority for competition structure and lifecycle:
 
 Organisation-like entities remain Spaces. A League is a persistent Space-backed
 organisation which may host many competitions. A standalone competition instead
-belongs to its creator's personal Space. MatchUps does not own team membership,
+belongs to its creator's personal Space. Competios does not own team membership,
 gameplay, game scoring, wallet balances or Telegram presentation:
 
 - Sportius/Spaces own teams, membership, roles and current rosters;
 - each game backend owns rules, gameplay and authoritative ordered results;
 - ToGethered owns availability collection and scheduling negotiation;
 - the shared wallet and Paymentus own value movement and payment rails;
-- `sneat-bots` and Mini Apps are clients of MatchUps contracts;
+- `sneat-bots` and Mini Apps are clients of Competios contracts;
 - `sneat-go` only wires adapters and configuration.
 
 ### Competition identity and rules
@@ -56,7 +56,7 @@ Every competition:
 - uses an approved format template whose generated structure is frozen when
   enrolment locks.
 
-Different games share MatchUps but never share a ruleset inside one
+Different games share Competios but never share a ruleset inside one
 competition. A future multi-game championship composes several game-specific
 competitions rather than mixing rules within one competition.
 
@@ -69,7 +69,7 @@ roster or treasury.
 
 Every entry's participant kind must match its competition. Team acceptance
 records the accepting actor, role/authority evidence and timestamp; a free-form
-actor string is not sufficient authority. MatchUps validates this evidence
+actor string is not sufficient authority. Competios validates this evidence
 through a team-authority port before accepting the entry.
 
 The game/ruleset declares permitted roster bounds. A team of one is valid when
@@ -84,7 +84,7 @@ the actual lineup when it starts. Historical roster and lineup snapshots are
 immutable and are never reconstructed from current Team Space membership.
 
 Ruleset-specific roster and ordered-result validation is supplied through a
-narrow game adapter. MatchUps owns generic invariants and progression but does
+narrow game adapter. Competios owns generic invariants and progression but does
 not infer whether a game's ranks, statuses or lineup composition are legal.
 
 ### Stages, contests and qualification
@@ -94,7 +94,7 @@ stages. Each stage contains contests with two or more participant slots and
 explicit qualification-slot mappings to a following stage.
 
 The authoritative game adapter submits an ordered result, optionally including
-tied ranks and non-finishing statuses. MatchUps validates that result against
+tied ranks and non-finishing statuses. Competios validates that result against
 the pinned ruleset contract, computes qualifiers using the stage's advancement
 policy and fills the mapped qualification slots. A contest may produce zero,
 one or many qualifiers.
@@ -108,7 +108,7 @@ competition. A tie-break result carries the result ID it supersedes; both
 records remain append-only, timestamps are monotonic, and the newer one becomes
 effective only when the contest is awaiting a tie-break.
 
-The launch caller cannot choose the adapter identity. MatchUps derives it from
+The launch caller cannot choose the adapter identity. Competios derives it from
 the trusted configured game-launch port and verifies that port's game ID against
 the competition before reserving the launch. Result submission also passes a
 required source-authorisation port before ruleset validation, allowing the host
@@ -117,7 +117,7 @@ to authenticate the delivering game service against the stored binding.
 A game-bound contest transitions to `started` only when the configured game
 source delivers an authenticated, durable `ContestStartSink` attestation. It
 contains a stable start ID, the competition and contest IDs, the bound adapter
-and game-instance identities, and the actual start time. MatchUps authorises
+and game-instance identities, and the actual start time. Competios authorises
 the source, verifies the immutable game binding and confirmed schedule, and
 atomically accepts or replays that attestation. Start attestations remain
 append-only across game replay; delivery command IDs and game-side start IDs
@@ -130,14 +130,21 @@ boundary.
 
 If a tie crosses a qualification cutoff, progression remains unresolved until
 the game reports a tie-break result, a replay completes, or an authorised
-adjudication resolves it. MatchUps never chooses a qualifier arbitrarily.
+adjudication resolves it. Competios never chooses a qualifier arbitrarily.
 
 Initial approved format templates are:
 
 - **Fixed single elimination:** the organiser chooses 1–8 knockout rounds,
   requiring exactly 2, 4, 8, 16, 32, 64, 128 or 256 entrants. The bracket is
-  fixed after seeding and is not reseeded between rounds. Automatic byes are
-  out of the initial release.
+  fixed after seeding and is not reseeded between rounds. This exact-capacity
+  descriptor remains available and preserves its published cancellation rule.
+- **Bye-capable fixed single elimination:** a versioned extension of the fixed
+  knockout descriptor accepts a configured non-power-of-two entrant count within
+  the same round bound. It generates the next power-of-two graph and explicit
+  seeded bye advances without fabricating a contest, launch or game result.
+  Byes and resulting positions are immutable and auditable at enrolment lock;
+  a bye never bypasses a qualification-slot mapping or creates a mutable
+  reseeding rule. Legacy descriptors do not silently acquire byes.
 - **Preferans 9:** nine entrants form three three-player semifinal contests;
   the top one from each advances to a three-player final.
 
@@ -153,7 +160,7 @@ array indexes may be derived projection details but are not durable identity.
 
 ### Persistence and transaction boundary
 
-The owning MatchUps backend ships both the repository contract and its
+The owning Competios backend ships both the repository contract and its
 production DALgo implementation. A competition is one aggregate transaction
 boundary: create is insert-only, reads return isolated snapshots, and every
 update runs as one serializable read-write transaction. Callback failure leaves
@@ -170,7 +177,7 @@ adapter in CI using a credential-free Firestore emulator. CI also validates the
 adapter's supported DALgo version, exact public Firestore manifest/chunk paths
 and field shapes.
 
-Competition IDs are opaque MatchUps identities of 1–128 ASCII letters, digits,
+Competition IDs are opaque Competios identities of 1–128 ASCII letters, digits,
 hyphens or underscores. Every repository rejects empty, ambiguous or
 storage-unsafe IDs before constructing a database key. Decoded aggregates are
 revalidated against the current schema-v1 domain invariants; a matching ID and
@@ -180,7 +187,7 @@ schema number alone are not sufficient.
 
 An approved format declares its compatible seeding policies. Initial policies
 are random draw, ranked distribution and administrator-assigned placement.
-MatchUps records the selected policy, inputs and resulting placements. Placement
+Competios records the selected policy, inputs and resulting placements. Placement
 is frozen and audited when the stage is generated.
 
 The seeding snapshot stores the policy, random seed or administrator placement,
@@ -204,7 +211,7 @@ entry historically withdrawn and moves each affected unresolved contest to
 An authorised administrator then appends the forfeit decision. Two-participant
 contests derive the other entry as rank one. Contests with more participants
 require the administrator to supply the complete audited ordered placements,
-including the withdrawn entry with `forfeited` status, so MatchUps never
+including the withdrawn entry with `forfeited` status, so Competios never
 guesses the order of the remaining players. A forfeited or otherwise
 non-finishing placement cannot occupy a qualification slot.
 
@@ -235,10 +242,10 @@ Schedule confirmation is accepted only after the trusted scheduling port
 authorises the command, contest/request and proposed time. A caller-supplied
 time without ToGethered/representative evidence cannot mutate the contest.
 
-Scheduling uses the same reserve-then-bind durability as game launch. MatchUps
+Scheduling uses the same reserve-then-bind durability as game launch. Competios
 persists a pending request containing the command ID and payload hash before
 calling the scheduling port. The port must return the same request ID for an
-identical command retry and reject conflicting payload reuse. MatchUps binds
+identical command retry and reject conflicting payload reuse. Competios binds
 that ID in a second transaction. A process failure at any boundary therefore
 retries without creating an orphan or duplicate ToGethered request.
 
@@ -255,7 +262,7 @@ forfeit policies later.
 
 ### Results and adjudication
 
-The game backend is the source of the played result. MatchUps is the source of
+The game backend is the source of the played result. Competios is the source of
 progression and competition standing derived from that result.
 
 Competition administrators cannot edit a game's submitted score or ranking.
@@ -338,7 +345,7 @@ Cup lifecycle; Gold and paid eligibility remain separate dependent Features.
 
 **Given** four eligible team entries and a two-round single-elimination template  
 **When** enrolment locks and the selected seeding policy runs  
-**Then** MatchUps creates two semifinal contests and one final with immutable
+**Then** Competios creates two semifinal contests and one final with immutable
 qualification-slot mappings.
 
 ### AC2 — N-participant progression
@@ -352,7 +359,7 @@ final contains three participants.
 
 **Given** a contest whose result ties participants across the qualification
 cutoff  
-**When** MatchUps evaluates progression  
+**When** Competios evaluates progression
 **Then** no affected qualification slot is filled and the contest remains
 unresolved pending a tie-break, replay or adjudication.
 
@@ -371,7 +378,7 @@ unchanged.
 
 **Given** a person already present on one enrolled team's eligible roster  
 **When** another team attempts to lock a roster containing that person  
-**Then** MatchUps rejects the conflicting entry before seeding.
+**Then** Competios rejects the conflicting entry before seeding.
 
 ### AC6 — Exact capacity and waitlist
 
@@ -396,7 +403,7 @@ reservations are released idempotently, and no platform fee is created.
 
 **Given** a contest whose representatives have not confirmed a time  
 **When** its scheduling deadline passes  
-**Then** MatchUps marks it `awaiting-adjudication` without selecting a winner or
+**Then** Competios marks it `awaiting-adjudication` without selecting a winner or
 qualifier.
 
 ### AC9 — Authoritative game lifecycle boundary
@@ -404,17 +411,17 @@ qualifier.
 **Given** a scheduled contest bound to a game instance
 **When** the configured game source delivers its authenticated actual-start
 attestation
-**Then** MatchUps verifies the stored adapter, game instance and confirmed
+**Then** Competios verifies the stored adapter, game instance and confirmed
 schedule, records the durable start identity exactly once, and returns an
 accepted or replayed acknowledgement.
 
 **Given** any non-game-source caller, including a schedule, launch or
 administrative workflow
 **When** it attempts to mark that bound contest as actually started
-**Then** MatchUps rejects the attempt without changing the contest lifecycle.
+**Then** Competios rejects the attempt without changing the contest lifecycle.
 
 **Given** a game adapter submits a valid ordered result for the pinned ruleset  
-**When** MatchUps accepts it idempotently  
+**When** Competios accepts it idempotently
 **Then** the original result is immutable and progression is derived exactly
 once.
 
@@ -428,7 +435,7 @@ the original result.
 **Given** enrolment has opened  
 **When** an administrator attempts to change the game, ruleset version or
 generated format structure  
-**Then** MatchUps rejects the change and requires a new competition.
+**Then** Competios rejects the change and requires a new competition.
 
 ### AC11 — Visibility is not enrolment
 
@@ -456,6 +463,16 @@ concurrent updates
 adapter stores a versioned envelope, and unsupported persisted schema versions
 fail closed.
 
+### AC14 — Bye-capable knockout is explicit and compatible
+
+**Given** nine confirmed entrants select the approved bye-capable fixed
+single-elimination descriptor
+**When** enrolment locks and deterministic seeding generates the bracket
+**Then** Competios records explicit immutable bye advances into the same
+forward-only qualification graph, creates no fake game or result, and launches
+only actual contests. Existing exact-capacity and persisted legacy competitions
+retain their prior graph and cancellation behaviour.
+
 ## Open Questions
 
 - Which approved post-lock withdrawal policies should be offered after the
@@ -470,9 +487,11 @@ fail closed.
   substitution policy for each game? The first Chess Raiders Cup freezes the
   full accepted roster as its eligible roster and validates contest lineups
   through the pinned ruleset adapter.
-- Should a future cross-game Championship be a MatchUps parent record containing
+- Should a future cross-game Championship be a Competios parent record containing
   child game-specific competitions, or a separate product projection over
   independent competitions? This does not block a game-specific Cup.
+- Which persisted format-version and reader-before-writer fence should activate
+  the bye-capable descriptor while preserving the exact-capacity first release?
 
 ---
 *This document follows the https://specscore.md/feature-specification*

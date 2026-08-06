@@ -5,7 +5,7 @@ status: Implementing
 
 # Feature: Competition drafts and presentation API
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/matchups/spec/features/competition-drafts-and-presentation?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-drafts-and-presentation?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-drafts-and-presentation?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-drafts-and-presentation?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/competition-drafts-and-presentation?op=request-change) |
 **Status:** Implementing
 **Source Ideas:** —
 
@@ -17,13 +17,13 @@ Provide durable resumable competition drafts, authorised projections and surface
 
 Telegram wizards and Mini Apps need to edit and resume the same competition
 without storing authoritative business state in a chat record or importing the
-MatchUps implementation package. The current published contract covers game
+Competios implementation package. The current published contract covers game
 launch and result delivery only. It does not expose durable drafts, authorised
 application commands, format capabilities or redacted projections.
 
 Without this boundary, each client would duplicate domain validation, trust raw
 Telegram identifiers, create partial competitions on intermediate button
-clicks, or couple itself to MatchUps repositories. Switching surfaces midway
+clicks, or couple itself to Competios repositories. Switching surfaces midway
 through a wizard would either lose progress or require copying mutable state
 between Telegram and a Mini App.
 
@@ -31,9 +31,9 @@ between Telegram and a Mini App.
 
 ### Contract boundary
 
-MatchUps publishes a narrow, versioned application contract from its contract
+Competios publishes a narrow, versioned application contract from its contract
 package. Sneat Bots, Mini Apps and host adapters import that contract only;
-they never import MatchUps repositories, domain aggregates or persistence
+they never import Competios repositories, domain aggregates or persistence
 implementations.
 
 The contract exposes:
@@ -52,7 +52,7 @@ The host supplies a trusted principal and Space context. A principal is one of:
   account;
 - explicitly anonymous/read-only.
 
-Caller DTOs never assert roles, ownership or team authority. MatchUps resolves
+Caller DTOs never assert roles, ownership or team authority. Competios resolves
 authority through configured actor/Space and team-authority ports before
 returning or mutating data. Anonymous principals may read public projections
 only. A provisional Telegram principal may create and edit only its own
@@ -64,13 +64,13 @@ oracle.
 Telegram continuation tokens, Mini App `initData` validation and chat-record
 storage remain surface/host responsibilities. They resolve to an authenticated
 actor or provisional Telegram principal plus an opaque draft or competition
-reference before invoking MatchUps. MatchUps does not accept a Telegram chat ID
+reference before invoking Competios. Competios does not accept a Telegram chat ID
 as authorisation evidence.
 
 The host also owns the stable opaque provisional-owner and chat-context
 references used after Telegram validation. Their values must remain stable
 across host signing or identity-derivation key rotation; their derivation and
-rotation mechanism is outside MatchUps. MatchUps never derives an identity
+rotation mechanism is outside Competios. Competios never derives an identity
 from, persists or falls back to a raw Telegram bot, user or chat ID.
 
 The released two-field `CallerContext` remains source-compatible and carries
@@ -97,7 +97,7 @@ chat context, token or authority flag that a client could substitute.
 
 ### Durable drafts
 
-A draft is authoritative MatchUps data with:
+A draft is authoritative Competios data with:
 
 - stable draft ID, opaque version and lifecycle state;
 - authenticated owner and owning Space derived from trusted context, or a
@@ -182,7 +182,7 @@ changed. An idempotent command replay is not a new mutation and changes
 neither value nor `expiresAt`.
 
 Chat records store only navigation state such as draft ID, stage, menu and last
-rendered revision. Every authoritative selection is reloaded from MatchUps.
+rendered revision. Every authoritative selection is reloaded from Competios.
 This lets Telegram and a Mini App alternate on the same draft at any stage.
 
 ### Commands and consistency
@@ -193,7 +193,7 @@ trusted principal subject, context, action, target aggregate, expected version
 and canonical payload. For an authenticated principal the subject/context are
 application actor and trusted Space. For a provisional principal they are
 host-supplied stable opaque provisional-owner and intended-Space/chat-context
-references; that context does not assert Space authority. MatchUps persists
+references; that context does not assert Space authority. Competios persists
 that fingerprint and semantic outcome:
 
 - an identical retry returns the original semantic outcome;
@@ -356,12 +356,12 @@ not exist in the published command types. Team discovery and roster
 projections are themselves authorised and redacted.
 
 Managed mutations use a short-lived, command-scoped authority reservation
-issued by the configured People/Space or Team provider before MatchUps enters
+issued by the configured People/Space or Team provider before Competios enters
 the repository transaction. The reservation binds provider ID, reservation ID,
 command, subject, role, authority scope and decision, provider revision,
 evidence ID, issuance time and expiry. The provider guarantees that this exact
 decision remains bindable until expiry even if current membership changes
-immediately after issuance. MatchUps persists the complete reservation with
+immediately after issuance. Competios persists the complete reservation with
 the transition and rejects missing, expired, overlong or mismatched proofs.
 Repository transaction callbacks never call an authority provider, so a
 Firestore retry reuses the same immutable proof rather than performing network
@@ -429,12 +429,12 @@ version. A projection never exposes internal command receipts, authority
 evidence, wallet account identifiers or another team's private roster.
 
 Bot, standalone-web and Mini App links may use surface-specific envelopes, but
-each resolves through the host to the same stable opaque MatchUps draft or
+each resolves through the host to the same stable opaque Competios draft or
 competition reference and intended action. Link tokens are revocable and
 expiring authority envelopes; they are not resource identity, do not make chat
 state authoritative and cannot grant an action that the currently resolved
 principal is not allowed to perform. Returning from one surface reloads the
-latest MatchUps projection instead of restoring copied business state.
+latest Competios projection instead of restoring copied business state.
 
 ### Delivery slices
 
@@ -506,7 +506,7 @@ later.
 ## Implementation Plan
 
 1. Publish surface-neutral draft, command, capability and projection types in
-   the MatchUps contract package.
+   the Competios contract package.
 2. Implement and validate the authenticated free draft aggregate, canonical
    principal/context-bound receipts and exact expiry/version semantics.
 3. Add atomic active-slot, aggregate+receipt and submit-draft operations to the
@@ -541,14 +541,14 @@ Feature.
 
 **Given** an actor has one active Chess Raiders competition draft
 **When** Telegram or a Mini App invokes normal start/resume repeatedly
-**Then** MatchUps returns the same draft ID and no competition is created.
+**Then** Competios returns the same draft ID and no competition is created.
 
 **When** two normal starts with distinct command IDs race
 **Then** the atomic active slot still returns one draft to both callers.
 
 **Given** that draft was submitted, abandoned or expired
 **When** the actor starts again
-**Then** MatchUps creates a new active draft rather than reusing the closed one.
+**Then** Competios creates a new active draft rather than reusing the closed one.
 
 ### AC2 — Explicit additional draft
 
@@ -575,25 +575,25 @@ the new version without copying chat state.
 
 **When** the user follows an exact bot, web or Mini App deep link
 **Then** the host resolves the same opaque draft or competition and intended
-action, MatchUps reauthorises the current principal, and the latest projection
+action, Competios reauthorises the current principal, and the latest projection
 is loaded without treating the link token or chat record as business state.
 
 ### AC4 — Idempotent and conflict-safe updates
 
 **Given** a draft update or final submission succeeds
 **When** the same command and payload are retried before deterministic expiry
-**Then** MatchUps returns the original semantic outcome.
+**Then** Competios returns the original semantic outcome.
 
 **When** the same command is retried at or after `expiresAt`
 **Then** authorised expiry is committed first and the stale outcome is not
 returned as current state.
 
 **When** the command ID is reused with another payload or expected version
-**Then** MatchUps rejects it without mutation.
+**Then** Competios rejects it without mutation.
 
 **Given** the original actor has lost Space access
 **When** the identical command is replayed
-**Then** MatchUps reauthorises first and does not reveal the prior protected
+**Then** Competios reauthorises first and does not reveal the prior protected
 outcome, conflict details or current version.
 
 ### AC5 — Atomic final creation
@@ -635,7 +635,7 @@ provisional slot and the unchanged pre-existing authenticated primary slot.
 
 **Given** a caller supplies another Space, role or team reference in a command
 **When** trusted actor/Space or team-authority ports do not authorise it
-**Then** MatchUps returns no protected projection and applies no mutation.
+**Then** Competios returns no protected projection and applies no mutation.
 
 **Given** a crafted team command attempts to include role, evidence, acceptance
 time or roster snapshot fields
@@ -645,7 +645,7 @@ discovery/authority supplies the stored snapshot.
 **Given** a provider capability or authority changes after validation but before
 commit
 **Then** the provider-issued command reservation remains bindable only through
-its bounded expiry, MatchUps commits that immutable provider revision or fails
+its bounded expiry, Competios commits that immutable provider revision or fails
 closed, and a stale unreserved observation cannot commit.
 
 **Given** a repository transaction callback is retried
@@ -802,7 +802,7 @@ command.
 
 **Given** a server-validated Telegram user without a linked application account
 **When** the user fills a competition draft
-**Then** MatchUps stores it under a provisional owner/slot without creating an
+**Then** Competios stores it under a provisional owner/slot without creating an
 anonymous application account or claiming a Space.
 
 **Given** that launch has no intended Space
@@ -814,7 +814,7 @@ slot.
 **When** the host rotates a signing or identity-derivation key and validates
 the same Telegram principal and chat
 **Then** its authority port resolves the same stable opaque owner and context,
-MatchUps resumes the same slot and draft, and no raw Telegram identifier or
+Competios resumes the same slot and draft, and no raw Telegram identifier or
 transient proof is persisted.
 
 **When** another Telegram user or bot profile presents that draft ID

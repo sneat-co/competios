@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+dist/
+.dev.vars
+worker-startup.cpuprofile
+public/assets/site.js
+public/assets/firebase-*.js
+worker-configuration.d.ts

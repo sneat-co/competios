@@ -1,0 +1,132 @@
+package seriesinteraction
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+
+	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/competios/backend/series"
+)
+
+// ResolvedTournamentBattleTarget is an internal, typed handoff to the
+// Competios web adapter. The opaque client reference is not authority and never
+// becomes a URL or a caller-selected battle identifier.
+type ResolvedTournamentBattleTarget struct {
+	AdapterID string
+	BattleID  string
+}
+
+type TournamentBattleNavigationIssuer interface {
+	IssueTournamentBattleNavigation(context.Context, TournamentBinding, competios.CompetitionID, competios.ContestID, *competios.GameBinding) (string, error)
+}
+
+type tournamentBattleNavigationResolver interface {
+	TournamentBattleNavigationIssuer
+	ResolveTournamentBattleNavigation(context.Context, TournamentBinding, competioscontract.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error)
+}
+
+// CompetiosTournamentBattleNavigation deterministically authenticates an
+// opaque nav1 reference, then re-resolves the exact Edition target and current
+// validated Competition. No lookup table can drift and no raw ID crosses the
+// projection boundary.
+type CompetiosTournamentBattleNavigation struct {
+	key            []byte
+	editions       series.EditionSlugIdentityRepository
+	competitions   competios.Repository
+	qualifications competios.QualificationRepository
+}
+
+func NewCompetiosTournamentBattleNavigation(key []byte, editions series.EditionSlugIdentityRepository, competitions competios.Repository, qualifications competios.QualificationRepository) (*CompetiosTournamentBattleNavigation, error) {
+	if len(key) != 32 || editions == nil || competitions == nil || qualifications == nil {
+		return nil, ErrInvalidInteraction
+	}
+	return &CompetiosTournamentBattleNavigation{key: append([]byte(nil), key...), editions: editions, competitions: competitions, qualifications: qualifications}, nil
+}
+
+func (n *CompetiosTournamentBattleNavigation) IssueTournamentBattleNavigation(ctx context.Context, binding TournamentBinding, competitionID competios.CompetitionID, contestID competios.ContestID, game *competios.GameBinding) (string, error) {
+	if n == nil || game == nil || game.AdapterID == "" || game.GameInstanceID == "" {
+		return "", ErrInvalidInteraction
+	}
+	competition, err := n.resolveCompetition(ctx, binding, competitionID)
+	if err != nil {
+		return "", ErrInvalidInteraction
+	}
+	position, err := n.currentCreatorPairing(ctx, binding, competition)
+	if err != nil || position.Contest.ID != contestID || position.Contest.GameBinding == nil || position.Contest.GameBinding.AdapterID != game.AdapterID || position.Contest.GameBinding.GameInstanceID != game.GameInstanceID {
+		return "", ErrInvalidInteraction
+	}
+	return n.reference(binding, competition.ID, position.Contest.ID, *position.Contest.GameBinding), nil
+}
+
+func (n *CompetiosTournamentBattleNavigation) ResolveTournamentBattleNavigation(ctx context.Context, binding TournamentBinding, target competioscontract.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error) {
+	if n == nil || target.Kind != competioscontract.TournamentNavigationBattle || target.SeriesSlug != binding.SeriesSlug || target.EditionSlug != binding.EditionSlug || !validOpaqueRef(target.OpaqueRef, "nav1") {
+		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
+	}
+	competition, err := n.resolveCompetition(ctx, binding, "")
+	if err != nil {
+		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
+	}
+	position, err := n.currentCreatorPairing(ctx, binding, competition)
+	if err != nil || position.Contest.GameBinding == nil {
+		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
+	}
+	expected := n.reference(binding, competition.ID, position.Contest.ID, *position.Contest.GameBinding)
+	if hmac.Equal([]byte(target.OpaqueRef), []byte(expected)) {
+		return ResolvedTournamentBattleTarget{AdapterID: position.Contest.GameBinding.AdapterID, BattleID: position.Contest.GameBinding.GameInstanceID}, nil
+	}
+	return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
+}
+
+func (n *CompetiosTournamentBattleNavigation) resolveCompetition(ctx context.Context, binding TournamentBinding, requestedID competios.CompetitionID) (*competios.Competition, error) {
+	edition, err := n.editions.GetEdition(ctx, binding.SpaceID, binding.EditionID)
+	if err != nil || edition.SpaceID != binding.SpaceID || edition.ID != binding.EditionID || edition.Slug != binding.EditionSlug || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil || (requestedID != "" && edition.Target.CompetitionID != requestedID) {
+		return nil, ErrInvalidInteraction
+	}
+	competition, err := n.competitions.Get(ctx, edition.Target.CompetitionID)
+	if err != nil || competition == nil || competition.Validate() != nil || competition.ID != edition.Target.CompetitionID || competition.OwnerSpaceID != competios.SpaceID(binding.SpaceID) {
+		return nil, ErrInvalidInteraction
+	}
+	return competition, nil
+}
+
+func (n *CompetiosTournamentBattleNavigation) currentCreatorPairing(ctx context.Context, binding TournamentBinding, competition *competios.Competition) (*competios.EntryBracketPosition, error) {
+	if n == nil || n.qualifications == nil || competition == nil {
+		return nil, ErrInvalidInteraction
+	}
+	qualification, err := n.qualifications.GetQualificationState(ctx, competition.ID)
+	if err != nil || qualification == nil || qualification.TargetCompetitionID != competition.ID || qualification.Validate() != nil {
+		return nil, ErrInvalidInteraction
+	}
+	recordID := series.CreatorProgrammeRecordID(binding.SpaceID, binding.CreatorID)
+	relation := qualification.EffectiveRelationForCreator(recordID)
+	if relation == nil || relation.TargetCompetitionID != competition.ID || relation.CreatorUserID != string(binding.CreatorID) {
+		return nil, ErrInvalidInteraction
+	}
+	roster, err := effectiveCreatorRoster(qualification, recordID, relation.ID)
+	if err != nil || roster == nil {
+		return nil, ErrInvalidInteraction
+	}
+	entry, err := rosterEntry(competition, *roster)
+	if err != nil {
+		return nil, ErrInvalidInteraction
+	}
+	position, err := competition.CurrentEntryBracketPosition(entry.ID)
+	if err != nil || position == nil || position.Kind != competios.EntryBracketPositionPairing {
+		return nil, ErrInvalidInteraction
+	}
+	return position, nil
+}
+
+func (n *CompetiosTournamentBattleNavigation) reference(binding TournamentBinding, competitionID competios.CompetitionID, contestID competios.ContestID, game competios.GameBinding) string {
+	mac := hmac.New(sha256.New, n.key)
+	for _, value := range []string{string(binding.Principal), string(binding.SpaceID), string(binding.CreatorID), string(binding.EditionID), string(competitionID), string(contestID), game.AdapterID, game.GameInstanceID} {
+		_, _ = mac.Write([]byte(value))
+		_, _ = mac.Write([]byte{0})
+	}
+	return "nav1." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+var _ tournamentBattleNavigationResolver = (*CompetiosTournamentBattleNavigation)(nil)

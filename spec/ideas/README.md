@@ -10,6 +10,7 @@ Pre-spec one-pagers. Each Idea is a lint-clean problem-direction-MVP one-pager t
 
 | Idea | Status | Date | Owner | Promotes To |
 |------|--------|------|-------|-------------|
+| [crcc-tournament-series](crcc-tournament-series.md) | Implementing | 2026-08-05 | codex | tournament-series-and-creator-programme |
 
 ## Open Questions
 
