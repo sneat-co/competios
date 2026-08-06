@@ -69,6 +69,10 @@ type EnrollmentAuthorityReservationRequest struct {
 type EnrollmentAuthorityReservation struct {
 	ProviderID    string                      `json:"providerID"`
 	ReservationID string                      `json:"reservationID"`
+	// CommandDigest is an optional provider-private binding used by adapters
+	// whose transaction validator needs to reconstitute an opaque upstream
+	// reservation. Other providers may leave it empty.
+	CommandDigest string                      `json:"commandDigest,omitempty"`
 	CommandID     string                      `json:"commandID"`
 	SubjectUserID string                      `json:"subjectUserID"`
 	ActorRole     string                      `json:"actorRole"`

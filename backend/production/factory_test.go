@@ -94,6 +94,9 @@ func (*ports) AuthorizeOrganiserOperation(context.Context, series.SpaceID, strin
 func (*ports) ValidateReferenceBootstrapAuthorityInTransaction(context.Context, dal.ReadwriteTransaction, series.ReferenceBootstrapAuthorityReservation, time.Time) error {
 	return nil
 }
+func (*ports) ValidateCompetitionCreationAuthorityInTransaction(context.Context, dal.ReadwriteTransaction, competios.CompetitionCreationReceipt, time.Time) error {
+	return nil
+}
 func (*ports) ReserveReferenceBootstrapAuthority(context.Context, series.BootstrapProvenance, series.SpaceID) (series.ReferenceBootstrapAuthorityReservation, error) {
 	return series.ReferenceBootstrapAuthorityReservation{}, errors.New("not called")
 }
@@ -109,7 +112,7 @@ func (*ports) ReserveCompetitionCreation(context.Context, competioscontract.Call
 
 func validConfig() Config {
 	p := new(ports)
-	return Config{DB: dalgo2memory.NewDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Results: p, Rulesets: p, Scheduling: p, GameLauncher: p, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, CursorKey: []byte("at-least-sixteen-bytes"), IdentityKey: []byte("at-least-thirty-two-bytes-long-key"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
+	return Config{DB: dalgo2memory.NewDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Results: p, Rulesets: p, Scheduling: p, GameLauncher: p, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapCompetitionValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, CursorKey: []byte("at-least-sixteen-bytes"), IdentityKey: []byte("at-least-thirty-two-bytes-long-key"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
 }
 
 func TestNewFailsClosedForMissingProductionPorts(t *testing.T) {
@@ -120,6 +123,11 @@ func TestNewFailsClosedForMissingProductionPorts(t *testing.T) {
 	config.OrganiserAuthority = nil
 	if _, err := New(config); err == nil {
 		t.Fatal("missing organiser authority was accepted")
+	}
+	config = validConfig()
+	config.BootstrapCompetitionValidator = nil
+	if _, err := New(config); err == nil {
+		t.Fatal("missing competition-creation transaction validator was accepted")
 	}
 	config = validConfig()
 	config.Teams = nil

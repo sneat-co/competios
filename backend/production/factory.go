@@ -45,6 +45,7 @@ type Config struct {
 
 	OrganiserAuthority            api4competiosapp.OrganiserOperationAuthority
 	BootstrapValidator            dal4competios.ReferenceBootstrapTransactionValidator
+	BootstrapCompetitionValidator dal4competios.CompetitionCreationTransactionValidator
 	BootstrapAuthority            series.ReferenceBootstrapAuthorizer
 	BootstrapSpaces               series.TournamentSeriesSpaceBootstrapPort
 	BootstrapAssociation          series.OfficialAssociationBootstrapPort
@@ -104,7 +105,7 @@ func (a *Application) CompactOrganiserHandles(ctx context.Context, before time.T
 func New(config Config) (*Application, error) {
 	if config.DB == nil || config.Spaces == nil || config.SeriesAuth == nil || config.Associations == nil || config.Editions == nil ||
 		config.Enrollment == nil || config.Teams == nil || config.Adjudication == nil || config.Results == nil || config.Rulesets == nil || config.Scheduling == nil || config.GameLauncher == nil ||
-		config.QualificationAuth == nil || config.QualificationEvidence == nil || config.QualificationMirror == nil || config.QualificationOutboxAuthority == nil || config.OrganiserAuthority == nil || config.BootstrapValidator == nil ||
+		config.QualificationAuth == nil || config.QualificationEvidence == nil || config.QualificationMirror == nil || config.QualificationOutboxAuthority == nil || config.OrganiserAuthority == nil || config.BootstrapValidator == nil || config.BootstrapCompetitionValidator == nil ||
 		config.BootstrapAuthority == nil || config.BootstrapSpaces == nil || config.BootstrapCompetitionAuthority == nil ||
 		config.Now == nil || len(config.CursorKey) < 16 || len(config.IdentityKey) < 32 || config.DeploymentScope == "" || len(config.Presentation) == 0 {
 		return nil, errors.New("competios production: incomplete configuration")
@@ -120,7 +121,7 @@ func New(config Config) (*Application, error) {
 		return nil, err
 	}
 
-	repository := dal4competios.NewWithReferenceBootstrapValidator(config.DB, config.BootstrapValidator)
+	repository := dal4competios.NewWithTransactionValidators(config.DB, config.BootstrapValidator, config.BootstrapCompetitionValidator)
 	seriesRepository := dal4competios.NewSeriesRepository(repository)
 	seriesService, err := series.NewService(seriesRepository, config.Spaces, config.SeriesAuth, config.Associations, config.Editions, config.Now)
 	if err != nil {
