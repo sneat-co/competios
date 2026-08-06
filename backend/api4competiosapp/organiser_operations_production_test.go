@@ -386,13 +386,3 @@ func coverageOrganiserAuthority(provenance series.BootstrapProvenance, spaceID s
 		StageCommandID: provenance.StageCommandID, ActorID: provenance.ActorID, SpaceID: spaceID, Stage: provenance.Stage, Revision: "revision", EvidenceID: "evidence",
 		ReservedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)}
 }
-
-func coverageOrganiserEntry(competition *competios.Competition, entryID competios.EntryID) *competios.Entry {
-	for index := range competition.Entries {
-		if competition.Entries[index].ID == entryID {
-			entry := competition.Entries[index]
-			return &entry
-		}
-	}
-	return nil
-}
