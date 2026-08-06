@@ -1161,6 +1161,16 @@ func (f *revocationFence) ValidateReferenceBootstrapAuthorityInTransaction(_ con
 	return f.err
 }
 
+type competitionCreationRevocationFence struct {
+	calls int
+	err   error
+}
+
+func (f *competitionCreationRevocationFence) ValidateCompetitionCreationAuthorityInTransaction(_ context.Context, _ dal.ReadwriteTransaction, _ competios.CompetitionCreationReceipt, _ time.Time) error {
+	f.calls++
+	return f.err
+}
+
 func TestReferenceBootstrapTransactionValidatorRejectsRevocationBeforeClaimWrite(t *testing.T) {
 	now := time.Now().UTC()
 	db := dalgo2memory.NewDB()
@@ -1175,5 +1185,21 @@ func TestReferenceBootstrapTransactionValidatorRejectsRevocationBeforeClaimWrite
 	// retry after the provider sees current membership again.
 	if err := New(db).ClaimReferenceBootstrap(context.Background(), claim, dalBootstrapAuthority(provenance, "series-space", now)); err != nil {
 		t.Fatalf("valid retry after revoked preflight = %v", err)
+	}
+}
+
+func TestCompetitionCreationTransactionValidatorRejectsRevocationBeforeAggregateWrite(t *testing.T) {
+	now := time.Now().UTC()
+	db := dalgo2memory.NewDB()
+	fence := &competitionCreationRevocationFence{err: errors.New("organiser role revoked")}
+	guarded := NewWithTransactionValidators(db, nil, fence)
+	competition, receipt := dalProtectedCompetitionNamed(t, "Protected competition", now)
+	if _, _, err := guarded.EnsureCompetitionCreation(context.Background(), competition, receipt); !errors.Is(err, competios.ErrInvalidCompetition) || fence.calls != 1 {
+		t.Fatalf("revoked competition creation = %v, validator calls=%d", err, fence.calls)
+	}
+	// No partial receipt or aggregate survives the rejected transaction. A
+	// subsequently valid provider decision can therefore retry safely.
+	if _, created, err := New(db).EnsureCompetitionCreation(context.Background(), competition, receipt); err != nil || !created {
+		t.Fatalf("valid retry after revoked creation = (%v, %v)", created, err)
 	}
 }

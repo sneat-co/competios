@@ -8,6 +8,8 @@ import (
 
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
+	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -120,5 +122,49 @@ func TestReferenceBootstrapAuthorizerValidatesTheExactReservationInTheWriteTrans
 		return authorizer.ValidateReferenceBootstrapAuthorityInTransaction(ctx, tx, value, observedAt)
 	}); !errors.Is(err, stub.validate) {
 		t.Fatalf("transaction revocation error = %v", err)
+	}
+}
+
+func TestCompetitionCreationAuthorityBindsAndRechecksExactCoreReservation(t *testing.T) {
+	now := time.Date(2026, 8, 6, 16, 0, 0, 0, time.UTC)
+	stub := &authorityStub{reservation: contract4spaceus.Reservation{
+		ID: "reservation", EvidenceID: "evidence", CommandDigest: "digest", SpaceID: "series-space", ActorID: "owner",
+		Capability: CapabilityNamespace(), Purpose: purposeCompetitionCreation, Stage: stageCompetitionCreation,
+		IssuedAt: now, ExpiresAt: now.Add(time.Minute), TTL: time.Minute, SpaceRevision: 7,
+	}}
+	authority, err := NewCompetitionCreationAuthority(CompetitionCreationAuthorityConfig{Authority: stub, RequiredRole: "owner", Now: func() time.Time { return now.Add(time.Second) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := competios.CompetitionCreationAuthorityRequest{CommandID: "series-root/competition", CompetitionID: "competition", OwnerSpaceID: "series-space", ActorID: "owner"}
+	caller := competioscontract.CallerContext{Principal: competioscontract.NewAuthenticatedPrincipal("owner")}
+	reserved, err := authority.ReserveCompetitionCreation(context.Background(), caller, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stub.request.CommandID != coreCommandID(request.CommandID) || stub.request.Capability != CapabilityNamespace() || stub.request.Purpose != purposeCompetitionCreation || stub.request.Stage != stageCompetitionCreation ||
+		len(stub.request.RequiredRoles) != 1 || stub.request.RequiredRoles[0] != "owner" || reserved.Reservation.ProviderID != competitionCreationAuthorityProvider ||
+		reserved.Reservation.CommandDigest != "digest" || reserved.Reservation.ActorRole != "owner" || reserved.Reservation.ScopeID != "series-space" {
+		t.Fatalf("unexpected Core binding request=%+v reservation=%+v", stub.request, reserved.Reservation)
+	}
+	receipt := competios.CompetitionCreationReceipt{Request: request, Authority: reserved.Reservation}
+	observedAt := now.Add(30 * time.Second)
+	db := dalgo2memory.NewDB()
+	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return authority.ValidateCompetitionCreationAuthorityInTransaction(ctx, tx, receipt, observedAt)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := stub.transactionalReservation
+	if got.ID != "reservation" || got.EvidenceID != "evidence" || got.CommandDigest != "digest" || got.SpaceID != "series-space" || got.ActorID != "owner" ||
+		got.Capability != CapabilityNamespace() || got.Purpose != purposeCompetitionCreation || got.Stage != stageCompetitionCreation || got.SpaceRevision != 7 ||
+		!got.IssuedAt.Equal(now) || !got.ExpiresAt.Equal(now.Add(time.Minute)) || !stub.transactionalObservationAt.Equal(observedAt) {
+		t.Fatalf("transaction validation binding=%+v observedAt=%s", got, stub.transactionalObservationAt)
+	}
+	stub.validate = errors.New("Core role revoked")
+	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return authority.ValidateCompetitionCreationAuthorityInTransaction(ctx, tx, receipt, observedAt)
+	}); !errors.Is(err, stub.validate) || !errors.Is(err, competios.ErrInvalidCompetition) {
+		t.Fatalf("revoked competition-creation reservation = %v", err)
 	}
 }

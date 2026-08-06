@@ -48,6 +48,7 @@ type Repository struct {
 	bootstrapFailureHook                   func(string) error
 	qualificationOutboxBackfillFailureHook func(string) error
 	bootstrapValidator                     ReferenceBootstrapTransactionValidator
+	competitionCreationValidator           CompetitionCreationTransactionValidator
 	// Transaction read hooks are test seams only. Production constructors leave
 	// them nil; they let emulator tests hold independent transactions after the
 	// same aggregate read and prove Firestore retry behaviour.
@@ -62,6 +63,15 @@ type Repository struct {
 // the game-agnostic aggregate.
 type ReferenceBootstrapTransactionValidator interface {
 	ValidateReferenceBootstrapAuthorityInTransaction(context.Context, dal.ReadwriteTransaction, series.ReferenceBootstrapAuthorityReservation, time.Time) error
+}
+
+// CompetitionCreationTransactionValidator is the durable authority fence for
+// protected Competition creation.  It is invoked in the same DAL transaction
+// that writes (or reads for replay) the immutable creation receipt, so a
+// provider can reject a role or membership revocation that happened after its
+// short-lived reservation was issued.
+type CompetitionCreationTransactionValidator interface {
+	ValidateCompetitionCreationAuthorityInTransaction(context.Context, dal.ReadwriteTransaction, competios.CompetitionCreationReceipt, time.Time) error
 }
 
 func New(db dal.DB) *Repository {
@@ -80,6 +90,19 @@ func New(db dal.DB) *Repository {
 func NewWithReferenceBootstrapValidator(db dal.DB, validator ReferenceBootstrapTransactionValidator) *Repository {
 	repository := New(db)
 	repository.bootstrapValidator = validator
+	return repository
+}
+
+// NewWithTransactionValidators is the production constructor for protected
+// reference bootstraps.  It keeps each provider-specific proof behind a narrow
+// transaction seam while the repository owns the atomic write itself.
+func NewWithTransactionValidators(
+	db dal.DB,
+	bootstrapValidator ReferenceBootstrapTransactionValidator,
+	competitionCreationValidator CompetitionCreationTransactionValidator,
+) *Repository {
+	repository := NewWithReferenceBootstrapValidator(db, bootstrapValidator)
+	repository.competitionCreationValidator = competitionCreationValidator
 	return repository
 }
 
@@ -127,6 +150,18 @@ func (r *Repository) failReferenceBootstrap(point string) error {
 		return nil
 	}
 	return r.bootstrapFailureHook(point)
+}
+
+func (r *Repository) validateCompetitionCreationAuthority(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	receipt competios.CompetitionCreationReceipt,
+	observedAt time.Time,
+) error {
+	if r == nil || r.competitionCreationValidator == nil {
+		return nil
+	}
+	return r.competitionCreationValidator.ValidateCompetitionCreationAuthorityInTransaction(ctx, tx, receipt, observedAt)
 }
 
 var (

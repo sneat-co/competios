@@ -317,7 +317,8 @@ func (r *Repository) EnsureEditionTargetCompetition(
 		now := observedAt
 		if !series.ValidEditionBindingAtCommit(spaceID, editionID, binding, now) ||
 			!competios.ValidCompetitionCreationReceiptAt(receipt, now) ||
-			r.validateReferenceBootstrapAuthority(txCtx, tx, binding.Authority, observedAt) != nil {
+			r.validateReferenceBootstrapAuthority(txCtx, tx, binding.Authority, observedAt) != nil ||
+			r.validateCompetitionCreationAuthority(txCtx, tx, receipt, observedAt) != nil {
 			return series.ErrInvalidSeries
 		}
 		editionEntry := newSeriesEditionEntry(spaceID, editionID)
@@ -867,7 +868,9 @@ func (r *Repository) EnsureCompetitionCreation(
 	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored = nil
 		created = false
-		if !competios.ValidCompetitionCreationReceiptAt(receipt, r.referenceBootstrapNow()) {
+		observedAt := r.referenceBootstrapNow()
+		if !competios.ValidCompetitionCreationReceiptAt(receipt, observedAt) ||
+			r.validateCompetitionCreationAuthority(txCtx, tx, receipt, observedAt) != nil {
 			return competios.ErrInvalidCompetition
 		}
 		existingEntry := newPersistedCompetitionEntry(competition.ID)
