@@ -9,7 +9,7 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -55,13 +55,13 @@ func NewCompetitionCreationAuthority(config CompetitionCreationAuthorityConfig) 
 // consulted; the trusted caller's authenticated actor is the sole subject.
 func (a *CompetitionCreationAuthority) ReserveCompetitionCreation(
 	ctx context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 	request competios.CompetitionCreationAuthorityRequest,
 ) (competios.ReservedCompetitionOrganiserIdentity, error) {
-	if a == nil || a.authority == nil || a.now == nil || caller.Principal.Kind != competioscontract.PrincipalAuthenticated ||
+	if a == nil || a.authority == nil || a.now == nil || caller.Principal.Kind != contract4competios.PrincipalAuthenticated ||
 		caller.Principal.ActorID == "" || string(caller.Principal.ActorID) != request.ActorID || request.CommandID == "" ||
 		request.CompetitionID == "" || request.OwnerSpaceID == "" {
-		return competios.ReservedCompetitionOrganiserIdentity{}, competioscontract.ErrNotFound
+		return competios.ReservedCompetitionOrganiserIdentity{}, contract4competios.ErrNotFound
 	}
 	reservation, err := a.authority.ReserveRoleCapability(facade.NewContextWithUserID(ctx, string(caller.Principal.ActorID)), contract4spaceus.ReserveRoleCapabilityRequest{
 		ReserveCapabilityRequest: contract4spaceus.ReserveCapabilityRequest{
@@ -85,7 +85,7 @@ func (a *CompetitionCreationAuthority) ReserveCompetitionCreation(
 		reservation.ID == "" || reservation.EvidenceID == "" || reservation.CommandDigest == "" || reservation.IssuedAt.IsZero() || reservation.ExpiresAt.IsZero() ||
 		!reservation.ExpiresAt.After(reservation.IssuedAt) || reservation.ExpiresAt.Sub(reservation.IssuedAt) > contract4spaceus.MaxReservationTTL ||
 		a.now().UTC().Before(reservation.IssuedAt) || !a.now().UTC().Before(reservation.ExpiresAt) {
-		return competios.ReservedCompetitionOrganiserIdentity{}, competioscontract.ErrNotFound
+		return competios.ReservedCompetitionOrganiserIdentity{}, contract4competios.ErrNotFound
 	}
 	return competios.ReservedCompetitionOrganiserIdentity{
 		CompetitionOrganiserIdentity: competios.CompetitionOrganiserIdentity{

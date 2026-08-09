@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/competiostest"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // m1OnlyDraftRepository deliberately implements only the published Milestone 1
@@ -102,35 +102,35 @@ func TestMilestoneOnePositionalStructLiteralsCompile(t *testing.T) {
 
 type m1OnlyDraftApplication struct{}
 
-func (m1OnlyDraftApplication) GetCapabilities(context.Context, competioscontract.CapabilitiesRequest) (competioscontract.CapabilitiesProjection, error) {
-	return competioscontract.CapabilitiesProjection{}, nil
+func (m1OnlyDraftApplication) GetCapabilities(context.Context, contract4competios.CapabilitiesRequest) (contract4competios.CapabilitiesProjection, error) {
+	return contract4competios.CapabilitiesProjection{}, nil
 }
 
-func (m1OnlyDraftApplication) StartOrResumeDraft(context.Context, competioscontract.StartOrResumeDraftCommand) (competioscontract.DraftOutcome, error) {
-	return competioscontract.DraftOutcome{}, nil
+func (m1OnlyDraftApplication) StartOrResumeDraft(context.Context, contract4competios.StartOrResumeDraftCommand) (contract4competios.DraftOutcome, error) {
+	return contract4competios.DraftOutcome{}, nil
 }
 
-func (m1OnlyDraftApplication) GetDraft(context.Context, competioscontract.GetDraftRequest) (competioscontract.DraftProjection, error) {
-	return competioscontract.DraftProjection{}, nil
+func (m1OnlyDraftApplication) GetDraft(context.Context, contract4competios.GetDraftRequest) (contract4competios.DraftProjection, error) {
+	return contract4competios.DraftProjection{}, nil
 }
 
-func (m1OnlyDraftApplication) ListDrafts(context.Context, competioscontract.ListDraftsRequest) (competioscontract.DraftListProjection, error) {
-	return competioscontract.DraftListProjection{}, nil
+func (m1OnlyDraftApplication) ListDrafts(context.Context, contract4competios.ListDraftsRequest) (contract4competios.DraftListProjection, error) {
+	return contract4competios.DraftListProjection{}, nil
 }
 
-func (m1OnlyDraftApplication) UpdateDraft(context.Context, competioscontract.UpdateDraftCommand) (competioscontract.DraftOutcome, error) {
-	return competioscontract.DraftOutcome{}, nil
+func (m1OnlyDraftApplication) UpdateDraft(context.Context, contract4competios.UpdateDraftCommand) (contract4competios.DraftOutcome, error) {
+	return contract4competios.DraftOutcome{}, nil
 }
 
-func (m1OnlyDraftApplication) AbandonDraft(context.Context, competioscontract.AbandonDraftCommand) (competioscontract.DraftOutcome, error) {
-	return competioscontract.DraftOutcome{}, nil
+func (m1OnlyDraftApplication) AbandonDraft(context.Context, contract4competios.AbandonDraftCommand) (contract4competios.DraftOutcome, error) {
+	return contract4competios.DraftOutcome{}, nil
 }
 
-func (m1OnlyDraftApplication) SubmitDraft(context.Context, competioscontract.SubmitDraftCommand) (competioscontract.SubmitDraftOutcome, error) {
-	return competioscontract.SubmitDraftOutcome{}, nil
+func (m1OnlyDraftApplication) SubmitDraft(context.Context, contract4competios.SubmitDraftCommand) (contract4competios.SubmitDraftOutcome, error) {
+	return contract4competios.SubmitDraftOutcome{}, nil
 }
 
-var _ competioscontract.DraftApplication = m1OnlyDraftApplication{}
+var _ contract4competios.DraftApplication = m1OnlyDraftApplication{}
 
 type m1OnlyRepositoryWithCompetition struct {
 	m1OnlyDraftRepository
@@ -147,15 +147,15 @@ func TestMilestoneOneOnlyDraftRepositoryConstructsAndRunsApplicationService(t *t
 	if err != nil {
 		t.Fatalf("construct Milestone 1 service with Milestone 1-only repository: %v", err)
 	}
-	outcome, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
+	outcome, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "m1-source-start"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "m1-source-start"},
 		GameID:   "chess-raiders",
 	})
 	if err != nil || outcome.Draft.DraftID == "" {
 		t.Fatalf("run Milestone 1 start through Milestone 1-only repository = %+v, %v", outcome, err)
 	}
-	if _, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{}); !errors.Is(err, competios.ErrPortNotConfigured) {
+	if _, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{}); !errors.Is(err, competios.ErrPortNotConfigured) {
 		t.Fatalf("Milestone 2 call through Milestone 1-only repository error = %v, want ErrPortNotConfigured", err)
 	}
 	for _, violation := range competiostest.CheckDraftRepository(func(hook func(string) error) competios.DraftRepository {
@@ -189,17 +189,17 @@ func TestMilestoneOneOnlyReplaySkipsLifecycleListPreflight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
+	if _, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "m1-replay-primary"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "m1-replay-primary"},
 		GameID:   "chess-raiders",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
-	replayCommand := competioscontract.StartOrResumeDraftCommand{
+	replayCommand := contract4competios.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "m1-replay-resume"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "m1-replay-resume"},
 		GameID:   "chess-raiders",
 	}
 	historical, err := service.StartOrResumeDraft(context.Background(), replayCommand)

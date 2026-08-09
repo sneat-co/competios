@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const (
@@ -35,9 +35,9 @@ var (
 // web session. Telegram IDs and account/Space authority evidence never appear
 // in a callback, handle, or returned projection.
 type Subject struct {
-	BotProfileID    competioscontract.BotProfileID
-	PrincipalRef    competioscontract.AuthenticatedPrincipalRef
-	TelegramUserRef competioscontract.ValidatedTelegramUserRef
+	BotProfileID    contract4competios.BotProfileID
+	PrincipalRef    contract4competios.AuthenticatedPrincipalRef
+	TelegramUserRef contract4competios.ValidatedTelegramUserRef
 }
 
 // IdentityDigest is a host-derived, non-PII SHA-256 digest. It is the only
@@ -47,14 +47,14 @@ type IdentityDigest string
 
 type StoredInteraction struct {
 	Hash            string
-	BotProfileID    competioscontract.BotProfileID
+	BotProfileID    contract4competios.BotProfileID
 	PrincipalRef    IdentityDigest
 	TelegramUserRef IdentityDigest
-	Purpose         competioscontract.InteractionPurpose
-	Surface         competioscontract.InteractionSurface
-	AllowedActions  []competioscontract.InteractionAction
-	OperationRef    competioscontract.OperationRef
-	BindingRef      competioscontract.BindingRef
+	Purpose         contract4competios.InteractionPurpose
+	Surface         contract4competios.InteractionSurface
+	AllowedActions  []contract4competios.InteractionAction
+	OperationRef    contract4competios.OperationRef
+	BindingRef      contract4competios.BindingRef
 	ExpectedVersion string
 	LastCommandID   string
 	ExpiresAt       time.Time
@@ -77,9 +77,9 @@ type StoredCommand struct {
 	// mutate one operation.
 	OperationKey   string
 	State          CommandState
-	Action         competioscontract.InteractionAction
+	Action         contract4competios.InteractionAction
 	Version        string
-	Outcome        competioscontract.InteractionOutcome
+	Outcome        contract4competios.InteractionOutcome
 	CreatedAt      time.Time
 	LeaseExpiresAt time.Time
 	CompletedAt    time.Time
@@ -103,7 +103,7 @@ type Repository interface {
 // before a replay, outcome, projection, or mutation is disclosed.
 type Authority interface {
 	AuthorizeInteractionIssue(context.Context, Subject, StoredInteraction) error
-	AuthorizeInteraction(context.Context, Subject, StoredInteraction, competioscontract.InteractionAction) error
+	AuthorizeInteraction(context.Context, Subject, StoredInteraction, contract4competios.InteractionAction) error
 }
 
 // IdentityBinder creates stable, deployment-keyed non-PII digests. Production
@@ -115,8 +115,8 @@ type IdentityBinder interface {
 // BindingRegistry verifies that a sealed BindingRef was issued by the trusted
 // Competios binding codec and remains valid for this subject and purpose.
 type BindingRegistry interface {
-	ValidateBinding(context.Context, Subject, competioscontract.OperationRef, competioscontract.BindingRef, competioscontract.InteractionPurpose) error
-	ValidatePersonalNavigation(context.Context, Subject, StoredInteraction, competioscontract.TournamentNavigationTarget) error
+	ValidateBinding(context.Context, Subject, contract4competios.OperationRef, contract4competios.BindingRef, contract4competios.InteractionPurpose) error
+	ValidatePersonalNavigation(context.Context, Subject, StoredInteraction, contract4competios.TournamentNavigationTarget) error
 }
 
 // StoredBindingRegistry is an optional stronger registry contract.  The
@@ -149,14 +149,14 @@ func (b *HMACIdentityBinder) BindIdentity(_ context.Context, value Subject) (Ide
 // competition services. It receives an opaque binding only inside Competios;
 // callers cannot supply or inspect durable business identifiers.
 type ProjectionSource interface {
-	DiscoverTournamentSeries(context.Context, competioscontract.BotProfileID) ([]competioscontract.PublicTournamentSeriesProjection, error)
-	PublicTournamentEdition(context.Context, competioscontract.BotProfileID, string, string) (competioscontract.PublicTournamentEditionProjection, error)
-	CurrentInteractionProjection(context.Context, Subject, StoredInteraction) (competioscontract.PersonalTournamentStatusProjection, error)
-	ExecuteInteractionAction(context.Context, Subject, StoredInteraction, competioscontract.InteractionAction, string, string) (competioscontract.PersonalTournamentStatusProjection, error)
+	DiscoverTournamentSeries(context.Context, contract4competios.BotProfileID) ([]contract4competios.PublicTournamentSeriesProjection, error)
+	PublicTournamentEdition(context.Context, contract4competios.BotProfileID, string, string) (contract4competios.PublicTournamentEditionProjection, error)
+	CurrentInteractionProjection(context.Context, Subject, StoredInteraction) (contract4competios.PersonalTournamentStatusProjection, error)
+	ExecuteInteractionAction(context.Context, Subject, StoredInteraction, contract4competios.InteractionAction, string, string) (contract4competios.PersonalTournamentStatusProjection, error)
 	// FindInteractionCommand resolves the immutable aggregate receipt for the
 	// exact command/action/version tuple. Implementations must share the same
 	// transaction-bound receipt namespace as ExecuteInteractionAction.
-	FindInteractionCommand(context.Context, Subject, StoredInteraction, competioscontract.InteractionAction, string, string) (competioscontract.PersonalTournamentStatusProjection, bool, error)
+	FindInteractionCommand(context.Context, Subject, StoredInteraction, contract4competios.InteractionAction, string, string) (contract4competios.PersonalTournamentStatusProjection, bool, error)
 }
 
 type Service struct {
@@ -176,7 +176,7 @@ func New(repository Repository, authority Authority, source ProjectionSource, bi
 	return &Service{repository: repository, authority: authority, source: source, binder: binder, bindings: bindings, now: now, random: func(b []byte) error { _, err := rand.Read(b); return err }}, nil
 }
 
-func (s *Service) DiscoverTournamentSeries(ctx context.Context, request competioscontract.TournamentSeriesDiscoveryRequest) ([]competioscontract.PublicTournamentSeriesProjection, error) {
+func (s *Service) DiscoverTournamentSeries(ctx context.Context, request contract4competios.TournamentSeriesDiscoveryRequest) ([]contract4competios.PublicTournamentSeriesProjection, error) {
 	if request.BotProfileID == "" {
 		return nil, ErrInvalidInteraction
 	}
@@ -184,7 +184,7 @@ func (s *Service) DiscoverTournamentSeries(ctx context.Context, request competio
 	if err != nil {
 		return nil, err
 	}
-	result := append([]competioscontract.PublicTournamentSeriesProjection(nil), values...)
+	result := append([]contract4competios.PublicTournamentSeriesProjection(nil), values...)
 	for _, value := range result {
 		if !validPublicSeries(value) {
 			return nil, ErrInvalidInteraction
@@ -193,29 +193,29 @@ func (s *Service) DiscoverTournamentSeries(ctx context.Context, request competio
 	return result, nil
 }
 
-func (s *Service) GetPublicTournamentEdition(ctx context.Context, request competioscontract.TournamentEditionRequest) (competioscontract.PublicTournamentEditionProjection, error) {
+func (s *Service) GetPublicTournamentEdition(ctx context.Context, request contract4competios.TournamentEditionRequest) (contract4competios.PublicTournamentEditionProjection, error) {
 	if request.BotProfileID == "" || request.SeriesSlug == "" || request.EditionSlug == "" {
-		return competioscontract.PublicTournamentEditionProjection{}, ErrInvalidInteraction
+		return contract4competios.PublicTournamentEditionProjection{}, ErrInvalidInteraction
 	}
 	value, err := s.source.PublicTournamentEdition(ctx, request.BotProfileID, request.SeriesSlug, request.EditionSlug)
 	if err != nil {
-		return competioscontract.PublicTournamentEditionProjection{}, err
+		return contract4competios.PublicTournamentEditionProjection{}, err
 	}
 	if !validPublicEdition(value, request.SeriesSlug, request.EditionSlug) {
-		return competioscontract.PublicTournamentEditionProjection{}, ErrInvalidInteraction
+		return contract4competios.PublicTournamentEditionProjection{}, ErrInvalidInteraction
 	}
 	return value, nil
 }
 
-func (s *Service) IssueInteraction(ctx context.Context, request competioscontract.IssueInteractionRequest) (competioscontract.InteractionHandle, error) {
+func (s *Service) IssueInteraction(ctx context.Context, request contract4competios.IssueInteractionRequest) (contract4competios.InteractionHandle, error) {
 	if request.BotProfileID == "" || request.Purpose == "" || request.Surface == "" || !validBindingRef(request.BindingRef) || request.ExpiresAt.IsZero() || !request.ExpiresAt.After(s.now()) || (request.ExpectedVersion != "" && !validVersion(request.ExpectedVersion)) || !validPurposeSurface(request.Purpose, request.Surface) {
 		return "", ErrInvalidInteraction
 	}
-	if request.Subject.PrincipalRef == "" && request.Purpose != competioscontract.InteractionPurposePublicDiscovery {
+	if request.Subject.PrincipalRef == "" && request.Purpose != contract4competios.InteractionPurposePublicDiscovery {
 		return "", ErrInvalidInteraction
 	}
 	if len(request.AllowedActions) == 0 {
-		request.AllowedActions = []competioscontract.InteractionAction{competioscontract.InteractionActionRefresh, competioscontract.InteractionActionOpenWeb}
+		request.AllowedActions = []contract4competios.InteractionAction{contract4competios.InteractionActionRefresh, contract4competios.InteractionActionOpenWeb}
 	}
 	for _, action := range request.AllowedActions {
 		if !permittedAction(request.Purpose, request.Surface, action) {
@@ -236,8 +236,8 @@ func (s *Service) IssueInteraction(ctx context.Context, request competioscontrac
 	if err := s.random(raw); err != nil {
 		return "", err
 	}
-	handle := competioscontract.InteractionHandle(base64.RawURLEncoding.EncodeToString(raw))
-	stored := StoredInteraction{Hash: hashHandle(handle), BotProfileID: request.BotProfileID, PrincipalRef: principalDigest, TelegramUserRef: telegramDigest, Purpose: request.Purpose, Surface: request.Surface, AllowedActions: append([]competioscontract.InteractionAction(nil), request.AllowedActions...), OperationRef: request.OperationRef, BindingRef: request.BindingRef, ExpectedVersion: request.ExpectedVersion, ExpiresAt: request.ExpiresAt.UTC()}
+	handle := contract4competios.InteractionHandle(base64.RawURLEncoding.EncodeToString(raw))
+	stored := StoredInteraction{Hash: hashHandle(handle), BotProfileID: request.BotProfileID, PrincipalRef: principalDigest, TelegramUserRef: telegramDigest, Purpose: request.Purpose, Surface: request.Surface, AllowedActions: append([]contract4competios.InteractionAction(nil), request.AllowedActions...), OperationRef: request.OperationRef, BindingRef: request.BindingRef, ExpectedVersion: request.ExpectedVersion, ExpiresAt: request.ExpiresAt.UTC()}
 	if err := s.authority.AuthorizeInteractionIssue(ctx, requestedSubject, cloneInteraction(stored)); err != nil {
 		return "", ErrInvalidInteraction
 	}
@@ -255,40 +255,40 @@ func (s *Service) IssueInteraction(ctx context.Context, request competioscontrac
 	return handle, nil
 }
 
-func (s *Service) EncodeCallback(handle competioscontract.InteractionHandle, action competioscontract.InteractionAction, version string) (competioscontract.InteractionCallback, error) {
+func (s *Service) EncodeCallback(handle contract4competios.InteractionHandle, action contract4competios.InteractionAction, version string) (contract4competios.InteractionCallback, error) {
 	if handle == "" || !validAction(action) || !validVersion(version) {
-		return competioscontract.InteractionCallback{}, ErrInvalidInteraction
+		return contract4competios.InteractionCallback{}, ErrInvalidInteraction
 	}
 	data := fmt.Sprintf("%s.%s.%s.%s", callbackPrefix, handle, action, version)
 	if len(data) > callbackLimit {
-		return competioscontract.InteractionCallback{}, ErrInvalidInteraction
+		return contract4competios.InteractionCallback{}, ErrInvalidInteraction
 	}
-	return competioscontract.InteractionCallback{Data: data}, nil
+	return contract4competios.InteractionCallback{Data: data}, nil
 }
 
-func (s *Service) ResolveInteraction(ctx context.Context, request competioscontract.ResolveInteractionRequest) (competioscontract.InteractionOutcome, error) {
-	stored, outcome, err := s.resolve(ctx, request.BotProfileID, request.Subject, request.Handle, request.Surface, competioscontract.InteractionActionRefresh)
+func (s *Service) ResolveInteraction(ctx context.Context, request contract4competios.ResolveInteractionRequest) (contract4competios.InteractionOutcome, error) {
+	stored, outcome, err := s.resolve(ctx, request.BotProfileID, request.Subject, request.Handle, request.Surface, contract4competios.InteractionActionRefresh)
 	if err != nil || outcome.Status != "" {
 		return outcome, err
 	}
 	projection, err := s.currentProjection(ctx, request.BotProfileID, request.Subject, stored)
 	if err != nil {
-		return competioscontract.InteractionOutcome{}, err
+		return contract4competios.InteractionOutcome{}, err
 	}
-	return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Handle: request.Handle, Action: competioscontract.InteractionActionRefresh, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
+	return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Handle: request.Handle, Action: contract4competios.InteractionActionRefresh, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
 }
 
-func (s *Service) ExecuteInteraction(ctx context.Context, request competioscontract.ExecuteInteractionRequest) (competioscontract.InteractionOutcome, error) {
+func (s *Service) ExecuteInteraction(ctx context.Context, request contract4competios.ExecuteInteractionRequest) (contract4competios.InteractionOutcome, error) {
 	handle, action, version, ok := parseCallback(request.Callback.Data)
 	if !ok {
-		return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeValidation}, nil
+		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeValidation}, nil
 	}
 	stored, outcome, err := s.resolve(ctx, request.BotProfileID, request.Subject, handle, request.Surface, action)
 	if err != nil || outcome.Status != "" {
 		return outcome, err
 	}
 	if !allows(stored.AllowedActions, action) {
-		return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeForbidden}, nil
+		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
 	}
 	if !navigationAction(action) {
 		// Authority was checked by resolve above. Only then may a durable receipt
@@ -298,90 +298,90 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request competioscontr
 		if stored.LastCommandID == commandID {
 			command, commandErr := s.repository.GetCommand(ctx, hashString(commandID))
 			if commandErr != nil {
-				return competioscontract.InteractionOutcome{}, commandErr
+				return contract4competios.InteractionOutcome{}, commandErr
 			}
 			if command.State == CommandCompleted {
 				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, command, handle)
 			}
-			settled, settleErr := s.settleCommand(ctx, competioscontract.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, command)
+			settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, command)
 			if settleErr != nil {
-				return competioscontract.InteractionOutcome{}, settleErr
+				return contract4competios.InteractionOutcome{}, settleErr
 			}
 			if settled.State == CommandCompleted {
 				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
 			}
-			return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
+			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
 		}
 		if stored.LastCommandID != "" {
-			return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeStale, Handle: handle, Action: action}, nil
+			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeStale, Handle: handle, Action: action}, nil
 		}
 		commandHash := hashString(commandID)
 		if existing, commandErr := s.repository.GetCommand(ctx, commandHash); commandErr == nil {
 			linked, _, linkErr := s.repository.ReserveAndLinkCommand(ctx, stored.Hash, existing)
 			if linkErr != nil {
-				return competioscontract.InteractionOutcome{}, linkErr
+				return contract4competios.InteractionOutcome{}, linkErr
 			}
 			if linked.State == CommandCompleted {
 				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, linked, handle)
 			}
-			settled, settleErr := s.settleCommand(ctx, competioscontract.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, linked)
+			settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, linked)
 			if settleErr != nil {
-				return competioscontract.InteractionOutcome{}, settleErr
+				return contract4competios.InteractionOutcome{}, settleErr
 			}
 			if settled.State == CommandCompleted {
 				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
 			}
-			return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
+			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
 		} else if !errors.Is(commandErr, ErrInteractionNotFound) {
-			return competioscontract.InteractionOutcome{}, commandErr
+			return contract4competios.InteractionOutcome{}, commandErr
 		}
 	}
 	projection, err := s.currentProjection(ctx, request.BotProfileID, request.Subject, stored)
 	if err != nil {
-		return competioscontract.InteractionOutcome{}, err
+		return contract4competios.InteractionOutcome{}, err
 	}
 	// The callback revision is the current safe projection revision. The stored
 	// expected version is a sealed domain-command precondition and may use a
 	// different representation (for example Series v1 versus composite p1_*).
 	if version != projection.ProjectionVersion {
-		return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeStale, Handle: handle, Action: action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
+		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeStale, Handle: handle, Action: action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
 	}
 	if navigationAction(action) {
-		return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Handle: handle, Action: action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
+		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Handle: handle, Action: action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
 	}
 	commandID := commandID(stored, action, version)
 	commandHash := hashString(commandID)
 	command, created, err := s.repository.ReserveAndLinkCommand(ctx, stored.Hash, StoredCommand{Hash: commandHash, CommandID: commandID, OperationKey: OperationKey(stored), State: CommandInFlight, Action: action, Version: version, CreatedAt: s.now().UTC(), LeaseExpiresAt: s.now().UTC().Add(30 * time.Second)})
 	if err != nil {
-		return competioscontract.InteractionOutcome{}, err
+		return contract4competios.InteractionOutcome{}, err
 	}
 	if !created {
 		if command.CommandID != commandID {
-			return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeStale, Handle: handle, Action: action}, nil
+			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeStale, Handle: handle, Action: action}, nil
 		}
 		if command.State == CommandCompleted {
 			return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, command, handle)
 		}
-		settled, settleErr := s.settleCommand(ctx, competioscontract.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, command)
+		settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, command)
 		if settleErr != nil {
-			return competioscontract.InteractionOutcome{}, settleErr
+			return contract4competios.InteractionOutcome{}, settleErr
 		}
 		if settled.State == CommandCompleted {
 			return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
 		}
-		return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
+		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
 	}
 	result, err := s.source.ExecuteInteractionAction(ctx, subject(request.BotProfileID, request.Subject), cloneInteraction(stored), action, commandID, version)
 	if err != nil {
 		// The durable command remains in-flight. Refresh asks Competios for its
 		// receipt rather than issuing a second domain command after a crash.
-		return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
+		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
 	}
 	result = cloneProjection(result)
 	if err := s.validatePersonalProjection(ctx, subject(request.BotProfileID, request.Subject), stored, result); err != nil {
-		return competioscontract.InteractionOutcome{}, ErrInvalidInteraction
+		return contract4competios.InteractionOutcome{}, ErrInvalidInteraction
 	}
-	completed := competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Action: action, Projection: &result, ProjectionVersion: result.ProjectionVersion}
+	completed := contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Action: action, Projection: &result, ProjectionVersion: result.ProjectionVersion}
 	persisted, err := s.repository.UpdateCommand(ctx, commandHash, func(value *StoredCommand) error {
 		value.State = CommandCompleted
 		value.Outcome = completed
@@ -390,23 +390,23 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request competioscontr
 		return nil
 	})
 	if err != nil {
-		return competioscontract.InteractionOutcome{}, err
+		return contract4competios.InteractionOutcome{}, err
 	}
 	return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, persisted, handle)
 }
 
-func (s *Service) RefreshInteraction(ctx context.Context, request competioscontract.ResolveInteractionRequest) (competioscontract.InteractionOutcome, error) {
-	stored, outcome, err := s.resolve(ctx, request.BotProfileID, request.Subject, request.Handle, request.Surface, competioscontract.InteractionActionRefresh)
+func (s *Service) RefreshInteraction(ctx context.Context, request contract4competios.ResolveInteractionRequest) (contract4competios.InteractionOutcome, error) {
+	stored, outcome, err := s.resolve(ctx, request.BotProfileID, request.Subject, request.Handle, request.Surface, contract4competios.InteractionActionRefresh)
 	if err != nil || outcome.Status != "" {
 		return outcome, err
 	}
 	if stored.LastCommandID != "" {
 		commandHash := hashString(stored.LastCommandID)
 		if command, commandErr := s.repository.GetCommand(ctx, commandHash); commandErr != nil {
-			return competioscontract.InteractionOutcome{}, commandErr
+			return contract4competios.InteractionOutcome{}, commandErr
 		} else if command.State == CommandInFlight {
 			if _, settleErr := s.settleCommand(ctx, request, stored, command); settleErr != nil {
-				return competioscontract.InteractionOutcome{}, settleErr
+				return contract4competios.InteractionOutcome{}, settleErr
 			}
 		}
 	}
@@ -414,9 +414,9 @@ func (s *Service) RefreshInteraction(ctx context.Context, request competioscontr
 	// authorised projection. A receipt is not a substitute for current state.
 	projection, err := s.currentProjection(ctx, request.BotProfileID, request.Subject, stored)
 	if err != nil {
-		return competioscontract.InteractionOutcome{}, err
+		return contract4competios.InteractionOutcome{}, err
 	}
-	return competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Handle: request.Handle, Action: competioscontract.InteractionActionRefresh, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
+	return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Handle: request.Handle, Action: contract4competios.InteractionActionRefresh, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
 }
 
 // settleCommand is the only crash-recovery path. Both ExecuteInteraction and
@@ -424,7 +424,7 @@ func (s *Service) RefreshInteraction(ctx context.Context, request competioscontr
 // leasing or retrying a command. A callback that crashed after its domain
 // effect therefore settles its existing receipt instead of issuing a second
 // effect.
-func (s *Service) settleCommand(ctx context.Context, request competioscontract.ResolveInteractionRequest, stored StoredInteraction, command StoredCommand) (StoredCommand, error) {
+func (s *Service) settleCommand(ctx context.Context, request contract4competios.ResolveInteractionRequest, stored StoredInteraction, command StoredCommand) (StoredCommand, error) {
 	if command.State == CommandCompleted {
 		return command, nil
 	}
@@ -462,12 +462,12 @@ func (s *Service) settleCommand(ctx context.Context, request competioscontract.R
 	return s.completeCommand(ctx, subject(request.BotProfileID, request.Subject), stored, claimedCommand, result)
 }
 
-func (s *Service) completeCommand(ctx context.Context, value Subject, stored StoredInteraction, command StoredCommand, projection competioscontract.PersonalTournamentStatusProjection) (StoredCommand, error) {
+func (s *Service) completeCommand(ctx context.Context, value Subject, stored StoredInteraction, command StoredCommand, projection contract4competios.PersonalTournamentStatusProjection) (StoredCommand, error) {
 	projection = cloneProjection(projection)
 	if err := s.validatePersonalProjection(ctx, value, stored, projection); err != nil {
 		return StoredCommand{}, ErrInvalidInteraction
 	}
-	outcome := competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Action: command.Action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}
+	outcome := contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Action: command.Action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}
 	return s.repository.UpdateCommand(ctx, command.Hash, func(value *StoredCommand) error {
 		if value.State == CommandCompleted {
 			return nil
@@ -481,21 +481,21 @@ func (s *Service) completeCommand(ctx context.Context, value Subject, stored Sto
 // validation protects the envelope; OperationKey/CommandID bind it to the
 // current bot, subject, binding and purpose; semantic navigation validation
 // then rechecks every personal route against the current trusted registry.
-func (s *Service) completedOutcome(ctx context.Context, value Subject, stored StoredInteraction, command StoredCommand, handle competioscontract.InteractionHandle) (competioscontract.InteractionOutcome, error) {
+func (s *Service) completedOutcome(ctx context.Context, value Subject, stored StoredInteraction, command StoredCommand, handle contract4competios.InteractionHandle) (contract4competios.InteractionOutcome, error) {
 	if command.State != CommandCompleted || !ValidateStoredCommand(command) || command.OperationKey != OperationKey(stored) || command.CommandID != commandID(stored, command.Action, command.Version) || command.Outcome.Projection == nil {
-		return competioscontract.InteractionOutcome{}, ErrInvalidInteraction
+		return contract4competios.InteractionOutcome{}, ErrInvalidInteraction
 	}
 	projection := cloneProjection(*command.Outcome.Projection)
 	if err := s.validatePersonalProjection(ctx, value, stored, projection); err != nil {
-		return competioscontract.InteractionOutcome{}, ErrInvalidInteraction
+		return contract4competios.InteractionOutcome{}, ErrInvalidInteraction
 	}
 	outcome := cloneOutcome(command.Outcome)
 	outcome.Handle = handle
 	return outcome, nil
 }
 
-func (s *Service) RevokeInteraction(ctx context.Context, request competioscontract.ResolveInteractionRequest) error {
-	stored, outcome, err := s.resolve(ctx, request.BotProfileID, request.Subject, request.Handle, request.Surface, competioscontract.InteractionActionRefresh)
+func (s *Service) RevokeInteraction(ctx context.Context, request contract4competios.ResolveInteractionRequest) error {
+	stored, outcome, err := s.resolve(ctx, request.BotProfileID, request.Subject, request.Handle, request.Surface, contract4competios.InteractionActionRefresh)
 	if err != nil {
 		return err
 	}
@@ -506,46 +506,46 @@ func (s *Service) RevokeInteraction(ctx context.Context, request competioscontra
 	return err
 }
 
-func (s *Service) resolve(ctx context.Context, bot competioscontract.BotProfileID, requested competioscontract.InteractionSubject, handle competioscontract.InteractionHandle, surface competioscontract.InteractionSurface, action competioscontract.InteractionAction) (StoredInteraction, competioscontract.InteractionOutcome, error) {
+func (s *Service) resolve(ctx context.Context, bot contract4competios.BotProfileID, requested contract4competios.InteractionSubject, handle contract4competios.InteractionHandle, surface contract4competios.InteractionSurface, action contract4competios.InteractionAction) (StoredInteraction, contract4competios.InteractionOutcome, error) {
 	if bot == "" || handle == "" || surface == "" {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeValidation}, nil
+		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeValidation}, nil
 	}
 	stored, err := s.repository.Get(ctx, hashHandle(handle))
 	if errors.Is(err, ErrInteractionNotFound) {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeExpired}, nil
+		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeExpired}, nil
 	}
 	if err != nil {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{}, err
+		return StoredInteraction{}, contract4competios.InteractionOutcome{}, err
 	}
 	if !stored.RevokedAt.IsZero() || !stored.ExpiresAt.After(s.now()) {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeExpired}, nil
+		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeExpired}, nil
 	}
 	if !validStoredInteraction(stored) {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeValidation}, nil
+		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeValidation}, nil
 	}
 	requestedSubject := subject(bot, requested)
 	principalDigest, telegramDigest, bindErr := s.binder.BindIdentity(ctx, requestedSubject)
 	if bindErr != nil || stored.BotProfileID != bot || stored.Surface != surface || stored.PrincipalRef != principalDigest || stored.TelegramUserRef != telegramDigest {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeForbidden}, nil
+		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
 	}
 	if err := s.authority.AuthorizeInteraction(ctx, requestedSubject, cloneInteraction(stored), action); err != nil {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeForbidden}, nil
+		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
 	}
 	// Binding existence and state are deliberately consulted last. Wrong
 	// principals, bots, surfaces and callers without current authority must not
 	// be able to probe whether an opaque binding exists or remains current.
 	if err := s.bindings.ValidateBinding(ctx, requestedSubject, stored.OperationRef, stored.BindingRef, stored.Purpose); err != nil {
-		return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeForbidden}, nil
+		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
 	}
 	if registry, ok := s.bindings.(StoredBindingRegistry); ok {
 		if err := registry.ValidateStoredBinding(ctx, requestedSubject, cloneInteraction(stored)); err != nil {
-			return StoredInteraction{}, competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeForbidden}, nil
+			return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
 		}
 	}
-	return cloneInteraction(stored), competioscontract.InteractionOutcome{}, nil
+	return cloneInteraction(stored), contract4competios.InteractionOutcome{}, nil
 }
 
-func hashHandle(value competioscontract.InteractionHandle) string { return hashString(string(value)) }
+func hashHandle(value contract4competios.InteractionHandle) string { return hashString(string(value)) }
 func keyedIdentityDigest(key []byte, kind, value string) IdentityDigest {
 	if value == "" {
 		return ""
@@ -577,31 +577,31 @@ func OperationKey(stored StoredInteraction) string {
 	return hashString(strings.Join([]string{"competios:interaction-operation:v2", string(stored.BotProfileID), string(stored.OperationRef), string(stored.PrincipalRef), string(stored.BindingRef), string(stored.Purpose)}, "\x00"))
 }
 
-func commandID(stored StoredInteraction, action competioscontract.InteractionAction, version string) string {
+func commandID(stored StoredInteraction, action contract4competios.InteractionAction, version string) string {
 	return "bot-i1-" + hashString(strings.Join([]string{OperationKey(stored), string(action), version}, "\x00"))
 }
 
-func validAction(action competioscontract.InteractionAction) bool {
+func validAction(action contract4competios.InteractionAction) bool {
 	switch action {
-	case competioscontract.InteractionActionRefresh, competioscontract.InteractionActionOpenWeb, competioscontract.InteractionActionAcceptInvite, competioscontract.InteractionActionDeclineInvite, competioscontract.InteractionActionOpenQualifier, competioscontract.InteractionActionOpenEntry, competioscontract.InteractionActionOpenPairing, competioscontract.InteractionActionOpenBattle, competioscontract.InteractionActionOpenHistory:
+	case contract4competios.InteractionActionRefresh, contract4competios.InteractionActionOpenWeb, contract4competios.InteractionActionAcceptInvite, contract4competios.InteractionActionDeclineInvite, contract4competios.InteractionActionOpenQualifier, contract4competios.InteractionActionOpenEntry, contract4competios.InteractionActionOpenPairing, contract4competios.InteractionActionOpenBattle, contract4competios.InteractionActionOpenHistory:
 		return true
 	default:
 		return false
 	}
 }
-func navigationAction(action competioscontract.InteractionAction) bool {
+func navigationAction(action contract4competios.InteractionAction) bool {
 	switch action {
-	case competioscontract.InteractionActionRefresh, competioscontract.InteractionActionOpenWeb, competioscontract.InteractionActionOpenQualifier, competioscontract.InteractionActionOpenEntry, competioscontract.InteractionActionOpenPairing, competioscontract.InteractionActionOpenBattle, competioscontract.InteractionActionOpenHistory:
+	case contract4competios.InteractionActionRefresh, contract4competios.InteractionActionOpenWeb, contract4competios.InteractionActionOpenQualifier, contract4competios.InteractionActionOpenEntry, contract4competios.InteractionActionOpenPairing, contract4competios.InteractionActionOpenBattle, contract4competios.InteractionActionOpenHistory:
 		return true
 	default:
 		return false
 	}
 }
 
-func validPurposeSurface(purpose competioscontract.InteractionPurpose, surface competioscontract.InteractionSurface) bool {
+func validPurposeSurface(purpose contract4competios.InteractionPurpose, surface contract4competios.InteractionSurface) bool {
 	switch surface {
-	case competioscontract.InteractionSurfaceTelegram, competioscontract.InteractionSurfaceWeb, competioscontract.InteractionSurfaceMiniApp:
-		return purpose == competioscontract.InteractionPurposePublicDiscovery || purpose == competioscontract.InteractionPurposePersonalStatus || purpose == competioscontract.InteractionPurposeApplication || purpose == competioscontract.InteractionPurposeCommitment || purpose == competioscontract.InteractionPurposeQualifier || purpose == competioscontract.InteractionPurposeEntryRoster || purpose == competioscontract.InteractionPurposePairing || purpose == competioscontract.InteractionPurposeHistory || purpose == competioscontract.InteractionPurposeNotification
+	case contract4competios.InteractionSurfaceTelegram, contract4competios.InteractionSurfaceWeb, contract4competios.InteractionSurfaceMiniApp:
+		return purpose == contract4competios.InteractionPurposePublicDiscovery || purpose == contract4competios.InteractionPurposePersonalStatus || purpose == contract4competios.InteractionPurposeApplication || purpose == contract4competios.InteractionPurposeCommitment || purpose == contract4competios.InteractionPurposeQualifier || purpose == contract4competios.InteractionPurposeEntryRoster || purpose == contract4competios.InteractionPurposePairing || purpose == contract4competios.InteractionPurposeHistory || purpose == contract4competios.InteractionPurposeNotification
 	default:
 		return false
 	}
@@ -609,23 +609,23 @@ func validPurposeSurface(purpose competioscontract.InteractionPurpose, surface c
 
 // permittedAction is deliberately a closed purpose/surface/action matrix. A
 // persisted interaction is revalidated on every resolve as well as issue.
-func permittedAction(purpose competioscontract.InteractionPurpose, surface competioscontract.InteractionSurface, action competioscontract.InteractionAction) bool {
+func permittedAction(purpose contract4competios.InteractionPurpose, surface contract4competios.InteractionSurface, action contract4competios.InteractionAction) bool {
 	if !validPurposeSurface(purpose, surface) {
 		return false
 	}
 	switch purpose {
-	case competioscontract.InteractionPurposePublicDiscovery, competioscontract.InteractionPurposePersonalStatus, competioscontract.InteractionPurposeApplication, competioscontract.InteractionPurposeNotification:
-		return action == competioscontract.InteractionActionRefresh || action == competioscontract.InteractionActionOpenWeb
-	case competioscontract.InteractionPurposeCommitment:
-		return action == competioscontract.InteractionActionRefresh || action == competioscontract.InteractionActionOpenWeb || action == competioscontract.InteractionActionAcceptInvite || action == competioscontract.InteractionActionDeclineInvite
-	case competioscontract.InteractionPurposeQualifier:
-		return action == competioscontract.InteractionActionRefresh || action == competioscontract.InteractionActionOpenWeb || action == competioscontract.InteractionActionOpenQualifier
-	case competioscontract.InteractionPurposeEntryRoster:
-		return action == competioscontract.InteractionActionRefresh || action == competioscontract.InteractionActionOpenWeb || action == competioscontract.InteractionActionOpenEntry
-	case competioscontract.InteractionPurposePairing:
-		return action == competioscontract.InteractionActionRefresh || action == competioscontract.InteractionActionOpenWeb || action == competioscontract.InteractionActionOpenPairing || action == competioscontract.InteractionActionOpenBattle
-	case competioscontract.InteractionPurposeHistory:
-		return action == competioscontract.InteractionActionRefresh || action == competioscontract.InteractionActionOpenWeb || action == competioscontract.InteractionActionOpenHistory
+	case contract4competios.InteractionPurposePublicDiscovery, contract4competios.InteractionPurposePersonalStatus, contract4competios.InteractionPurposeApplication, contract4competios.InteractionPurposeNotification:
+		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb
+	case contract4competios.InteractionPurposeCommitment:
+		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionAcceptInvite || action == contract4competios.InteractionActionDeclineInvite
+	case contract4competios.InteractionPurposeQualifier:
+		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenQualifier
+	case contract4competios.InteractionPurposeEntryRoster:
+		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenEntry
+	case contract4competios.InteractionPurposePairing:
+		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenPairing || action == contract4competios.InteractionActionOpenBattle
+	case contract4competios.InteractionPurposeHistory:
+		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenHistory
 	default:
 		return false
 	}
@@ -641,7 +641,7 @@ func ValidateStoredInteraction(value StoredInteraction, now time.Time, maxLifeti
 	if !validPurposeSurface(value.Purpose, value.Surface) || !ValidStorageHash(value.Hash) || value.BotProfileID == "" || !validOperationRef(value.OperationRef) || !validBindingRef(value.BindingRef) || value.ExpiresAt.IsZero() || value.ExpiresAt.Location() != time.UTC || (value.ExpectedVersion != "" && !validVersion(value.ExpectedVersion)) || (value.PrincipalRef != "" && !ValidIdentityDigest(value.PrincipalRef)) || (value.TelegramUserRef != "" && !ValidIdentityDigest(value.TelegramUserRef)) {
 		return false
 	}
-	if value.PrincipalRef == "" && value.Purpose != competioscontract.InteractionPurposePublicDiscovery {
+	if value.PrincipalRef == "" && value.Purpose != contract4competios.InteractionPurposePublicDiscovery {
 		return false
 	}
 	for _, action := range value.AllowedActions {
@@ -684,16 +684,16 @@ func ValidateStoredCommand(value StoredCommand) bool {
 	}
 }
 
-func statefulAction(action competioscontract.InteractionAction) bool {
-	return action == competioscontract.InteractionActionAcceptInvite || action == competioscontract.InteractionActionDeclineInvite
+func statefulAction(action contract4competios.InteractionAction) bool {
+	return action == contract4competios.InteractionActionAcceptInvite || action == contract4competios.InteractionActionDeclineInvite
 }
 
-func emptyStoredOutcome(value competioscontract.InteractionOutcome) bool {
+func emptyStoredOutcome(value contract4competios.InteractionOutcome) bool {
 	return value.Status == "" && value.Handle == "" && value.Action == "" && value.Projection == nil && value.Public == nil && value.Notification == nil && value.ProjectionVersion == "" && value.RetryAfter.IsZero()
 }
 
-func validStoredCompletedOutcome(value competioscontract.InteractionOutcome, action competioscontract.InteractionAction) bool {
-	return value.Status == competioscontract.InteractionOutcomeCompleted && value.Handle == "" && value.Action == action && value.Projection != nil && value.Public == nil && value.Notification == nil && value.RetryAfter.IsZero() && value.ProjectionVersion == value.Projection.ProjectionVersion && validPersonalProjection(*value.Projection)
+func validStoredCompletedOutcome(value contract4competios.InteractionOutcome, action contract4competios.InteractionAction) bool {
+	return value.Status == contract4competios.InteractionOutcomeCompleted && value.Handle == "" && value.Action == action && value.Projection != nil && value.Public == nil && value.Notification == nil && value.RetryAfter.IsZero() && value.ProjectionVersion == value.Projection.ProjectionVersion && validPersonalProjection(*value.Projection)
 }
 
 func ValidateCommandUpdate(before, after StoredCommand) bool {
@@ -716,10 +716,10 @@ func SameCommandReservation(left, right StoredCommand) bool {
 	return left.Hash == right.Hash && left.CommandID == right.CommandID && left.OperationKey == right.OperationKey && left.Action == right.Action && left.Version == right.Version
 }
 
-func validOperationRef(value competioscontract.OperationRef) bool {
+func validOperationRef(value contract4competios.OperationRef) bool {
 	return validOpaqueRef(string(value), "op1") || validOpaqueRef(string(value), "op2")
 }
-func validBindingRef(value competioscontract.BindingRef) bool {
+func validBindingRef(value contract4competios.BindingRef) bool {
 	return validOpaqueRef(string(value), "br1") || validSealedBindingRef(string(value))
 }
 func validOpaqueRef(value, prefix string) bool {
@@ -742,18 +742,18 @@ func validSealedBindingRef(value string) bool {
 
 func ValidIdentityDigest(value IdentityDigest) bool { return ValidStorageHash(string(value)) }
 
-func subject(bot competioscontract.BotProfileID, value competioscontract.InteractionSubject) Subject {
+func subject(bot contract4competios.BotProfileID, value contract4competios.InteractionSubject) Subject {
 	return Subject{BotProfileID: bot, PrincipalRef: value.PrincipalRef, TelegramUserRef: value.TelegramUserRef}
 }
 
-func (s *Service) currentProjection(ctx context.Context, bot competioscontract.BotProfileID, requested competioscontract.InteractionSubject, stored StoredInteraction) (competioscontract.PersonalTournamentStatusProjection, error) {
+func (s *Service) currentProjection(ctx context.Context, bot contract4competios.BotProfileID, requested contract4competios.InteractionSubject, stored StoredInteraction) (contract4competios.PersonalTournamentStatusProjection, error) {
 	projection, err := s.source.CurrentInteractionProjection(ctx, subject(bot, requested), cloneInteraction(stored))
 	if err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, err
+		return contract4competios.PersonalTournamentStatusProjection{}, err
 	}
 	projection = cloneProjection(projection)
 	if err := s.validatePersonalProjection(ctx, subject(bot, requested), stored, projection); err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
 	return projection, nil
 }
@@ -762,7 +762,7 @@ func (s *Service) currentProjection(ctx context.Context, bot competioscontract.B
 // by composed projections. Structural route validation alone prevents URLs,
 // but does not prove that a valid-looking target belongs to this bound person,
 // purpose and edition. The registry performs that semantic proof.
-func (s *Service) validatePersonalProjection(ctx context.Context, value Subject, stored StoredInteraction, projection competioscontract.PersonalTournamentStatusProjection) error {
+func (s *Service) validatePersonalProjection(ctx context.Context, value Subject, stored StoredInteraction, projection contract4competios.PersonalTournamentStatusProjection) error {
 	if !validPersonalProjection(projection) {
 		return ErrInvalidInteraction
 	}
@@ -777,8 +777,8 @@ func (s *Service) validatePersonalProjection(ctx context.Context, value Subject,
 	return nil
 }
 
-func personalNavigationTargets(value competioscontract.PersonalTournamentStatusProjection) []competioscontract.TournamentNavigationTarget {
-	result := make([]competioscontract.TournamentNavigationTarget, 0, 3)
+func personalNavigationTargets(value contract4competios.PersonalTournamentStatusProjection) []contract4competios.TournamentNavigationTarget {
+	result := make([]contract4competios.TournamentNavigationTarget, 0, 3)
 	if value.Qualifier != nil {
 		result = append(result, value.Qualifier.Registration)
 	}
@@ -792,18 +792,18 @@ func personalNavigationTargets(value competioscontract.PersonalTournamentStatusP
 }
 
 func cloneInteraction(value StoredInteraction) StoredInteraction {
-	value.AllowedActions = append([]competioscontract.InteractionAction(nil), value.AllowedActions...)
+	value.AllowedActions = append([]contract4competios.InteractionAction(nil), value.AllowedActions...)
 	return value
 }
 
-func cloneProjection(value competioscontract.PersonalTournamentStatusProjection) competioscontract.PersonalTournamentStatusProjection {
+func cloneProjection(value contract4competios.PersonalTournamentStatusProjection) contract4competios.PersonalTournamentStatusProjection {
 	if value.Qualifier != nil {
 		copy := *value.Qualifier
 		value.Qualifier = &copy
 	}
 	if value.EntryRoster != nil {
 		copy := *value.EntryRoster
-		copy.Members = append([]competioscontract.PersonalEventRosterMemberProjection(nil), value.EntryRoster.Members...)
+		copy.Members = append([]contract4competios.PersonalEventRosterMemberProjection(nil), value.EntryRoster.Members...)
 		value.EntryRoster = &copy
 	}
 	if value.Pairing != nil {
@@ -817,7 +817,7 @@ func cloneProjection(value competioscontract.PersonalTournamentStatusProjection)
 	return value
 }
 
-func cloneOutcome(value competioscontract.InteractionOutcome) competioscontract.InteractionOutcome {
+func cloneOutcome(value contract4competios.InteractionOutcome) contract4competios.InteractionOutcome {
 	if value.Projection != nil {
 		projection := cloneProjection(*value.Projection)
 		value.Projection = &projection
@@ -832,7 +832,7 @@ func cloneOutcome(value competioscontract.InteractionOutcome) competioscontract.
 	}
 	return value
 }
-func allows(actions []competioscontract.InteractionAction, action competioscontract.InteractionAction) bool {
+func allows(actions []contract4competios.InteractionAction, action contract4competios.InteractionAction) bool {
 	for _, candidate := range actions {
 		if candidate == action {
 			return true
@@ -841,7 +841,7 @@ func allows(actions []competioscontract.InteractionAction, action competioscontr
 	return false
 }
 
-func parseCallback(data string) (competioscontract.InteractionHandle, competioscontract.InteractionAction, string, bool) {
+func parseCallback(data string) (contract4competios.InteractionHandle, contract4competios.InteractionAction, string, bool) {
 	if len(data) == 0 || len(data) > callbackLimit {
 		return "", "", "", false
 	}
@@ -849,11 +849,11 @@ func parseCallback(data string) (competioscontract.InteractionHandle, competiosc
 	if len(parts) != 4 || parts[0] != callbackPrefix || parts[1] == "" || len(parts[2]) > 16 || !validVersion(parts[3]) {
 		return "", "", "", false
 	}
-	action := competioscontract.InteractionAction(parts[2])
+	action := contract4competios.InteractionAction(parts[2])
 	if !validAction(action) {
 		return "", "", "", false
 	}
-	return competioscontract.InteractionHandle(parts[1]), action, parts[3], true
+	return contract4competios.InteractionHandle(parts[1]), action, parts[3], true
 }
 
 func validVersion(value string) bool {
@@ -868,15 +868,15 @@ func validVersion(value string) bool {
 	return true
 }
 
-func validPublicSeries(value competioscontract.PublicTournamentSeriesProjection) bool {
-	return validSlug(value.Slug) && (value.CurrentEdition == "" || validSlug(value.CurrentEdition)) && validDisplay(value.Name, 120) && validVersion(value.ProjectionVersion) && value.MinimumParties <= value.TargetParties && value.TargetParties <= value.MaximumParties && validNavigation(value.Navigation) && value.Navigation.Kind == competioscontract.TournamentNavigationSeries && value.Navigation.SeriesSlug == value.Slug
+func validPublicSeries(value contract4competios.PublicTournamentSeriesProjection) bool {
+	return validSlug(value.Slug) && (value.CurrentEdition == "" || validSlug(value.CurrentEdition)) && validDisplay(value.Name, 120) && validVersion(value.ProjectionVersion) && value.MinimumParties <= value.TargetParties && value.TargetParties <= value.MaximumParties && validNavigation(value.Navigation) && value.Navigation.Kind == contract4competios.TournamentNavigationSeries && value.Navigation.SeriesSlug == value.Slug
 }
 
-func validPublicEdition(value competioscontract.PublicTournamentEditionProjection, seriesSlug, editionSlug string) bool {
+func validPublicEdition(value contract4competios.PublicTournamentEditionProjection, seriesSlug, editionSlug string) bool {
 	if value.Slug != editionSlug || !validSlug(seriesSlug) || !validSlug(value.Slug) || !validDisplay(value.Name, 120) || !validSafeToken(value.State, 32) || !validVersion(value.ProjectionVersion) || value.ConfirmedParties > value.MaximumParties {
 		return false
 	}
-	for _, navigation := range []competioscontract.TournamentNavigationTarget{value.Bracket, value.History} {
+	for _, navigation := range []contract4competios.TournamentNavigationTarget{value.Bracket, value.History} {
 		if navigation.Kind != "" && (!validNavigation(navigation) || navigation.SeriesSlug != seriesSlug || navigation.EditionSlug != editionSlug) {
 			return false
 		}
@@ -884,7 +884,7 @@ func validPublicEdition(value competioscontract.PublicTournamentEditionProjectio
 	return true
 }
 
-func validPersonalProjection(value competioscontract.PersonalTournamentStatusProjection) bool {
+func validPersonalProjection(value contract4competios.PersonalTournamentStatusProjection) bool {
 	if !validVersion(value.ProjectionVersion) || (value.ApplicationState != "" && !validSafeToken(value.ApplicationState, 32)) || (value.CommitmentState != "" && !validSafeToken(value.CommitmentState, 32)) || (value.NextAction != "" && !validSafeToken(value.NextAction, 32)) {
 		return false
 	}
@@ -907,25 +907,25 @@ func validPersonalProjection(value competioscontract.PersonalTournamentStatusPro
 	return value.Completion == nil || validSafeToken(value.Completion.State, 32) && (value.Completion.EditionSlug == "" || validSlug(value.Completion.EditionSlug)) && (value.Completion.History.Kind == "" || validNavigation(value.Completion.History))
 }
 
-func validNavigation(value competioscontract.TournamentNavigationTarget) bool {
+func validNavigation(value contract4competios.TournamentNavigationTarget) bool {
 	if value.SeriesSlug != "" && !validSlug(value.SeriesSlug) || value.EditionSlug != "" && !validSlug(value.EditionSlug) || value.DocumentVersion != "" && !validDocumentVersion(value.DocumentVersion) || value.OpaqueRef != "" && !validOpaqueRef(value.OpaqueRef, "nav1") {
 		return false
 	}
 	switch value.Kind {
-	case competioscontract.TournamentNavigationSeries:
+	case contract4competios.TournamentNavigationSeries:
 		return value.SeriesSlug != "" && value.EditionSlug == "" && value.DocumentVersion == "" && value.OpaqueRef == ""
-	case competioscontract.TournamentNavigationEditionParticipationRequirements:
+	case contract4competios.TournamentNavigationEditionParticipationRequirements:
 		return value.SeriesSlug != "" && value.EditionSlug != "" && value.DocumentVersion != "" && value.OpaqueRef == ""
-	case competioscontract.TournamentNavigationEdition, competioscontract.TournamentNavigationCreatorApplication, competioscontract.TournamentNavigationQualifier, competioscontract.TournamentNavigationEntry, competioscontract.TournamentNavigationPairing, competioscontract.TournamentNavigationHistory:
+	case contract4competios.TournamentNavigationEdition, contract4competios.TournamentNavigationCreatorApplication, contract4competios.TournamentNavigationQualifier, contract4competios.TournamentNavigationEntry, contract4competios.TournamentNavigationPairing, contract4competios.TournamentNavigationHistory:
 		return value.SeriesSlug != "" && value.EditionSlug != "" && value.DocumentVersion == "" && value.OpaqueRef == ""
-	case competioscontract.TournamentNavigationBattle:
+	case contract4competios.TournamentNavigationBattle:
 		return value.SeriesSlug != "" && value.EditionSlug != "" && value.DocumentVersion == "" && value.OpaqueRef != ""
 	default:
 		return false
 	}
 }
 
-func validDocumentVersion(value competioscontract.DocumentVersion) bool {
+func validDocumentVersion(value contract4competios.DocumentVersion) bool {
 	if value == "" || len(value) > 120 {
 		return false
 	}

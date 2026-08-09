@@ -11,10 +11,10 @@ import (
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/api4competiosapp"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/competiostest"
 	"github.com/sneat-co/competios/backend/dal4competios"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type ports struct {
@@ -70,8 +70,8 @@ func (*ports) CreateSchedulingRequest(context.Context, string, competios.Competi
 func (*ports) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (*ports) LaunchContest(context.Context, competioscontract.LaunchRequest) (competioscontract.LaunchOutcome, error) {
-	return competioscontract.LaunchOutcome{GameInstanceID: "game"}, nil
+func (*ports) LaunchContest(context.Context, contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
+	return contract4competios.LaunchOutcome{GameInstanceID: "game"}, nil
 }
 func (*ports) AdapterID() string { return "adapter" }
 func (*ports) GameID() string    { return "game" }
@@ -106,7 +106,7 @@ func (*ports) EnsureTournamentSeriesSpace(context.Context, series.EnsureTourname
 func (*ports) EnsureTrustedOfficialAssociation(context.Context, series.EnsureOfficialAssociationRequest) error {
 	return nil
 }
-func (*ports) ReserveCompetitionCreation(context.Context, competioscontract.CallerContext, competios.CompetitionCreationAuthorityRequest) (competios.ReservedCompetitionOrganiserIdentity, error) {
+func (*ports) ReserveCompetitionCreation(context.Context, contract4competios.CallerContext, competios.CompetitionCreationAuthorityRequest) (competios.ReservedCompetitionOrganiserIdentity, error) {
 	return competios.ReservedCompetitionOrganiserIdentity{}, errors.New("not called")
 }
 

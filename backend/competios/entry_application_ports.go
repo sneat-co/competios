@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // IndividualEnrollmentIdentity is a server-resolved application identity.
@@ -21,7 +21,7 @@ type IndividualEnrollmentIdentity struct {
 type IndividualEnrollmentAuthority interface {
 	ResolveIndividualEnrollmentIdentity(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 	) (IndividualEnrollmentIdentity, error)
 }
 

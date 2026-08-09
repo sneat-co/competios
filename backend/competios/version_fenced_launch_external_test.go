@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func TestVersionFencedLockAndLaunchRecoverOnlyExactReservation(t *testing.T) {
@@ -94,7 +94,7 @@ func TestVersionFencedLockAndLaunchRecoverOnlyExactReservation(t *testing.T) {
 
 	t.Run("maps game command conflicts without binding", func(t *testing.T) {
 		conflictingService, conflictingLauncher, conflictingCompetitionID, conflictingContestID, conflictingVersion := readyCompetitionForVersionFence(t)
-		conflictingLauncher.err = competioscontract.ErrCommandConflict
+		conflictingLauncher.err = contract4competios.ErrCommandConflict
 		if _, err := conflictingService.LaunchContestAtVersion(ctx, conflictingCompetitionID, "adapter-command-conflict", conflictingVersion, conflictingContestID, assignments, serviceTestNow); !errors.Is(err, competios.ErrCommandConflict) {
 			t.Fatalf("adapter command conflict = %v, want command conflict", err)
 		}

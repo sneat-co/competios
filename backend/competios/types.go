@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type CompetitionID string
@@ -234,30 +234,30 @@ type AdjudicationInput struct {
 }
 
 type Contest struct {
-	ID                ContestID                        `json:"id"`
-	StageIndex        int                              `json:"stageIndex"`
-	Index             int                              `json:"index"`
-	Slots             []Slot                           `json:"slots"`
-	AdvanceCount      int                              `json:"advanceCount"`
-	Destinations      []QualificationDestination       `json:"destinations,omitempty"`
-	Status            ContestStatus                    `json:"status"`
-	Results           []OrderedResult                  `json:"results,omitempty"`
-	EffectiveResultID ResultID                         `json:"effectiveResultID,omitempty"`
-	Revision          int64                            `json:"revision"`
-	Scheduling        SchedulingDetails                `json:"scheduling"`
-	Lineups           []LineupSnapshot                 `json:"lineups,omitempty"`
-	Adjudications     []Adjudication                   `json:"adjudications,omitempty"`
-	StartAttestations []ContestStartAttestation        `json:"startAttestations,omitempty"`
-	ContestStartID    competioscontract.ContestStartID `json:"contestStartID,omitempty"`
-	StartedAt         time.Time                        `json:"startedAt,omitempty"`
-	GameBinding       *GameBinding                     `json:"gameBinding,omitempty"`
-	PendingGameLaunch *PendingGameLaunch               `json:"pendingGameLaunch,omitempty"`
-	PendingScheduling *PendingSchedulingRequest        `json:"pendingScheduling,omitempty"`
+	ID                ContestID                         `json:"id"`
+	StageIndex        int                               `json:"stageIndex"`
+	Index             int                               `json:"index"`
+	Slots             []Slot                            `json:"slots"`
+	AdvanceCount      int                               `json:"advanceCount"`
+	Destinations      []QualificationDestination        `json:"destinations,omitempty"`
+	Status            ContestStatus                     `json:"status"`
+	Results           []OrderedResult                   `json:"results,omitempty"`
+	EffectiveResultID ResultID                          `json:"effectiveResultID,omitempty"`
+	Revision          int64                             `json:"revision"`
+	Scheduling        SchedulingDetails                 `json:"scheduling"`
+	Lineups           []LineupSnapshot                  `json:"lineups,omitempty"`
+	Adjudications     []Adjudication                    `json:"adjudications,omitempty"`
+	StartAttestations []ContestStartAttestation         `json:"startAttestations,omitempty"`
+	ContestStartID    contract4competios.ContestStartID `json:"contestStartID,omitempty"`
+	StartedAt         time.Time                         `json:"startedAt,omitempty"`
+	GameBinding       *GameBinding                      `json:"gameBinding,omitempty"`
+	PendingGameLaunch *PendingGameLaunch                `json:"pendingGameLaunch,omitempty"`
+	PendingScheduling *PendingSchedulingRequest         `json:"pendingScheduling,omitempty"`
 }
 
 type ContestStartAttestation struct {
-	CommandID string                         `json:"commandID"`
-	Start     competioscontract.ContestStart `json:"start"`
+	CommandID string                          `json:"commandID"`
+	Start     contract4competios.ContestStart `json:"start"`
 }
 
 type PendingSchedulingRequest struct {
@@ -269,20 +269,20 @@ type PendingSchedulingRequest struct {
 }
 
 type PendingGameLaunch struct {
-	CommandID                string                          `json:"commandID"`
-	AdapterID                string                          `json:"adapterID"`
-	PayloadHash              string                          `json:"payloadHash"`
-	Request                  competioscontract.LaunchRequest `json:"request"`
-	ReservedAggregateVersion int64                           `json:"reservedAggregateVersion"`
-	RequestedAt              time.Time                       `json:"requestedAt"`
+	CommandID                string                           `json:"commandID"`
+	AdapterID                string                           `json:"adapterID"`
+	PayloadHash              string                           `json:"payloadHash"`
+	Request                  contract4competios.LaunchRequest `json:"request"`
+	ReservedAggregateVersion int64                            `json:"reservedAggregateVersion"`
+	RequestedAt              time.Time                        `json:"requestedAt"`
 }
 
 type GameBinding struct {
-	AdapterID       string                             `json:"adapterID"`
-	GameInstanceID  string                             `json:"gameInstanceID"`
-	LaunchCommandID string                             `json:"launchCommandID"`
-	Assignments     []competioscontract.SideAssignment `json:"assignments"`
-	LaunchedAt      time.Time                          `json:"launchedAt"`
+	AdapterID       string                              `json:"adapterID"`
+	GameInstanceID  string                              `json:"gameInstanceID"`
+	LaunchCommandID string                              `json:"launchCommandID"`
+	Assignments     []contract4competios.SideAssignment `json:"assignments"`
+	LaunchedAt      time.Time                           `json:"launchedAt"`
 }
 
 type Stage struct {

@@ -9,7 +9,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const (
@@ -82,7 +82,7 @@ func (r *OrganiserOperationPlanRepository) GetOrganiserOperationPlan(ctx context
 		entry := newOrganiserOperationPlanEntry(spaceID, editionID)
 		if err := tx.Get(ctx, entry.Record); err != nil {
 			if record.IsNotFound(err) {
-				return competioscontract.ErrNotFound
+				return contract4competios.ErrNotFound
 			}
 			return err
 		}
@@ -102,7 +102,7 @@ func (r *OrganiserOperationPlanRepository) UpdateOrganiserOperationPlan(ctx cont
 		entry := newOrganiserOperationPlanEntry(spaceID, editionID)
 		if err := tx.Get(ctx, entry.Record); err != nil {
 			if record.IsNotFound(err) {
-				return competioscontract.ErrNotFound
+				return contract4competios.ErrNotFound
 			}
 			return err
 		}

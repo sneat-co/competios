@@ -15,10 +15,10 @@ import (
 	"github.com/dal-go/dalgo2firestore"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/competiostest"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriestest"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type qualificationPersistenceAuthorizer struct{}
@@ -712,11 +712,11 @@ type recordingGameLauncher struct {
 
 func (*recordingGameLauncher) AdapterID() string { return "chess-raiders" }
 func (*recordingGameLauncher) GameID() string    { return "chess-raiders" }
-func (l *recordingGameLauncher) LaunchContest(context.Context, competioscontract.LaunchRequest) (competioscontract.LaunchOutcome, error) {
+func (l *recordingGameLauncher) LaunchContest(context.Context, contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
 	l.mu.Lock()
 	l.calls++
 	l.mu.Unlock()
-	return competioscontract.LaunchOutcome{GameInstanceID: "recorded-game"}, nil
+	return contract4competios.LaunchOutcome{GameInstanceID: "recorded-game"}, nil
 }
 func (l *recordingGameLauncher) Calls() int {
 	l.mu.Lock()

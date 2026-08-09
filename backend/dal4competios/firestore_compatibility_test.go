@@ -17,10 +17,10 @@ import (
 	"github.com/dal-go/dalgo2firestore"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/competiostest"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriestest"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // TestProductionFirestoreAdapterCompatibility prevents the Competios adapter
@@ -35,7 +35,7 @@ func TestProductionFirestoreAdapterCompatibility(_ *testing.T) {
 // protects the global extension boundary: every Competios key must remain
 // below the canonical /ext/competios namespace.
 func TestFirestoreExtensionNamespace(t *testing.T) {
-	if got, want := competioscontract.ExtensionID, "competios"; got != want {
+	if got, want := contract4competios.ExtensionID, "competios"; got != want {
 		t.Fatalf("Competios contract extension ID = %q, want %q", got, want)
 	}
 	if got, want := dalgo2firestore.PathFromKey(extensionKey()), "ext/competios"; got != want {

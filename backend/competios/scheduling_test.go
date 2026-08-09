@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func TestScheduleConfirmAndLockImmutableLineups(t *testing.T) {
@@ -107,10 +107,10 @@ func TestAcknowledgedContestStartVerifiesBindingAndSchedule(t *testing.T) {
 		LaunchCommandID: "launch-1",
 		LaunchedAt:      testNow,
 	}
-	start := competioscontract.ContestStart{
+	start := contract4competios.ContestStart{
 		ID:             "start-1",
-		CompetitionID:  competioscontract.CompetitionID(competition.ID),
-		ContestID:      competioscontract.ContestID(contest.ID),
+		CompetitionID:  contract4competios.CompetitionID(competition.ID),
+		ContestID:      contract4competios.ContestID(contest.ID),
 		GameAdapterID:  "chess-raiders",
 		GameInstanceID: "game-1",
 		StartedAt:      startsAt,
@@ -290,7 +290,7 @@ func TestGameInstanceCannotBeSharedAcrossContests(t *testing.T) {
 		"launch-"+string(first.ID),
 		"test-game",
 		firstRequest,
-		competioscontract.LaunchOutcome{GameInstanceID: "shared-game"},
+		contract4competios.LaunchOutcome{GameInstanceID: "shared-game"},
 		testNow.Add(-time.Minute),
 	); err != nil {
 		t.Fatal(err)
@@ -300,7 +300,7 @@ func TestGameInstanceCannotBeSharedAcrossContests(t *testing.T) {
 		"launch-"+string(second.ID),
 		"test-game",
 		secondRequest,
-		competioscontract.LaunchOutcome{GameInstanceID: "shared-game"},
+		contract4competios.LaunchOutcome{GameInstanceID: "shared-game"},
 		testNow.Add(-time.Minute),
 	); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("shared game instance error = %v, want ErrCommandConflict", err)
@@ -309,7 +309,7 @@ func TestGameInstanceCannotBeSharedAcrossContests(t *testing.T) {
 		"launch-"+string(second.ID),
 		"test-game",
 		secondRequest,
-		competioscontract.LaunchOutcome{GameInstanceID: "second-game"},
+		contract4competios.LaunchOutcome{GameInstanceID: "second-game"},
 		testNow.Add(-time.Minute),
 	); err != nil {
 		t.Fatal(err)

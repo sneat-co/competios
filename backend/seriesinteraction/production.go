@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const (
@@ -34,7 +34,7 @@ const (
 // called at issue and again on every resolve, before Competios releases a
 // personal projection or replays a command receipt.
 type TournamentInteractionAuthority interface {
-	AuthorizeTournamentSeriesInteraction(context.Context, Subject, series.SpaceID, series.EditionID, competioscontract.BotProfileID, competioscontract.InteractionSurface, competioscontract.InteractionPurpose) error
+	AuthorizeTournamentSeriesInteraction(context.Context, Subject, series.SpaceID, series.EditionID, contract4competios.BotProfileID, contract4competios.InteractionSurface, contract4competios.InteractionPurpose) error
 }
 
 // TournamentPersonalStatePort joins qualification, roster, pairing and
@@ -53,10 +53,10 @@ type TournamentCreatorResolver interface {
 }
 
 type TournamentPersonalState struct {
-	Qualifier   *competioscontract.PersonalQualifierProjection
-	EntryRoster *competioscontract.PersonalEntryRosterProjection
-	Pairing     *competioscontract.PersonalPairingProjection
-	Completion  *competioscontract.PersonalCompletionProjection
+	Qualifier   *contract4competios.PersonalQualifierProjection
+	EntryRoster *contract4competios.PersonalEntryRosterProjection
+	Pairing     *contract4competios.PersonalPairingProjection
+	Completion  *contract4competios.PersonalCompletionProjection
 	NextAction  string
 	// SourceRevision is a bounded digest of the validated Competios competition
 	// and qualification state. It is combined with the safe projection and
@@ -70,7 +70,7 @@ type TournamentPersonalState struct {
 type TournamentCardPresentationConfig struct {
 	SeriesSlug                       string
 	EditionSlug                      string
-	ParticipationRequirementsVersion competioscontract.DocumentVersion
+	ParticipationRequirementsVersion contract4competios.DocumentVersion
 	FormatSummary                    string
 	PublishedTimeline                string
 	PublishedDeadline                *time.Time
@@ -99,26 +99,26 @@ type ProductionTournamentCardConfig struct {
 // ProductionTournamentCard is the narrow assembled result.  Callers expose
 // Application only; Registry/Service remain Competios composition details.
 type ProductionTournamentCard struct {
-	Application competioscontract.TournamentSeriesCardApplication
+	Application contract4competios.TournamentSeriesCardApplication
 	service     *Service
 	registry    *SealedTournamentBindingRegistry
 }
 
 type ResolveTournamentBattleNavigationRequest struct {
-	BotProfileID competioscontract.BotProfileID
-	Subject      competioscontract.InteractionSubject
-	LaunchHandle competioscontract.TournamentLaunchHandle
-	Target       competioscontract.TournamentNavigationTarget
+	BotProfileID contract4competios.BotProfileID
+	Subject      contract4competios.InteractionSubject
+	LaunchHandle contract4competios.TournamentLaunchHandle
+	Target       contract4competios.TournamentNavigationTarget
 }
 
 // ResolveTournamentBattleNavigation is the authenticated Competios web handoff
 // for an opaque battle target. It rechecks current authority before returning
 // the typed internal adapter/battle pair.
 func (p *ProductionTournamentCard) ResolveTournamentBattleNavigation(ctx context.Context, request ResolveTournamentBattleNavigationRequest) (ResolvedTournamentBattleTarget, error) {
-	if p == nil || p.service == nil || p.registry == nil || request.BotProfileID == "" || request.Subject.PrincipalRef == "" || request.LaunchHandle == "" || request.Target.Kind != competioscontract.TournamentNavigationBattle {
+	if p == nil || p.service == nil || p.registry == nil || request.BotProfileID == "" || request.Subject.PrincipalRef == "" || request.LaunchHandle == "" || request.Target.Kind != contract4competios.TournamentNavigationBattle {
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
-	stored, err := p.service.repository.Get(ctx, hashHandle(competioscontract.InteractionHandle(request.LaunchHandle)))
+	stored, err := p.service.repository.Get(ctx, hashHandle(contract4competios.InteractionHandle(request.LaunchHandle)))
 	if err != nil {
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
@@ -136,18 +136,18 @@ func (p *ProductionTournamentCard) ResolveTournamentBattleNavigation(ctx context
 // TournamentBinding is trusted, decrypted Competios-only data.  It has no
 // JSON tags to make accidental transport serialization conspicuous.
 type TournamentBinding struct {
-	OperationRef                     competioscontract.OperationRef
-	BotProfileID                     competioscontract.BotProfileID
+	OperationRef                     contract4competios.OperationRef
+	BotProfileID                     contract4competios.BotProfileID
 	Principal                        IdentityDigest
 	Telegram                         IdentityDigest
-	Surface                          competioscontract.InteractionSurface
-	Purpose                          competioscontract.InteractionPurpose
+	Surface                          contract4competios.InteractionSurface
+	Purpose                          contract4competios.InteractionPurpose
 	SpaceID                          series.SpaceID
 	CreatorID                        series.CreatorID
 	EditionID                        series.EditionID
 	SeriesSlug                       string
 	EditionSlug                      string
-	ParticipationRequirementsVersion competioscontract.DocumentVersion
+	ParticipationRequirementsVersion contract4competios.DocumentVersion
 	ExpectedVersion                  int64
 	ExpiresAt                        time.Time
 }
@@ -247,7 +247,7 @@ func (r *SealedTournamentBindingRegistry) config(slug string) (TournamentCardPre
 	return config, nil
 }
 
-func (r *SealedTournamentBindingRegistry) issue(ctx context.Context, subject Subject, binding TournamentBinding) (competioscontract.BindingRef, error) {
+func (r *SealedTournamentBindingRegistry) issue(ctx context.Context, subject Subject, binding TournamentBinding) (contract4competios.BindingRef, error) {
 	if r == nil || !r.validBinding(binding) || subject.BotProfileID != binding.BotProfileID || subject.PrincipalRef == "" || !binding.ExpiresAt.After(r.now().UTC()) {
 		return "", ErrInvalidInteraction
 	}
@@ -264,10 +264,10 @@ func (r *SealedTournamentBindingRegistry) issue(ctx context.Context, subject Sub
 		return "", err
 	}
 	sealed := r.aead.Seal(nil, nonce, payload, []byte("competios:tournament-binding:v2"))
-	return competioscontract.BindingRef("br2." + base64.RawURLEncoding.EncodeToString(append(nonce, sealed...))), nil
+	return contract4competios.BindingRef("br2." + base64.RawURLEncoding.EncodeToString(append(nonce, sealed...))), nil
 }
 
-func (r *SealedTournamentBindingRegistry) open(ref competioscontract.BindingRef) (TournamentBinding, error) {
+func (r *SealedTournamentBindingRegistry) open(ref contract4competios.BindingRef) (TournamentBinding, error) {
 	if r == nil || !validSealedBindingRef(string(ref)) {
 		return TournamentBinding{}, ErrInvalidInteraction
 	}
@@ -283,7 +283,7 @@ func (r *SealedTournamentBindingRegistry) open(ref competioscontract.BindingRef)
 	if json.Unmarshal(payload, &decoded) != nil || decoded.Version != sealedBindingV2 {
 		return TournamentBinding{}, ErrInvalidInteraction
 	}
-	binding := TournamentBinding{OperationRef: competioscontract.OperationRef(decoded.Operation), BotProfileID: competioscontract.BotProfileID(decoded.Bot), Principal: IdentityDigest(decoded.Principal), Telegram: IdentityDigest(decoded.Telegram), Surface: competioscontract.InteractionSurface(decoded.Surface), Purpose: competioscontract.InteractionPurpose(decoded.Purpose), SpaceID: series.SpaceID(decoded.Space), CreatorID: series.CreatorID(decoded.Creator), EditionID: series.EditionID(decoded.Edition), SeriesSlug: decoded.SeriesSlug, EditionSlug: decoded.EditionSlug, ParticipationRequirementsVersion: competioscontract.DocumentVersion(decoded.Document), ExpectedVersion: decoded.VersionAtBind, ExpiresAt: time.Unix(decoded.ExpiresUnix, 0).UTC()}
+	binding := TournamentBinding{OperationRef: contract4competios.OperationRef(decoded.Operation), BotProfileID: contract4competios.BotProfileID(decoded.Bot), Principal: IdentityDigest(decoded.Principal), Telegram: IdentityDigest(decoded.Telegram), Surface: contract4competios.InteractionSurface(decoded.Surface), Purpose: contract4competios.InteractionPurpose(decoded.Purpose), SpaceID: series.SpaceID(decoded.Space), CreatorID: series.CreatorID(decoded.Creator), EditionID: series.EditionID(decoded.Edition), SeriesSlug: decoded.SeriesSlug, EditionSlug: decoded.EditionSlug, ParticipationRequirementsVersion: contract4competios.DocumentVersion(decoded.Document), ExpectedVersion: decoded.VersionAtBind, ExpiresAt: time.Unix(decoded.ExpiresUnix, 0).UTC()}
 	if !r.validBinding(binding) {
 		return TournamentBinding{}, ErrInvalidInteraction
 	}
@@ -298,7 +298,7 @@ func (r *SealedTournamentBindingRegistry) validBinding(value TournamentBinding) 
 	return err == nil && config.EditionSlug == value.EditionSlug && config.ParticipationRequirementsVersion == value.ParticipationRequirementsVersion
 }
 
-func (r *SealedTournamentBindingRegistry) ValidateBinding(ctx context.Context, subject Subject, operation competioscontract.OperationRef, ref competioscontract.BindingRef, purpose competioscontract.InteractionPurpose) error {
+func (r *SealedTournamentBindingRegistry) ValidateBinding(ctx context.Context, subject Subject, operation contract4competios.OperationRef, ref contract4competios.BindingRef, purpose contract4competios.InteractionPurpose) error {
 	binding, err := r.open(ref)
 	if err != nil || operation != binding.OperationRef || purpose != binding.Purpose || subject.BotProfileID != binding.BotProfileID || subject.PrincipalRef == "" || !binding.ExpiresAt.After(r.now().UTC()) {
 		return ErrInvalidInteraction
@@ -318,12 +318,12 @@ func (r *SealedTournamentBindingRegistry) ValidateStoredBinding(ctx context.Cont
 	return nil
 }
 
-func (r *SealedTournamentBindingRegistry) ValidatePersonalNavigation(ctx context.Context, subject Subject, stored StoredInteraction, target competioscontract.TournamentNavigationTarget) error {
+func (r *SealedTournamentBindingRegistry) ValidatePersonalNavigation(ctx context.Context, subject Subject, stored StoredInteraction, target contract4competios.TournamentNavigationTarget) error {
 	binding, err := r.open(stored.BindingRef)
 	if err != nil || r.ValidateStoredBinding(ctx, subject, stored) != nil || target.SeriesSlug != binding.SeriesSlug || target.EditionSlug != binding.EditionSlug {
 		return ErrInvalidInteraction
 	}
-	if target.Kind == competioscontract.TournamentNavigationBattle {
+	if target.Kind == contract4competios.TournamentNavigationBattle {
 		if r.battleNavigation == nil {
 			return ErrInvalidInteraction
 		}
@@ -331,7 +331,7 @@ func (r *SealedTournamentBindingRegistry) ValidatePersonalNavigation(ctx context
 			return ErrInvalidInteraction
 		}
 	}
-	if target.Kind == competioscontract.TournamentNavigationEditionParticipationRequirements && target.DocumentVersion != binding.ParticipationRequirementsVersion {
+	if target.Kind == contract4competios.TournamentNavigationEditionParticipationRequirements && target.DocumentVersion != binding.ParticipationRequirementsVersion {
 		return ErrInvalidInteraction
 	}
 	return nil
@@ -340,7 +340,7 @@ func (r *SealedTournamentBindingRegistry) ValidatePersonalNavigation(ctx context
 // ResolveTournamentBattleNavigation performs the same subject/binding checks
 // as card refresh before exposing a typed internal battle target to Competios'
 // web adapter.
-func (r *SealedTournamentBindingRegistry) ResolveTournamentBattleNavigation(ctx context.Context, subject Subject, stored StoredInteraction, target competioscontract.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error) {
+func (r *SealedTournamentBindingRegistry) ResolveTournamentBattleNavigation(ctx context.Context, subject Subject, stored StoredInteraction, target contract4competios.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error) {
 	if r == nil || r.battleNavigation == nil || r.ValidateStoredBinding(ctx, subject, stored) != nil {
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
@@ -376,7 +376,7 @@ type productionAuthority struct {
 func (a productionAuthority) AuthorizeInteractionIssue(ctx context.Context, subject Subject, stored StoredInteraction) error {
 	return a.authorize(ctx, subject, stored)
 }
-func (a productionAuthority) AuthorizeInteraction(ctx context.Context, subject Subject, stored StoredInteraction, _ competioscontract.InteractionAction) error {
+func (a productionAuthority) AuthorizeInteraction(ctx context.Context, subject Subject, stored StoredInteraction, _ contract4competios.InteractionAction) error {
 	return a.authorize(ctx, subject, stored)
 }
 func (a productionAuthority) authorize(ctx context.Context, subject Subject, stored StoredInteraction) error {
@@ -410,7 +410,7 @@ type productionRuntime struct {
 }
 
 func (p productionCardBindingPort) BindTournamentSeriesCard(ctx context.Context, request TournamentSeriesCardBindingRequest) (TournamentSeriesCardBinding, error) {
-	if p.runtime == nil || request.Subject.PrincipalRef == "" || !validSlug(request.SeriesSlug) || !validPurposeSurface(competioscontract.InteractionPurposePersonalStatus, request.Surface) {
+	if p.runtime == nil || request.Subject.PrincipalRef == "" || !validSlug(request.SeriesSlug) || !validPurposeSurface(contract4competios.InteractionPurposePersonalStatus, request.Surface) {
 		return TournamentSeriesCardBinding{}, ErrInvalidInteraction
 	}
 	public, aggregate, edition, competition, config, err := p.runtime.resolveCurrent(ctx, request.SeriesSlug)
@@ -418,7 +418,7 @@ func (p productionCardBindingPort) BindTournamentSeriesCard(ctx context.Context,
 		return TournamentSeriesCardBinding{}, ErrInvalidInteraction
 	}
 	subject := subject(request.BotProfileID, request.Subject)
-	if err := p.runtime.authority.AuthorizeTournamentSeriesInteraction(ctx, subject, aggregate.SpaceID, edition.ID, request.BotProfileID, request.Surface, competioscontract.InteractionPurposePersonalStatus); err != nil {
+	if err := p.runtime.authority.AuthorizeTournamentSeriesInteraction(ctx, subject, aggregate.SpaceID, edition.ID, request.BotProfileID, request.Surface, contract4competios.InteractionPurposePersonalStatus); err != nil {
 		return TournamentSeriesCardBinding{}, ErrInvalidInteraction
 	}
 	creator, err := p.runtime.creators.ResolveTournamentCreator(ctx, subject, aggregate.SpaceID, edition.ID)
@@ -434,7 +434,7 @@ func (p productionCardBindingPort) BindTournamentSeriesCard(ctx context.Context,
 		return TournamentSeriesCardBinding{}, err
 	}
 	expires := p.runtime.now().UTC().Add(cardLifetime)
-	binding := TournamentBinding{OperationRef: op, BotProfileID: request.BotProfileID, Principal: principal, Telegram: telegram, Surface: request.Surface, Purpose: competioscontract.InteractionPurposePersonalStatus, SpaceID: aggregate.SpaceID, CreatorID: creator, EditionID: edition.ID, SeriesSlug: config.SeriesSlug, EditionSlug: config.EditionSlug, ParticipationRequirementsVersion: config.ParticipationRequirementsVersion, ExpectedVersion: aggregate.Version, ExpiresAt: expires}
+	binding := TournamentBinding{OperationRef: op, BotProfileID: request.BotProfileID, Principal: principal, Telegram: telegram, Surface: request.Surface, Purpose: contract4competios.InteractionPurposePersonalStatus, SpaceID: aggregate.SpaceID, CreatorID: creator, EditionID: edition.ID, SeriesSlug: config.SeriesSlug, EditionSlug: config.EditionSlug, ParticipationRequirementsVersion: config.ParticipationRequirementsVersion, ExpectedVersion: aggregate.Version, ExpiresAt: expires}
 	ref, err := p.runtime.registry.issue(ctx, subject, binding)
 	if err != nil {
 		return TournamentSeriesCardBinding{}, err
@@ -450,7 +450,7 @@ func (p productionCardBindingPort) PresentationForTournamentSeriesCard(ctx conte
 	if p.runtime == nil || request.Subject.PrincipalRef == "" || request.LaunchHandle == "" {
 		return TournamentSeriesCardRefresh{}, ErrInvalidInteraction
 	}
-	stored, err := p.runtime.interactions.Get(ctx, hashHandle(competioscontract.InteractionHandle(request.LaunchHandle)))
+	stored, err := p.runtime.interactions.Get(ctx, hashHandle(contract4competios.InteractionHandle(request.LaunchHandle)))
 	if err != nil {
 		return TournamentSeriesCardRefresh{}, ErrInvalidInteraction
 	}
@@ -476,12 +476,12 @@ func (p productionCardBindingPort) PresentationForTournamentSeriesCard(ctx conte
 	return TournamentSeriesCardRefresh{ParticipationRequirementsVersion: binding.ParticipationRequirementsVersion, ExpiresAt: stored.ExpiresAt, Presentation: presentation}, nil
 }
 
-func (p *productionRuntime) operation() (competioscontract.OperationRef, error) {
+func (p *productionRuntime) operation() (contract4competios.OperationRef, error) {
 	raw := make([]byte, 24)
 	if _, err := io.ReadFull(p.registry.random, raw); err != nil {
 		return "", err
 	}
-	return competioscontract.OperationRef("op2." + base64.RawURLEncoding.EncodeToString(raw)), nil
+	return contract4competios.OperationRef("op2." + base64.RawURLEncoding.EncodeToString(raw)), nil
 }
 
 func (p *productionRuntime) resolveCurrent(ctx context.Context, slug string) (series.PublicSeriesProjection, *series.Series, series.Edition, *competios.Competition, TournamentCardPresentationConfig, error) {
@@ -515,17 +515,17 @@ func (p *productionRuntime) resolveCurrent(ctx context.Context, slug string) (se
 	return public, aggregate, edition, competition, config, nil
 }
 
-func (p *productionRuntime) presentation(_ context.Context, public series.PublicSeriesProjection, aggregate *series.Series, edition series.Edition, competition *competios.Competition, config TournamentCardPresentationConfig) (competioscontract.TournamentSeriesCardPresentation, error) {
+func (p *productionRuntime) presentation(_ context.Context, public series.PublicSeriesProjection, aggregate *series.Series, edition series.Edition, competition *competios.Competition, config TournamentCardPresentationConfig) (contract4competios.TournamentSeriesCardPresentation, error) {
 	if aggregate == nil || competition == nil {
-		return competioscontract.TournamentSeriesCardPresentation{}, ErrInvalidInteraction
+		return contract4competios.TournamentSeriesCardPresentation{}, ErrInvalidInteraction
 	}
 	minimum, err := competition.Format.MinimumEntriesToLock()
 	if err != nil {
-		return competioscontract.TournamentSeriesCardPresentation{}, err
+		return contract4competios.TournamentSeriesCardPresentation{}, err
 	}
 	maximum, err := competition.Format.RequiredEntries()
 	if err != nil {
-		return competioscontract.TournamentSeriesCardPresentation{}, err
+		return contract4competios.TournamentSeriesCardPresentation{}, err
 	}
 	confirmed := 0
 	for _, entry := range competition.Entries {
@@ -533,12 +533,12 @@ func (p *productionRuntime) presentation(_ context.Context, public series.Public
 			confirmed++
 		}
 	}
-	seriesProjection := competioscontract.PublicTournamentSeriesProjection{Slug: public.Slug, Name: public.Name, Official: public.Official, EditorialRank: public.EditorialRank, CurrentEdition: edition.Slug, MinimumParties: uint16(minimum), TargetParties: uint16(maximum), MaximumParties: uint16(maximum), Navigation: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationSeries, SeriesSlug: public.Slug}}
-	editionProjection := competioscontract.PublicTournamentEditionProjection{Slug: edition.Slug, Name: edition.Name, State: string(competition.Status), ConfirmedParties: uint16(confirmed), MaximumParties: uint16(maximum), Bracket: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEdition, SeriesSlug: public.Slug, EditionSlug: edition.Slug}, History: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationHistory, SeriesSlug: public.Slug, EditionSlug: edition.Slug}}
-	presentation := competioscontract.TournamentSeriesCardPresentation{Series: seriesProjection, Edition: editionProjection, ParticipationRequirements: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: public.Slug, EditionSlug: edition.Slug, DocumentVersion: config.ParticipationRequirementsVersion}, FormatSummary: config.FormatSummary, PublishedTimeline: config.PublishedTimeline, PublishedDeadline: cloneDeadline(config.PublishedDeadline)}
+	seriesProjection := contract4competios.PublicTournamentSeriesProjection{Slug: public.Slug, Name: public.Name, Official: public.Official, EditorialRank: public.EditorialRank, CurrentEdition: edition.Slug, MinimumParties: uint16(minimum), TargetParties: uint16(maximum), MaximumParties: uint16(maximum), Navigation: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationSeries, SeriesSlug: public.Slug}}
+	editionProjection := contract4competios.PublicTournamentEditionProjection{Slug: edition.Slug, Name: edition.Name, State: string(competition.Status), ConfirmedParties: uint16(confirmed), MaximumParties: uint16(maximum), Bracket: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEdition, SeriesSlug: public.Slug, EditionSlug: edition.Slug}, History: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationHistory, SeriesSlug: public.Slug, EditionSlug: edition.Slug}}
+	presentation := contract4competios.TournamentSeriesCardPresentation{Series: seriesProjection, Edition: editionProjection, ParticipationRequirements: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: public.Slug, EditionSlug: edition.Slug, DocumentVersion: config.ParticipationRequirementsVersion}, FormatSummary: config.FormatSummary, PublishedTimeline: config.PublishedTimeline, PublishedDeadline: cloneDeadline(config.PublishedDeadline)}
 	version, err := publicPresentationVersion(aggregate.Version, competition.Version, presentation)
 	if err != nil {
-		return competioscontract.TournamentSeriesCardPresentation{}, err
+		return contract4competios.TournamentSeriesCardPresentation{}, err
 	}
 	presentation.Series.ProjectionVersion = version
 	presentation.Edition.ProjectionVersion = version
@@ -546,7 +546,7 @@ func (p *productionRuntime) presentation(_ context.Context, public series.Public
 	return presentation, nil
 }
 
-func publicPresentationVersion(seriesVersion, competitionVersion int64, presentation competioscontract.TournamentSeriesCardPresentation) (string, error) {
+func publicPresentationVersion(seriesVersion, competitionVersion int64, presentation contract4competios.TournamentSeriesCardPresentation) (string, error) {
 	if seriesVersion < 1 || competitionVersion < 0 {
 		return "", ErrInvalidInteraction
 	}
@@ -582,7 +582,7 @@ type productionProjectionReader struct {
 	personal TournamentPersonalStatePort
 }
 
-func (p productionProjectionReader) DiscoverTournamentSeries(ctx context.Context, _ competioscontract.BotProfileID) ([]competioscontract.PublicTournamentSeriesProjection, error) {
+func (p productionProjectionReader) DiscoverTournamentSeries(ctx context.Context, _ contract4competios.BotProfileID) ([]contract4competios.PublicTournamentSeriesProjection, error) {
 	if p.runtime == nil {
 		return nil, ErrInvalidInteraction
 	}
@@ -591,7 +591,7 @@ func (p productionProjectionReader) DiscoverTournamentSeries(ctx context.Context
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	result := make([]competioscontract.PublicTournamentSeriesProjection, 0, len(keys))
+	result := make([]contract4competios.PublicTournamentSeriesProjection, 0, len(keys))
 	for _, key := range keys {
 		public, aggregate, edition, competition, config, err := p.runtime.resolveCurrent(ctx, key)
 		if err != nil {
@@ -608,32 +608,32 @@ func (p productionProjectionReader) DiscoverTournamentSeries(ctx context.Context
 	}
 	return result, nil
 }
-func (p productionProjectionReader) PublicTournamentEdition(ctx context.Context, _ competioscontract.BotProfileID, seriesSlug, editionSlug string) (competioscontract.PublicTournamentEditionProjection, error) {
+func (p productionProjectionReader) PublicTournamentEdition(ctx context.Context, _ contract4competios.BotProfileID, seriesSlug, editionSlug string) (contract4competios.PublicTournamentEditionProjection, error) {
 	public, aggregate, edition, competition, config, err := p.runtime.resolveCurrent(ctx, seriesSlug)
 	if err != nil || editionSlug != edition.Slug {
-		return competioscontract.PublicTournamentEditionProjection{}, ErrInvalidInteraction
+		return contract4competios.PublicTournamentEditionProjection{}, ErrInvalidInteraction
 	}
 	presentation, err := p.runtime.presentation(ctx, public, aggregate, edition, competition, config)
 	if err != nil {
-		return competioscontract.PublicTournamentEditionProjection{}, err
+		return contract4competios.PublicTournamentEditionProjection{}, err
 	}
 	return presentation.Edition, nil
 }
-func (p productionProjectionReader) CurrentInteractionProjection(ctx context.Context, subject Subject, stored StoredInteraction) (competioscontract.PersonalTournamentStatusProjection, error) {
+func (p productionProjectionReader) CurrentInteractionProjection(ctx context.Context, subject Subject, stored StoredInteraction) (contract4competios.PersonalTournamentStatusProjection, error) {
 	return p.BuildPersonalSeriesProjection(ctx, subject, stored, nil)
 }
-func (p productionProjectionReader) BuildPersonalSeriesProjection(ctx context.Context, subject Subject, stored StoredInteraction, _ *series.Series) (competioscontract.PersonalTournamentStatusProjection, error) {
+func (p productionProjectionReader) BuildPersonalSeriesProjection(ctx context.Context, subject Subject, stored StoredInteraction, _ *series.Series) (contract4competios.PersonalTournamentStatusProjection, error) {
 	binding, err := p.runtime.registry.ResolveSeriesCommandBinding(ctx, subject, stored)
 	if err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
 	creator, err := p.runtime.creators.ResolveTournamentCreator(ctx, subject, binding.SpaceID, binding.EditionID)
 	if err != nil || creator != binding.CreatorID {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
 	trusted, err := p.runtime.registry.open(stored.BindingRef)
 	if err != nil || trusted.SpaceID != binding.SpaceID || trusted.CreatorID != binding.CreatorID || trusted.EditionID != binding.EditionID {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
 	// The creator resolver may itself read the Series aggregate. Resolve the
 	// complete current card afterwards so a concurrent lifecycle mutation
@@ -641,29 +641,29 @@ func (p productionProjectionReader) BuildPersonalSeriesProjection(ctx context.Co
 	// callback revision covers the same public sources as the card.
 	public, aggregate, edition, competition, config, err := p.runtime.resolveCurrent(ctx, trusted.SeriesSlug)
 	if err != nil || aggregate.SpaceID != binding.SpaceID || edition.ID != binding.EditionID {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
 	bound, err := series.ValidateBoundCreatorApplication(aggregate, binding.CreatorID, binding.EditionID)
 	if err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
 	state, err := p.personal.PersonalTournamentState(ctx, trusted, aggregate)
 	if err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, err
+		return contract4competios.PersonalTournamentStatusProjection{}, err
 	}
 	presentation, err := p.runtime.presentation(ctx, public, aggregate, edition, competition, config)
 	if err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
-	projection := competioscontract.PersonalTournamentStatusProjection{ApplicationState: string(bound.Application.State), CommitmentState: string(bound.Commitment.State), Qualifier: state.Qualifier, EntryRoster: state.EntryRoster, Pairing: state.Pairing, Completion: state.Completion, NextAction: state.NextAction}
+	projection := contract4competios.PersonalTournamentStatusProjection{ApplicationState: string(bound.Application.State), CommitmentState: string(bound.Commitment.State), Qualifier: state.Qualifier, EntryRoster: state.EntryRoster, Pairing: state.Pairing, Completion: state.Completion, NextAction: state.NextAction}
 	projection.ProjectionVersion, err = personalProjectionVersion(aggregate.Version, state.SourceRevision, presentation.ProjectionVersion, projection)
 	if err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 	}
 	return projection, nil
 }
 
-func personalProjectionVersion(seriesVersion int64, sourceRevision, presentationRevision string, projection competioscontract.PersonalTournamentStatusProjection) (string, error) {
+func personalProjectionVersion(seriesVersion int64, sourceRevision, presentationRevision string, projection contract4competios.PersonalTournamentStatusProjection) (string, error) {
 	if seriesVersion < 1 || !validVersion(sourceRevision) || !validVersion(presentationRevision) {
 		return "", ErrInvalidInteraction
 	}

@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
-	"github.com/sneat-co/competios/backend/competioscontracttest"
 	"github.com/sneat-co/competios/backend/competiostest"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/ext-competios/backend/contract4competiostest"
 )
 
 var serviceTestNow = time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
@@ -80,7 +80,7 @@ type fakeRulesets struct {
 type fakeGameLauncher struct {
 	err      error
 	calls    int
-	requests []competioscontract.LaunchRequest
+	requests []contract4competios.LaunchRequest
 	commands map[string][32]byte
 	games    map[string]string
 }
@@ -171,22 +171,22 @@ func TestFakeSchedulingPortConformance(t *testing.T) {
 
 func (f *fakeGameLauncher) LaunchContest(
 	_ context.Context,
-	request competioscontract.LaunchRequest,
-) (competioscontract.LaunchOutcome, error) {
+	request contract4competios.LaunchRequest,
+) (contract4competios.LaunchOutcome, error) {
 	f.calls++
 	if f.err != nil {
-		return competioscontract.LaunchOutcome{}, f.err
+		return contract4competios.LaunchOutcome{}, f.err
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {
-		return competioscontract.LaunchOutcome{}, err
+		return contract4competios.LaunchOutcome{}, err
 	}
 	hash := sha256.Sum256(payload)
 	if previous, ok := f.commands[request.CommandID]; ok {
 		if previous != hash {
-			return competioscontract.LaunchOutcome{}, competioscontract.ErrCommandConflict
+			return contract4competios.LaunchOutcome{}, contract4competios.ErrCommandConflict
 		}
-		return competioscontract.LaunchOutcome{
+		return contract4competios.LaunchOutcome{
 			GameInstanceID: f.games[request.CommandID],
 			Replayed:       true,
 		}, nil
@@ -199,7 +199,7 @@ func (f *fakeGameLauncher) LaunchContest(
 	f.commands[request.CommandID] = hash
 	f.games[request.CommandID] = gameID
 	f.requests = append(f.requests, request)
-	return competioscontract.LaunchOutcome{GameInstanceID: gameID}, nil
+	return contract4competios.LaunchOutcome{GameInstanceID: gameID}, nil
 }
 
 func (f *fakeRulesets) ValidateCompetition(context.Context, competios.RulesetRef) error {
@@ -275,7 +275,7 @@ func (f *fakeRulesets) ValidateResult(
 }
 
 func TestFakeGameLauncherConformance(t *testing.T) {
-	violations := competioscontracttest.CheckGameLauncher(func() competioscontract.GameLauncher {
+	violations := contract4competiostest.CheckGameLauncher(func() contract4competios.GameLauncher {
 		return &fakeGameLauncher{}
 	})
 	if len(violations) != 0 {
@@ -738,10 +738,10 @@ func TestServiceDrivesCompleteIndividualContestLifecycle(t *testing.T) {
 		Service:    service,
 		Authorizer: startAuthorizer,
 	}
-	if _, err := startSink.SubmitContestStart(ctx, "start", competioscontract.ContestStart{
+	if _, err := startSink.SubmitContestStart(ctx, "start", contract4competios.ContestStart{
 		ID:             "start-1",
-		CompetitionID:  competioscontract.CompetitionID(competition.ID),
-		ContestID:      competioscontract.ContestID(contest.ID),
+		CompetitionID:  contract4competios.CompetitionID(competition.ID),
+		ContestID:      contract4competios.ContestID(contest.ID),
 		GameAdapterID:  "chess-raiders",
 		GameInstanceID: "game-1",
 		StartedAt:      serviceTestNow,

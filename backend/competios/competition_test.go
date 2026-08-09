@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func TestValidateCompetitionID(t *testing.T) {
@@ -129,7 +129,7 @@ func TestCompetitionValidateAcceptsEveryPersistedLifecycleState(t *testing.T) {
 		t.Fatalf("reserveGameLaunch() = completed=%v, err=%v", completed, err)
 	}
 	assertCompetitionValid(t, competition)
-	if _, err := competition.bindGame("launch", "test-game", request, competioscontract.LaunchOutcome{
+	if _, err := competition.bindGame("launch", "test-game", request, contract4competios.LaunchOutcome{
 		GameInstanceID: "game-1",
 	}, testNow); err != nil {
 		t.Fatal(err)

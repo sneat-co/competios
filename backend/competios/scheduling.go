@@ -3,7 +3,7 @@ package competios
 import (
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type lockLineupsCommandPayload struct {
@@ -323,7 +323,7 @@ func (c *Competition) startContest(
 
 func (c *Competition) acknowledgeContestStart(
 	commandID string,
-	start competioscontract.ContestStart,
+	start contract4competios.ContestStart,
 ) (StartContestOutcome, error) {
 	const action = "acknowledge-contest-start"
 	hash, processed, err := c.checkCommand(commandID, action, start)
@@ -336,7 +336,7 @@ func (c *Competition) acknowledgeContestStart(
 		return outcome, err
 	}
 	if start.ID == "" ||
-		start.CompetitionID != competioscontract.CompetitionID(c.ID) ||
+		start.CompetitionID != contract4competios.CompetitionID(c.ID) ||
 		start.ContestID == "" ||
 		start.GameAdapterID == "" ||
 		start.GameInstanceID == "" ||
@@ -384,7 +384,7 @@ func (c *Competition) acknowledgeContestStart(
 }
 
 func (c *Competition) contestStartIDExists(
-	startID competioscontract.ContestStartID,
+	startID contract4competios.ContestStartID,
 ) bool {
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {

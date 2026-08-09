@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type ProjectionSourceCommandFixture struct {
 	Subject     Subject
 	Interaction StoredInteraction
-	Action      competioscontract.InteractionAction
-	Conflict    competioscontract.InteractionAction
+	Action      contract4competios.InteractionAction
+	Conflict    contract4competios.InteractionAction
 	CommandID   string
 	Version     string
 }
@@ -28,7 +28,7 @@ func CheckProjectionSourceCommandConformance(ctx context.Context, source Project
 		return fmt.Errorf("invalid projection source conformance fixture")
 	}
 	type result struct {
-		projection competioscontract.PersonalTournamentStatusProjection
+		projection contract4competios.PersonalTournamentStatusProjection
 		err        error
 	}
 	results := make(chan result, 2)

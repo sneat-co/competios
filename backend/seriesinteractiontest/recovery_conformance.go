@@ -7,11 +7,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriesinteraction"
 	"github.com/sneat-co/competios/backend/seriesmemory"
 	"github.com/sneat-co/competios/backend/seriestest"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type RecoveryOptions struct {
@@ -36,18 +36,18 @@ func CheckServiceRecoveryConformance(ctx context.Context, repository seriesinter
 	if err != nil {
 		return err
 	}
-	subject := competioscontract.InteractionSubject{PrincipalRef: "account-a", TelegramUserRef: "telegram-a"}
-	handle, err := service.IssueInteraction(ctx, competioscontract.IssueInteractionRequest{BotProfileID: "bot", Subject: subject, Purpose: competioscontract.InteractionPurposeCommitment, Surface: competioscontract.InteractionSurfaceTelegram, AllowedActions: []competioscontract.InteractionAction{competioscontract.InteractionActionAcceptInvite}, OperationRef: "op1.MDEyMzQ1Njc4OWFiY2RlZg", BindingRef: "br1.MDEyMzQ1Njc4OWFiY2RlZg", ExpectedVersion: "v1", ExpiresAt: clock.Add(time.Hour)})
+	subject := contract4competios.InteractionSubject{PrincipalRef: "account-a", TelegramUserRef: "telegram-a"}
+	handle, err := service.IssueInteraction(ctx, contract4competios.IssueInteractionRequest{BotProfileID: "bot", Subject: subject, Purpose: contract4competios.InteractionPurposeCommitment, Surface: contract4competios.InteractionSurfaceTelegram, AllowedActions: []contract4competios.InteractionAction{contract4competios.InteractionActionAcceptInvite}, OperationRef: "op1.MDEyMzQ1Njc4OWFiY2RlZg", BindingRef: "br1.MDEyMzQ1Njc4OWFiY2RlZg", ExpectedVersion: "v1", ExpiresAt: clock.Add(time.Hour)})
 	if err != nil {
 		return fmt.Errorf("issue: %w", err)
 	}
-	callback, err := service.EncodeCallback(handle, competioscontract.InteractionActionAcceptInvite, "v1")
+	callback, err := service.EncodeCallback(handle, contract4competios.InteractionActionAcceptInvite, "v1")
 	if err != nil {
 		return err
 	}
-	request := competioscontract.ExecuteInteractionRequest{BotProfileID: "bot", Subject: subject, Surface: competioscontract.InteractionSurfaceTelegram, Callback: callback}
+	request := contract4competios.ExecuteInteractionRequest{BotProfileID: "bot", Subject: subject, Surface: contract4competios.InteractionSurfaceTelegram, Callback: callback}
 	type result struct {
-		outcome competioscontract.InteractionOutcome
+		outcome contract4competios.InteractionOutcome
 		err     error
 	}
 	firstResult := make(chan result, 1)
@@ -79,7 +79,7 @@ func CheckServiceRecoveryConformance(ctx context.Context, repository seriesinter
 	if first.err != nil {
 		return fmt.Errorf("slow execute: %w", first.err)
 	}
-	if first.outcome.Status != competioscontract.InteractionOutcomeCompleted || second.Status != competioscontract.InteractionOutcomeCompleted || first.outcome.ProjectionVersion != second.ProjectionVersion {
+	if first.outcome.Status != contract4competios.InteractionOutcomeCompleted || second.Status != contract4competios.InteractionOutcomeCompleted || first.outcome.ProjectionVersion != second.ProjectionVersion {
 		return fmt.Errorf("non-canonical outcomes: first=%+v second=%+v", first.outcome, second)
 	}
 	attempts, effects := source.counts()
@@ -128,20 +128,20 @@ func CheckSeriesReceiptBindingRecoveryConformance(ctx context.Context, repositor
 		if err != nil {
 			return err
 		}
-		subject := competioscontract.InteractionSubject{PrincipalRef: competioscontract.AuthenticatedPrincipalRef(creator), TelegramUserRef: competioscontract.ValidatedTelegramUserRef("telegram-" + string(creator))}
-		operationRef := competioscontract.OperationRef(fmt.Sprintf("op1.%s", []string{"MDEyMzQ1Njc4OWFiY2RlZg", "YWJjZGVmZ2hpamtsbW5vcA"}[index]))
-		bindingRef := competioscontract.BindingRef(fmt.Sprintf("br1.%s", []string{"MDEyMzQ1Njc4OWFiY2RlZg", "YWJjZGVmZ2hpamtsbW5vcA"}[index]))
-		handle, err := service.IssueInteraction(ctx, competioscontract.IssueInteractionRequest{BotProfileID: "bot", Subject: subject, Purpose: competioscontract.InteractionPurposeCommitment, Surface: competioscontract.InteractionSurfaceTelegram, AllowedActions: []competioscontract.InteractionAction{competioscontract.InteractionActionAcceptInvite}, OperationRef: operationRef, BindingRef: bindingRef, ExpectedVersion: "v1", ExpiresAt: clock.Add(time.Hour)})
+		subject := contract4competios.InteractionSubject{PrincipalRef: contract4competios.AuthenticatedPrincipalRef(creator), TelegramUserRef: contract4competios.ValidatedTelegramUserRef("telegram-" + string(creator))}
+		operationRef := contract4competios.OperationRef(fmt.Sprintf("op1.%s", []string{"MDEyMzQ1Njc4OWFiY2RlZg", "YWJjZGVmZ2hpamtsbW5vcA"}[index]))
+		bindingRef := contract4competios.BindingRef(fmt.Sprintf("br1.%s", []string{"MDEyMzQ1Njc4OWFiY2RlZg", "YWJjZGVmZ2hpamtsbW5vcA"}[index]))
+		handle, err := service.IssueInteraction(ctx, contract4competios.IssueInteractionRequest{BotProfileID: "bot", Subject: subject, Purpose: contract4competios.InteractionPurposeCommitment, Surface: contract4competios.InteractionSurfaceTelegram, AllowedActions: []contract4competios.InteractionAction{contract4competios.InteractionActionAcceptInvite}, OperationRef: operationRef, BindingRef: bindingRef, ExpectedVersion: "v1", ExpiresAt: clock.Add(time.Hour)})
 		if err != nil {
 			return fmt.Errorf("case %d issue: %w", index, err)
 		}
-		callback, err := service.EncodeCallback(handle, competioscontract.InteractionActionAcceptInvite, "v1")
+		callback, err := service.EncodeCallback(handle, contract4competios.InteractionActionAcceptInvite, "v1")
 		if err != nil {
 			return err
 		}
-		request := competioscontract.ExecuteInteractionRequest{BotProfileID: "bot", Subject: subject, Surface: competioscontract.InteractionSurfaceTelegram, Callback: callback}
+		request := contract4competios.ExecuteInteractionRequest{BotProfileID: "bot", Subject: subject, Surface: contract4competios.InteractionSurfaceTelegram, Callback: callback}
 		first, err := service.ExecuteInteraction(ctx, request)
-		if err != nil || first.Status != competioscontract.InteractionOutcomeInFlight {
+		if err != nil || first.Status != contract4competios.InteractionOutcomeInFlight {
 			return fmt.Errorf("case %d lost reply outcome=%+v err=%v", index, first, err)
 		}
 		fixture.mutate(mutation)
@@ -165,13 +165,13 @@ type recoveryBoundary struct{}
 func (recoveryBoundary) AuthorizeInteractionIssue(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction) error {
 	return nil
 }
-func (recoveryBoundary) AuthorizeInteraction(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction, competioscontract.InteractionAction) error {
+func (recoveryBoundary) AuthorizeInteraction(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction, contract4competios.InteractionAction) error {
 	return nil
 }
-func (recoveryBoundary) ValidateBinding(context.Context, seriesinteraction.Subject, competioscontract.OperationRef, competioscontract.BindingRef, competioscontract.InteractionPurpose) error {
+func (recoveryBoundary) ValidateBinding(context.Context, seriesinteraction.Subject, contract4competios.OperationRef, contract4competios.BindingRef, contract4competios.InteractionPurpose) error {
 	return nil
 }
-func (recoveryBoundary) ValidatePersonalNavigation(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction, competioscontract.TournamentNavigationTarget) error {
+func (recoveryBoundary) ValidatePersonalNavigation(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction, contract4competios.TournamentNavigationTarget) error {
 	return nil
 }
 
@@ -191,46 +191,46 @@ func (f *mutableSeriesFixture) bindingSnapshot() seriesinteraction.SeriesCommand
 	defer f.mu.Unlock()
 	return f.binding
 }
-func (f *mutableSeriesFixture) DiscoverTournamentSeries(context.Context, competioscontract.BotProfileID) ([]competioscontract.PublicTournamentSeriesProjection, error) {
+func (f *mutableSeriesFixture) DiscoverTournamentSeries(context.Context, contract4competios.BotProfileID) ([]contract4competios.PublicTournamentSeriesProjection, error) {
 	return nil, nil
 }
-func (f *mutableSeriesFixture) PublicTournamentEdition(context.Context, competioscontract.BotProfileID, string, string) (competioscontract.PublicTournamentEditionProjection, error) {
-	return competioscontract.PublicTournamentEditionProjection{}, nil
+func (f *mutableSeriesFixture) PublicTournamentEdition(context.Context, contract4competios.BotProfileID, string, string) (contract4competios.PublicTournamentEditionProjection, error) {
+	return contract4competios.PublicTournamentEditionProjection{}, nil
 }
-func (f *mutableSeriesFixture) CurrentInteractionProjection(ctx context.Context, subject seriesinteraction.Subject, interaction seriesinteraction.StoredInteraction) (competioscontract.PersonalTournamentStatusProjection, error) {
+func (f *mutableSeriesFixture) CurrentInteractionProjection(ctx context.Context, subject seriesinteraction.Subject, interaction seriesinteraction.StoredInteraction) (contract4competios.PersonalTournamentStatusProjection, error) {
 	binding := f.bindingSnapshot()
 	aggregate, err := f.repository.Get(ctx, binding.SpaceID)
 	if err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, err
+		return contract4competios.PersonalTournamentStatusProjection{}, err
 	}
 	return f.BuildPersonalSeriesProjection(ctx, subject, interaction, aggregate)
 }
 func (f *mutableSeriesFixture) ResolveSeriesCommandBinding(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction) (seriesinteraction.SeriesCommandBinding, error) {
 	return f.bindingSnapshot(), nil
 }
-func (f *mutableSeriesFixture) BuildPersonalSeriesProjection(_ context.Context, _ seriesinteraction.Subject, _ seriesinteraction.StoredInteraction, aggregate *series.Series) (competioscontract.PersonalTournamentStatusProjection, error) {
+func (f *mutableSeriesFixture) BuildPersonalSeriesProjection(_ context.Context, _ seriesinteraction.Subject, _ seriesinteraction.StoredInteraction, aggregate *series.Series) (contract4competios.PersonalTournamentStatusProjection, error) {
 	binding := f.bindingSnapshot()
 	application := aggregate.Applications[binding.CreatorID]
 	commitment := application.Commitments[binding.EditionID]
-	return competioscontract.PersonalTournamentStatusProjection{ApplicationState: string(application.State), CommitmentState: string(commitment.State), ProjectionVersion: fmt.Sprintf("v%d", aggregate.Version)}, nil
+	return contract4competios.PersonalTournamentStatusProjection{ApplicationState: string(application.State), CommitmentState: string(commitment.State), ProjectionVersion: fmt.Sprintf("v%d", aggregate.Version)}, nil
 }
 
 type lostReplySource struct {
 	seriesinteraction.ProjectionSource
 }
 
-func (s lostReplySource) ExecuteInteractionAction(ctx context.Context, subject seriesinteraction.Subject, interaction seriesinteraction.StoredInteraction, action competioscontract.InteractionAction, commandID, version string) (competioscontract.PersonalTournamentStatusProjection, error) {
+func (s lostReplySource) ExecuteInteractionAction(ctx context.Context, subject seriesinteraction.Subject, interaction seriesinteraction.StoredInteraction, action contract4competios.InteractionAction, commandID, version string) (contract4competios.PersonalTournamentStatusProjection, error) {
 	if _, err := s.ProjectionSource.ExecuteInteractionAction(ctx, subject, interaction, action, commandID, version); err != nil {
-		return competioscontract.PersonalTournamentStatusProjection{}, err
+		return contract4competios.PersonalTournamentStatusProjection{}, err
 	}
-	return competioscontract.PersonalTournamentStatusProjection{}, errors.New("lost reply after aggregate commit")
+	return contract4competios.PersonalTournamentStatusProjection{}, errors.New("lost reply after aggregate commit")
 }
 
 type slowSource struct {
 	mu            sync.Mutex
 	attempts      int
 	effects       int
-	receipts      map[string]competioscontract.PersonalTournamentStatusProjection
+	receipts      map[string]contract4competios.PersonalTournamentStatusProjection
 	started       chan struct{}
 	release       chan struct{}
 	startOnce     sync.Once
@@ -238,19 +238,19 @@ type slowSource struct {
 }
 
 func newSlowSource(nonIdempotent bool) *slowSource {
-	return &slowSource{receipts: make(map[string]competioscontract.PersonalTournamentStatusProjection), started: make(chan struct{}), release: make(chan struct{}), nonIdempotent: nonIdempotent}
+	return &slowSource{receipts: make(map[string]contract4competios.PersonalTournamentStatusProjection), started: make(chan struct{}), release: make(chan struct{}), nonIdempotent: nonIdempotent}
 }
 
-func (s *slowSource) DiscoverTournamentSeries(context.Context, competioscontract.BotProfileID) ([]competioscontract.PublicTournamentSeriesProjection, error) {
+func (s *slowSource) DiscoverTournamentSeries(context.Context, contract4competios.BotProfileID) ([]contract4competios.PublicTournamentSeriesProjection, error) {
 	return nil, nil
 }
-func (s *slowSource) PublicTournamentEdition(context.Context, competioscontract.BotProfileID, string, string) (competioscontract.PublicTournamentEditionProjection, error) {
-	return competioscontract.PublicTournamentEditionProjection{}, nil
+func (s *slowSource) PublicTournamentEdition(context.Context, contract4competios.BotProfileID, string, string) (contract4competios.PublicTournamentEditionProjection, error) {
+	return contract4competios.PublicTournamentEditionProjection{}, nil
 }
-func (s *slowSource) CurrentInteractionProjection(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction) (competioscontract.PersonalTournamentStatusProjection, error) {
-	return competioscontract.PersonalTournamentStatusProjection{CommitmentState: "invited", ProjectionVersion: "v1"}, nil
+func (s *slowSource) CurrentInteractionProjection(context.Context, seriesinteraction.Subject, seriesinteraction.StoredInteraction) (contract4competios.PersonalTournamentStatusProjection, error) {
+	return contract4competios.PersonalTournamentStatusProjection{CommitmentState: "invited", ProjectionVersion: "v1"}, nil
 }
-func (s *slowSource) ExecuteInteractionAction(_ context.Context, _ seriesinteraction.Subject, _ seriesinteraction.StoredInteraction, _ competioscontract.InteractionAction, commandID, _ string) (competioscontract.PersonalTournamentStatusProjection, error) {
+func (s *slowSource) ExecuteInteractionAction(_ context.Context, _ seriesinteraction.Subject, _ seriesinteraction.StoredInteraction, _ contract4competios.InteractionAction, commandID, _ string) (contract4competios.PersonalTournamentStatusProjection, error) {
 	s.mu.Lock()
 	s.attempts++
 	attempt := s.attempts
@@ -265,11 +265,11 @@ func (s *slowSource) ExecuteInteractionAction(_ context.Context, _ seriesinterac
 		return existing, nil
 	}
 	s.effects++
-	projection := competioscontract.PersonalTournamentStatusProjection{CommitmentState: "accepted", ProjectionVersion: fmt.Sprintf("v%d", s.effects+1)}
+	projection := contract4competios.PersonalTournamentStatusProjection{CommitmentState: "accepted", ProjectionVersion: fmt.Sprintf("v%d", s.effects+1)}
 	s.receipts[commandID] = projection
 	return projection, nil
 }
-func (s *slowSource) FindInteractionCommand(_ context.Context, _ seriesinteraction.Subject, _ seriesinteraction.StoredInteraction, _ competioscontract.InteractionAction, commandID, _ string) (competioscontract.PersonalTournamentStatusProjection, bool, error) {
+func (s *slowSource) FindInteractionCommand(_ context.Context, _ seriesinteraction.Subject, _ seriesinteraction.StoredInteraction, _ contract4competios.InteractionAction, commandID, _ string) (contract4competios.PersonalTournamentStatusProjection, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value, found := s.receipts[commandID]

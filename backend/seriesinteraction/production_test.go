@@ -10,16 +10,16 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriesmemory"
 	"github.com/sneat-co/competios/backend/seriestest"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type productionAuthorityFixture struct{ denied bool }
 
-func (a *productionAuthorityFixture) AuthorizeTournamentSeriesInteraction(context.Context, Subject, series.SpaceID, series.EditionID, competioscontract.BotProfileID, competioscontract.InteractionSurface, competioscontract.InteractionPurpose) error {
+func (a *productionAuthorityFixture) AuthorizeTournamentSeriesInteraction(context.Context, Subject, series.SpaceID, series.EditionID, contract4competios.BotProfileID, contract4competios.InteractionSurface, contract4competios.InteractionPurpose) error {
 	if a.denied {
 		return ErrInvalidInteraction
 	}
@@ -39,14 +39,14 @@ func productionRegistry(t *testing.T, now *time.Time, key []byte, authority Tour
 	return registry, binder
 }
 
-func productionBinding(t *testing.T, registry *SealedTournamentBindingRegistry, now time.Time) (Subject, TournamentBinding, competioscontract.BindingRef) {
+func productionBinding(t *testing.T, registry *SealedTournamentBindingRegistry, now time.Time) (Subject, TournamentBinding, contract4competios.BindingRef) {
 	t.Helper()
 	subject := Subject{BotProfileID: "bot-a", PrincipalRef: "principal-a", TelegramUserRef: "telegram-a"}
 	principal, telegram, err := registry.binder.BindIdentity(context.Background(), subject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding := TournamentBinding{OperationRef: "op2.MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmM", BotProfileID: subject.BotProfileID, Principal: principal, Telegram: telegram, Surface: competioscontract.InteractionSurfaceTelegram, Purpose: competioscontract.InteractionPurposePersonalStatus, SpaceID: "space-private-id", CreatorID: "creator-private-id", EditionID: "edition-private-id", SeriesSlug: "winter-cup", EditionSlug: "season-1", ParticipationRequirementsVersion: "terms-v1", ExpectedVersion: 7, ExpiresAt: now.Add(time.Hour).UTC()}
+	binding := TournamentBinding{OperationRef: "op2.MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmM", BotProfileID: subject.BotProfileID, Principal: principal, Telegram: telegram, Surface: contract4competios.InteractionSurfaceTelegram, Purpose: contract4competios.InteractionPurposePersonalStatus, SpaceID: "space-private-id", CreatorID: "creator-private-id", EditionID: "edition-private-id", SeriesSlug: "winter-cup", EditionSlug: "season-1", ParticipationRequirementsVersion: "terms-v1", ExpectedVersion: 7, ExpiresAt: now.Add(time.Hour).UTC()}
 	ref, err := registry.issue(context.Background(), subject, binding)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestSealedTournamentBindingRejectsTamperWrongKeyIdentityPurposeAndExpiry(t 
 	if err := registry.ValidateBinding(context.Background(), wrongUser, binding.OperationRef, ref, binding.Purpose); err == nil {
 		t.Fatal("wrong subject was accepted")
 	}
-	if err := registry.ValidateBinding(context.Background(), subject, binding.OperationRef, ref, competioscontract.InteractionPurposeCommitment); err == nil {
+	if err := registry.ValidateBinding(context.Background(), subject, binding.OperationRef, ref, contract4competios.InteractionPurposeCommitment); err == nil {
 		t.Fatal("wrong purpose was accepted")
 	}
 	now = now.Add(2 * time.Hour)
@@ -114,32 +114,32 @@ func TestSealedTournamentBindingCrossInstanceStoredSurfaceAndDocumentFencing(t *
 	if err := second.ValidateStoredBinding(context.Background(), subject, stored); err != nil {
 		t.Fatalf("stored binding: %v", err)
 	}
-	stored.Surface = competioscontract.InteractionSurfaceWeb
+	stored.Surface = contract4competios.InteractionSurfaceWeb
 	if err := second.ValidateStoredBinding(context.Background(), subject, stored); err == nil {
 		t.Fatal("surface substitution was accepted")
 	}
 	stored.Surface = binding.Surface
-	if err := second.ValidatePersonalNavigation(context.Background(), subject, stored, competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "other-v1"}); err == nil {
+	if err := second.ValidatePersonalNavigation(context.Background(), subject, stored, contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "other-v1"}); err == nil {
 		t.Fatal("substituted document version was accepted")
 	}
 }
 
 type productionProjectionFixture struct{}
 
-func (productionProjectionFixture) DiscoverTournamentSeries(context.Context, competioscontract.BotProfileID) ([]competioscontract.PublicTournamentSeriesProjection, error) {
+func (productionProjectionFixture) DiscoverTournamentSeries(context.Context, contract4competios.BotProfileID) ([]contract4competios.PublicTournamentSeriesProjection, error) {
 	return nil, nil
 }
-func (productionProjectionFixture) PublicTournamentEdition(context.Context, competioscontract.BotProfileID, string, string) (competioscontract.PublicTournamentEditionProjection, error) {
-	return competioscontract.PublicTournamentEditionProjection{}, nil
+func (productionProjectionFixture) PublicTournamentEdition(context.Context, contract4competios.BotProfileID, string, string) (contract4competios.PublicTournamentEditionProjection, error) {
+	return contract4competios.PublicTournamentEditionProjection{}, nil
 }
-func (productionProjectionFixture) CurrentInteractionProjection(context.Context, Subject, StoredInteraction) (competioscontract.PersonalTournamentStatusProjection, error) {
-	return competioscontract.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}, nil
+func (productionProjectionFixture) CurrentInteractionProjection(context.Context, Subject, StoredInteraction) (contract4competios.PersonalTournamentStatusProjection, error) {
+	return contract4competios.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}, nil
 }
-func (productionProjectionFixture) ExecuteInteractionAction(context.Context, Subject, StoredInteraction, competioscontract.InteractionAction, string, string) (competioscontract.PersonalTournamentStatusProjection, error) {
-	return competioscontract.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
+func (productionProjectionFixture) ExecuteInteractionAction(context.Context, Subject, StoredInteraction, contract4competios.InteractionAction, string, string) (contract4competios.PersonalTournamentStatusProjection, error) {
+	return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
 }
-func (productionProjectionFixture) FindInteractionCommand(context.Context, Subject, StoredInteraction, competioscontract.InteractionAction, string, string) (competioscontract.PersonalTournamentStatusProjection, bool, error) {
-	return competioscontract.PersonalTournamentStatusProjection{}, false, nil
+func (productionProjectionFixture) FindInteractionCommand(context.Context, Subject, StoredInteraction, contract4competios.InteractionAction, string, string) (contract4competios.PersonalTournamentStatusProjection, bool, error) {
+	return contract4competios.PersonalTournamentStatusProjection{}, false, nil
 }
 
 func TestProductionAuthorityIsRecheckedBeforeRefresh(t *testing.T) {
@@ -153,13 +153,13 @@ func TestProductionAuthorityIsRecheckedBeforeRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, err := service.IssueInteraction(context.Background(), competioscontract.IssueInteractionRequest{BotProfileID: binding.BotProfileID, Subject: competioscontract.InteractionSubject{PrincipalRef: subject.PrincipalRef, TelegramUserRef: subject.TelegramUserRef}, Purpose: binding.Purpose, Surface: binding.Surface, OperationRef: binding.OperationRef, BindingRef: ref, ExpectedVersion: "v7", ExpiresAt: binding.ExpiresAt})
+	handle, err := service.IssueInteraction(context.Background(), contract4competios.IssueInteractionRequest{BotProfileID: binding.BotProfileID, Subject: contract4competios.InteractionSubject{PrincipalRef: subject.PrincipalRef, TelegramUserRef: subject.TelegramUserRef}, Purpose: binding.Purpose, Surface: binding.Surface, OperationRef: binding.OperationRef, BindingRef: ref, ExpectedVersion: "v7", ExpiresAt: binding.ExpiresAt})
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	authority.denied = true
-	outcome, err := service.ResolveInteraction(context.Background(), competioscontract.ResolveInteractionRequest{BotProfileID: binding.BotProfileID, Subject: competioscontract.InteractionSubject{PrincipalRef: subject.PrincipalRef, TelegramUserRef: subject.TelegramUserRef}, Handle: handle, Surface: binding.Surface})
-	if err != nil || outcome.Status != competioscontract.InteractionOutcomeForbidden {
+	outcome, err := service.ResolveInteraction(context.Background(), contract4competios.ResolveInteractionRequest{BotProfileID: binding.BotProfileID, Subject: contract4competios.InteractionSubject{PrincipalRef: subject.PrincipalRef, TelegramUserRef: subject.TelegramUserRef}, Handle: handle, Surface: binding.Surface})
+	if err != nil || outcome.Status != contract4competios.InteractionOutcomeForbidden {
 		t.Fatalf("authority loss outcome=%+v err=%v", outcome, err)
 	}
 }
@@ -255,7 +255,7 @@ func TestProductionTournamentCardFactoryJourneyIsSealedAndFenced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := competioscontract.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: competioscontract.InteractionSubject{PrincipalRef: "principal-a", TelegramUserRef: "telegram-a"}, SeriesSlug: "winter-cup", Surface: competioscontract.InteractionSurfaceTelegram}
+	request := contract4competios.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: contract4competios.InteractionSubject{PrincipalRef: "principal-a", TelegramUserRef: "telegram-a"}, SeriesSlug: "winter-cup", Surface: contract4competios.InteractionSurfaceTelegram}
 	first, err := assembled.Application.OpenTournamentSeriesCard(context.Background(), request)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -269,17 +269,17 @@ func TestProductionTournamentCardFactoryJourneyIsSealedAndFenced(t *testing.T) {
 			t.Fatalf("exported card leaked %q: %s", private, encoded)
 		}
 	}
-	var refreshCallback competioscontract.InteractionCallback
+	var refreshCallback contract4competios.InteractionCallback
 	for _, action := range first.Actions {
-		if action.Kind == competioscontract.TournamentSeriesCardActionRefresh && action.Callback != nil {
+		if action.Kind == contract4competios.TournamentSeriesCardActionRefresh && action.Callback != nil {
 			refreshCallback = *action.Callback
 		}
 	}
-	callbackOutcome, err := assembled.service.ExecuteInteraction(context.Background(), competioscontract.ExecuteInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Surface: request.Surface, Callback: refreshCallback})
-	if err != nil || callbackOutcome.Status != competioscontract.InteractionOutcomeCompleted || callbackOutcome.ProjectionVersion != first.Personal.ProjectionVersion {
+	callbackOutcome, err := assembled.service.ExecuteInteraction(context.Background(), contract4competios.ExecuteInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Surface: request.Surface, Callback: refreshCallback})
+	if err != nil || callbackOutcome.Status != contract4competios.InteractionOutcomeCompleted || callbackOutcome.ProjectionVersion != first.Personal.ProjectionVersion {
 		t.Fatalf("composite refresh callback outcome=%+v err=%v", callbackOutcome, err)
 	}
-	refresh := competioscontract.RefreshTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: request.Subject, LaunchHandle: first.LaunchHandle, Surface: competioscontract.InteractionSurfaceTelegram}
+	refresh := contract4competios.RefreshTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: request.Subject, LaunchHandle: first.LaunchHandle, Surface: contract4competios.InteractionSurfaceTelegram}
 	second, err := assembled.Application.RefreshTournamentSeriesCard(context.Background(), refresh)
 	if err != nil {
 		t.Fatalf("refresh: %v", err)
@@ -288,7 +288,7 @@ func TestProductionTournamentCardFactoryJourneyIsSealedAndFenced(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(second, third) {
 		t.Fatalf("refresh deterministic=%v err=%v", reflect.DeepEqual(second, third), err)
 	}
-	stored, err := configured.InteractionRepository.Get(context.Background(), hashHandle(competioscontract.InteractionHandle(first.LaunchHandle)))
+	stored, err := configured.InteractionRepository.Get(context.Background(), hashHandle(contract4competios.InteractionHandle(first.LaunchHandle)))
 	if err != nil || !strings.HasPrefix(string(stored.BindingRef), "br2.") || stored.ExpectedVersion != "v1" {
 		t.Fatalf("stored sealed binding=%+v err=%v", stored, err)
 	}
@@ -296,8 +296,8 @@ func TestProductionTournamentCardFactoryJourneyIsSealedAndFenced(t *testing.T) {
 	if err != nil || bound.ParticipationRequirementsVersion != "terms-v1" || bound.ExpectedVersion != 1 {
 		t.Fatalf("exact sealed binding=%+v err=%v", bound, err)
 	}
-	for _, mutate := range []func(*competioscontract.RefreshTournamentSeriesCardRequest){func(v *competioscontract.RefreshTournamentSeriesCardRequest) { v.BotProfileID = "bot-b" }, func(v *competioscontract.RefreshTournamentSeriesCardRequest) { v.Subject.PrincipalRef = "principal-b" }, func(v *competioscontract.RefreshTournamentSeriesCardRequest) {
-		v.Surface = competioscontract.InteractionSurfaceWeb
+	for _, mutate := range []func(*contract4competios.RefreshTournamentSeriesCardRequest){func(v *contract4competios.RefreshTournamentSeriesCardRequest) { v.BotProfileID = "bot-b" }, func(v *contract4competios.RefreshTournamentSeriesCardRequest) { v.Subject.PrincipalRef = "principal-b" }, func(v *contract4competios.RefreshTournamentSeriesCardRequest) {
+		v.Surface = contract4competios.InteractionSurfaceWeb
 	}} {
 		bad := refresh
 		mutate(&bad)
@@ -332,12 +332,12 @@ func TestProductionProjectionUsesMutationAfterCreatorResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := competioscontract.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: competioscontract.InteractionSubject{PrincipalRef: "principal-a", TelegramUserRef: "telegram-a"}, SeriesSlug: "winter-cup", Surface: competioscontract.InteractionSurfaceTelegram}
+	request := contract4competios.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: contract4competios.InteractionSubject{PrincipalRef: "principal-a", TelegramUserRef: "telegram-a"}, SeriesSlug: "winter-cup", Surface: contract4competios.InteractionSurfaceTelegram}
 	card, err := assembled.Application.OpenTournamentSeriesCard(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := configured.InteractionRepository.Get(context.Background(), hashHandle(competioscontract.InteractionHandle(card.LaunchHandle)))
+	stored, err := configured.InteractionRepository.Get(context.Background(), hashHandle(contract4competios.InteractionHandle(card.LaunchHandle)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,10 +386,10 @@ func TestProductionTournamentCardFactoryRejectsMissingPortsAndSecrets(t *testing
 }
 
 func TestCompositeProjectionVersionsCoverEveryAuthoritativeSource(t *testing.T) {
-	presentation := competioscontract.TournamentSeriesCardPresentation{
-		Series:                    competioscontract.PublicTournamentSeriesProjection{Slug: "winter-cup", Name: "Winter Cup", CurrentEdition: "season-1", Navigation: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationSeries, SeriesSlug: "winter-cup"}},
-		Edition:                   competioscontract.PublicTournamentEditionProjection{Slug: "season-1", Name: "Season One", State: "enrolling", Bracket: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEdition, SeriesSlug: "winter-cup", EditionSlug: "season-1"}},
-		ParticipationRequirements: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "terms-v1"},
+	presentation := contract4competios.TournamentSeriesCardPresentation{
+		Series:                    contract4competios.PublicTournamentSeriesProjection{Slug: "winter-cup", Name: "Winter Cup", CurrentEdition: "season-1", Navigation: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationSeries, SeriesSlug: "winter-cup"}},
+		Edition:                   contract4competios.PublicTournamentEditionProjection{Slug: "season-1", Name: "Season One", State: "enrolling", Bracket: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEdition, SeriesSlug: "winter-cup", EditionSlug: "season-1"}},
+		ParticipationRequirements: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "terms-v1"},
 		FormatSummary:             "Knockout", PublishedTimeline: "Applications open",
 	}
 	base, err := publicPresentationVersion(1, 1, presentation)
@@ -399,14 +399,14 @@ func TestCompositeProjectionVersionsCoverEveryAuthoritativeSource(t *testing.T) 
 	variants := map[string]struct {
 		seriesVersion      int64
 		competitionVersion int64
-		mutate             func(*competioscontract.TournamentSeriesCardPresentation)
+		mutate             func(*contract4competios.TournamentSeriesCardPresentation)
 	}{
-		"series revision":      {seriesVersion: 2, competitionVersion: 1, mutate: func(*competioscontract.TournamentSeriesCardPresentation) {}},
-		"competition revision": {seriesVersion: 1, competitionVersion: 2, mutate: func(*competioscontract.TournamentSeriesCardPresentation) {}},
-		"edition": {seriesVersion: 1, competitionVersion: 1, mutate: func(value *competioscontract.TournamentSeriesCardPresentation) {
+		"series revision":      {seriesVersion: 2, competitionVersion: 1, mutate: func(*contract4competios.TournamentSeriesCardPresentation) {}},
+		"competition revision": {seriesVersion: 1, competitionVersion: 2, mutate: func(*contract4competios.TournamentSeriesCardPresentation) {}},
+		"edition": {seriesVersion: 1, competitionVersion: 1, mutate: func(value *contract4competios.TournamentSeriesCardPresentation) {
 			value.Edition.Name = "Season One revised"
 		}},
-		"configured copy": {seriesVersion: 1, competitionVersion: 1, mutate: func(value *competioscontract.TournamentSeriesCardPresentation) {
+		"configured copy": {seriesVersion: 1, competitionVersion: 1, mutate: func(value *contract4competios.TournamentSeriesCardPresentation) {
 			value.FormatSummary = "Knockout with byes"
 		}},
 	}
@@ -421,7 +421,7 @@ func TestCompositeProjectionVersionsCoverEveryAuthoritativeSource(t *testing.T) 
 		})
 	}
 
-	personal := competioscontract.PersonalTournamentStatusProjection{ApplicationState: "approved", CommitmentState: "confirmed", NextAction: "open-qualifier"}
+	personal := contract4competios.PersonalTournamentStatusProjection{ApplicationState: "approved", CommitmentState: "confirmed", NextAction: "open-qualifier"}
 	personalBase, err := personalProjectionVersion(1, "source-v1", base, personal)
 	if err != nil {
 		t.Fatal(err)

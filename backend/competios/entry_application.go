@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const entryActionWithdraw = "withdraw-entry"
@@ -38,42 +38,42 @@ func NewIndividualEnrollmentApplicationService(
 	}, nil
 }
 
-var _ competioscontract.IndividualEnrollmentApplication = (*IndividualEnrollmentApplicationService)(nil)
+var _ contract4competios.IndividualEnrollmentApplication = (*IndividualEnrollmentApplicationService)(nil)
 
 func (s *IndividualEnrollmentApplicationService) GetCompetition(
 	ctx context.Context,
-	request competioscontract.GetCompetitionRequest,
-) (competioscontract.CompetitionProjection, error) {
-	if request.Purpose != competioscontract.ProjectionPurposePublic ||
+	request contract4competios.GetCompetitionRequest,
+) (contract4competios.CompetitionProjection, error) {
+	if request.Purpose != contract4competios.ProjectionPurposePublic ||
 		!validPublicCompetitionCaller(request.Caller) {
-		return competioscontract.CompetitionProjection{}, competioscontract.ErrNotFound
+		return contract4competios.CompetitionProjection{}, contract4competios.ErrNotFound
 	}
 	competition, err := s.competitions.Get(ctx, CompetitionID(request.CompetitionID))
 	if err != nil || competition.Visibility != VisibilityPublic {
-		return competioscontract.CompetitionProjection{}, mapIndividualEnrollmentError(err)
+		return contract4competios.CompetitionProjection{}, mapIndividualEnrollmentError(err)
 	}
 	return projectCompetitionSnapshot(competitionOutcomeSnapshot(competition)), nil
 }
 
 func (s *IndividualEnrollmentApplicationService) GetEntry(
 	ctx context.Context,
-	request competioscontract.GetEntryRequest,
-) (competioscontract.EntryProjection, error) {
+	request contract4competios.GetEntryRequest,
+) (contract4competios.EntryProjection, error) {
 	identity, err := s.resolveIdentity(ctx, request.Caller)
 	if err != nil {
-		return competioscontract.EntryProjection{}, err
+		return contract4competios.EntryProjection{}, err
 	}
-	if request.Purpose != competioscontract.ProjectionPurposeParticipant ||
+	if request.Purpose != contract4competios.ProjectionPurposeParticipant ||
 		request.EntryID == "" {
-		return competioscontract.EntryProjection{}, competioscontract.ErrNotFound
+		return contract4competios.EntryProjection{}, contract4competios.ErrNotFound
 	}
 	competition, err := s.competitions.Get(ctx, CompetitionID(request.CompetitionID))
 	if err != nil {
-		return competioscontract.EntryProjection{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryProjection{}, mapIndividualEnrollmentError(err)
 	}
 	snapshot, err := competition.EntryLifecycleSnapshot(EntryID(request.EntryID))
 	if err != nil || snapshot.ParticipantID != ParticipantID(identity.UserID) {
-		return competioscontract.EntryProjection{}, competioscontract.ErrNotFound
+		return contract4competios.EntryProjection{}, contract4competios.ErrNotFound
 	}
 	return projectIndividualEntry(
 		snapshot,
@@ -84,21 +84,21 @@ func (s *IndividualEnrollmentApplicationService) GetEntry(
 
 func (s *IndividualEnrollmentApplicationService) RequestEntry(
 	ctx context.Context,
-	command competioscontract.RequestEntryCommand,
-) (competioscontract.EntryOutcome, error) {
+	command contract4competios.RequestEntryCommand,
+) (contract4competios.EntryOutcome, error) {
 	identity, err := s.resolveIdentity(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.EntryOutcome{}, err
+		return contract4competios.EntryOutcome{}, err
 	}
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil ||
 		command.Metadata.CommandID == "" ||
 		command.EntryID == "" ||
-		command.Participant.Kind != competioscontract.ParticipantIndividual ||
-		command.Participant.UserID != competioscontract.UserID(identity.UserID) ||
+		command.Participant.Kind != contract4competios.ParticipantIndividual ||
+		command.Participant.UserID != contract4competios.UserID(identity.UserID) ||
 		command.Participant.TeamSpaceID != "" ||
 		len(command.Participant.SelectedMemberIDs) != 0 {
-		return competioscontract.EntryOutcome{}, competioscontract.ErrInvalidTransition
+		return contract4competios.EntryOutcome{}, contract4competios.ErrInvalidTransition
 	}
 	internal := requestIndividualEntryCommand{
 		CommandID:                string(command.Metadata.CommandID),
@@ -113,7 +113,7 @@ func (s *IndividualEnrollmentApplicationService) RequestEntry(
 		CompetitionID(command.CompetitionID),
 	)
 	if err != nil || current.Visibility != VisibilityPublic {
-		return competioscontract.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
 	}
 	if replayed, found, replayErr := current.replayIndividualEntryMutation(
 		internal.CommandID,
@@ -125,7 +125,7 @@ func (s *IndividualEnrollmentApplicationService) RequestEntry(
 			ActorUserID:              internal.ActorUserID,
 		},
 	); replayErr != nil {
-		return competioscontract.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
+		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
 	} else if found {
 		return projectIndividualEntryOutcome(command.CompetitionID, replayed, true), nil
 	}
@@ -144,22 +144,22 @@ func (s *IndividualEnrollmentApplicationService) RequestEntry(
 		},
 	)
 	if err != nil {
-		return competioscontract.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
 	}
 	return projectIndividualEntryOutcome(command.CompetitionID, outcome, true), nil
 }
 
 func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 	ctx context.Context,
-	command competioscontract.WithdrawEntryCommand,
-) (competioscontract.EntryOutcome, error) {
+	command contract4competios.WithdrawEntryCommand,
+) (contract4competios.EntryOutcome, error) {
 	identity, err := s.resolveIdentity(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.EntryOutcome{}, err
+		return contract4competios.EntryOutcome{}, err
 	}
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil || command.Metadata.CommandID == "" || command.EntryID == "" {
-		return competioscontract.EntryOutcome{}, competioscontract.ErrInvalidTransition
+		return contract4competios.EntryOutcome{}, contract4competios.ErrInvalidTransition
 	}
 	internal := withdrawIndividualEntryCommand{
 		CommandID:                string(command.Metadata.CommandID),
@@ -174,11 +174,11 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 		CompetitionID(command.CompetitionID),
 	)
 	if err != nil {
-		return competioscontract.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
 	}
 	snapshot, err := current.EntryLifecycleSnapshot(internal.EntryID)
 	if err != nil || snapshot.ParticipantID != internal.ParticipantID {
-		return competioscontract.EntryOutcome{}, competioscontract.ErrNotFound
+		return contract4competios.EntryOutcome{}, contract4competios.ErrNotFound
 	}
 	if replayed, found, replayErr := current.replayIndividualEntryMutation(
 		internal.CommandID,
@@ -190,7 +190,7 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 			ActorUserID:              internal.ActorUserID,
 		},
 	); replayErr != nil {
-		return competioscontract.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
+		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
 	} else if found {
 		return projectIndividualEntryOutcome(command.CompetitionID, replayed, false), nil
 	}
@@ -210,23 +210,23 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 		},
 	)
 	if err != nil {
-		return competioscontract.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
 	}
 	return projectIndividualEntryOutcome(command.CompetitionID, outcome, false), nil
 }
 
 func (s *IndividualEnrollmentApplicationService) resolveIdentity(
 	ctx context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 ) (IndividualEnrollmentIdentity, error) {
 	identity, err := s.authority.ResolveIndividualEnrollmentIdentity(ctx, caller)
 	if err != nil ||
-		caller.Principal.Kind != competioscontract.PrincipalAuthenticated ||
+		caller.Principal.Kind != contract4competios.PrincipalAuthenticated ||
 		caller.Principal.ActorID == "" ||
 		caller.Principal.Provisional != nil ||
 		strings.TrimSpace(identity.UserID) == "" ||
 		strings.TrimSpace(identity.EvidenceID) == "" {
-		return IndividualEnrollmentIdentity{}, competioscontract.ErrNotFound
+		return IndividualEnrollmentIdentity{}, contract4competios.ErrNotFound
 	}
 	return identity, nil
 }
@@ -239,22 +239,22 @@ func projectIndividualEntry(
 	snapshot EntryLifecycleSnapshot,
 	aggregateVersion int64,
 	withdrawAvailable bool,
-) competioscontract.EntryProjection {
-	projection := competioscontract.EntryProjection{
-		EntryID:          competioscontract.EntryID(snapshot.EntryID),
+) contract4competios.EntryProjection {
+	projection := contract4competios.EntryProjection{
+		EntryID:          contract4competios.EntryID(snapshot.EntryID),
 		AggregateVersion: opaqueAggregateVersion(aggregateVersion),
 		ContentRevision:  opaqueContentRevision(aggregateVersion),
 		State:            entryStateToContract(snapshot.State),
-		Participant: competioscontract.EntryParticipantProjection{
-			ParticipantID: competioscontract.ParticipantID(snapshot.ParticipantID),
+		Participant: contract4competios.EntryParticipantProjection{
+			ParticipantID: contract4competios.ParticipantID(snapshot.ParticipantID),
 			Kind:          participantKindToContract(snapshot.Kind),
 		},
 		WaitlistPosition: snapshot.WaitlistPosition,
-		History:          make([]competioscontract.EntryTransitionAuditProjection, len(snapshot.History)),
+		History:          make([]contract4competios.EntryTransitionAuditProjection, len(snapshot.History)),
 	}
 	for index, transition := range snapshot.History {
-		projection.History[index] = competioscontract.EntryTransitionAuditProjection{
-			CommandID:  competioscontract.CommandID(transition.CommandID),
+		projection.History[index] = contract4competios.EntryTransitionAuditProjection{
+			CommandID:  contract4competios.CommandID(transition.CommandID),
 			FromState:  entryStateToContract(transition.FromState),
 			ToState:    entryStateToContract(transition.ToState),
 			OccurredAt: transition.OccurredAt,
@@ -269,11 +269,11 @@ func projectIndividualEntry(
 }
 
 func projectIndividualEntryOutcome(
-	competitionID competioscontract.CompetitionID,
+	competitionID contract4competios.CompetitionID,
 	outcome IndividualEntryMutationOutcome,
 	withdrawAvailable bool,
-) competioscontract.EntryOutcome {
-	return competioscontract.EntryOutcome{
+) contract4competios.EntryOutcome {
+	return contract4competios.EntryOutcome{
 		CompetitionID: competitionID,
 		Entry: projectIndividualEntry(
 			outcome.Entry,
@@ -284,28 +284,28 @@ func projectIndividualEntryOutcome(
 	}
 }
 
-func entryStateToContract(state EntryLifecycleState) competioscontract.EntryState {
+func entryStateToContract(state EntryLifecycleState) contract4competios.EntryState {
 	switch state {
 	case EntryLifecycleEnrolled:
-		return competioscontract.EntryEnrolled
+		return contract4competios.EntryEnrolled
 	case EntryLifecycleWaitlisted:
-		return competioscontract.EntryWaitlisted
+		return contract4competios.EntryWaitlisted
 	case EntryLifecycleWithdrawn:
-		return competioscontract.EntryWithdrawn
+		return contract4competios.EntryWithdrawn
 	default:
 		return ""
 	}
 }
 
-func validPublicCompetitionCaller(caller competioscontract.CallerContext) bool {
+func validPublicCompetitionCaller(caller contract4competios.CallerContext) bool {
 	switch caller.Principal.Kind {
-	case competioscontract.PrincipalAnonymous:
+	case contract4competios.PrincipalAnonymous:
 		return caller.Principal.ActorID == "" &&
 			caller.Principal.Provisional == nil
-	case competioscontract.PrincipalAuthenticated:
+	case contract4competios.PrincipalAuthenticated:
 		return caller.Principal.ActorID != "" &&
 			caller.Principal.Provisional == nil
-	case competioscontract.PrincipalProvisional:
+	case contract4competios.PrincipalProvisional:
 		return caller.Principal.ActorID == "" &&
 			caller.Principal.Provisional != nil &&
 			caller.Principal.Provisional.BotProfileID != "" &&
@@ -317,11 +317,11 @@ func validPublicCompetitionCaller(caller competioscontract.CallerContext) bool {
 
 func mapIndividualEnrollmentError(err error) error {
 	if err == nil {
-		return competioscontract.ErrNotFound
+		return contract4competios.ErrNotFound
 	}
 	var stale *CompetitionStaleVersionError
 	if errors.As(err, &stale) {
-		return &competioscontract.StaleVersionError{
+		return &contract4competios.StaleVersionError{
 			CurrentAggregateVersion: opaqueAggregateVersion(
 				stale.CurrentAggregateVersion,
 			),
@@ -330,15 +330,15 @@ func mapIndividualEnrollmentError(err error) error {
 	switch {
 	case errors.Is(err, ErrCompetitionNotFound),
 		errors.Is(err, ErrEntryNotFound):
-		return competioscontract.ErrNotFound
+		return contract4competios.ErrNotFound
 	case errors.Is(err, ErrCommandConflict):
-		return competioscontract.ErrCommandConflict
+		return contract4competios.ErrCommandConflict
 	case errors.Is(err, ErrInvalidCommand),
 		errors.Is(err, ErrInvalidCompetition),
 		errors.Is(err, ErrCompetitionNotEnrolling),
 		errors.Is(err, ErrDuplicateParticipant),
 		errors.Is(err, ErrCompetitionFull):
-		return competioscontract.ErrInvalidTransition
+		return contract4competios.ErrInvalidTransition
 	default:
 		return err
 	}

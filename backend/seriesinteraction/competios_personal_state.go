@@ -9,8 +9,8 @@ import (
 	"strconv"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // CompetiosTournamentCreatorResolver resolves a product principal only when it
@@ -103,9 +103,9 @@ func (p *CompetiosTournamentPersonalState) PersonalTournamentState(ctx context.C
 	if relation.TargetCompetitionID != competition.ID || relation.CreatorUserID != string(binding.CreatorID) {
 		return TournamentPersonalState{}, ErrInvalidInteraction
 	}
-	state.Qualifier = &competioscontract.PersonalQualifierProjection{
+	state.Qualifier = &contract4competios.PersonalQualifierProjection{
 		State:        "qualified",
-		Registration: tournamentTarget(competioscontract.TournamentNavigationQualifier, binding),
+		Registration: tournamentTarget(contract4competios.TournamentNavigationQualifier, binding),
 	}
 
 	roster, err := effectiveCreatorRoster(qualification, recordID, relation.ID)
@@ -141,17 +141,17 @@ func (p *CompetiosTournamentPersonalState) applyBracketPosition(ctx context.Cont
 	}
 	switch position.Kind {
 	case competios.EntryBracketPositionBye:
-		state.Pairing = &competioscontract.PersonalPairingProjection{State: "bye"}
+		state.Pairing = &contract4competios.PersonalPairingProjection{State: "bye"}
 		state.NextAction = "awaiting-opponent"
 	case competios.EntryBracketPositionPairing:
-		state.Pairing = &competioscontract.PersonalPairingProjection{State: string(position.Contest.Status)}
+		state.Pairing = &contract4competios.PersonalPairingProjection{State: string(position.Contest.Status)}
 		hasBattle := false
 		if position.Contest.GameBinding != nil {
 			ref, err := p.battleNavigation.IssueTournamentBattleNavigation(ctx, binding, competitionID, position.Contest.ID, position.Contest.GameBinding)
 			if err != nil {
 				return ErrInvalidInteraction
 			}
-			state.Pairing.Battle = tournamentTarget(competioscontract.TournamentNavigationBattle, binding)
+			state.Pairing.Battle = tournamentTarget(contract4competios.TournamentNavigationBattle, binding)
 			state.Pairing.Battle.OpaqueRef = ref
 			hasBattle = true
 		}
@@ -180,13 +180,13 @@ func (p *CompetiosTournamentPersonalState) applyBracketPosition(ctx context.Cont
 			return ErrInvalidInteraction
 		}
 	case competios.EntryBracketPositionEliminated:
-		state.Completion = &competioscontract.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "eliminated", History: tournamentTarget(competioscontract.TournamentNavigationHistory, binding)}
+		state.Completion = &contract4competios.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "eliminated", History: tournamentTarget(contract4competios.TournamentNavigationHistory, binding)}
 		state.NextAction = "open-history"
 	case competios.EntryBracketPositionChampion:
-		state.Completion = &competioscontract.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "champion", History: tournamentTarget(competioscontract.TournamentNavigationHistory, binding)}
+		state.Completion = &contract4competios.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "champion", History: tournamentTarget(contract4competios.TournamentNavigationHistory, binding)}
 		state.NextAction = "open-history"
 	case competios.EntryBracketPositionVoided:
-		state.Completion = &competioscontract.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "voided", History: tournamentTarget(competioscontract.TournamentNavigationHistory, binding)}
+		state.Completion = &contract4competios.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "voided", History: tournamentTarget(contract4competios.TournamentNavigationHistory, binding)}
 		state.NextAction = "open-history"
 	default:
 		return ErrInvalidInteraction
@@ -229,8 +229,8 @@ func personalNextAction(application series.ApplicationState, commitment series.C
 	}
 }
 
-func tournamentTarget(kind competioscontract.TournamentNavigationKind, binding TournamentBinding) competioscontract.TournamentNavigationTarget {
-	return competioscontract.TournamentNavigationTarget{Kind: kind, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug}
+func tournamentTarget(kind contract4competios.TournamentNavigationKind, binding TournamentBinding) contract4competios.TournamentNavigationTarget {
+	return contract4competios.TournamentNavigationTarget{Kind: kind, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug}
 }
 
 func effectiveCreatorRoster(state *competios.QualificationState, recordID competios.CreatorProgrammeRecordID, relationID competios.QualificationRelationID) (*competios.EventRosterSnapshot, error) {
@@ -294,12 +294,12 @@ func sameRosterMembers(entry []competios.RosterMember, roster []competios.EventR
 	return true
 }
 
-func rosterProjection(roster competios.EventRosterSnapshot) *competioscontract.PersonalEntryRosterProjection {
-	members := make([]competioscontract.PersonalEventRosterMemberProjection, 0, len(roster.Members))
+func rosterProjection(roster competios.EventRosterSnapshot) *contract4competios.PersonalEntryRosterProjection {
+	members := make([]contract4competios.PersonalEventRosterMemberProjection, 0, len(roster.Members))
 	for _, member := range roster.Members {
-		members = append(members, competioscontract.PersonalEventRosterMemberProjection{Role: competioscontract.EventRosterRole(member.Role)})
+		members = append(members, contract4competios.PersonalEventRosterMemberProjection{Role: contract4competios.EventRosterRole(member.Role)})
 	}
-	return &competioscontract.PersonalEntryRosterProjection{Members: members, LockedAt: roster.LockedAt}
+	return &contract4competios.PersonalEntryRosterProjection{Members: members, LockedAt: roster.LockedAt}
 }
 
 func personalSourceRevision(competition *competios.Competition, qualification *competios.QualificationState) (string, error) {

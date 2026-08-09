@@ -9,8 +9,8 @@ import (
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
@@ -137,7 +137,7 @@ func TestCompetitionCreationAuthorityBindsAndRechecksExactCoreReservation(t *tes
 		t.Fatal(err)
 	}
 	request := competios.CompetitionCreationAuthorityRequest{CommandID: "series-root/competition", CompetitionID: "competition", OwnerSpaceID: "series-space", ActorID: "owner"}
-	caller := competioscontract.CallerContext{Principal: competioscontract.NewAuthenticatedPrincipal("owner")}
+	caller := contract4competios.CallerContext{Principal: contract4competios.NewAuthenticatedPrincipal("owner")}
 	reserved, err := authority.ReserveCompetitionCreation(context.Background(), caller, request)
 	if err != nil {
 		t.Fatal(err)

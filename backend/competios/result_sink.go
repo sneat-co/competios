@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // ResultSinkAdapter exposes the Competios application service through the
@@ -14,18 +14,18 @@ type ResultSinkAdapter struct {
 	Service *Service
 }
 
-var _ competioscontract.ResultSink = ResultSinkAdapter{}
+var _ contract4competios.ResultSink = ResultSinkAdapter{}
 
 func (a ResultSinkAdapter) SubmitResult(
 	ctx context.Context,
 	commandID string,
-	result competioscontract.OrderedResult,
-) (competioscontract.ResultAcknowledgement, error) {
+	result contract4competios.OrderedResult,
+) (contract4competios.ResultAcknowledgement, error) {
 	if a.Service == nil ||
 		commandID == "" ||
 		result.CompetitionID == "" ||
 		result.CompletedAt.IsZero() {
-		return competioscontract.ResultAcknowledgement{}, ErrInvalidCommand
+		return contract4competios.ResultAcknowledgement{}, ErrInvalidCommand
 	}
 	internal := OrderedResult{
 		ID:                 ResultID(result.ID),
@@ -54,14 +54,14 @@ func (a ResultSinkAdapter) SubmitResult(
 		result.CompletedAt,
 	)
 	if errors.Is(err, ErrCommandConflict) {
-		return competioscontract.ResultAcknowledgement{}, competioscontract.ErrCommandConflict
+		return contract4competios.ResultAcknowledgement{}, contract4competios.ErrCommandConflict
 	}
 	if err != nil {
-		return competioscontract.ResultAcknowledgement{}, err
+		return contract4competios.ResultAcknowledgement{}, err
 	}
-	status := competioscontract.ResultAcknowledgementAccepted
+	status := contract4competios.ResultAcknowledgementAccepted
 	if outcome.Replayed {
-		status = competioscontract.ResultAcknowledgementReplayed
+		status = contract4competios.ResultAcknowledgementReplayed
 	}
-	return competioscontract.ResultAcknowledgement{Status: status}, nil
+	return contract4competios.ResultAcknowledgement{Status: status}, nil
 }

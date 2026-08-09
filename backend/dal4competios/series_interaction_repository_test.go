@@ -12,9 +12,9 @@ import (
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo2firestore"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/seriesinteraction"
 	"github.com/sneat-co/competios/backend/seriesinteractiontest"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func TestSeriesInteractionRepositoryReserveAndLinkIsAtomic(t *testing.T) {
@@ -25,8 +25,8 @@ func TestSeriesInteractionRepositoryReserveAndLinkIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	commands := []seriesinteraction.StoredCommand{
-		interactionTestCommand("command-a", competioscontract.InteractionActionAcceptInvite, now),
-		interactionTestCommand("command-b", competioscontract.InteractionActionDeclineInvite, now),
+		interactionTestCommand("command-a", contract4competios.InteractionActionAcceptInvite, now),
+		interactionTestCommand("command-b", contract4competios.InteractionActionDeclineInvite, now),
 	}
 	var wg sync.WaitGroup
 	results := make(chan seriesinteraction.StoredCommand, len(commands))
@@ -79,7 +79,7 @@ func TestSeriesInteractionRepositoryRejectsExpiredAndCopiesNestedValues(t *testi
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
 	expired := interactionTestValue("expired", now)
-	expired.Surface, expired.ExpiresAt = competioscontract.InteractionSurfaceWeb, now
+	expired.Surface, expired.ExpiresAt = contract4competios.InteractionSurfaceWeb, now
 	if err := repository.Create(context.Background(), expired); err == nil {
 		t.Fatal("accepted expired interaction")
 	}
@@ -88,9 +88,9 @@ func TestSeriesInteractionRepositoryRejectsExpiredAndCopiesNestedValues(t *testi
 	if err := repository.Create(context.Background(), value); err != nil {
 		t.Fatal(err)
 	}
-	value.AllowedActions[0] = competioscontract.InteractionActionDeclineInvite
+	value.AllowedActions[0] = contract4competios.InteractionActionDeclineInvite
 	stored, err := repository.Get(context.Background(), value.Hash)
-	if err != nil || stored.AllowedActions[0] != competioscontract.InteractionActionAcceptInvite {
+	if err != nil || stored.AllowedActions[0] != contract4competios.InteractionActionAcceptInvite {
 		t.Fatalf("stored=%+v err=%v", stored, err)
 	}
 }
@@ -99,20 +99,20 @@ func TestSeriesInteractionRepositoryOnlyRevocationIsMutableAndPublicNeedsNoPrinc
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
 	public := interactionTestValue("public", now)
-	public.PrincipalRef, public.TelegramUserRef, public.Purpose, public.Surface, public.AllowedActions = "", "", competioscontract.InteractionPurposePublicDiscovery, competioscontract.InteractionSurfaceWeb, []competioscontract.InteractionAction{competioscontract.InteractionActionRefresh}
+	public.PrincipalRef, public.TelegramUserRef, public.Purpose, public.Surface, public.AllowedActions = "", "", contract4competios.InteractionPurposePublicDiscovery, contract4competios.InteractionSurfaceWeb, []contract4competios.InteractionAction{contract4competios.InteractionActionRefresh}
 	if err := repository.Create(context.Background(), public); err != nil {
 		t.Fatalf("public discovery: %v", err)
 	}
 	private := public
-	private.Hash, private.Purpose, private.PrincipalRef = interactionTestHash("private"), competioscontract.InteractionPurposeCommitment, interactionTestDigest("principal")
-	private.AllowedActions = []competioscontract.InteractionAction{competioscontract.InteractionActionAcceptInvite}
+	private.Hash, private.Purpose, private.PrincipalRef = interactionTestHash("private"), contract4competios.InteractionPurposeCommitment, interactionTestDigest("principal")
+	private.AllowedActions = []contract4competios.InteractionAction{contract4competios.InteractionActionAcceptInvite}
 	if err := repository.Create(context.Background(), private); err != nil {
 		t.Fatal(err)
 	}
 	for _, mutate := range []func(*seriesinteraction.StoredInteraction){
 		func(value *seriesinteraction.StoredInteraction) { value.BindingRef = "br1.b3RoZXJvdGhlcm90aGVyb3RoZXI" },
 		func(value *seriesinteraction.StoredInteraction) {
-			value.AllowedActions[0] = competioscontract.InteractionActionDeclineInvite
+			value.AllowedActions[0] = contract4competios.InteractionActionDeclineInvite
 		},
 		func(value *seriesinteraction.StoredInteraction) { value.LastCommandID = "forbidden" },
 		func(value *seriesinteraction.StoredInteraction) { value.ExpiresAt = value.ExpiresAt.Add(time.Minute) },
@@ -130,19 +130,19 @@ func TestSeriesInteractionRepositoryCommandReceiptIsImmutableAfterCompletion(t *
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
 	interaction := interactionTestValue("command-interaction", now)
-	interaction.Surface = competioscontract.InteractionSurfaceWeb
+	interaction.Surface = contract4competios.InteractionSurfaceWeb
 	if err := repository.Create(context.Background(), interaction); err != nil {
 		t.Fatal(err)
 	}
-	command := interactionTestCommand("receipt", competioscontract.InteractionActionAcceptInvite, now)
+	command := interactionTestCommand("receipt", contract4competios.InteractionActionAcceptInvite, now)
 	if _, _, err := repository.ReserveAndLinkCommand(context.Background(), interaction.Hash, command); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repository.UpdateCommand(context.Background(), command.Hash, func(value *seriesinteraction.StoredCommand) error {
 		value.State, value.CompletedAt = seriesinteraction.CommandCompleted, now.Add(time.Second)
 		value.LeaseExpiresAt = time.Time{}
-		projection := competioscontract.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}
-		value.Outcome = competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Action: competioscontract.InteractionActionAcceptInvite, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}
+		projection := contract4competios.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}
+		value.Outcome = contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Action: contract4competios.InteractionActionAcceptInvite, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestSeriesInteractionRepositoryRejectsCorruptPayloadAndExpiryManifest(t *te
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
 	interaction := interactionTestValue("corrupt", now)
-	interaction.Surface = competioscontract.InteractionSurfaceWeb
+	interaction.Surface = contract4competios.InteractionSurfaceWeb
 	if err := repository.Create(context.Background(), interaction); err != nil {
 		t.Fatal(err)
 	}
@@ -185,13 +185,13 @@ func TestSeriesInteractionRepositoryRejectsChecksumValidCorruptCompletedEnvelope
 	if err := repository.Create(context.Background(), interaction); err != nil {
 		t.Fatal(err)
 	}
-	command := interactionTestCommand("corrupt-command", competioscontract.InteractionActionAcceptInvite, now)
+	command := interactionTestCommand("corrupt-command", contract4competios.InteractionActionAcceptInvite, now)
 	if _, _, err := repository.ReserveAndLinkCommand(context.Background(), interaction.Hash, command); err != nil {
 		t.Fatal(err)
 	}
-	projection := competioscontract.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}
+	projection := contract4competios.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}
 	command.State, command.CompletedAt, command.LeaseExpiresAt = seriesinteraction.CommandCompleted, now.Add(time.Second), time.Time{}
-	command.Outcome = competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Action: command.Action, Projection: &projection, Public: &competioscontract.PublicTournamentSeriesProjection{Slug: "leak"}, ProjectionVersion: projection.ProjectionVersion}
+	command.Outcome = contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Action: command.Action, Projection: &projection, Public: &contract4competios.PublicTournamentSeriesProjection{Slug: "leak"}, ProjectionVersion: projection.ProjectionVersion}
 	payload, err := json.Marshal(command)
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestFirestoreEmulatorSeriesInteractionRepositoryConformance(t *testing.T) {
 	if err := repository.Create(context.Background(), interaction); err != nil {
 		t.Fatal(err)
 	}
-	commands := []seriesinteraction.StoredCommand{interactionTestCommand("firestore-command-a", competioscontract.InteractionActionAcceptInvite, now), interactionTestCommand("firestore-command-b", competioscontract.InteractionActionDeclineInvite, now)}
+	commands := []seriesinteraction.StoredCommand{interactionTestCommand("firestore-command-a", contract4competios.InteractionActionAcceptInvite, now), interactionTestCommand("firestore-command-b", contract4competios.InteractionActionDeclineInvite, now)}
 	results := make(chan seriesinteraction.StoredCommand, len(commands))
 	var wg sync.WaitGroup
 	for index, command := range commands {
@@ -294,9 +294,9 @@ func interactionTestDigest(value string) seriesinteraction.IdentityDigest {
 }
 
 func interactionTestValue(value string, now time.Time) seriesinteraction.StoredInteraction {
-	return seriesinteraction.StoredInteraction{Hash: interactionTestHash(value), BotProfileID: "bot", PrincipalRef: interactionTestDigest("principal"), TelegramUserRef: interactionTestDigest("telegram"), Purpose: competioscontract.InteractionPurposeCommitment, Surface: competioscontract.InteractionSurfaceTelegram, AllowedActions: []competioscontract.InteractionAction{competioscontract.InteractionActionAcceptInvite}, OperationRef: "op1.MDEyMzQ1Njc4OWFiY2RlZg", BindingRef: "br1.MDEyMzQ1Njc4OWFiY2RlZg", ExpiresAt: now.Add(time.Hour)}
+	return seriesinteraction.StoredInteraction{Hash: interactionTestHash(value), BotProfileID: "bot", PrincipalRef: interactionTestDigest("principal"), TelegramUserRef: interactionTestDigest("telegram"), Purpose: contract4competios.InteractionPurposeCommitment, Surface: contract4competios.InteractionSurfaceTelegram, AllowedActions: []contract4competios.InteractionAction{contract4competios.InteractionActionAcceptInvite}, OperationRef: "op1.MDEyMzQ1Njc4OWFiY2RlZg", BindingRef: "br1.MDEyMzQ1Njc4OWFiY2RlZg", ExpiresAt: now.Add(time.Hour)}
 }
 
-func interactionTestCommand(value string, action competioscontract.InteractionAction, now time.Time) seriesinteraction.StoredCommand {
+func interactionTestCommand(value string, action contract4competios.InteractionAction, now time.Time) seriesinteraction.StoredCommand {
 	return seriesinteraction.StoredCommand{CommandID: value, Hash: interactionTestHash(value), OperationKey: seriesinteraction.OperationKey(interactionTestValue("operation-key", now)), State: seriesinteraction.CommandInFlight, Action: action, Version: "v1", CreatedAt: now, LeaseExpiresAt: now.Add(30 * time.Second)}
 }

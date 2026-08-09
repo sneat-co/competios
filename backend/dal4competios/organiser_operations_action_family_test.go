@@ -12,10 +12,10 @@ import (
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/api4competiosapp"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriesmemory"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func TestProductionOrganiserOperationsActionFamilyAndRecovery(t *testing.T) {
@@ -435,14 +435,14 @@ func (*organiserActionPorts) CreateSchedulingRequest(context.Context, string, co
 func (*organiserActionPorts) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (p *organiserActionPorts) LaunchContest(_ context.Context, request competioscontract.LaunchRequest) (competioscontract.LaunchOutcome, error) {
+func (p *organiserActionPorts) LaunchContest(_ context.Context, request contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.failNextLaunch {
 		p.failNextLaunch = false
-		return competioscontract.LaunchOutcome{}, errors.New("injected launcher interruption")
+		return contract4competios.LaunchOutcome{}, errors.New("injected launcher interruption")
 	}
-	return competioscontract.LaunchOutcome{GameInstanceID: "game-" + request.CommandID}, nil
+	return contract4competios.LaunchOutcome{GameInstanceID: "game-" + request.CommandID}, nil
 }
 func (*organiserActionPorts) AdapterID() string { return "generic-adapter" }
 func (*organiserActionPorts) GameID() string    { return "generic-game" }

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type entryApplicationRepositoryStub struct{}
@@ -33,7 +33,7 @@ type entryApplicationAuthorityStub struct{}
 
 func (entryApplicationAuthorityStub) ResolveIndividualEnrollmentIdentity(
 	context.Context,
-	competioscontract.CallerContext,
+	contract4competios.CallerContext,
 ) (IndividualEnrollmentIdentity, error) {
 	return IndividualEnrollmentIdentity{
 		UserID:     "user",
@@ -43,7 +43,7 @@ func (entryApplicationAuthorityStub) ResolveIndividualEnrollmentIdentity(
 
 func (entryApplicationAuthorityStub) ReserveIndividualEnrollmentIdentity(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	request EnrollmentAuthorityReservationRequest,
 ) (ReservedIndividualEnrollmentIdentity, error) {
 	identity := IndividualEnrollmentIdentity{
@@ -89,15 +89,15 @@ func TestIndividualEnrollmentApplicationConstructorAndPureMappings(t *testing.T)
 		t.Fatalf("default clock service = %#v, %v", service, err)
 	}
 
-	for name, caller := range map[string]competioscontract.CallerContext{
+	for name, caller := range map[string]contract4competios.CallerContext{
 		"anonymous": {
-			Principal: competioscontract.NewAnonymousPrincipal(),
+			Principal: contract4competios.NewAnonymousPrincipal(),
 		},
 		"authenticated": {
-			Principal: competioscontract.NewAuthenticatedPrincipal("actor"),
+			Principal: contract4competios.NewAuthenticatedPrincipal("actor"),
 		},
 		"provisional": {
-			Principal: competioscontract.NewProvisionalTelegramPrincipal(
+			Principal: contract4competios.NewProvisionalTelegramPrincipal(
 				"bot",
 				"user",
 			),
@@ -107,22 +107,22 @@ func TestIndividualEnrollmentApplicationConstructorAndPureMappings(t *testing.T)
 			t.Errorf("%s public caller rejected", name)
 		}
 	}
-	for name, caller := range map[string]competioscontract.CallerContext{
+	for name, caller := range map[string]contract4competios.CallerContext{
 		"empty": {},
 		"anonymous-actor": {
-			Principal: competioscontract.PrincipalRef{
-				Kind:    competioscontract.PrincipalAnonymous,
+			Principal: contract4competios.PrincipalRef{
+				Kind:    contract4competios.PrincipalAnonymous,
 				ActorID: "actor",
 			},
 		},
 		"authenticated-empty": {
-			Principal: competioscontract.PrincipalRef{
-				Kind: competioscontract.PrincipalAuthenticated,
+			Principal: contract4competios.PrincipalRef{
+				Kind: contract4competios.PrincipalAuthenticated,
 			},
 		},
 		"provisional-empty": {
-			Principal: competioscontract.PrincipalRef{
-				Kind: competioscontract.PrincipalProvisional,
+			Principal: contract4competios.PrincipalRef{
+				Kind: contract4competios.PrincipalProvisional,
 			},
 		},
 	} {
@@ -138,22 +138,22 @@ func TestIndividualEnrollmentApplicationConstructorAndPureMappings(t *testing.T)
 	if stale.Error() != ErrCompetitionStaleVersion.Error() {
 		t.Fatalf("stale error text = %q", stale.Error())
 	}
-	var mappedStale *competioscontract.StaleVersionError
+	var mappedStale *contract4competios.StaleVersionError
 	if !errors.As(mapIndividualEnrollmentError(stale), &mappedStale) ||
 		mappedStale.CurrentAggregateVersion != "v7" {
 		t.Fatalf("mapped stale = %#v", mappedStale)
 	}
 	sentinel := errors.New("storage unavailable")
 	for input, want := range map[error]error{
-		nil:                        competioscontract.ErrNotFound,
-		ErrCompetitionNotFound:     competioscontract.ErrNotFound,
-		ErrEntryNotFound:           competioscontract.ErrNotFound,
-		ErrCommandConflict:         competioscontract.ErrCommandConflict,
-		ErrInvalidCommand:          competioscontract.ErrInvalidTransition,
-		ErrInvalidCompetition:      competioscontract.ErrInvalidTransition,
-		ErrCompetitionNotEnrolling: competioscontract.ErrInvalidTransition,
-		ErrDuplicateParticipant:    competioscontract.ErrInvalidTransition,
-		ErrCompetitionFull:         competioscontract.ErrInvalidTransition,
+		nil:                        contract4competios.ErrNotFound,
+		ErrCompetitionNotFound:     contract4competios.ErrNotFound,
+		ErrEntryNotFound:           contract4competios.ErrNotFound,
+		ErrCommandConflict:         contract4competios.ErrCommandConflict,
+		ErrInvalidCommand:          contract4competios.ErrInvalidTransition,
+		ErrInvalidCompetition:      contract4competios.ErrInvalidTransition,
+		ErrCompetitionNotEnrolling: contract4competios.ErrInvalidTransition,
+		ErrDuplicateParticipant:    contract4competios.ErrInvalidTransition,
+		ErrCompetitionFull:         contract4competios.ErrInvalidTransition,
 		sentinel:                   sentinel,
 	} {
 		if got := mapIndividualEnrollmentError(input); !errors.Is(got, want) {

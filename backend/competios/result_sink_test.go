@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
-	"github.com/sneat-co/competios/backend/competioscontracttest"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/ext-competios/backend/contract4competiostest"
 )
 
 func TestResultSinkAdapterConformance(t *testing.T) {
 	result, factory := newResultSinkFixture(t)
-	violations := competioscontracttest.CheckResultSinkWithResult(
+	violations := contract4competiostest.CheckResultSinkWithResult(
 		factory,
 		"deliver-result-1",
 		result,
@@ -27,27 +27,27 @@ func TestResultSinkAdapterMapsSupersedingTiebreakResult(t *testing.T) {
 	result, sink := buildResultSinkWithRulesets(t, &fakeRulesets{allowTies: true})
 	tied := result
 	tied.ID = "tied-result"
-	tied.Placements = append([]competioscontract.Placement(nil), result.Placements...)
+	tied.Placements = append([]contract4competios.Placement(nil), result.Placements...)
 	tied.Placements[1].Rank = tied.Placements[0].Rank
 	ack, err := sink.SubmitResult(context.Background(), "deliver-tie", tied)
-	if err != nil || ack.Status != competioscontract.ResultAcknowledgementAccepted {
+	if err != nil || ack.Status != contract4competios.ResultAcknowledgementAccepted {
 		t.Fatalf("tied result acknowledgement = %+v, %v", ack, err)
 	}
 	resolved := result
 	resolved.ID = "resolved-result"
 	resolved.SupersedesResultID = tied.ID
 	ack, err = sink.SubmitResult(context.Background(), "deliver-resolution", resolved)
-	if err != nil || ack.Status != competioscontract.ResultAcknowledgementAccepted {
+	if err != nil || ack.Status != contract4competios.ResultAcknowledgementAccepted {
 		t.Fatalf("superseding result acknowledgement = %+v, %v", ack, err)
 	}
 }
 
 func newResultSinkFixture(
 	t *testing.T,
-) (competioscontract.OrderedResult, competioscontracttest.ResultSinkFactory) {
+) (contract4competios.OrderedResult, contract4competiostest.ResultSinkFactory) {
 	t.Helper()
 	result, _ := buildResultSink(t)
-	return result, func() competioscontract.ResultSink {
+	return result, func() contract4competios.ResultSink {
 		_, sink := buildResultSink(t)
 		return sink
 	}
@@ -55,14 +55,14 @@ func newResultSinkFixture(
 
 func buildResultSink(
 	t *testing.T,
-) (competioscontract.OrderedResult, competioscontract.ResultSink) {
+) (contract4competios.OrderedResult, contract4competios.ResultSink) {
 	return buildResultSinkWithRulesets(t, &fakeRulesets{})
 }
 
 func buildResultSinkWithRulesets(
 	t *testing.T,
 	rulesets *fakeRulesets,
-) (competioscontract.OrderedResult, competioscontract.ResultSink) {
+) (contract4competios.OrderedResult, contract4competios.ResultSink) {
 	t.Helper()
 	ctx := context.Background()
 	repository := memoryrepo.New()
@@ -196,33 +196,33 @@ func buildResultSinkWithRulesets(
 		Service:    service,
 		Authorizer: &fakeContestStartAuthorizer{},
 	}
-	if _, err = startSink.SubmitContestStart(ctx, "start", competioscontract.ContestStart{
+	if _, err = startSink.SubmitContestStart(ctx, "start", contract4competios.ContestStart{
 		ID:             "start",
-		CompetitionID:  competioscontract.CompetitionID(competition.ID),
-		ContestID:      competioscontract.ContestID(contest.ID),
+		CompetitionID:  contract4competios.CompetitionID(competition.ID),
+		ContestID:      contract4competios.ContestID(contest.ID),
 		GameAdapterID:  "chess-raiders",
 		GameInstanceID: "game-1",
 		StartedAt:      startsAt,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	result := competioscontract.OrderedResult{
+	result := contract4competios.OrderedResult{
 		ID:             "result",
-		CompetitionID:  competioscontract.CompetitionID(competition.ID),
-		ContestID:      competioscontract.ContestID(contest.ID),
+		CompetitionID:  contract4competios.CompetitionID(competition.ID),
+		ContestID:      contract4competios.ContestID(contest.ID),
 		RulesetVersion: "v1",
 		GameAdapterID:  "chess-raiders",
 		GameInstanceID: "game-1",
-		Placements: []competioscontract.Placement{
+		Placements: []contract4competios.Placement{
 			{
 				EntryID: "white",
 				Rank:    1,
-				Status:  competioscontract.PlacementStatusFinished,
+				Status:  contract4competios.PlacementStatusFinished,
 			},
 			{
 				EntryID: "black",
 				Rank:    2,
-				Status:  competioscontract.PlacementStatusFinished,
+				Status:  contract4competios.PlacementStatusFinished,
 			},
 		},
 		CompletedAt: startsAt.Add(time.Hour),

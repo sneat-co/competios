@@ -8,21 +8,21 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type individualEnrollmentAuthority struct {
 	mu     sync.Mutex
-	denied map[competioscontract.ActorID]bool
+	denied map[contract4competios.ActorID]bool
 }
 
 func (a *individualEnrollmentAuthority) ResolveIndividualEnrollmentIdentity(
 	_ context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 ) (competios.IndividualEnrollmentIdentity, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if caller.Principal.Kind != competioscontract.PrincipalAuthenticated ||
+	if caller.Principal.Kind != contract4competios.PrincipalAuthenticated ||
 		caller.Principal.ActorID == "" ||
 		a.denied[caller.Principal.ActorID] {
 		return competios.IndividualEnrollmentIdentity{}, errors.New("unauthorised")
@@ -33,7 +33,7 @@ func (a *individualEnrollmentAuthority) ResolveIndividualEnrollmentIdentity(
 	}, nil
 }
 
-func (a *individualEnrollmentAuthority) deny(actorID competioscontract.ActorID) {
+func (a *individualEnrollmentAuthority) deny(actorID contract4competios.ActorID) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.denied[actorID] = true
@@ -72,7 +72,7 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 	var clockMu sync.Mutex
 	now := testTime
 	authority := &individualEnrollmentAuthority{
-		denied: make(map[competioscontract.ActorID]bool),
+		denied: make(map[contract4competios.ActorID]bool),
 	}
 	service, err := competios.NewIndividualEnrollmentApplicationService(
 		repository,
@@ -88,8 +88,8 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 		return []error{fmt.Errorf("construct individual application: %w", err)}
 	}
 	var violations []error
-	version := competioscontract.AggregateVersion("v1")
-	outcomes := make([]competioscontract.EntryOutcome, 3)
+	version := contract4competios.AggregateVersion("v1")
+	outcomes := make([]contract4competios.EntryOutcome, 3)
 	for index := range outcomes {
 		outcome, requestErr := service.RequestEntry(
 			ctx,
@@ -112,20 +112,20 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 		outcomes[index] = outcome
 		version = outcome.Entry.AggregateVersion
 	}
-	if outcomes[0].Entry.State != competioscontract.EntryEnrolled ||
-		outcomes[1].Entry.State != competioscontract.EntryEnrolled ||
-		outcomes[2].Entry.State != competioscontract.EntryWaitlisted {
+	if outcomes[0].Entry.State != contract4competios.EntryEnrolled ||
+		outcomes[1].Entry.State != contract4competios.EntryEnrolled ||
+		outcomes[2].Entry.State != contract4competios.EntryWaitlisted {
 		violations = append(
 			violations,
 			fmt.Errorf("individual placements = %+v", outcomes),
 		)
 	}
-	withdrawCommand := competioscontract.WithdrawEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	withdrawCommand := contract4competios.WithdrawEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        individualCaller(1),
-			CompetitionID: competioscontract.CompetitionID(competition.ID),
+			CompetitionID: contract4competios.CompetitionID(competition.ID),
 			EntryID:       outcomes[0].Entry.EntryID,
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "withdraw-individual-1",
 				ExpectedAggregateVersion: version,
 			},
@@ -136,14 +136,14 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 		return append(violations, fmt.Errorf("withdraw individual entry: %w", err))
 	}
 	version = withdrawn.Entry.AggregateVersion
-	promoted, err := service.GetEntry(ctx, competioscontract.GetEntryRequest{
+	promoted, err := service.GetEntry(ctx, contract4competios.GetEntryRequest{
 		Caller:        individualCaller(3),
-		CompetitionID: competioscontract.CompetitionID(competition.ID),
+		CompetitionID: contract4competios.CompetitionID(competition.ID),
 		EntryID:       outcomes[2].Entry.EntryID,
-		Purpose:       competioscontract.ProjectionPurposeParticipant,
+		Purpose:       contract4competios.ProjectionPurposeParticipant,
 	})
 	if err != nil ||
-		promoted.State != competioscontract.EntryEnrolled ||
+		promoted.State != contract4competios.EntryEnrolled ||
 		len(promoted.History) != 2 {
 		violations = append(
 			violations,
@@ -162,7 +162,7 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 	if _, replayErr := service.WithdrawEntry(
 		ctx,
 		withdrawCommand,
-	); !errors.Is(replayErr, competioscontract.ErrNotFound) {
+	); !errors.Is(replayErr, contract4competios.ErrNotFound) {
 		violations = append(
 			violations,
 			fmt.Errorf(
@@ -172,12 +172,12 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 		)
 	}
 
-	concurrent := []competioscontract.RequestEntryCommand{
+	concurrent := []contract4competios.RequestEntryCommand{
 		individualRequest(competition.ID, 4, version),
 		individualRequest(competition.ID, 5, version),
 	}
 	type result struct {
-		outcome competioscontract.EntryOutcome
+		outcome contract4competios.EntryOutcome
 		err     error
 	}
 	results := make(chan result, len(concurrent))
@@ -198,7 +198,7 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 		switch {
 		case result.err == nil:
 			successes++
-		case errors.Is(result.err, competioscontract.ErrStaleVersion):
+		case errors.Is(result.err, contract4competios.ErrStaleVersion):
 			stale++
 		default:
 			violations = append(
@@ -219,12 +219,12 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 	}
 	public, publicErr := service.GetCompetition(
 		ctx,
-		competioscontract.GetCompetitionRequest{
-			Caller: competioscontract.CallerContext{
-				Principal: competioscontract.NewAnonymousPrincipal(),
+		contract4competios.GetCompetitionRequest{
+			Caller: contract4competios.CallerContext{
+				Principal: contract4competios.NewAnonymousPrincipal(),
 			},
-			CompetitionID: competioscontract.CompetitionID(competition.ID),
-			Purpose:       competioscontract.ProjectionPurposePublic,
+			CompetitionID: contract4competios.CompetitionID(competition.ID),
+			Purpose:       contract4competios.ProjectionPurposePublic,
 		},
 	)
 	if publicErr != nil ||
@@ -250,10 +250,10 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 	return violations
 }
 
-func individualCaller(index int) competioscontract.CallerContext {
-	return competioscontract.CallerContext{
-		Principal: competioscontract.NewAuthenticatedPrincipal(
-			competioscontract.ActorID(fmt.Sprintf("%d", index)),
+func individualCaller(index int) contract4competios.CallerContext {
+	return contract4competios.CallerContext{
+		Principal: contract4competios.NewAuthenticatedPrincipal(
+			contract4competios.ActorID(fmt.Sprintf("%d", index)),
 		),
 	}
 }
@@ -261,23 +261,23 @@ func individualCaller(index int) competioscontract.CallerContext {
 func individualRequest(
 	competitionID competios.CompetitionID,
 	index int,
-	version competioscontract.AggregateVersion,
-) competioscontract.RequestEntryCommand {
-	return competioscontract.RequestEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	version contract4competios.AggregateVersion,
+) contract4competios.RequestEntryCommand {
+	return contract4competios.RequestEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        individualCaller(index),
-			CompetitionID: competioscontract.CompetitionID(competitionID),
-			EntryID:       competioscontract.EntryID(fmt.Sprintf("entry-%d", index)),
-			Metadata: competioscontract.CommandMetadata{
-				CommandID: competioscontract.CommandID(
+			CompetitionID: contract4competios.CompetitionID(competitionID),
+			EntryID:       contract4competios.EntryID(fmt.Sprintf("entry-%d", index)),
+			Metadata: contract4competios.CommandMetadata{
+				CommandID: contract4competios.CommandID(
 					fmt.Sprintf("request-individual-%d", index),
 				),
 				ExpectedAggregateVersion: version,
 			},
 		},
-		Participant: competioscontract.ParticipantReference{
-			Kind:   competioscontract.ParticipantIndividual,
-			UserID: competioscontract.UserID(fmt.Sprintf("user-%d", index)),
+		Participant: contract4competios.ParticipantReference{
+			Kind:   contract4competios.ParticipantIndividual,
+			UserID: contract4competios.UserID(fmt.Sprintf("user-%d", index)),
 		},
 	}
 }

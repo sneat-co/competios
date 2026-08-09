@@ -9,10 +9,10 @@ import (
 
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriesmemory"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // This is intentionally an application-package integration test rather than a
@@ -321,14 +321,14 @@ func (*coverageOrganiserPorts) CreateSchedulingRequest(context.Context, string, 
 func (*coverageOrganiserPorts) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (p *coverageOrganiserPorts) LaunchContest(_ context.Context, request competioscontract.LaunchRequest) (competioscontract.LaunchOutcome, error) {
+func (p *coverageOrganiserPorts) LaunchContest(_ context.Context, request contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.failNextLaunch {
 		p.failNextLaunch = false
-		return competioscontract.LaunchOutcome{}, errors.New("injected launcher interruption")
+		return contract4competios.LaunchOutcome{}, errors.New("injected launcher interruption")
 	}
-	return competioscontract.LaunchOutcome{GameInstanceID: "game-" + request.CommandID}, nil
+	return contract4competios.LaunchOutcome{GameInstanceID: "game-" + request.CommandID}, nil
 }
 func (*coverageOrganiserPorts) AdapterID() string { return "generic-adapter" }
 func (*coverageOrganiserPorts) GameID() string    { return "generic-game" }

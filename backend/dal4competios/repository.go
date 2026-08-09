@@ -14,8 +14,8 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const (
@@ -34,7 +34,7 @@ const (
 // example Listus), while Competios is intentionally global rather than
 // space-scoped.
 func extensionKey() *record.Key {
-	return record.NewKeyWithID("ext", competioscontract.ExtensionID)
+	return record.NewKeyWithID("ext", contract4competios.ExtensionID)
 }
 
 // Repository is the production Competios repository backed by a DALgo database.

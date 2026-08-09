@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 var testNow = time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
@@ -116,7 +116,7 @@ func prepareContestForPlay(t *testing.T, competition *Competition, contest *Cont
 		"launch-"+prefix,
 		"test-game",
 		request,
-		competioscontract.LaunchOutcome{GameInstanceID: "game-" + prefix},
+		contract4competios.LaunchOutcome{GameInstanceID: "game-" + prefix},
 		testNow.Add(-time.Minute),
 	); err != nil {
 		t.Fatalf("bindGame(%s) error = %v", contest.ID, err)
@@ -134,7 +134,7 @@ func prepareContestForLaunch(
 	t *testing.T,
 	competition *Competition,
 	contest *Contest,
-) competioscontract.LaunchRequest {
+) contract4competios.LaunchRequest {
 	t.Helper()
 	prefix := string(contest.ID)
 	intent := SchedulingIntent{

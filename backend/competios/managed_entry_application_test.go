@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type managedOrganiserAuthorityStub struct {
@@ -16,7 +16,7 @@ type managedOrganiserAuthorityStub struct {
 
 func (s managedOrganiserAuthorityStub) ResolveCompetitionOrganiser(
 	context.Context,
-	competioscontract.CallerContext,
+	contract4competios.CallerContext,
 	SpaceID,
 ) (CompetitionOrganiserIdentity, error) {
 	return s.identity, s.err
@@ -24,7 +24,7 @@ func (s managedOrganiserAuthorityStub) ResolveCompetitionOrganiser(
 
 func (s managedOrganiserAuthorityStub) ReserveCompetitionOrganiser(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	spaceID SpaceID,
 	request EnrollmentAuthorityReservationRequest,
 ) (ReservedCompetitionOrganiserIdentity, error) {
@@ -50,7 +50,7 @@ type managedTeamAuthorityStub struct {
 
 func (s managedTeamAuthorityStub) ResolveTeamEntryProposal(
 	context.Context,
-	competioscontract.CallerContext,
+	contract4competios.CallerContext,
 	SpaceID,
 ) (TeamEnrollmentIdentity, error) {
 	return s.proposal, s.err
@@ -58,7 +58,7 @@ func (s managedTeamAuthorityStub) ResolveTeamEntryProposal(
 
 func (s managedTeamAuthorityStub) ReserveTeamEntryProposal(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	teamID SpaceID,
 	request EnrollmentAuthorityReservationRequest,
 ) (ReservedTeamEnrollmentIdentity, error) {
@@ -77,7 +77,7 @@ func (s managedTeamAuthorityStub) ReserveTeamEntryProposal(
 
 func (s managedTeamAuthorityStub) ResolveTeamEntryAcceptance(
 	context.Context,
-	competioscontract.CallerContext,
+	contract4competios.CallerContext,
 	SpaceID,
 	[]string,
 ) (TeamEntryAcceptance, error) {
@@ -86,7 +86,7 @@ func (s managedTeamAuthorityStub) ResolveTeamEntryAcceptance(
 
 func (s managedTeamAuthorityStub) ReserveTeamEntryAcceptance(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	teamID SpaceID,
 	_ []string,
 	request EnrollmentAuthorityReservationRequest,
@@ -106,7 +106,7 @@ func (s managedTeamAuthorityStub) ReserveTeamEntryAcceptance(
 
 func (s managedTeamAuthorityStub) ResolveTeamEntryManager(
 	context.Context,
-	competioscontract.CallerContext,
+	contract4competios.CallerContext,
 	SpaceID,
 ) (TeamEnrollmentIdentity, error) {
 	return s.manager, s.err
@@ -114,7 +114,7 @@ func (s managedTeamAuthorityStub) ResolveTeamEntryManager(
 
 func (s managedTeamAuthorityStub) ReserveTeamEntryManager(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	teamID SpaceID,
 	request EnrollmentAuthorityReservationRequest,
 ) (ReservedTeamEnrollmentIdentity, error) {
@@ -186,8 +186,8 @@ func TestManagedEnrollmentApplicationRequiresEveryAuthorityPort(t *testing.T) {
 }
 
 func TestManagedEnrollmentAuthoritySnapshotsFailClosed(t *testing.T) {
-	caller := competioscontract.CallerContext{
-		Principal: competioscontract.NewAuthenticatedPrincipal("actor"),
+	caller := contract4competios.CallerContext{
+		Principal: contract4competios.NewAuthenticatedPrincipal("actor"),
 	}
 	competition := &Competition{OwnerSpaceID: "owner-space"}
 	validTeam := TeamEnrollmentIdentity{
@@ -223,7 +223,7 @@ func TestManagedEnrollmentAuthoritySnapshotsFailClosed(t *testing.T) {
 		ctx,
 		caller,
 		competition,
-	); !errors.Is(err, competioscontract.ErrNotFound) {
+	); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("mismatched organiser error = %v", err)
 	}
 	if _, err := service.reserveTeamAcceptance(
@@ -236,14 +236,14 @@ func TestManagedEnrollmentAuthoritySnapshotsFailClosed(t *testing.T) {
 			CompetitionID: "competition",
 			EntryID:       "entry",
 		},
-	); !errors.Is(err, competioscontract.ErrNotFound) {
+	); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("zero-time team acceptance error = %v", err)
 	}
 	if _, err := service.resolveTeamManager(
 		ctx,
 		caller,
 		"team-space",
-	); !errors.Is(err, competioscontract.ErrNotFound) {
+	); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("manager without evidence error = %v", err)
 	}
 }
@@ -254,9 +254,9 @@ func TestManagedEnrollmentAuthorityRejectsNonAuthenticatedCallers(t *testing.T) 
 		teamAuthority:      managedTeamAuthorityStub{},
 	}
 	competition := &Competition{OwnerSpaceID: "owner-space"}
-	for _, caller := range []competioscontract.CallerContext{
-		{Principal: competioscontract.NewAnonymousPrincipal()},
-		{Principal: competioscontract.NewProvisionalTelegramPrincipal(
+	for _, caller := range []contract4competios.CallerContext{
+		{Principal: contract4competios.NewAnonymousPrincipal()},
+		{Principal: contract4competios.NewProvisionalTelegramPrincipal(
 			"bot",
 			"user-ref",
 		)},
@@ -265,7 +265,7 @@ func TestManagedEnrollmentAuthorityRejectsNonAuthenticatedCallers(t *testing.T) 
 			context.Background(),
 			caller,
 			competition,
-		); !errors.Is(err, competioscontract.ErrNotFound) {
+		); !errors.Is(err, contract4competios.ErrNotFound) {
 			t.Errorf("organiser for %q error = %v", caller.Principal.Kind, err)
 		}
 	}
@@ -273,10 +273,10 @@ func TestManagedEnrollmentAuthorityRejectsNonAuthenticatedCallers(t *testing.T) 
 
 func TestManagedParticipantReferenceCanonicalisesSelectedMembers(t *testing.T) {
 	participantID, kind, selected, err := managedParticipantReference(
-		competioscontract.ParticipantReference{
-			Kind:        competioscontract.ParticipantTeam,
+		contract4competios.ParticipantReference{
+			Kind:        contract4competios.ParticipantTeam,
 			TeamSpaceID: "team-space",
-			SelectedMemberIDs: []competioscontract.UserID{
+			SelectedMemberIDs: []contract4competios.UserID{
 				"member-b",
 				"member-a",
 			},
@@ -296,29 +296,29 @@ func TestManagedParticipantReferenceCanonicalisesSelectedMembers(t *testing.T) {
 			err,
 		)
 	}
-	for _, participant := range []competioscontract.ParticipantReference{
+	for _, participant := range []contract4competios.ParticipantReference{
 		{
-			Kind:              competioscontract.ParticipantIndividual,
+			Kind:              contract4competios.ParticipantIndividual,
 			UserID:            "user",
-			SelectedMemberIDs: []competioscontract.UserID{"user"},
+			SelectedMemberIDs: []contract4competios.UserID{"user"},
 		},
 		{
-			Kind:              competioscontract.ParticipantTeam,
+			Kind:              contract4competios.ParticipantTeam,
 			TeamSpaceID:       "team",
-			SelectedMemberIDs: []competioscontract.UserID{"member", "member"},
+			SelectedMemberIDs: []contract4competios.UserID{"member", "member"},
 		},
 		{
-			Kind:        competioscontract.ParticipantTeam,
+			Kind:        contract4competios.ParticipantTeam,
 			TeamSpaceID: "team",
 			SelectedMemberIDs: make(
-				[]competioscontract.UserID,
+				[]contract4competios.UserID,
 				maxManagedSelectedMembers+1,
 			),
 		},
 	} {
 		if _, _, _, err := managedParticipantReference(
 			participant,
-		); !errors.Is(err, competioscontract.ErrInvalidTransition) {
+		); !errors.Is(err, contract4competios.ErrInvalidTransition) {
 			t.Errorf("invalid participant %+v error = %v", participant, err)
 		}
 	}
@@ -351,11 +351,11 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		attempt,
 		2,
 		0,
-		competioscontract.ProjectionPurposeParticipant,
+		contract4competios.ProjectionPurposeParticipant,
 	)
 	if participant.InvitationID == "" ||
 		participant.InvitationID == "invite" ||
-		participant.State != competioscontract.EntryInvited ||
+		participant.State != contract4competios.EntryInvited ||
 		len(participant.AvailableActions) != 2 ||
 		participant.AvailableActions[0] != managedActionAcceptEntry ||
 		len(participant.History) != 1 {
@@ -365,7 +365,7 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		attempt,
 		2,
 		0,
-		competioscontract.ProjectionPurposeOrganiser,
+		contract4competios.ProjectionPurposeOrganiser,
 	)
 	if len(organiser.AvailableActions) != 1 ||
 		organiser.AvailableActions[0] != managedActionRevokeInvitation {
@@ -387,7 +387,7 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		attempt,
 		3,
 		0,
-		competioscontract.ProjectionPurposeOrganiser,
+		contract4competios.ProjectionPurposeOrganiser,
 	)
 	if len(organiser.AvailableActions) != 2 ||
 		organiser.AvailableActions[0] != managedActionApproveEntry ||
@@ -401,7 +401,7 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		attempt,
 		3,
 		0,
-		competioscontract.ProjectionPurposeOrganiser,
+		contract4competios.ProjectionPurposeOrganiser,
 	)
 	if len(organiser.AvailableActions) != 1 ||
 		organiser.AvailableActions[0] != managedActionApproveEntry ||

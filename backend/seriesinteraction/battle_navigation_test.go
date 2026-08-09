@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type battleEnrollmentAuthority struct{}
@@ -62,13 +62,13 @@ type battleLauncher struct{}
 
 func (battleLauncher) AdapterID() string { return "chess-raiders" }
 func (battleLauncher) GameID() string    { return "chess-raiders" }
-func (battleLauncher) LaunchContest(_ context.Context, request competioscontract.LaunchRequest) (competioscontract.LaunchOutcome, error) {
-	return competioscontract.LaunchOutcome{GameInstanceID: "battle-" + string(request.ContestID)}, nil
+func (battleLauncher) LaunchContest(_ context.Context, request contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
+	return contract4competios.LaunchOutcome{GameInstanceID: "battle-" + string(request.ContestID)}, nil
 }
 
 type battleStartAuthority struct{}
 
-func (battleStartAuthority) AuthorizeContestStart(context.Context, competios.Competition, competios.Contest, competioscontract.ContestStart) error {
+func (battleStartAuthority) AuthorizeContestStart(context.Context, competios.Competition, competios.Contest, contract4competios.ContestStart) error {
 	return nil
 }
 
@@ -207,7 +207,7 @@ func completeBattleContest(t *testing.T, service *competios.Service, competition
 		t.Fatal("contest has no game binding")
 	}
 	startedAt := contest.Scheduling.ConfirmedStartAt
-	start := competioscontract.ContestStart{ID: competioscontract.ContestStartID("start-" + string(contest.ID)), CompetitionID: competioscontract.CompetitionID(competitionID), ContestID: competioscontract.ContestID(contest.ID), GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, StartedAt: startedAt}
+	start := contract4competios.ContestStart{ID: contract4competios.ContestStartID("start-" + string(contest.ID)), CompetitionID: contract4competios.CompetitionID(competitionID), ContestID: contract4competios.ContestID(contest.ID), GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, StartedAt: startedAt}
 	if _, err := (competios.ContestStartSinkAdapter{Service: service, Authorizer: battleStartAuthority{}}).SubmitContestStart(context.Background(), "start-command-"+string(contest.ID), start); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +277,7 @@ func TestBattleNavigationIssueValidateResolveAndRejectSubstitution(t *testing.T)
 	if err != nil || strings.Contains(opaqueRef, contest.GameBinding.GameInstanceID) || strings.Contains(opaqueRef, string(contest.ID)) {
 		t.Fatalf("issue opaque ref=%q err=%v", opaqueRef, err)
 	}
-	target := competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: opaqueRef}
+	target := contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: opaqueRef}
 	if err := registry.ValidatePersonalNavigation(context.Background(), subject, stored, target); err != nil {
 		t.Fatalf("validate issued navigation: %v", err)
 	}
@@ -309,12 +309,12 @@ func TestProductionBattleHandoffResolvesTelegramCardThroughWebAdapter(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	subject := competioscontract.InteractionSubject{PrincipalRef: "principal-a", TelegramUserRef: "telegram-a"}
-	card, err := assembled.Application.OpenTournamentSeriesCard(context.Background(), competioscontract.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: subject, SeriesSlug: "winter-cup", Surface: competioscontract.InteractionSurfaceTelegram})
+	subject := contract4competios.InteractionSubject{PrincipalRef: "principal-a", TelegramUserRef: "telegram-a"}
+	card, err := assembled.Application.OpenTournamentSeriesCard(context.Background(), contract4competios.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: subject, SeriesSlug: "winter-cup", Surface: contract4competios.InteractionSurfaceTelegram})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := config.InteractionRepository.Get(context.Background(), hashHandle(competioscontract.InteractionHandle(card.LaunchHandle)))
+	stored, err := config.InteractionRepository.Get(context.Background(), hashHandle(contract4competios.InteractionHandle(card.LaunchHandle)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestProductionBattleHandoffResolvesTelegramCardThroughWebAdapter(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: ref}
+	target := contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: ref}
 	resolved, err := assembled.ResolveTournamentBattleNavigation(context.Background(), ResolveTournamentBattleNavigationRequest{BotProfileID: "bot-a", Subject: subject, LaunchHandle: card.LaunchHandle, Target: target})
 	if err != nil || resolved.AdapterID != contest.GameBinding.AdapterID || resolved.BattleID != contest.GameBinding.GameInstanceID {
 		t.Fatalf("web handoff resolved=%+v err=%v", resolved, err)
@@ -371,7 +371,7 @@ func TestBattleNavigationRejectsEarlierRoundAfterCreatorAdvances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldTarget := competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: oldRef}
+	oldTarget := contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: oldRef}
 	completeBattleContest(t, service, competition.ID, first, creatorEntryID)
 	if _, err := registry.ResolveTournamentBattleNavigation(context.Background(), subject, stored, oldTarget); err == nil {
 		t.Fatal("completed earlier-round battle remained current while the final awaited an opponent")
@@ -445,39 +445,39 @@ func newUnlockedBattleCompetition(t *testing.T, repository *memoryrepo.Repositor
 	return service, competition
 }
 
-func refreshCallbackFromCard(t *testing.T, card competioscontract.TournamentSeriesCard) competioscontract.InteractionCallback {
+func refreshCallbackFromCard(t *testing.T, card contract4competios.TournamentSeriesCard) contract4competios.InteractionCallback {
 	t.Helper()
 	for _, action := range card.Actions {
-		if action.Kind == competioscontract.TournamentSeriesCardActionRefresh && action.Callback != nil {
+		if action.Kind == contract4competios.TournamentSeriesCardActionRefresh && action.Callback != nil {
 			return *action.Callback
 		}
 	}
 	t.Fatalf("card has no refresh callback: %+v", card)
-	return competioscontract.InteractionCallback{}
+	return contract4competios.InteractionCallback{}
 }
 
-func battleTargetFromCard(t *testing.T, card competioscontract.TournamentSeriesCard) competioscontract.TournamentNavigationTarget {
+func battleTargetFromCard(t *testing.T, card contract4competios.TournamentSeriesCard) contract4competios.TournamentNavigationTarget {
 	t.Helper()
 	for _, action := range card.Actions {
-		if action.Kind == competioscontract.TournamentSeriesCardActionOpenBattle && action.Handoff != nil {
+		if action.Kind == contract4competios.TournamentSeriesCardActionOpenBattle && action.Handoff != nil {
 			return action.Handoff.Target
 		}
 	}
 	t.Fatalf("card has no battle handoff: %+v", card)
-	return competioscontract.TournamentNavigationTarget{}
+	return contract4competios.TournamentNavigationTarget{}
 }
 
-func assertStaleCardCallback(t *testing.T, assembled *ProductionTournamentCard, request competioscontract.OpenTournamentSeriesCardRequest, callback competioscontract.InteractionCallback, wantAction string) {
+func assertStaleCardCallback(t *testing.T, assembled *ProductionTournamentCard, request contract4competios.OpenTournamentSeriesCardRequest, callback contract4competios.InteractionCallback, wantAction string) {
 	t.Helper()
-	outcome, err := assembled.service.ExecuteInteraction(context.Background(), competioscontract.ExecuteInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Surface: request.Surface, Callback: callback})
-	if err != nil || outcome.Status != competioscontract.InteractionOutcomeStale || outcome.Projection == nil || outcome.Projection.NextAction != wantAction {
+	outcome, err := assembled.service.ExecuteInteraction(context.Background(), contract4competios.ExecuteInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Surface: request.Surface, Callback: callback})
+	if err != nil || outcome.Status != contract4competios.InteractionOutcomeStale || outcome.Projection == nil || outcome.Projection.NextAction != wantAction {
 		t.Fatalf("stale callback outcome=%+v err=%v want next action %q", outcome, err, wantAction)
 	}
 }
 
-func refreshJourneyCard(t *testing.T, assembled *ProductionTournamentCard, request competioscontract.OpenTournamentSeriesCardRequest, handle competioscontract.TournamentLaunchHandle, wantAction string) competioscontract.TournamentSeriesCard {
+func refreshJourneyCard(t *testing.T, assembled *ProductionTournamentCard, request contract4competios.OpenTournamentSeriesCardRequest, handle contract4competios.TournamentLaunchHandle, wantAction string) contract4competios.TournamentSeriesCard {
 	t.Helper()
-	card, err := assembled.Application.RefreshTournamentSeriesCard(context.Background(), competioscontract.RefreshTournamentSeriesCardRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, LaunchHandle: handle, Surface: request.Surface})
+	card, err := assembled.Application.RefreshTournamentSeriesCard(context.Background(), contract4competios.RefreshTournamentSeriesCardRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, LaunchHandle: handle, Surface: request.Surface})
 	if err != nil || card.Personal == nil || card.Personal.NextAction != wantAction {
 		t.Fatalf("fresh card=%+v err=%v want next action %q", card, err, wantAction)
 	}
@@ -518,7 +518,7 @@ func TestProductionTournamentCardRejectsEveryStaleSourceCallbackAcrossRealBattle
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := competioscontract.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: competioscontract.InteractionSubject{PrincipalRef: "creator-private-id", TelegramUserRef: "telegram-a"}, SeriesSlug: "winter-cup", Surface: competioscontract.InteractionSurfaceTelegram}
+	request := contract4competios.OpenTournamentSeriesCardRequest{BotProfileID: "bot-a", Subject: contract4competios.InteractionSubject{PrincipalRef: "creator-private-id", TelegramUserRef: "telegram-a"}, SeriesSlug: "winter-cup", Surface: contract4competios.InteractionSurfaceTelegram}
 	card, err := assembled.Application.OpenTournamentSeriesCard(ctx, request)
 	if err != nil || card.Personal == nil || card.Personal.NextAction != "open-qualifier" {
 		t.Fatalf("initial safe card=%+v err=%v", card, err)
@@ -612,7 +612,7 @@ func TestProductionTournamentCardRejectsEveryStaleSourceCallbackAcrossRealBattle
 	}
 	contest = battleContest(t, competition, contest.ID)
 	prior = refreshCallbackFromCard(t, card)
-	start := competioscontract.ContestStart{ID: "start-journey", CompetitionID: competioscontract.CompetitionID(competition.ID), ContestID: competioscontract.ContestID(contest.ID), GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, StartedAt: contest.Scheduling.ConfirmedStartAt}
+	start := contract4competios.ContestStart{ID: "start-journey", CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID), GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, StartedAt: contest.Scheduling.ConfirmedStartAt}
 	if _, err := (competios.ContestStartSinkAdapter{Service: service, Authorizer: battleStartAuthority{}}).SubmitContestStart(ctx, "start-command-journey", start); err != nil {
 		t.Fatalf("start launched contest: %v", err)
 	}

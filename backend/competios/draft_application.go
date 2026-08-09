@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
-const chessRaidersContractGameID competioscontract.GameID = "chess-raiders"
+const chessRaidersContractGameID contract4competios.GameID = "chess-raiders"
 
 // DraftApplicationService is the authenticated, free-only Milestone 1
 // application adapter. It depends only on trusted ports and the aggregate
-// repositories; surface adapters import competioscontract instead.
+// repositories; surface adapters import contract4competios instead.
 type DraftApplicationService struct {
 	drafts               DraftRepository
 	multiDrafts          MultiDraftRepository
@@ -83,62 +83,62 @@ func NewDraftApplicationService(
 	}, nil
 }
 
-var _ competioscontract.DraftApplication = (*DraftApplicationService)(nil)
-var _ competioscontract.MultiDraftApplication = (*DraftApplicationService)(nil)
-var _ competioscontract.ProvisionalDraftApplication = (*DraftApplicationService)(nil)
+var _ contract4competios.DraftApplication = (*DraftApplicationService)(nil)
+var _ contract4competios.MultiDraftApplication = (*DraftApplicationService)(nil)
+var _ contract4competios.ProvisionalDraftApplication = (*DraftApplicationService)(nil)
 
 func (s *DraftApplicationService) GetCapabilities(
 	ctx context.Context,
-	request competioscontract.CapabilitiesRequest,
-) (competioscontract.CapabilitiesProjection, error) {
+	request contract4competios.CapabilitiesRequest,
+) (contract4competios.CapabilitiesProjection, error) {
 	if _, err := s.resolveDraftOwner(ctx, request.Caller); err != nil {
-		return competioscontract.CapabilitiesProjection{}, err
+		return contract4competios.CapabilitiesProjection{}, err
 	}
 	if request.GameID != "" && request.GameID != chessRaidersContractGameID {
-		return competioscontract.CapabilitiesProjection{}, competioscontract.ErrNotFound
+		return contract4competios.CapabilitiesProjection{}, contract4competios.ErrNotFound
 	}
 	approved, err := s.rulesets.ApprovedChessRaiders(ctx)
 	if err != nil {
-		return competioscontract.CapabilitiesProjection{}, err
+		return contract4competios.CapabilitiesProjection{}, err
 	}
 	if strings.TrimSpace(approved.Version) == "" {
-		return competioscontract.CapabilitiesProjection{}, ErrInvalidDraft
+		return contract4competios.CapabilitiesProjection{}, ErrInvalidDraft
 	}
-	defaults := competioscontract.DefaultChessRaidersDraftContent(competioscontract.RulesetVersion(approved.Version))
+	defaults := contract4competios.DefaultChessRaidersDraftContent(contract4competios.RulesetVersion(approved.Version))
 	format, err := milestoneOneFixedKnockoutCapability()
 	if err != nil {
-		return competioscontract.CapabilitiesProjection{}, err
+		return contract4competios.CapabilitiesProjection{}, err
 	}
-	byeCapable := competioscontract.ByeCapableKnockoutV1FormatCapability()
-	return competioscontract.CapabilitiesProjection{
-		Games: []competioscontract.GameCapability{{
+	byeCapable := contract4competios.ByeCapableKnockoutV1FormatCapability()
+	return contract4competios.CapabilitiesProjection{
+		Games: []contract4competios.GameCapability{{
 			GameID:      chessRaidersContractGameID,
 			DisplayName: "Chess Raiders",
-			Rulesets:    []competioscontract.RulesetCapability{{RulesetVersion: competioscontract.RulesetVersion(approved.Version), DisplayName: approved.DisplayName}},
-			FormatTemplateIDs: []competioscontract.FormatTemplateID{
-				competioscontract.FormatTemplateFixedKnockout,
-				competioscontract.FormatTemplateByeCapableKnockoutV1,
+			Rulesets:    []contract4competios.RulesetCapability{{RulesetVersion: contract4competios.RulesetVersion(approved.Version), DisplayName: approved.DisplayName}},
+			FormatTemplateIDs: []contract4competios.FormatTemplateID{
+				contract4competios.FormatTemplateFixedKnockout,
+				contract4competios.FormatTemplateByeCapableKnockoutV1,
 			},
 			DefaultDraftContent: &defaults,
 		}},
-		Formats:       []competioscontract.FormatCapability{format, byeCapable},
-		EconomicModes: competioscontract.FreeOnlyEconomicModeCapabilities(),
+		Formats:       []contract4competios.FormatCapability{format, byeCapable},
+		EconomicModes: contract4competios.FreeOnlyEconomicModeCapabilities(),
 	}, nil
 }
 
 func (s *DraftApplicationService) StartOrResumeDraft(
 	ctx context.Context,
-	command competioscontract.StartOrResumeDraftCommand,
-) (competioscontract.DraftOutcome, error) {
+	command contract4competios.StartOrResumeDraftCommand,
+) (contract4competios.DraftOutcome, error) {
 	principal, err := s.resolveDraftOwner(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	if command.GameID != chessRaidersContractGameID {
-		return competioscontract.DraftOutcome{}, competioscontract.ErrInvalidTransition
+		return contract4competios.DraftOutcome{}, contract4competios.ErrInvalidTransition
 	}
 	if command.Metadata.CommandID == "" {
-		return competioscontract.DraftOutcome{}, ErrInvalidDraftCommand
+		return contract4competios.DraftOutcome{}, ErrInvalidDraftCommand
 	}
 	now := s.now()
 	candidateID := deterministicDraftID(principal, command.GameID, command.Metadata.CommandID)
@@ -157,11 +157,11 @@ func (s *DraftApplicationService) StartOrResumeDraft(
 		if receiptErr == nil {
 			canonical, _, canonicalErr := DraftCreationCommandFromReceipt(string(command.GameID), receipt)
 			if canonicalErr != nil {
-				return competioscontract.DraftOutcome{}, mapDraftApplicationError(canonicalErr)
+				return contract4competios.DraftOutcome{}, mapDraftApplicationError(canonicalErr)
 			}
 			rulesetVersion = canonical.RulesetVersion
 		} else if !errors.Is(receiptErr, ErrDraftNotFound) {
-			return competioscontract.DraftOutcome{}, mapDraftApplicationError(receiptErr)
+			return contract4competios.DraftOutcome{}, mapDraftApplicationError(receiptErr)
 		}
 	}
 	// Resolve the deterministic candidate through a pure historical-pin read.
@@ -172,7 +172,7 @@ func (s *DraftApplicationService) StartOrResumeDraft(
 		if pinErr == nil {
 			rulesetVersion = pin
 		} else if !errors.Is(pinErr, ErrDraftNotFound) {
-			return competioscontract.DraftOutcome{}, mapDraftApplicationError(pinErr)
+			return contract4competios.DraftOutcome{}, mapDraftApplicationError(pinErr)
 		}
 	}
 	// A new normal start resumes an active primary when one exists. M2 has a
@@ -183,46 +183,46 @@ func (s *DraftApplicationService) StartOrResumeDraft(
 	if rulesetVersion == "" && s.multiDrafts != nil && principal.IsAuthenticated() {
 		authenticated, conversionErr := principal.AuthenticatedPrincipal()
 		if conversionErr != nil {
-			return competioscontract.DraftOutcome{}, mapDraftApplicationError(conversionErr)
+			return contract4competios.DraftOutcome{}, mapDraftApplicationError(conversionErr)
 		}
 		primary, primaryErr := s.multiDrafts.GetPrimaryDraft(ctx, authenticated, string(command.GameID), now)
 		if primaryErr == nil {
 			rulesetVersion = primary.RulesetVersion
 		} else if !errors.Is(primaryErr, ErrDraftNotFound) {
-			return competioscontract.DraftOutcome{}, mapDraftApplicationError(primaryErr)
+			return contract4competios.DraftOutcome{}, mapDraftApplicationError(primaryErr)
 		}
 	}
 	if rulesetVersion == "" {
 		approved, providerErr := s.rulesets.ApprovedChessRaiders(ctx)
 		if providerErr != nil {
-			return competioscontract.DraftOutcome{}, providerErr
+			return contract4competios.DraftOutcome{}, providerErr
 		}
 		if strings.TrimSpace(approved.Version) == "" {
-			return competioscontract.DraftOutcome{}, ErrInvalidDraft
+			return contract4competios.DraftOutcome{}, ErrInvalidDraft
 		}
 		rulesetVersion = approved.Version
 	}
 	result, err := s.startOrResumeDraft(ctx, principal, string(command.Metadata.CommandID), string(command.GameID), rulesetVersion, candidateID, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
 	draft, err := s.projectStartOutcome(ctx, principal, string(command.GameID), DraftCreationActionStartOrResume, string(command.Metadata.CommandID), result, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return competioscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
+	return contract4competios.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
-func (s *DraftApplicationService) CreateAdditionalDraft(ctx context.Context, command competioscontract.CreateAdditionalDraftCommand) (competioscontract.DraftOutcome, error) {
+func (s *DraftApplicationService) CreateAdditionalDraft(ctx context.Context, command contract4competios.CreateAdditionalDraftCommand) (contract4competios.DraftOutcome, error) {
 	if s.multiDrafts == nil {
-		return competioscontract.DraftOutcome{}, ErrPortNotConfigured
+		return contract4competios.DraftOutcome{}, ErrPortNotConfigured
 	}
 	principal, err := s.resolveAuthenticated(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	if command.GameID != chessRaidersContractGameID || command.Metadata.CommandID == "" {
-		return competioscontract.DraftOutcome{}, competioscontract.ErrInvalidTransition
+		return contract4competios.DraftOutcome{}, contract4competios.ErrInvalidTransition
 	}
 	now := s.now()
 	owner := AuthenticatedDraftOwner(principal)
@@ -239,11 +239,11 @@ func (s *DraftApplicationService) CreateAdditionalDraft(ctx context.Context, com
 		if receiptErr == nil {
 			canonical, _, canonicalErr := DraftCreationCommandFromReceipt(string(command.GameID), receipt)
 			if canonicalErr != nil {
-				return competioscontract.DraftOutcome{}, mapDraftApplicationError(canonicalErr)
+				return contract4competios.DraftOutcome{}, mapDraftApplicationError(canonicalErr)
 			}
 			rulesetVersion = canonical.RulesetVersion
 		} else if !errors.Is(receiptErr, ErrDraftNotFound) {
-			return competioscontract.DraftOutcome{}, mapDraftApplicationError(receiptErr)
+			return contract4competios.DraftOutcome{}, mapDraftApplicationError(receiptErr)
 		}
 	}
 	// MultiDraftRepository includes the pure pin reader, so an exact replay
@@ -252,84 +252,84 @@ func (s *DraftApplicationService) CreateAdditionalDraft(ctx context.Context, com
 	if pinErr == nil {
 		rulesetVersion = pin
 	} else if !errors.Is(pinErr, ErrDraftNotFound) {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(pinErr)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(pinErr)
 	}
 	if rulesetVersion == "" {
 		approved, providerErr := s.rulesets.ApprovedChessRaiders(ctx)
 		if providerErr != nil {
-			return competioscontract.DraftOutcome{}, providerErr
+			return contract4competios.DraftOutcome{}, providerErr
 		}
 		rulesetVersion = approved.Version
 	}
 	if strings.TrimSpace(rulesetVersion) == "" {
-		return competioscontract.DraftOutcome{}, ErrInvalidDraft
+		return contract4competios.DraftOutcome{}, ErrInvalidDraft
 	}
 	result, err := s.multiDrafts.CreateAdditionalDraft(ctx, CreateAdditionalDraftCommand{CommandID: string(command.Metadata.CommandID), Principal: principal, GameID: string(command.GameID), RulesetVersion: rulesetVersion, DraftID: candidateID}, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
 	draft, err := s.projectStartOutcome(ctx, owner, string(command.GameID), DraftCreationActionAdditional, string(command.Metadata.CommandID), result, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return competioscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
+	return contract4competios.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
-func (s *DraftApplicationService) MakePrimaryDraft(ctx context.Context, command competioscontract.MakePrimaryDraftCommand) (competioscontract.DraftOutcome, error) {
+func (s *DraftApplicationService) MakePrimaryDraft(ctx context.Context, command contract4competios.MakePrimaryDraftCommand) (contract4competios.DraftOutcome, error) {
 	if s.multiDrafts == nil {
-		return competioscontract.DraftOutcome{}, ErrPortNotConfigured
+		return contract4competios.DraftOutcome{}, ErrPortNotConfigured
 	}
 	principal, err := s.resolveAuthenticated(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	now := s.now()
 	result, err := s.multiDrafts.MakePrimaryDraft(ctx, MakePrimaryDraftCommand{CommandID: string(command.Metadata.CommandID), Principal: principal, Target: DraftID(command.DraftID), ExpectedAggregateVersion: expected}, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
 	draft, err := s.projectMutationOutcome(ctx, AuthenticatedDraftOwner(principal), DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return competioscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
+	return contract4competios.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
 func (s *DraftApplicationService) GetDraft(
 	ctx context.Context,
-	request competioscontract.GetDraftRequest,
-) (competioscontract.DraftProjection, error) {
+	request contract4competios.GetDraftRequest,
+) (contract4competios.DraftProjection, error) {
 	principal, err := s.resolveDraftOwner(ctx, request.Caller)
 	if err != nil {
-		return competioscontract.DraftProjection{}, err
+		return contract4competios.DraftProjection{}, err
 	}
 	now := s.now()
 	draft, err := s.getDraftForOwner(ctx, principal, DraftID(request.DraftID), now)
 	if err != nil {
-		return competioscontract.DraftProjection{}, mapDraftApplicationError(err)
+		return contract4competios.DraftProjection{}, mapDraftApplicationError(err)
 	}
 	return projectDraft(draft), nil
 }
 
 func (s *DraftApplicationService) ListDrafts(
 	ctx context.Context,
-	request competioscontract.ListDraftsRequest,
-) (competioscontract.DraftListProjection, error) {
+	request contract4competios.ListDraftsRequest,
+) (contract4competios.DraftListProjection, error) {
 	principal, err := s.resolveDraftOwner(ctx, request.Caller)
 	if err != nil {
-		return competioscontract.DraftListProjection{}, err
+		return contract4competios.DraftListProjection{}, err
 	}
 	if request.GameID != "" && request.GameID != chessRaidersContractGameID {
-		return competioscontract.DraftListProjection{}, competioscontract.ErrNotFound
+		return contract4competios.DraftListProjection{}, contract4competios.ErrNotFound
 	}
 	now := s.now()
 	drafts, err := s.listDraftsForOwner(ctx, principal, now)
 	if err != nil {
-		return competioscontract.DraftListProjection{}, mapDraftApplicationError(err)
+		return contract4competios.DraftListProjection{}, mapDraftApplicationError(err)
 	}
 	primaryGameID := string(request.GameID)
 	if primaryGameID == "" {
@@ -337,9 +337,9 @@ func (s *DraftApplicationService) ListDrafts(
 	}
 	primary, primaryErr := s.getPrimaryDraft(ctx, principal, primaryGameID, drafts, now)
 	if primaryErr != nil && !errors.Is(primaryErr, ErrDraftNotFound) {
-		return competioscontract.DraftListProjection{}, mapDraftApplicationError(primaryErr)
+		return contract4competios.DraftListProjection{}, mapDraftApplicationError(primaryErr)
 	}
-	projection := competioscontract.DraftListProjection{Drafts: make([]competioscontract.DraftProjection, 0, len(drafts))}
+	projection := contract4competios.DraftListProjection{Drafts: make([]contract4competios.DraftProjection, 0, len(drafts))}
 	for _, draft := range drafts {
 		if request.GameID != "" && string(request.GameID) != draft.GameID {
 			continue
@@ -347,7 +347,7 @@ func (s *DraftApplicationService) ListDrafts(
 		isPrimary := primary != nil && draft.ID == primary.ID
 		item := projectDraft(draft)
 		if principal.IsAuthenticated() && draft.State == DraftStateActive && !isPrimary {
-			item.AvailableActions = append(item.AvailableActions, competioscontract.DraftActionMakePrimary)
+			item.AvailableActions = append(item.AvailableActions, contract4competios.DraftActionMakePrimary)
 		}
 		projection.Drafts = append(projection.Drafts, item)
 		if isPrimary {
@@ -389,77 +389,77 @@ func (s *DraftApplicationService) getPrimaryDraft(
 
 func (s *DraftApplicationService) UpdateDraft(
 	ctx context.Context,
-	command competioscontract.UpdateDraftCommand,
-) (competioscontract.DraftOutcome, error) {
+	command contract4competios.UpdateDraftCommand,
+) (contract4competios.DraftOutcome, error) {
 	principal, err := s.resolveDraftOwner(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	now := s.now()
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	patch, err := translateDraftPatch(command.Patch)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	result, err := s.updateDraftForOwner(ctx, principal, string(command.Metadata.CommandID), DraftID(command.DraftID), expected, patch, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
 	draft, err := s.projectMutationOutcome(ctx, principal, DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return competioscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
+	return contract4competios.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
 func (s *DraftApplicationService) AbandonDraft(
 	ctx context.Context,
-	command competioscontract.AbandonDraftCommand,
-) (competioscontract.DraftOutcome, error) {
+	command contract4competios.AbandonDraftCommand,
+) (contract4competios.DraftOutcome, error) {
 	principal, err := s.resolveDraftOwner(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	now := s.now()
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
-		return competioscontract.DraftOutcome{}, err
+		return contract4competios.DraftOutcome{}, err
 	}
 	result, err := s.abandonDraftForOwner(ctx, principal, string(command.Metadata.CommandID), DraftID(command.DraftID), expected, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
 	draft, err := s.projectMutationOutcome(ctx, principal, DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
 	if err != nil {
-		return competioscontract.DraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.DraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return competioscontract.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
+	return contract4competios.DraftOutcome{Draft: draft, Replayed: result.Replayed}, nil
 }
 
 func (s *DraftApplicationService) SubmitDraft(
 	ctx context.Context,
-	command competioscontract.SubmitDraftCommand,
-) (competioscontract.SubmitDraftOutcome, error) {
+	command contract4competios.SubmitDraftCommand,
+) (contract4competios.SubmitDraftOutcome, error) {
 	principal, err := s.resolveAuthenticated(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, err
+		return contract4competios.SubmitDraftOutcome{}, err
 	}
 	now := s.now()
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, err
+		return contract4competios.SubmitDraftOutcome{}, err
 	}
 	// This read is after authority resolution and before the atomic repository
 	// submit. The provider call below remains outside that transaction.
 	draft, err := s.drafts.GetDraft(ctx, principal, DraftID(command.DraftID), now)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
 	if draft.GameID != string(chessRaidersContractGameID) {
-		return competioscontract.SubmitDraftOutcome{}, competioscontract.ErrInvalidTransition
+		return contract4competios.SubmitDraftOutcome{}, contract4competios.ErrInvalidTransition
 	}
 	// GetDraft projects an authorised expiry durably. Terminal lifecycle state
 	// is therefore authoritative and must be returned before consulting the
@@ -467,17 +467,17 @@ func (s *DraftApplicationService) SubmitDraft(
 	// must likewise reach its receipt during provider rotation or outage.
 	switch draft.State {
 	case DraftStateExpired:
-		return competioscontract.SubmitDraftOutcome{}, competioscontract.ErrDraftExpired
+		return contract4competios.SubmitDraftOutcome{}, contract4competios.ErrDraftExpired
 	case DraftStateAbandoned:
-		return competioscontract.SubmitDraftOutcome{}, competioscontract.ErrInvalidTransition
+		return contract4competios.SubmitDraftOutcome{}, contract4competios.ErrInvalidTransition
 	case DraftStateActive:
 		if err := s.rulesets.RevalidatePinnedChessRaiders(ctx, draft.RulesetVersion); err != nil {
-			return competioscontract.SubmitDraftOutcome{}, err
+			return contract4competios.SubmitDraftOutcome{}, err
 		}
 	case DraftStateSubmitted:
 		// Repository receipt evaluation below is the authoritative replay gate.
 	default:
-		return competioscontract.SubmitDraftOutcome{}, ErrInvalidDraft
+		return contract4competios.SubmitDraftOutcome{}, ErrInvalidDraft
 	}
 	result, err := s.drafts.SubmitDraft(ctx, DraftSubmitCommand{
 		CommandID:                string(command.Metadata.CommandID),
@@ -486,18 +486,18 @@ func (s *DraftApplicationService) SubmitDraft(
 		ExpectedAggregateVersion: expected,
 	}, now)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
 	owner := AuthenticatedDraftOwner(principal)
 	committedDraft, err := s.projectMutationOutcome(ctx, owner, DraftID(command.DraftID), string(command.Metadata.CommandID), result.Draft, now)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
 	competition, err := s.projectSubmissionCompetition(ctx, owner, DraftID(command.DraftID), string(command.Metadata.CommandID), result, now)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return competioscontract.SubmitDraftOutcome{
+	return contract4competios.SubmitDraftOutcome{
 		Draft:       committedDraft,
 		Competition: competition,
 		Replayed:    result.Replayed,
@@ -506,25 +506,25 @@ func (s *DraftApplicationService) SubmitDraft(
 
 func (s *DraftApplicationService) ClaimAndSubmitDraft(
 	ctx context.Context,
-	command competioscontract.ClaimAndSubmitDraftCommand,
-) (competioscontract.SubmitDraftOutcome, error) {
+	command contract4competios.ClaimAndSubmitDraftCommand,
+) (contract4competios.SubmitDraftOutcome, error) {
 	if s.provisionalDrafts == nil || s.claimSourceAuthority == nil {
-		return competioscontract.SubmitDraftOutcome{}, ErrPortNotConfigured
+		return contract4competios.SubmitDraftOutcome{}, ErrPortNotConfigured
 	}
 	target, err := s.resolveAuthenticated(ctx, command.Caller)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, err
+		return contract4competios.SubmitDraftOutcome{}, err
 	}
 	if command.DraftID == "" || command.Metadata.CommandID == "" {
-		return competioscontract.SubmitDraftOutcome{}, competioscontract.ErrNotFound
+		return contract4competios.SubmitDraftOutcome{}, contract4competios.ErrNotFound
 	}
 	source, err := s.claimSourceAuthority.ResolveProvisionalDraftClaimSource(ctx, command.DraftID)
 	if err != nil || ValidateDraftOwner(source) != nil || !source.IsProvisional() {
-		return competioscontract.SubmitDraftOutcome{}, competioscontract.ErrNotFound
+		return contract4competios.SubmitDraftOutcome{}, contract4competios.ErrNotFound
 	}
 	expected, err := parseOpaqueVersion(command.Metadata.ExpectedAggregateVersion, 'v')
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, err
+		return contract4competios.SubmitDraftOutcome{}, err
 	}
 	draftID := DraftID(command.DraftID)
 	commandID := string(command.Metadata.CommandID)
@@ -538,22 +538,22 @@ func (s *DraftApplicationService) ClaimAndSubmitDraft(
 		if _, resultErr := s.results.GetDraftMutationResult(ctx, target, draftID, commandID); resultErr == nil {
 			hasResult = true
 		} else if !errors.Is(resultErr, ErrDraftNotFound) {
-			return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(resultErr)
+			return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(resultErr)
 		}
 	}
 	if !hasResult {
 		draft, draftErr := s.getDraftForOwner(ctx, source, draftID, now)
 		if draftErr != nil {
-			return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(draftErr)
+			return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(draftErr)
 		}
 		if draft.State == DraftStateExpired {
-			return competioscontract.SubmitDraftOutcome{}, competioscontract.ErrDraftExpired
+			return contract4competios.SubmitDraftOutcome{}, contract4competios.ErrDraftExpired
 		}
 		if draft.State != DraftStateActive || draft.GameID != string(chessRaidersContractGameID) {
-			return competioscontract.SubmitDraftOutcome{}, competioscontract.ErrInvalidTransition
+			return contract4competios.SubmitDraftOutcome{}, contract4competios.ErrInvalidTransition
 		}
 		if err := s.rulesets.RevalidatePinnedChessRaiders(ctx, draft.RulesetVersion); err != nil {
-			return competioscontract.SubmitDraftOutcome{}, err
+			return contract4competios.SubmitDraftOutcome{}, err
 		}
 	}
 	result, err := s.provisionalDrafts.ClaimAndSubmitDraft(ctx, DraftClaimAndSubmitCommand{
@@ -564,18 +564,18 @@ func (s *DraftApplicationService) ClaimAndSubmitDraft(
 		ExpectedAggregateVersion: expected,
 	}, now)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
 	targetOwner := AuthenticatedDraftOwner(target)
 	committedDraft, err := s.projectMutationOutcome(ctx, targetOwner, draftID, commandID, result.Draft, now)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
 	competition, err := s.projectSubmissionCompetition(ctx, targetOwner, draftID, commandID, result, now)
 	if err != nil {
-		return competioscontract.SubmitDraftOutcome{}, mapDraftApplicationError(err)
+		return contract4competios.SubmitDraftOutcome{}, mapDraftApplicationError(err)
 	}
-	return competioscontract.SubmitDraftOutcome{
+	return contract4competios.SubmitDraftOutcome{
 		Draft:       committedDraft,
 		Competition: competition,
 		Replayed:    result.Replayed,
@@ -586,68 +586,68 @@ func (s *DraftApplicationService) ClaimAndSubmitDraft(
 // snapshot. Snapshot-less compatibility receipts are reconstructed from
 // immutable draft history; they must never load and project a later aggregate
 // state.
-func (s *DraftApplicationService) projectStartOutcome(ctx context.Context, principal DraftOwner, gameID string, action DraftCreationAction, commandID string, outcome StartOrResumeDraftOutcome, now time.Time) (competioscontract.DraftProjection, error) {
+func (s *DraftApplicationService) projectStartOutcome(ctx context.Context, principal DraftOwner, gameID string, action DraftCreationAction, commandID string, outcome StartOrResumeDraftOutcome, now time.Time) (contract4competios.DraftProjection, error) {
 	if s.results != nil || principal.IsProvisional() {
 		receipt, err := s.getDraftCreationReceipt(ctx, principal, gameID, action, commandID)
 		if err != nil {
-			return competioscontract.DraftProjection{}, err
+			return contract4competios.DraftProjection{}, err
 		}
 		if !sameStartOutcome(outcome, receipt.Receipt.Outcome) || receipt.Snapshot == nil {
-			return competioscontract.DraftProjection{}, ErrInvalidDraft
+			return contract4competios.DraftProjection{}, ErrInvalidDraft
 		}
 		return projectDraftSnapshot(receipt.Snapshot), nil
 	}
 	draft, err := s.getDraftForOwner(ctx, principal, outcome.DraftID, now)
 	if err != nil {
-		return competioscontract.DraftProjection{}, err
+		return contract4competios.DraftProjection{}, err
 	}
 	snapshot, err := ReconstructDraftStartOutcomeSnapshot(draft, outcome)
 	if err != nil {
-		return competioscontract.DraftProjection{}, err
+		return contract4competios.DraftProjection{}, err
 	}
 	return projectDraftSnapshot(snapshot), nil
 }
 
-func (s *DraftApplicationService) projectMutationOutcome(ctx context.Context, principal DraftOwner, target DraftID, commandID string, outcome DraftMutationOutcome, now time.Time) (competioscontract.DraftProjection, error) {
+func (s *DraftApplicationService) projectMutationOutcome(ctx context.Context, principal DraftOwner, target DraftID, commandID string, outcome DraftMutationOutcome, now time.Time) (contract4competios.DraftProjection, error) {
 	if s.results != nil || principal.IsProvisional() {
 		result, err := s.getDraftMutationResult(ctx, principal, target, commandID)
 		if err != nil {
-			return competioscontract.DraftProjection{}, err
+			return contract4competios.DraftProjection{}, err
 		}
 		if !sameMutationOutcome(outcome, result.Outcome) || result.Snapshot == nil {
-			return competioscontract.DraftProjection{}, ErrInvalidDraft
+			return contract4competios.DraftProjection{}, ErrInvalidDraft
 		}
 		return projectDraftSnapshot(result.Snapshot), nil
 	}
 	draft, err := s.getDraftForOwner(ctx, principal, outcome.DraftID, now)
 	if err != nil {
-		return competioscontract.DraftProjection{}, err
+		return contract4competios.DraftProjection{}, err
 	}
 	snapshot, err := ReconstructDraftMutationOutcomeSnapshot(draft, outcome)
 	if err != nil {
-		return competioscontract.DraftProjection{}, err
+		return contract4competios.DraftProjection{}, err
 	}
 	return projectDraftSnapshot(snapshot), nil
 }
 
-func (s *DraftApplicationService) projectSubmissionCompetition(ctx context.Context, principal DraftOwner, target DraftID, commandID string, outcome DraftSubmissionOutcome, now time.Time) (competioscontract.CompetitionProjection, error) {
+func (s *DraftApplicationService) projectSubmissionCompetition(ctx context.Context, principal DraftOwner, target DraftID, commandID string, outcome DraftSubmissionOutcome, now time.Time) (contract4competios.CompetitionProjection, error) {
 	if s.results != nil || principal.IsProvisional() {
 		result, err := s.getDraftMutationResult(ctx, principal, target, commandID)
 		if err != nil {
-			return competioscontract.CompetitionProjection{}, err
+			return contract4competios.CompetitionProjection{}, err
 		}
 		if !sameMutationOutcome(outcome.Draft, result.Outcome) || result.CompetitionSnapshot == nil || result.CompetitionSnapshot.OwnerSpaceID != principal.SpaceID {
-			return competioscontract.CompetitionProjection{}, ErrInvalidDraft
+			return contract4competios.CompetitionProjection{}, ErrInvalidDraft
 		}
 		return projectCompetitionSnapshot(result.CompetitionSnapshot), nil
 	}
 	draft, err := s.getDraftForOwner(ctx, principal, outcome.Draft.DraftID, now)
 	if err != nil {
-		return competioscontract.CompetitionProjection{}, err
+		return contract4competios.CompetitionProjection{}, err
 	}
 	snapshot, err := ReconstructDraftSubmissionCompetitionSnapshot(draft, outcome.Draft)
 	if err != nil || snapshot.OwnerSpaceID != principal.SpaceID {
-		return competioscontract.CompetitionProjection{}, ErrInvalidDraft
+		return contract4competios.CompetitionProjection{}, ErrInvalidDraft
 	}
 	return projectCompetitionSnapshot(snapshot), nil
 }
@@ -846,54 +846,54 @@ func (s *DraftApplicationService) getDraftMutationResult(
 	return s.results.GetDraftMutationResult(ctx, principal, draftID, commandID)
 }
 
-func (s *DraftApplicationService) resolveAuthenticated(ctx context.Context, caller competioscontract.CallerContext) (DraftPrincipal, error) {
+func (s *DraftApplicationService) resolveAuthenticated(ctx context.Context, caller contract4competios.CallerContext) (DraftPrincipal, error) {
 	principal, err := s.authority.ResolveDraftPrincipal(ctx, caller)
-	if err != nil || caller.Principal.Kind != competioscontract.PrincipalAuthenticated ||
+	if err != nil || caller.Principal.Kind != contract4competios.PrincipalAuthenticated ||
 		caller.Principal.ActorID == "" ||
 		ValidateDraftPrincipal(principal) != nil {
-		return DraftPrincipal{}, competioscontract.ErrNotFound
+		return DraftPrincipal{}, contract4competios.ErrNotFound
 	}
 	return principal, nil
 }
 
-func (s *DraftApplicationService) resolveDraftOwner(ctx context.Context, caller competioscontract.CallerContext) (DraftOwner, error) {
-	if caller.Principal.Kind == competioscontract.PrincipalAuthenticated {
+func (s *DraftApplicationService) resolveDraftOwner(ctx context.Context, caller contract4competios.CallerContext) (DraftOwner, error) {
+	if caller.Principal.Kind == contract4competios.PrincipalAuthenticated {
 		principal, err := s.resolveAuthenticated(ctx, caller)
 		if err != nil {
 			return DraftOwner{}, err
 		}
 		return AuthenticatedDraftOwner(principal), nil
 	}
-	if caller.Principal.Kind != competioscontract.PrincipalProvisional ||
+	if caller.Principal.Kind != contract4competios.PrincipalProvisional ||
 		s.provisionalDrafts == nil || s.provisionalAuthority == nil {
 		// Preserve the M1 authority-before-repository fence for unsupported and
 		// anonymous callers without treating the authenticated resolver's
 		// output as provisional authority.
 		_, _ = s.authority.ResolveDraftPrincipal(ctx, caller)
-		return DraftOwner{}, competioscontract.ErrNotFound
+		return DraftOwner{}, contract4competios.ErrNotFound
 	}
 	if caller.Principal.Provisional == nil ||
 		caller.Principal.Provisional.BotProfileID == "" ||
 		caller.Principal.Provisional.TelegramUserRef == "" {
-		return DraftOwner{}, competioscontract.ErrNotFound
+		return DraftOwner{}, contract4competios.ErrNotFound
 	}
 	principal, err := s.provisionalAuthority.ResolveProvisionalDraftPrincipal(ctx, caller)
 	if err != nil || ValidateDraftOwner(principal) != nil || !principal.IsProvisional() {
-		return DraftOwner{}, competioscontract.ErrNotFound
+		return DraftOwner{}, contract4competios.ErrNotFound
 	}
 	if caller.SpaceID != "" {
 		if principal.SpaceID != SpaceID(caller.SpaceID) || principal.ContextRef != "" {
-			return DraftOwner{}, competioscontract.ErrNotFound
+			return DraftOwner{}, contract4competios.ErrNotFound
 		}
 	} else if principal.SpaceID != "" || principal.ContextRef == "" {
-		return DraftOwner{}, competioscontract.ErrNotFound
+		return DraftOwner{}, contract4competios.ErrNotFound
 	}
 	return canonicalDraftPrincipal(principal), nil
 }
 
 func (s *DraftApplicationService) now() time.Time { return s.clock().UTC() }
 
-func deterministicDraftID(principal DraftOwner, gameID competioscontract.GameID, commandID competioscontract.CommandID) DraftID {
+func deterministicDraftID(principal DraftOwner, gameID contract4competios.GameID, commandID contract4competios.CommandID) DraftID {
 	// The candidate contains only resolved trusted context and the durable start
 	// command. A repository's primary-slot operation still decides whether an
 	// existing active draft wins a concurrent normal start.
@@ -907,12 +907,12 @@ func deterministicDraftID(principal DraftOwner, gameID competioscontract.GameID,
 	return DraftID("draft-" + fmt.Sprintf("%x", sum[:]))
 }
 
-func deterministicAdditionalDraftID(principal DraftOwner, gameID competioscontract.GameID, commandID competioscontract.CommandID) DraftID {
+func deterministicAdditionalDraftID(principal DraftOwner, gameID contract4competios.GameID, commandID contract4competios.CommandID) DraftID {
 	sum := sha256.Sum256([]byte("competios:draft-additional:v1\x00" + principal.Subject + "\x00" + string(principal.SpaceID) + "\x00" + string(gameID) + "\x00" + string(commandID)))
 	return DraftID("draft-" + fmt.Sprintf("%x", sum[:]))
 }
 
-func parseOpaqueVersion(value competioscontract.AggregateVersion, prefix byte) (int64, error) {
+func parseOpaqueVersion(value contract4competios.AggregateVersion, prefix byte) (int64, error) {
 	encoded := string(value)
 	if len(encoded) < 2 || encoded[0] != prefix {
 		return 0, ErrInvalidDraftCommand
@@ -924,59 +924,59 @@ func parseOpaqueVersion(value competioscontract.AggregateVersion, prefix byte) (
 	return parsed, nil
 }
 
-func opaqueAggregateVersion(version int64) competioscontract.AggregateVersion {
-	return competioscontract.AggregateVersion(fmt.Sprintf("v%d", version))
+func opaqueAggregateVersion(version int64) contract4competios.AggregateVersion {
+	return contract4competios.AggregateVersion(fmt.Sprintf("v%d", version))
 }
 
-func opaqueContentRevision(revision int64) competioscontract.ContentRevision {
-	return competioscontract.ContentRevision(fmt.Sprintf("r%d", revision))
+func opaqueContentRevision(revision int64) contract4competios.ContentRevision {
+	return contract4competios.ContentRevision(fmt.Sprintf("r%d", revision))
 }
 
 // milestoneOneFixedKnockoutCapability projects the generic contract helper
 // onto the only format control this delivery slice can edit. Later slices may
 // advertise further helper options, but clients must not infer them now.
-func milestoneOneFixedKnockoutCapability() (competioscontract.FormatCapability, error) {
-	capability := competioscontract.FixedKnockoutFormatCapability()
+func milestoneOneFixedKnockoutCapability() (contract4competios.FormatCapability, error) {
+	capability := contract4competios.FixedKnockoutFormatCapability()
 	for _, option := range capability.CapacityOptions {
 		if option.Rounds == 2 && option.Capacity == 4 {
-			capability.CapacityOptions = []competioscontract.FormatCapacityOption{option}
+			capability.CapacityOptions = []contract4competios.FormatCapacityOption{option}
 			return capability, nil
 		}
 	}
-	return competioscontract.FormatCapability{}, ErrInvalidDraft
+	return contract4competios.FormatCapability{}, ErrInvalidDraft
 }
 
-func translateDraftPatch(patch competioscontract.DraftPatch) (DraftPatch, error) {
+func translateDraftPatch(patch contract4competios.DraftPatch) (DraftPatch, error) {
 	if patch.GameID != nil || patch.RulesetVersion != nil || patch.ParticipantKind != nil || patch.Format != nil ||
 		patch.SeedingPolicy != nil || patch.SchedulingPolicy != nil || patch.EconomicMode != nil {
-		return DraftPatch{}, competioscontract.ErrInvalidTransition
+		return DraftPatch{}, contract4competios.ErrInvalidTransition
 	}
 	translated := DraftPatch{Title: patch.Title}
 	if patch.Visibility != nil {
 		value, ok := visibilityFromContract(*patch.Visibility)
 		if !ok {
-			return DraftPatch{}, competioscontract.ErrInvalidTransition
+			return DraftPatch{}, contract4competios.ErrInvalidTransition
 		}
 		translated.Visibility = &value
 	}
 	if patch.EnrolmentPolicy != nil {
 		value, ok := enrollmentPolicyFromContract(*patch.EnrolmentPolicy)
 		if !ok {
-			return DraftPatch{}, competioscontract.ErrInvalidTransition
+			return DraftPatch{}, contract4competios.ErrInvalidTransition
 		}
 		translated.EnrollmentPolicy = &value
 	}
 	if translated.Title == nil && translated.Visibility == nil && translated.EnrollmentPolicy == nil {
-		return DraftPatch{}, competioscontract.ErrInvalidTransition
+		return DraftPatch{}, contract4competios.ErrInvalidTransition
 	}
 	return translated, nil
 }
 
-func projectDraft(draft *Draft) competioscontract.DraftProjection {
+func projectDraft(draft *Draft) contract4competios.DraftProjection {
 	capacity, _ := draft.Content.Format.RequiredEntries()
 	owner := draft.EffectivePrincipal()
-	projection := competioscontract.DraftProjection{
-		DraftID:          competioscontract.DraftID(draft.ID),
+	projection := contract4competios.DraftProjection{
+		DraftID:          contract4competios.DraftID(draft.ID),
 		AggregateVersion: opaqueAggregateVersion(draft.AggregateVersion),
 		ContentRevision:  opaqueContentRevision(draft.ContentRevision),
 		State:            draftStateToContract(draft.State),
@@ -988,28 +988,28 @@ func projectDraft(draft *Draft) competioscontract.DraftProjection {
 		ExpiresAt:        draft.ExpiresAt,
 	}
 	if owner.IsAuthenticated() {
-		projection.OwningSpaceID = competioscontract.SpaceID(owner.SpaceID)
+		projection.OwningSpaceID = contract4competios.SpaceID(owner.SpaceID)
 	}
 	if draft.CompetitionID != "" {
-		projection.SubmittedCompetitionID = competioscontract.CompetitionID(draft.CompetitionID)
+		projection.SubmittedCompetitionID = contract4competios.CompetitionID(draft.CompetitionID)
 	}
 	if draft.State == DraftStateActive {
 		if owner.IsAuthenticated() {
-			projection.AvailableActions = []competioscontract.DraftAction{competioscontract.DraftActionEdit, competioscontract.DraftActionSubmit, competioscontract.DraftActionAbandon}
+			projection.AvailableActions = []contract4competios.DraftAction{contract4competios.DraftActionEdit, contract4competios.DraftActionSubmit, contract4competios.DraftActionAbandon}
 		} else {
-			projection.AvailableActions = []competioscontract.DraftAction{competioscontract.DraftActionEdit, competioscontract.DraftActionAbandon}
+			projection.AvailableActions = []contract4competios.DraftAction{contract4competios.DraftActionEdit, contract4competios.DraftActionAbandon}
 		}
 	}
 	return projection
 }
 
-func projectDraftSnapshot(snapshot *DraftOutcomeSnapshot) competioscontract.DraftProjection {
+func projectDraftSnapshot(snapshot *DraftOutcomeSnapshot) contract4competios.DraftProjection {
 	if snapshot == nil {
-		return competioscontract.DraftProjection{}
+		return contract4competios.DraftProjection{}
 	}
 	capacity, _ := snapshot.Content.Format.RequiredEntries()
-	projection := competioscontract.DraftProjection{
-		DraftID:          competioscontract.DraftID(snapshot.DraftID),
+	projection := contract4competios.DraftProjection{
+		DraftID:          contract4competios.DraftID(snapshot.DraftID),
 		AggregateVersion: opaqueAggregateVersion(snapshot.AggregateVersion),
 		ContentRevision:  opaqueContentRevision(snapshot.ContentRevision),
 		State:            draftStateToContract(snapshot.State),
@@ -1021,68 +1021,68 @@ func projectDraftSnapshot(snapshot *DraftOutcomeSnapshot) competioscontract.Draf
 		ExpiresAt:        snapshot.ExpiresAt,
 	}
 	if normalizedDraftOwnerKind(snapshot.OwnerKind) == DraftOwnerAuthenticated {
-		projection.OwningSpaceID = competioscontract.SpaceID(snapshot.OwnerSpaceID)
+		projection.OwningSpaceID = contract4competios.SpaceID(snapshot.OwnerSpaceID)
 	}
 	if snapshot.CompetitionID != "" {
-		projection.SubmittedCompetitionID = competioscontract.CompetitionID(snapshot.CompetitionID)
+		projection.SubmittedCompetitionID = contract4competios.CompetitionID(snapshot.CompetitionID)
 	}
 	if snapshot.State == DraftStateActive {
 		if normalizedDraftOwnerKind(snapshot.OwnerKind) == DraftOwnerAuthenticated {
-			projection.AvailableActions = []competioscontract.DraftAction{competioscontract.DraftActionEdit, competioscontract.DraftActionSubmit, competioscontract.DraftActionAbandon}
+			projection.AvailableActions = []contract4competios.DraftAction{contract4competios.DraftActionEdit, contract4competios.DraftActionSubmit, contract4competios.DraftActionAbandon}
 		} else {
-			projection.AvailableActions = []competioscontract.DraftAction{competioscontract.DraftActionEdit, competioscontract.DraftActionAbandon}
+			projection.AvailableActions = []contract4competios.DraftAction{contract4competios.DraftActionEdit, contract4competios.DraftActionAbandon}
 		}
 	}
 	return projection
 }
 
-func ownerKindToContract(owner DraftOwner) competioscontract.PrincipalKind {
+func ownerKindToContract(owner DraftOwner) contract4competios.PrincipalKind {
 	if owner.IsProvisional() {
-		return competioscontract.PrincipalProvisional
+		return contract4competios.PrincipalProvisional
 	}
-	return competioscontract.PrincipalAuthenticated
+	return contract4competios.PrincipalAuthenticated
 }
 
-func snapshotOwnerKindToContract(snapshot *DraftOutcomeSnapshot) competioscontract.PrincipalKind {
+func snapshotOwnerKindToContract(snapshot *DraftOutcomeSnapshot) contract4competios.PrincipalKind {
 	if snapshot != nil && normalizedDraftOwnerKind(snapshot.OwnerKind) == DraftOwnerProvisional {
-		return competioscontract.PrincipalProvisional
+		return contract4competios.PrincipalProvisional
 	}
-	return competioscontract.PrincipalAuthenticated
+	return contract4competios.PrincipalAuthenticated
 }
 
-func projectDraftContent(draft *Draft) competioscontract.DraftContent {
+func projectDraftContent(draft *Draft) contract4competios.DraftContent {
 	return projectDraftContentFields(draft.Content, draft.GameID, draft.RulesetVersion)
 }
 
-func projectDraftContentSnapshot(snapshot *DraftOutcomeSnapshot) competioscontract.DraftContent {
+func projectDraftContentSnapshot(snapshot *DraftOutcomeSnapshot) contract4competios.DraftContent {
 	return projectDraftContentFields(snapshot.Content, snapshot.GameID, snapshot.RulesetVersion)
 }
 
-func projectDraftContentFields(content DraftContent, gameID, rulesetVersion string) competioscontract.DraftContent {
-	return competioscontract.DraftContent{
+func projectDraftContentFields(content DraftContent, gameID, rulesetVersion string) contract4competios.DraftContent {
+	return contract4competios.DraftContent{
 		Title:            content.Title,
-		GameID:           competioscontract.GameID(gameID),
-		RulesetVersion:   competioscontract.RulesetVersion(rulesetVersion),
+		GameID:           contract4competios.GameID(gameID),
+		RulesetVersion:   contract4competios.RulesetVersion(rulesetVersion),
 		ParticipantKind:  participantKindToContract(content.ParticipantKind),
 		Visibility:       visibilityToContract(content.Visibility),
 		EnrolmentPolicy:  enrollmentPolicyToContract(content.EnrollmentPolicy),
 		Format:           formatToContract(content.Format),
-		SeedingPolicy:    competioscontract.SeedingRandom,
-		SchedulingPolicy: competioscontract.SchedulingAfterDraw,
-		EconomicMode:     competioscontract.EconomicModeFree,
+		SeedingPolicy:    contract4competios.SeedingRandom,
+		SchedulingPolicy: contract4competios.SchedulingAfterDraw,
+		EconomicMode:     contract4competios.EconomicModeFree,
 	}
 }
 
-func projectCompetitionSnapshot(snapshot *CompetitionOutcomeSnapshot) competioscontract.CompetitionProjection {
+func projectCompetitionSnapshot(snapshot *CompetitionOutcomeSnapshot) contract4competios.CompetitionProjection {
 	capacity, _ := snapshot.Format.RequiredEntries()
-	return competioscontract.CompetitionProjection{
-		CompetitionID:    competioscontract.CompetitionID(snapshot.CompetitionID),
+	return contract4competios.CompetitionProjection{
+		CompetitionID:    contract4competios.CompetitionID(snapshot.CompetitionID),
 		AggregateVersion: opaqueAggregateVersion(snapshot.AggregateVersion),
 		ContentRevision:  opaqueContentRevision(snapshot.AggregateVersion),
 		State:            competitionStateToContract(snapshot.State),
 		Title:            snapshot.Title,
-		GameID:           competioscontract.GameID(snapshot.GameID),
-		RulesetVersion:   competioscontract.RulesetVersion(snapshot.RulesetVersion),
+		GameID:           contract4competios.GameID(snapshot.GameID),
+		RulesetVersion:   contract4competios.RulesetVersion(snapshot.RulesetVersion),
 		ParticipantKind:  participantKindToContract(snapshot.ParticipantKind),
 		Visibility:       visibilityToContract(snapshot.Visibility),
 		EnrolmentPolicy:  enrollmentPolicyToContract(snapshot.EnrollmentPolicy),
@@ -1094,95 +1094,95 @@ func projectCompetitionSnapshot(snapshot *CompetitionOutcomeSnapshot) competiosc
 	}
 }
 
-func draftStateToContract(state DraftState) competioscontract.DraftState {
+func draftStateToContract(state DraftState) contract4competios.DraftState {
 	switch state {
 	case DraftStateActive:
-		return competioscontract.DraftActive
+		return contract4competios.DraftActive
 	case DraftStateSubmitted:
-		return competioscontract.DraftSubmitted
+		return contract4competios.DraftSubmitted
 	case DraftStateAbandoned:
-		return competioscontract.DraftAbandoned
+		return contract4competios.DraftAbandoned
 	case DraftStateExpired:
-		return competioscontract.DraftExpired
+		return contract4competios.DraftExpired
 	default:
 		return ""
 	}
 }
 
-func participantKindToContract(kind ParticipantKind) competioscontract.ParticipantKind {
+func participantKindToContract(kind ParticipantKind) contract4competios.ParticipantKind {
 	if kind == ParticipantKindTeam {
-		return competioscontract.ParticipantTeam
+		return contract4competios.ParticipantTeam
 	}
-	return competioscontract.ParticipantIndividual
+	return contract4competios.ParticipantIndividual
 }
 
-func visibilityToContract(visibility Visibility) competioscontract.Visibility {
+func visibilityToContract(visibility Visibility) contract4competios.Visibility {
 	if visibility == VisibilityUnlisted {
-		return competioscontract.VisibilityUnlisted
+		return contract4competios.VisibilityUnlisted
 	}
-	return competioscontract.VisibilityPublic
+	return contract4competios.VisibilityPublic
 }
 
-func visibilityFromContract(visibility competioscontract.Visibility) (Visibility, bool) {
+func visibilityFromContract(visibility contract4competios.Visibility) (Visibility, bool) {
 	switch visibility {
-	case competioscontract.VisibilityPublic:
+	case contract4competios.VisibilityPublic:
 		return VisibilityPublic, true
-	case competioscontract.VisibilityUnlisted:
+	case contract4competios.VisibilityUnlisted:
 		return VisibilityUnlisted, true
 	default:
 		return "", false
 	}
 }
 
-func enrollmentPolicyToContract(policy EnrollmentPolicy) competioscontract.EnrolmentPolicy {
+func enrollmentPolicyToContract(policy EnrollmentPolicy) contract4competios.EnrolmentPolicy {
 	switch policy {
 	case EnrollmentPolicyOpen:
-		return competioscontract.EnrolmentOpen
+		return contract4competios.EnrolmentOpen
 	case EnrollmentPolicyApprovalRequired:
-		return competioscontract.EnrolmentApprovalRequired
+		return contract4competios.EnrolmentApprovalRequired
 	case EnrollmentPolicyInviteOnly:
-		return competioscontract.EnrolmentInviteOnly
+		return contract4competios.EnrolmentInviteOnly
 	default:
 		return ""
 	}
 }
 
-func enrollmentPolicyFromContract(policy competioscontract.EnrolmentPolicy) (EnrollmentPolicy, bool) {
+func enrollmentPolicyFromContract(policy contract4competios.EnrolmentPolicy) (EnrollmentPolicy, bool) {
 	switch policy {
-	case competioscontract.EnrolmentOpen:
+	case contract4competios.EnrolmentOpen:
 		return EnrollmentPolicyOpen, true
-	case competioscontract.EnrolmentApprovalRequired:
+	case contract4competios.EnrolmentApprovalRequired:
 		return EnrollmentPolicyApprovalRequired, true
-	case competioscontract.EnrolmentInviteOnly:
+	case contract4competios.EnrolmentInviteOnly:
 		return EnrollmentPolicyInviteOnly, true
 	default:
 		return "", false
 	}
 }
 
-func formatToContract(format Format) competioscontract.FormatSelection {
+func formatToContract(format Format) contract4competios.FormatSelection {
 	switch format.Kind {
 	case FormatKindPreferans9:
-		return competioscontract.FormatSelection{TemplateID: competioscontract.FormatTemplatePreferans9}
+		return contract4competios.FormatSelection{TemplateID: contract4competios.FormatTemplatePreferans9}
 	case FormatKindByeCapableKnockoutV1:
-		return competioscontract.FormatSelection{TemplateID: competioscontract.FormatTemplateByeCapableKnockoutV1, Parameters: competioscontract.FormatParameters{Rounds: uint8(format.KnockoutRounds)}}
+		return contract4competios.FormatSelection{TemplateID: contract4competios.FormatTemplateByeCapableKnockoutV1, Parameters: contract4competios.FormatParameters{Rounds: uint8(format.KnockoutRounds)}}
 	default:
-		return competioscontract.FormatSelection{TemplateID: competioscontract.FormatTemplateFixedKnockout, Parameters: competioscontract.FormatParameters{Rounds: uint8(format.KnockoutRounds)}}
+		return contract4competios.FormatSelection{TemplateID: contract4competios.FormatTemplateFixedKnockout, Parameters: contract4competios.FormatParameters{Rounds: uint8(format.KnockoutRounds)}}
 	}
 }
 
-func competitionStateToContract(status CompetitionStatus) competioscontract.CompetitionState {
+func competitionStateToContract(status CompetitionStatus) contract4competios.CompetitionState {
 	switch status {
 	case CompetitionStatusEnrolling:
-		return competioscontract.CompetitionEnrolling
+		return contract4competios.CompetitionEnrolling
 	case CompetitionStatusLocked:
-		return competioscontract.CompetitionLocked
+		return contract4competios.CompetitionLocked
 	case CompetitionStatusActive:
-		return competioscontract.CompetitionInProgress
+		return contract4competios.CompetitionInProgress
 	case CompetitionStatusCompleted:
-		return competioscontract.CompetitionCompleted
+		return contract4competios.CompetitionCompleted
 	case CompetitionStatusCancelled:
-		return competioscontract.CompetitionCancelled
+		return contract4competios.CompetitionCancelled
 	default:
 		return ""
 	}
@@ -1194,19 +1194,19 @@ func mapDraftApplicationError(err error) error {
 	// callers that fail authority receive ErrNotFound before this mapper runs.
 	var staleVersion *DraftStaleVersionError
 	if errors.As(err, &staleVersion) {
-		return &competioscontract.StaleVersionError{
+		return &contract4competios.StaleVersionError{
 			CurrentAggregateVersion: opaqueAggregateVersion(staleVersion.CurrentVersion()),
 		}
 	}
 	switch {
 	case errors.Is(err, ErrDraftNotFound), errors.Is(err, ErrDraftUnauthorized):
-		return competioscontract.ErrNotFound
+		return contract4competios.ErrNotFound
 	case errors.Is(err, ErrCommandConflict):
-		return competioscontract.ErrCommandConflict
+		return contract4competios.ErrCommandConflict
 	case errors.Is(err, ErrDraftExpired):
-		return competioscontract.ErrDraftExpired
+		return contract4competios.ErrDraftExpired
 	case errors.Is(err, ErrDraftClosed):
-		return competioscontract.ErrInvalidTransition
+		return contract4competios.ErrInvalidTransition
 	default:
 		return err
 	}
