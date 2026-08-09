@@ -15,15 +15,15 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/competiostest"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type fixedIndividualEnrollmentAuthority struct{}
 
 func (fixedIndividualEnrollmentAuthority) ResolveIndividualEnrollmentIdentity(
 	context.Context,
-	competioscontract.CallerContext,
+	contract4competios.CallerContext,
 ) (competios.IndividualEnrollmentIdentity, error) {
 	return competios.IndividualEnrollmentIdentity{
 		UserID:     "replay-user",
@@ -61,8 +61,8 @@ func (byeRoundTripPorts) CreateSchedulingRequest(context.Context, string, compet
 func (byeRoundTripPorts) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (byeRoundTripPorts) LaunchContest(context.Context, competioscontract.LaunchRequest) (competioscontract.LaunchOutcome, error) {
-	return competioscontract.LaunchOutcome{GameInstanceID: "not-used"}, nil
+func (byeRoundTripPorts) LaunchContest(context.Context, contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
+	return contract4competios.LaunchOutcome{GameInstanceID: "not-used"}, nil
 }
 func (byeRoundTripPorts) AdapterID() string { return "chess-raiders" }
 func (byeRoundTripPorts) GameID() string    { return "chess-raiders" }
@@ -229,22 +229,22 @@ func TestIndividualEnrollmentReplaySurvivesArmedPhysicalWriteFailure(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := competioscontract.RequestEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
-			Caller: competioscontract.CallerContext{
-				Principal: competioscontract.NewAuthenticatedPrincipal(
+	command := contract4competios.RequestEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
+			Caller: contract4competios.CallerContext{
+				Principal: contract4competios.NewAuthenticatedPrincipal(
 					"replay-actor",
 				),
 			},
-			CompetitionID: competioscontract.CompetitionID(competition.ID),
+			CompetitionID: contract4competios.CompetitionID(competition.ID),
 			EntryID:       "physical-replay-entry",
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "physical-replay-request",
 				ExpectedAggregateVersion: "v1",
 			},
 		},
-		Participant: competioscontract.ParticipantReference{
-			Kind:   competioscontract.ParticipantIndividual,
+		Participant: contract4competios.ParticipantReference{
+			Kind:   contract4competios.ParticipantIndividual,
 			UserID: "replay-user",
 		},
 	}

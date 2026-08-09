@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type lifecycleArmedDraftRepository struct {
@@ -53,30 +53,30 @@ func TestDraftApplicationResumedStartReplaySkipsLifecyclePreflight(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "preflight-primary-a"}, GameID: "chess-raiders",
+	if _, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "preflight-primary-a"}, GameID: "chess-raiders",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
-	replayCommand := competioscontract.StartOrResumeDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "preflight-resume-x"}, GameID: "chess-raiders",
+	replayCommand := contract4competios.StartOrResumeDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "preflight-resume-x"}, GameID: "chess-raiders",
 	}
 	first, err := service.StartOrResumeDraft(context.Background(), replayCommand)
 	if err != nil || first.Replayed {
 		t.Fatalf("first resumed start = %+v, %v", first, err)
 	}
 	now = now.Add(time.Minute)
-	current, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "preflight-current-c"}, GameID: "chess-raiders",
+	current, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "preflight-current-c"}, GameID: "chess-raiders",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
-	switched, err := service.MakePrimaryDraft(context.Background(), competioscontract.MakePrimaryDraftCommand{
+	switched, err := service.MakePrimaryDraft(context.Background(), contract4competios.MakePrimaryDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "preflight-switch-c",
 			ExpectedAggregateVersion: current.Draft.AggregateVersion,
 		},
@@ -86,21 +86,21 @@ func TestDraftApplicationResumedStartReplaySkipsLifecyclePreflight(t *testing.T)
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
-	formerPrimary, err := service.GetDraft(context.Background(), competioscontract.GetDraftRequest{
+	formerPrimary, err := service.GetDraft(context.Background(), contract4competios.GetDraftRequest{
 		Caller: authenticatedCaller(), DraftID: first.Draft.DraftID,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	title := "keep historical start target active"
-	if _, err := service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	if _, err := service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "preflight-extend-a",
 			ExpectedAggregateVersion: formerPrimary.AggregateVersion,
 		},
 		DraftID: first.Draft.DraftID,
-		Patch:   competioscontract.DraftPatch{Title: &title},
+		Patch:   contract4competios.DraftPatch{Title: &title},
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type RulesetRef struct {
@@ -58,7 +58,7 @@ type ContestStartAuthorizer interface {
 		ctx context.Context,
 		competition Competition,
 		contest Contest,
-		start competioscontract.ContestStart,
+		start contract4competios.ContestStart,
 	) error
 }
 
@@ -101,7 +101,7 @@ type SchedulingPort interface {
 // GameLauncher is a trusted configured game adapter. Callers do not choose its
 // identity; Competios derives and persists it from this port.
 type GameLauncher interface {
-	competioscontract.GameLauncher
+	contract4competios.GameLauncher
 	AdapterID() string
 	GameID() string
 }

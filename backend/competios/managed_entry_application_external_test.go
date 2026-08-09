@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type managedOrganiserAuthority struct {
@@ -26,7 +26,7 @@ type managedOrganiserAuthority struct {
 
 func (a *managedOrganiserAuthority) ResolveCompetitionOrganiser(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	_ competios.SpaceID,
 ) (competios.CompetitionOrganiserIdentity, error) {
 	a.mu.Lock()
@@ -38,7 +38,7 @@ func (a *managedOrganiserAuthority) ResolveCompetitionOrganiser(
 
 func (a *managedOrganiserAuthority) ReserveCompetitionOrganiser(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	spaceID competios.SpaceID,
 	request competios.EnrollmentAuthorityReservationRequest,
 ) (competios.ReservedCompetitionOrganiserIdentity, error) {
@@ -88,7 +88,7 @@ type managedTeamAuthority struct {
 
 func (a *managedTeamAuthority) ResolveTeamEntryProposal(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	_ competios.SpaceID,
 ) (competios.TeamEnrollmentIdentity, error) {
 	a.mu.Lock()
@@ -100,7 +100,7 @@ func (a *managedTeamAuthority) ResolveTeamEntryProposal(
 
 func (a *managedTeamAuthority) ReserveTeamEntryProposal(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	teamID competios.SpaceID,
 	request competios.EnrollmentAuthorityReservationRequest,
 ) (competios.ReservedTeamEnrollmentIdentity, error) {
@@ -126,7 +126,7 @@ func (a *managedTeamAuthority) ReserveTeamEntryProposal(
 
 func (a *managedTeamAuthority) ResolveTeamEntryAcceptance(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	_ competios.SpaceID,
 	_ []string,
 ) (competios.TeamEntryAcceptance, error) {
@@ -142,7 +142,7 @@ func (a *managedTeamAuthority) ResolveTeamEntryAcceptance(
 
 func (a *managedTeamAuthority) ReserveTeamEntryAcceptance(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	teamID competios.SpaceID,
 	_ []string,
 	request competios.EnrollmentAuthorityReservationRequest,
@@ -169,7 +169,7 @@ func (a *managedTeamAuthority) ReserveTeamEntryAcceptance(
 
 func (a *managedTeamAuthority) ResolveTeamEntryManager(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	_ competios.SpaceID,
 ) (competios.TeamEnrollmentIdentity, error) {
 	a.mu.Lock()
@@ -181,7 +181,7 @@ func (a *managedTeamAuthority) ResolveTeamEntryManager(
 
 func (a *managedTeamAuthority) ReserveTeamEntryManager(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 	teamID competios.SpaceID,
 	request competios.EnrollmentAuthorityReservationRequest,
 ) (competios.ReservedTeamEnrollmentIdentity, error) {
@@ -299,10 +299,10 @@ func (r *retryingUpdateRepository) inMutation() bool {
 	defer r.stateMu.Unlock()
 	return r.inside
 }
-func managedCaller(actorID string) competioscontract.CallerContext {
-	return competioscontract.CallerContext{
-		Principal: competioscontract.NewAuthenticatedPrincipal(
-			competioscontract.ActorID(actorID),
+func managedCaller(actorID string) contract4competios.CallerContext {
+	return contract4competios.CallerContext{
+		Principal: contract4competios.NewAuthenticatedPrincipal(
+			contract4competios.ActorID(actorID),
 		),
 	}
 }
@@ -376,7 +376,7 @@ func managedAuthorities() (
 	*managedTeamAuthority,
 ) {
 	individual := &individualAuthority{
-		identities: map[competioscontract.ActorID]competios.IndividualEnrollmentIdentity{
+		identities: map[contract4competios.ActorID]competios.IndividualEnrollmentIdentity{
 			"individual": {
 				UserID:     "individual-user",
 				EvidenceID: "individual-evidence",
@@ -443,22 +443,22 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	team.inMutation = tracking.inMutation
 	service := newManagedApplication(t, tracking, individual, organiser, team)
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 
-	request := competioscontract.RequestEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	request := contract4competios.RequestEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        managedCaller("team-delegate"),
 			CompetitionID: competitionID,
 			EntryID:       "team-entry",
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "request-team-entry",
 				ExpectedAggregateVersion: "v1",
 			},
 		},
-		Participant: competioscontract.ParticipantReference{
-			Kind:        competioscontract.ParticipantTeam,
+		Participant: contract4competios.ParticipantReference{
+			Kind:        contract4competios.ParticipantTeam,
 			TeamSpaceID: "team-space",
-			SelectedMemberIDs: []competioscontract.UserID{
+			SelectedMemberIDs: []contract4competios.UserID{
 				"member-b",
 				"member-a",
 			},
@@ -466,16 +466,16 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	}
 	requested, err := service.RequestEntry(ctx, request)
 	if err != nil ||
-		requested.Entry.State != competioscontract.EntryAwaitingTeamAcceptance ||
+		requested.Entry.State != contract4competios.EntryAwaitingTeamAcceptance ||
 		len(requested.Entry.AvailableActions) != 0 {
 		t.Fatalf("requested Team entry = %#v, %v", requested, err)
 	}
 
-	managerView, err := service.GetEntry(ctx, competioscontract.GetEntryRequest{
+	managerView, err := service.GetEntry(ctx, contract4competios.GetEntryRequest{
 		Caller:        managedCaller("team-captain"),
 		CompetitionID: competitionID,
 		EntryID:       requested.Entry.EntryID,
-		Purpose:       competioscontract.ProjectionPurposeTeamManager,
+		Purpose:       contract4competios.ProjectionPurposeTeamManager,
 	})
 	if err != nil ||
 		len(managerView.AvailableActions) != 2 ||
@@ -487,24 +487,24 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	originalManager := team.manager
 	team.manager.TeamSpaceID = "other-team"
 	team.mu.Unlock()
-	if _, err := service.GetEntry(ctx, competioscontract.GetEntryRequest{
+	if _, err := service.GetEntry(ctx, contract4competios.GetEntryRequest{
 		Caller:        managedCaller("other-team-manager"),
 		CompetitionID: competitionID,
 		EntryID:       requested.Entry.EntryID,
-		Purpose:       competioscontract.ProjectionPurposeTeamManager,
-	}); !errors.Is(err, competioscontract.ErrNotFound) {
+		Purpose:       contract4competios.ProjectionPurposeTeamManager,
+	}); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("other Team manager read = %v, want not found", err)
 	}
 	team.mu.Lock()
 	team.manager = originalManager
 	team.mu.Unlock()
 
-	accept := competioscontract.AcceptEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	accept := contract4competios.AcceptEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        managedCaller("team-captain"),
 			CompetitionID: competitionID,
 			EntryID:       requested.Entry.EntryID,
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "accept-team-entry",
 				ExpectedAggregateVersion: requested.Entry.AggregateVersion,
 			},
@@ -512,7 +512,7 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	}
 	accepted, err := service.AcceptEntry(ctx, accept)
 	if err != nil ||
-		accepted.Entry.State != competioscontract.EntryAwaitingOrganiserApproval ||
+		accepted.Entry.State != contract4competios.EntryAwaitingOrganiserApproval ||
 		len(accepted.Entry.AvailableActions) != 1 ||
 		accepted.Entry.AvailableActions[0] != "withdraw-entry" {
 		t.Fatalf("accepted Team entry = %#v, %v", accepted, err)
@@ -523,19 +523,19 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	if _, err := service.AcceptEntry(
 		ctx,
 		accept,
-	); !errors.Is(err, competioscontract.ErrNotFound) {
+	); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("accept replay after acceptance-authority loss = %v", err)
 	}
 	team.mu.Lock()
 	team.acceptanceErr = nil
 	team.mu.Unlock()
 
-	public, err := service.GetCompetition(ctx, competioscontract.GetCompetitionRequest{
-		Caller: competioscontract.CallerContext{
-			Principal: competioscontract.NewAnonymousPrincipal(),
+	public, err := service.GetCompetition(ctx, contract4competios.GetCompetitionRequest{
+		Caller: contract4competios.CallerContext{
+			Principal: contract4competios.NewAnonymousPrincipal(),
 		},
 		CompetitionID: competitionID,
-		Purpose:       competioscontract.ProjectionPurposePublic,
+		Purpose:       contract4competios.ProjectionPurposePublic,
 	})
 	if err != nil || len(public.ApprovalQueue) != 0 ||
 		len(public.Entries) != 0 || public.EnrolledCount != 0 {
@@ -543,10 +543,10 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 	}
 	organiserView, err := service.GetCompetition(
 		ctx,
-		competioscontract.GetCompetitionRequest{
+		contract4competios.GetCompetitionRequest{
 			Caller:        managedCaller("organiser"),
 			CompetitionID: competitionID,
-			Purpose:       competioscontract.ProjectionPurposeOrganiser,
+			Purpose:       contract4competios.ProjectionPurposeOrganiser,
 		},
 	)
 	if err != nil || len(organiserView.ApprovalQueue) != 1 ||
@@ -554,19 +554,19 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 		t.Fatalf("organiser queue = %#v, %v", organiserView, err)
 	}
 
-	approve := competioscontract.ApproveEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	approve := contract4competios.ApproveEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        managedCaller("organiser"),
 			CompetitionID: competitionID,
 			EntryID:       accepted.Entry.EntryID,
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "approve-team-entry",
 				ExpectedAggregateVersion: accepted.Entry.AggregateVersion,
 			},
 		},
 	}
 	approved, err := service.ApproveEntry(ctx, approve)
-	if err != nil || approved.Entry.State != competioscontract.EntryEnrolled ||
+	if err != nil || approved.Entry.State != contract4competios.EntryEnrolled ||
 		approved.Entry.InvitationID != "" ||
 		len(approved.Entry.History) != 0 {
 		t.Fatalf("approved Team entry = %#v, %v", approved, err)
@@ -605,19 +605,19 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 		t.Fatalf("stored Team acceptance = %#v, %v", stored, err)
 	}
 
-	withdraw := competioscontract.WithdrawEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	withdraw := contract4competios.WithdrawEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        managedCaller("team-captain"),
 			CompetitionID: competitionID,
 			EntryID:       approved.Entry.EntryID,
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "withdraw-team-entry",
 				ExpectedAggregateVersion: approved.Entry.AggregateVersion,
 			},
 		},
 	}
 	withdrawn, err := service.WithdrawEntry(ctx, withdraw)
-	if err != nil || withdrawn.Entry.State != competioscontract.EntryWithdrawn {
+	if err != nil || withdrawn.Entry.State != contract4competios.EntryWithdrawn {
 		t.Fatalf("withdrawn Team entry = %#v, %v", withdrawn, err)
 	}
 	team.mu.Lock()
@@ -674,23 +674,23 @@ func TestManagedEnrollmentReservesAuthorityBeforeRepositoryMutation(t *testing.T
 		service := newManagedApplication(t, repository, individual, organiser, team)
 		_, err := service.RequestEntry(
 			context.Background(),
-			competioscontract.RequestEntryCommand{
-				EntryCommandBase: competioscontract.EntryCommandBase{
+			contract4competios.RequestEntryCommand{
+				EntryCommandBase: contract4competios.EntryCommandBase{
 					Caller:        managedCaller("team-delegate"),
-					CompetitionID: competioscontract.CompetitionID(competition.ID),
+					CompetitionID: contract4competios.CompetitionID(competition.ID),
 					EntryID:       "team-entry",
-					Metadata: competioscontract.CommandMetadata{
+					Metadata: contract4competios.CommandMetadata{
 						CommandID:                "request-team-entry",
 						ExpectedAggregateVersion: "v1",
 					},
 				},
-				Participant: competioscontract.ParticipantReference{
-					Kind:        competioscontract.ParticipantTeam,
+				Participant: contract4competios.ParticipantReference{
+					Kind:        contract4competios.ParticipantTeam,
 					TeamSpaceID: "team-space",
 				},
 			},
 		)
-		if !errors.Is(err, competioscontract.ErrNotFound) {
+		if !errors.Is(err, contract4competios.ErrNotFound) {
 			t.Fatalf("revoked Team proposal = %v, want not found", err)
 		}
 		stored, getErr := repository.Get(context.Background(), competition.ID)
@@ -715,23 +715,23 @@ func TestManagedEnrollmentReservesAuthorityBeforeRepositoryMutation(t *testing.T
 		service := newManagedApplication(t, repository, individual, organiser, team)
 		_, err := service.InviteEntry(
 			context.Background(),
-			competioscontract.InviteEntryCommand{
-				EntryCommandBase: competioscontract.EntryCommandBase{
+			contract4competios.InviteEntryCommand{
+				EntryCommandBase: contract4competios.EntryCommandBase{
 					Caller:        managedCaller("organiser"),
-					CompetitionID: competioscontract.CompetitionID(competition.ID),
+					CompetitionID: contract4competios.CompetitionID(competition.ID),
 					EntryID:       "individual-entry",
-					Metadata: competioscontract.CommandMetadata{
+					Metadata: contract4competios.CommandMetadata{
 						CommandID:                "invite-individual",
 						ExpectedAggregateVersion: "v1",
 					},
 				},
-				Participant: competioscontract.ParticipantReference{
-					Kind:   competioscontract.ParticipantIndividual,
+				Participant: contract4competios.ParticipantReference{
+					Kind:   contract4competios.ParticipantIndividual,
 					UserID: "individual-user",
 				},
 			},
 		)
-		if !errors.Is(err, competioscontract.ErrNotFound) {
+		if !errors.Is(err, contract4competios.ErrNotFound) {
 			t.Fatalf("revoked organiser invitation = %v, want not found", err)
 		}
 		stored, getErr := repository.Get(context.Background(), competition.ID)
@@ -757,23 +757,23 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 	individual, organiser, team := managedAuthorities()
 	service := newManagedApplication(t, repository, individual, organiser, team)
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 	invited, err := service.InviteEntry(
 		ctx,
-		competioscontract.InviteEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.InviteEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("organiser"),
 				CompetitionID: competitionID,
 				EntryID:       "protected-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "invite-protected-entry",
 					ExpectedAggregateVersion: "v1",
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:              competioscontract.ParticipantTeam,
+			Participant: contract4competios.ParticipantReference{
+				Kind:              contract4competios.ParticipantTeam,
 				TeamSpaceID:       "team-space",
-				SelectedMemberIDs: []competioscontract.UserID{"member-a"},
+				SelectedMemberIDs: []contract4competios.UserID{"member-a"},
 			},
 		},
 	)
@@ -783,19 +783,19 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 
 	initialOrganiserReserveCalls := organiser.reserveCalls
 	organiser.reserveErr = errors.New("organiser authority revoked")
-	for name, entryID := range map[string]competioscontract.EntryID{
+	for name, entryID := range map[string]contract4competios.EntryID{
 		"existing command conflict": "protected-entry",
 		"missing entry":             "missing-entry",
 	} {
 		t.Run("organiser "+name, func(t *testing.T) {
 			_, rejectErr := service.RejectEntry(
 				ctx,
-				competioscontract.RejectEntryCommand{
-					EntryCommandBase: competioscontract.EntryCommandBase{
+				contract4competios.RejectEntryCommand{
+					EntryCommandBase: contract4competios.EntryCommandBase{
 						Caller:        managedCaller("outsider"),
 						CompetitionID: competitionID,
 						EntryID:       entryID,
-						Metadata: competioscontract.CommandMetadata{
+						Metadata: contract4competios.CommandMetadata{
 							CommandID: "invite-protected-entry",
 							ExpectedAggregateVersion: invited.Entry.
 								AggregateVersion,
@@ -803,7 +803,7 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 					},
 				},
 			)
-			if !errors.Is(rejectErr, competioscontract.ErrNotFound) {
+			if !errors.Is(rejectErr, contract4competios.ErrNotFound) {
 				t.Fatalf(
 					"unauthorised organiser result = %v, want not found",
 					rejectErr,
@@ -822,12 +822,12 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 	team.acceptanceErr = errors.New("acceptance authority revoked")
 	_, err = service.AcceptEntry(
 		ctx,
-		competioscontract.AcceptEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.AcceptEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("outsider"),
 				CompetitionID: competitionID,
 				EntryID:       "protected-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID: "invite-protected-entry",
 					ExpectedAggregateVersion: invited.Entry.
 						AggregateVersion,
@@ -835,7 +835,7 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 			},
 		},
 	)
-	if !errors.Is(err, competioscontract.ErrNotFound) ||
+	if !errors.Is(err, contract4competios.ErrNotFound) ||
 		team.acceptanceReserveCalls != 1 {
 		t.Fatalf(
 			"unauthorised acceptance = %v, reservation calls %d",
@@ -847,12 +847,12 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 	team.managerReserveErr = errors.New("manager authority revoked")
 	_, err = service.WithdrawEntry(
 		ctx,
-		competioscontract.WithdrawEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.WithdrawEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("outsider"),
 				CompetitionID: competitionID,
 				EntryID:       "protected-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID: "invite-protected-entry",
 					ExpectedAggregateVersion: invited.Entry.
 						AggregateVersion,
@@ -860,7 +860,7 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 			},
 		},
 	)
-	if !errors.Is(err, competioscontract.ErrNotFound) ||
+	if !errors.Is(err, contract4competios.ErrNotFound) ||
 		team.managerReserveCalls != 1 {
 		t.Fatalf(
 			"unauthorised withdrawal = %v, reservation calls %d",
@@ -882,22 +882,22 @@ func TestManagedRequestAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	request := func(commandID string) error {
 		_, err := service.RequestEntry(
 			context.Background(),
-			competioscontract.RequestEntryCommand{
-				EntryCommandBase: competioscontract.EntryCommandBase{
+			contract4competios.RequestEntryCommand{
+				EntryCommandBase: contract4competios.EntryCommandBase{
 					Caller: managedCaller("outsider"),
-					CompetitionID: competioscontract.CompetitionID(
+					CompetitionID: contract4competios.CompetitionID(
 						competition.ID,
 					),
-					EntryID: "oversized-entry-" + competioscontract.EntryID(commandID),
-					Metadata: competioscontract.CommandMetadata{
-						CommandID:                competioscontract.CommandID(commandID),
+					EntryID: "oversized-entry-" + contract4competios.EntryID(commandID),
+					Metadata: contract4competios.CommandMetadata{
+						CommandID:                contract4competios.CommandID(commandID),
 						ExpectedAggregateVersion: "v1",
 					},
 				},
-				Participant: competioscontract.ParticipantReference{
-					Kind:        competioscontract.ParticipantTeam,
+				Participant: contract4competios.ParticipantReference{
+					Kind:        contract4competios.ParticipantTeam,
 					TeamSpaceID: "team-space",
-					SelectedMemberIDs: []competioscontract.UserID{
+					SelectedMemberIDs: []contract4competios.UserID{
 						"member-1",
 						"member-2",
 						"member-3",
@@ -910,7 +910,7 @@ func TestManagedRequestAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	}
 
 	team.proposalReserveErr = errors.New("team proposal authority revoked")
-	if err := request("unauthorised-oversized-request"); !errors.Is(err, competioscontract.ErrNotFound) {
+	if err := request("unauthorised-oversized-request"); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("unauthorised oversized request = %v, want not found", err)
 	}
 	if team.proposalReserveCalls != 1 {
@@ -921,7 +921,7 @@ func TestManagedRequestAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	}
 
 	team.proposalReserveErr = nil
-	if err := request("authorised-oversized-request"); !errors.Is(err, competioscontract.ErrInvalidTransition) {
+	if err := request("authorised-oversized-request"); !errors.Is(err, contract4competios.ErrInvalidTransition) {
 		t.Fatalf(
 			"authorised oversized request = %v, want invalid transition",
 			err,
@@ -947,20 +947,20 @@ func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	ctx := context.Background()
 	invite := func(
 		commandID string,
-		competitionID competioscontract.CompetitionID,
-		participant competioscontract.ParticipantReference,
+		competitionID contract4competios.CompetitionID,
+		participant contract4competios.ParticipantReference,
 	) error {
 		_, err := service.InviteEntry(
 			ctx,
-			competioscontract.InviteEntryCommand{
-				EntryCommandBase: competioscontract.EntryCommandBase{
+			contract4competios.InviteEntryCommand{
+				EntryCommandBase: contract4competios.EntryCommandBase{
 					Caller:        managedCaller("outsider"),
 					CompetitionID: competitionID,
-					EntryID: competioscontract.EntryID(
+					EntryID: contract4competios.EntryID(
 						"entry-" + commandID,
 					),
-					Metadata: competioscontract.CommandMetadata{
-						CommandID: competioscontract.CommandID(
+					Metadata: contract4competios.CommandMetadata{
+						CommandID: contract4competios.CommandID(
 							commandID,
 						),
 						ExpectedAggregateVersion: "v1",
@@ -973,15 +973,15 @@ func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	}
 
 	organiser.reserveErr = errors.New("organiser authority revoked")
-	incompatible := []competioscontract.ParticipantReference{
+	incompatible := []contract4competios.ParticipantReference{
 		{
-			Kind:   competioscontract.ParticipantIndividual,
+			Kind:   contract4competios.ParticipantIndividual,
 			UserID: "individual-player",
 		},
 		{
-			Kind:        competioscontract.ParticipantTeam,
+			Kind:        contract4competios.ParticipantTeam,
 			TeamSpaceID: "oversized-team",
-			SelectedMemberIDs: []competioscontract.UserID{
+			SelectedMemberIDs: []contract4competios.UserID{
 				"member-1",
 				"member-2",
 				"member-3",
@@ -992,10 +992,10 @@ func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	for index, participant := range incompatible {
 		err := invite(
 			fmt.Sprintf("unauthorised-fit-%d", index),
-			competioscontract.CompetitionID(competition.ID),
+			contract4competios.CompetitionID(competition.ID),
 			participant,
 		)
-		if !errors.Is(err, competioscontract.ErrNotFound) {
+		if !errors.Is(err, contract4competios.ErrNotFound) {
 			t.Fatalf(
 				"unauthorised incompatible invite %d = %v, want not found",
 				index,
@@ -1014,7 +1014,7 @@ func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 		"missing-competition",
 		"missing-competition",
 		incompatible[0],
-	); !errors.Is(err, competioscontract.ErrNotFound) {
+	); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("missing competition invite = %v, want not found", err)
 	}
 	if organiser.reserveCalls != len(incompatible) {
@@ -1024,9 +1024,9 @@ func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 	organiser.reserveErr = nil
 	if err := invite(
 		"authorised-wrong-kind",
-		competioscontract.CompetitionID(competition.ID),
+		contract4competios.CompetitionID(competition.ID),
 		incompatible[0],
-	); !errors.Is(err, competioscontract.ErrInvalidTransition) {
+	); !errors.Is(err, contract4competios.ErrInvalidTransition) {
 		t.Fatalf(
 			"authorised incompatible invite = %v, want invalid transition",
 			err,
@@ -1066,27 +1066,27 @@ func TestManagedAuthorityReservationBindsProviderRevisionAcrossTransactionRetry(
 	)
 	outcome, err := service.RequestEntry(
 		context.Background(),
-		competioscontract.RequestEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.RequestEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller: managedCaller("team-delegate"),
-				CompetitionID: competioscontract.CompetitionID(
+				CompetitionID: contract4competios.CompetitionID(
 					competition.ID,
 				),
 				EntryID: "team-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "request-team-entry",
 					ExpectedAggregateVersion: "v1",
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:        competioscontract.ParticipantTeam,
+			Participant: contract4competios.ParticipantReference{
+				Kind:        contract4competios.ParticipantTeam,
 				TeamSpaceID: "team-space",
 			},
 		},
 	)
 	if err != nil ||
 		outcome.Entry.State !=
-			competioscontract.EntryAwaitingTeamAcceptance {
+			contract4competios.EntryAwaitingTeamAcceptance {
 		t.Fatalf("reserved proposal = %#v, %v", outcome, err)
 	}
 	stored, err := repository.Get(context.Background(), competition.ID)
@@ -1160,25 +1160,25 @@ func TestManagedAuthorityReservationExpiryDuringTransactionRetryFailsClosed(
 	}
 	_, err = service.RequestEntry(
 		context.Background(),
-		competioscontract.RequestEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.RequestEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller: managedCaller("team-delegate"),
-				CompetitionID: competioscontract.CompetitionID(
+				CompetitionID: contract4competios.CompetitionID(
 					competition.ID,
 				),
 				EntryID: "team-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "request-team-entry",
 					ExpectedAggregateVersion: "v1",
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:        competioscontract.ParticipantTeam,
+			Participant: contract4competios.ParticipantReference{
+				Kind:        contract4competios.ParticipantTeam,
 				TeamSpaceID: "team-space",
 			},
 		},
 	)
-	if !errors.Is(err, competioscontract.ErrInvalidTransition) {
+	if !errors.Is(err, contract4competios.ErrInvalidTransition) {
 		t.Fatalf("expired retry error = %v, want invalid transition", err)
 	}
 	stored, getErr := repository.Get(
@@ -1217,7 +1217,7 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 	)
 	individual, organiser, team := managedAuthorities()
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 	requestService := newManagedApplication(
 		t,
 		repository,
@@ -1227,25 +1227,25 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 	)
 	requested, err := requestService.RequestEntry(
 		ctx,
-		competioscontract.RequestEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.RequestEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("individual"),
 				CompetitionID: competitionID,
 				EntryID:       "individual-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "request-individual-entry",
 					ExpectedAggregateVersion: "v1",
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:   competioscontract.ParticipantIndividual,
+			Participant: contract4competios.ParticipantReference{
+				Kind:   contract4competios.ParticipantIndividual,
 				UserID: "individual-user",
 			},
 		},
 	)
 	if err != nil ||
 		requested.Entry.State !=
-			competioscontract.EntryAwaitingOrganiserApproval {
+			contract4competios.EntryAwaitingOrganiserApproval {
 		t.Fatalf("approval request = %#v, %v", requested, err)
 	}
 
@@ -1265,12 +1265,12 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 	tracking.beforeCallback = func() {
 		_, competingErr = competingService.ApproveEntry(
 			ctx,
-			competioscontract.ApproveEntryCommand{
-				EntryCommandBase: competioscontract.EntryCommandBase{
+			contract4competios.ApproveEntryCommand{
+				EntryCommandBase: contract4competios.EntryCommandBase{
 					Caller:        managedCaller("organiser"),
 					CompetitionID: competitionID,
 					EntryID:       requested.Entry.EntryID,
-					Metadata: competioscontract.CommandMetadata{
+					Metadata: contract4competios.CommandMetadata{
 						CommandID: "approve-individual-entry",
 						ExpectedAggregateVersion: requested.Entry.
 							AggregateVersion,
@@ -1301,12 +1301,12 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 	}
 	_, err = retryingService.RejectEntry(
 		ctx,
-		competioscontract.RejectEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.RejectEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("organiser"),
 				CompetitionID: competitionID,
 				EntryID:       requested.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID: "reject-individual-entry",
 					ExpectedAggregateVersion: requested.Entry.
 						AggregateVersion,
@@ -1317,7 +1317,7 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 	if competingErr != nil {
 		t.Fatalf("competing approval = %v", competingErr)
 	}
-	if !errors.Is(err, competioscontract.ErrStaleVersion) {
+	if !errors.Is(err, contract4competios.ErrStaleVersion) {
 		t.Fatalf("retried rejection = %v, want stale version", err)
 	}
 	stored, getErr := repository.Get(ctx, competition.ID)
@@ -1351,45 +1351,45 @@ func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *te
 	individual, organiser, team := managedAuthorities()
 	service := newManagedApplication(t, repository, individual, organiser, team)
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 	invited, err := service.InviteEntry(
 		ctx,
-		competioscontract.InviteEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.InviteEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("organiser"),
 				CompetitionID: competitionID,
 				EntryID:       "individual-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "invite-individual",
 					ExpectedAggregateVersion: "v1",
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:   competioscontract.ParticipantIndividual,
+			Participant: contract4competios.ParticipantReference{
+				Kind:   contract4competios.ParticipantIndividual,
 				UserID: "individual-user",
 			},
 		},
 	)
-	if err != nil || invited.Entry.State != competioscontract.EntryInvited ||
+	if err != nil || invited.Entry.State != contract4competios.EntryInvited ||
 		invited.Entry.InvitationID != "" ||
 		len(invited.Entry.History) != 0 {
 		t.Fatalf("individual invitation = %#v, %v", invited, err)
 	}
-	if _, err := service.GetCompetition(ctx, competioscontract.GetCompetitionRequest{
-		Caller: competioscontract.CallerContext{
-			Principal: competioscontract.NewAnonymousPrincipal(),
+	if _, err := service.GetCompetition(ctx, contract4competios.GetCompetitionRequest{
+		Caller: contract4competios.CallerContext{
+			Principal: contract4competios.NewAnonymousPrincipal(),
 		},
 		CompetitionID: competitionID,
-		Purpose:       competioscontract.ProjectionPurposePublic,
-	}); !errors.Is(err, competioscontract.ErrNotFound) {
+		Purpose:       contract4competios.ProjectionPurposePublic,
+	}); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("unlisted public read = %v, want not found", err)
 	}
 	organiserView, err := service.GetCompetition(
 		ctx,
-		competioscontract.GetCompetitionRequest{
+		contract4competios.GetCompetitionRequest{
 			Caller:        managedCaller("organiser"),
 			CompetitionID: competitionID,
-			Purpose:       competioscontract.ProjectionPurposeOrganiser,
+			Purpose:       contract4competios.ProjectionPurposeOrganiser,
 		},
 	)
 	if err != nil || len(organiserView.ApprovalQueue) != 1 ||
@@ -1401,30 +1401,30 @@ func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *te
 	}
 	if _, err := service.GetEntry(
 		ctx,
-		competioscontract.GetEntryRequest{
+		contract4competios.GetEntryRequest{
 			Caller:        managedCaller("organiser"),
 			CompetitionID: competitionID,
 			EntryID:       invited.Entry.EntryID,
-			Purpose:       competioscontract.ProjectionPurposeOrganiser,
+			Purpose:       contract4competios.ProjectionPurposeOrganiser,
 		},
-	); !errors.Is(err, competioscontract.ErrNotFound) {
+	); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("M4b organiser entry detail = %v, want not found", err)
 	}
 	accepted, err := service.AcceptEntry(
 		ctx,
-		competioscontract.AcceptEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.AcceptEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("individual"),
 				CompetitionID: competitionID,
 				EntryID:       invited.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "accept-individual",
 					ExpectedAggregateVersion: invited.Entry.AggregateVersion,
 				},
 			},
 		},
 	)
-	if err != nil || accepted.Entry.State != competioscontract.EntryEnrolled ||
+	if err != nil || accepted.Entry.State != contract4competios.EntryEnrolled ||
 		len(accepted.Entry.History) != 2 {
 		t.Fatalf("accepted invited individual = %#v, %v", accepted, err)
 	}
@@ -1440,21 +1440,21 @@ func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
 	individual, organiser, team := managedAuthorities()
 	service := newManagedApplication(t, repository, individual, organiser, team)
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 	invited, err := service.InviteEntry(
 		ctx,
-		competioscontract.InviteEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.InviteEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("organiser"),
 				CompetitionID: competitionID,
 				EntryID:       "individual-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "invite-open-individual",
 					ExpectedAggregateVersion: "v1",
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:   competioscontract.ParticipantIndividual,
+			Participant: contract4competios.ParticipantReference{
+				Kind:   contract4competios.ParticipantIndividual,
 				UserID: "individual-user",
 			},
 		},
@@ -1464,12 +1464,12 @@ func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
 	}
 	accepted, err := service.AcceptEntry(
 		ctx,
-		competioscontract.AcceptEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.AcceptEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("individual"),
 				CompetitionID: competitionID,
 				EntryID:       invited.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "accept-open-individual",
 					ExpectedAggregateVersion: invited.Entry.AggregateVersion,
 				},
@@ -1481,12 +1481,12 @@ func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
 	}
 	withdrawn, err := service.WithdrawEntry(
 		ctx,
-		competioscontract.WithdrawEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.WithdrawEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("individual"),
 				CompetitionID: competitionID,
 				EntryID:       accepted.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID: "withdraw-open-individual",
 					ExpectedAggregateVersion: accepted.Entry.
 						AggregateVersion,
@@ -1499,24 +1499,24 @@ func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
 	}
 	reapplied, err := service.RequestEntry(
 		ctx,
-		competioscontract.RequestEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.RequestEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("individual"),
 				CompetitionID: competitionID,
 				EntryID:       withdrawn.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID: "reapply-open-individual",
 					ExpectedAggregateVersion: withdrawn.Entry.
 						AggregateVersion,
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:   competioscontract.ParticipantIndividual,
+			Participant: contract4competios.ParticipantReference{
+				Kind:   contract4competios.ParticipantIndividual,
 				UserID: "individual-user",
 			},
 		},
 	)
-	if err != nil || reapplied.Entry.State != competioscontract.EntryEnrolled ||
+	if err != nil || reapplied.Entry.State != contract4competios.EntryEnrolled ||
 		len(reapplied.Entry.History) != 4 {
 		t.Fatalf("managed open reapplication = %#v, %v", reapplied, err)
 	}
@@ -1536,35 +1536,35 @@ func TestManagedDelayedAcceptanceReplayUsesHistoricalAttempt(t *testing.T) {
 	individual, organiser, team := managedAuthorities()
 	service := newManagedApplication(t, repository, individual, organiser, team)
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 	invited, err := service.InviteEntry(
 		ctx,
-		competioscontract.InviteEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.InviteEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("organiser"),
 				CompetitionID: competitionID,
 				EntryID:       "team-entry",
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "invite-team-a",
 					ExpectedAggregateVersion: "v1",
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:              competioscontract.ParticipantTeam,
+			Participant: contract4competios.ParticipantReference{
+				Kind:              contract4competios.ParticipantTeam,
 				TeamSpaceID:       "team-space",
-				SelectedMemberIDs: []competioscontract.UserID{"member-a"},
+				SelectedMemberIDs: []contract4competios.UserID{"member-a"},
 			},
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	accept := competioscontract.AcceptEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	accept := contract4competios.AcceptEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        managedCaller("team-captain"),
 			CompetitionID: competitionID,
 			EntryID:       invited.Entry.EntryID,
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "accept-team-a",
 				ExpectedAggregateVersion: invited.Entry.AggregateVersion,
 			},
@@ -1576,12 +1576,12 @@ func TestManagedDelayedAcceptanceReplayUsesHistoricalAttempt(t *testing.T) {
 	}
 	withdrawn, err := service.WithdrawEntry(
 		ctx,
-		competioscontract.WithdrawEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.WithdrawEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("team-captain"),
 				CompetitionID: competitionID,
 				EntryID:       accepted.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID: "withdraw-team-a",
 					ExpectedAggregateVersion: accepted.Entry.
 						AggregateVersion,
@@ -1594,27 +1594,27 @@ func TestManagedDelayedAcceptanceReplayUsesHistoricalAttempt(t *testing.T) {
 	}
 	requested, err := service.RequestEntry(
 		ctx,
-		competioscontract.RequestEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.RequestEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("team-delegate"),
 				CompetitionID: competitionID,
 				EntryID:       withdrawn.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID: "request-team-b",
 					ExpectedAggregateVersion: withdrawn.Entry.
 						AggregateVersion,
 				},
 			},
-			Participant: competioscontract.ParticipantReference{
-				Kind:              competioscontract.ParticipantTeam,
+			Participant: contract4competios.ParticipantReference{
+				Kind:              contract4competios.ParticipantTeam,
 				TeamSpaceID:       "team-space",
-				SelectedMemberIDs: []competioscontract.UserID{"member-b"},
+				SelectedMemberIDs: []contract4competios.UserID{"member-b"},
 			},
 		},
 	)
 	if err != nil ||
 		requested.Entry.State !=
-			competioscontract.EntryAwaitingTeamAcceptance {
+			contract4competios.EntryAwaitingTeamAcceptance {
 		t.Fatalf("changed Team reapplication = %#v, %v", requested, err)
 	}
 	replayed, err := service.AcceptEntry(ctx, accept)
@@ -1639,26 +1639,26 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 	individual, organiser, team := managedAuthorities()
 	service := newManagedApplication(t, repository, individual, organiser, team)
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 
 	request := func(
 		commandID string,
-		version competioscontract.AggregateVersion,
-	) (competioscontract.EntryOutcome, error) {
+		version contract4competios.AggregateVersion,
+	) (contract4competios.EntryOutcome, error) {
 		return service.RequestEntry(
 			ctx,
-			competioscontract.RequestEntryCommand{
-				EntryCommandBase: competioscontract.EntryCommandBase{
+			contract4competios.RequestEntryCommand{
+				EntryCommandBase: contract4competios.EntryCommandBase{
 					Caller:        managedCaller("individual"),
 					CompetitionID: competitionID,
 					EntryID:       "individual-entry",
-					Metadata: competioscontract.CommandMetadata{
-						CommandID:                competioscontract.CommandID(commandID),
+					Metadata: contract4competios.CommandMetadata{
+						CommandID:                contract4competios.CommandID(commandID),
 						ExpectedAggregateVersion: version,
 					},
 				},
-				Participant: competioscontract.ParticipantReference{
-					Kind:   competioscontract.ParticipantIndividual,
+				Participant: contract4competios.ParticipantReference{
+					Kind:   contract4competios.ParticipantIndividual,
 					UserID: "individual-user",
 				},
 			},
@@ -1666,31 +1666,31 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 	}
 	first, err := request("request-individual", "v1")
 	if err != nil ||
-		first.Entry.State != competioscontract.EntryAwaitingOrganiserApproval {
+		first.Entry.State != contract4competios.EntryAwaitingOrganiserApproval {
 		t.Fatalf("approval request = %#v, %v", first, err)
 	}
-	if _, err := service.GetEntry(ctx, competioscontract.GetEntryRequest{
+	if _, err := service.GetEntry(ctx, contract4competios.GetEntryRequest{
 		Caller:        managedCaller("individual"),
 		CompetitionID: competitionID,
 		EntryID:       first.Entry.EntryID,
-		Purpose:       competioscontract.ProjectionPurposePublic,
-	}); !errors.Is(err, competioscontract.ErrNotFound) {
+		Purpose:       contract4competios.ProjectionPurposePublic,
+	}); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("unsupported entry purpose = %v, want not found", err)
 	}
 
-	reject := competioscontract.RejectEntryCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	reject := contract4competios.RejectEntryCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        managedCaller("organiser"),
 			CompetitionID: competitionID,
 			EntryID:       first.Entry.EntryID,
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "reject-individual",
 				ExpectedAggregateVersion: first.Entry.AggregateVersion,
 			},
 		},
 	}
 	rejected, err := service.RejectEntry(ctx, reject)
-	if err != nil || rejected.Entry.State != competioscontract.EntryRejected ||
+	if err != nil || rejected.Entry.State != contract4competios.EntryRejected ||
 		rejected.Entry.InvitationID != "" ||
 		len(rejected.Entry.History) != 0 {
 		t.Fatalf("rejected request = %#v, %v", rejected, err)
@@ -1706,18 +1706,18 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 	)
 	if err != nil ||
 		reapplied.Entry.State !=
-			competioscontract.EntryAwaitingOrganiserApproval ||
+			contract4competios.EntryAwaitingOrganiserApproval ||
 		len(reapplied.Entry.History) != 3 {
 		t.Fatalf("reapplied request = %#v, %v", reapplied, err)
 	}
 	withdrawn, err := service.WithdrawEntry(
 		ctx,
-		competioscontract.WithdrawEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.WithdrawEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("individual"),
 				CompetitionID: competitionID,
 				EntryID:       reapplied.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "withdraw-pending-individual",
 					ExpectedAggregateVersion: reapplied.Entry.AggregateVersion,
 				},
@@ -1725,7 +1725,7 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 		},
 	)
 	if err != nil ||
-		withdrawn.Entry.State != competioscontract.EntryWithdrawn ||
+		withdrawn.Entry.State != contract4competios.EntryWithdrawn ||
 		len(withdrawn.Entry.AvailableActions) != 0 {
 		t.Fatalf("withdrawn pending request = %#v, %v", withdrawn, err)
 	}
@@ -1735,7 +1735,7 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 	)
 	if err != nil ||
 		reappliedAfterWithdrawal.Entry.State !=
-			competioscontract.EntryAwaitingOrganiserApproval ||
+			contract4competios.EntryAwaitingOrganiserApproval ||
 		len(reappliedAfterWithdrawal.Entry.History) != 5 {
 		t.Fatalf(
 			"reapplication after pending withdrawal = %#v, %v",
@@ -1766,25 +1766,25 @@ func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
 	individual, organiser, team := managedAuthorities()
 	service := newManagedApplication(t, repository, individual, organiser, team)
 	ctx := context.Background()
-	competitionID := competioscontract.CompetitionID(competition.ID)
+	competitionID := contract4competios.CompetitionID(competition.ID)
 	invite := func(
 		commandID string,
-		version competioscontract.AggregateVersion,
-	) (competioscontract.EntryOutcome, error) {
+		version contract4competios.AggregateVersion,
+	) (contract4competios.EntryOutcome, error) {
 		return service.InviteEntry(
 			ctx,
-			competioscontract.InviteEntryCommand{
-				EntryCommandBase: competioscontract.EntryCommandBase{
+			contract4competios.InviteEntryCommand{
+				EntryCommandBase: contract4competios.EntryCommandBase{
 					Caller:        managedCaller("organiser"),
 					CompetitionID: competitionID,
 					EntryID:       "individual-entry",
-					Metadata: competioscontract.CommandMetadata{
-						CommandID:                competioscontract.CommandID(commandID),
+					Metadata: contract4competios.CommandMetadata{
+						CommandID:                contract4competios.CommandID(commandID),
 						ExpectedAggregateVersion: version,
 					},
 				},
-				Participant: competioscontract.ParticipantReference{
-					Kind:   competioscontract.ParticipantIndividual,
+				Participant: contract4competios.ParticipantReference{
+					Kind:   contract4competios.ParticipantIndividual,
 					UserID: "individual-user",
 				},
 			},
@@ -1794,19 +1794,19 @@ func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoke := competioscontract.RevokeInvitationCommand{
-		EntryCommandBase: competioscontract.EntryCommandBase{
+	revoke := contract4competios.RevokeInvitationCommand{
+		EntryCommandBase: contract4competios.EntryCommandBase{
 			Caller:        managedCaller("organiser"),
 			CompetitionID: competitionID,
 			EntryID:       first.Entry.EntryID,
-			Metadata: competioscontract.CommandMetadata{
+			Metadata: contract4competios.CommandMetadata{
 				CommandID:                "revoke-individual",
 				ExpectedAggregateVersion: first.Entry.AggregateVersion,
 			},
 		},
 	}
 	revoked, err := service.RevokeInvitation(ctx, revoke)
-	if err != nil || revoked.Entry.State != competioscontract.EntryRejected ||
+	if err != nil || revoked.Entry.State != contract4competios.EntryRejected ||
 		revoked.Entry.InvitationID != "" ||
 		len(revoked.Entry.History) != 0 {
 		t.Fatalf("revoked invitation = %#v, %v", revoked, err)
@@ -1819,26 +1819,26 @@ func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
 		"reissue-individual",
 		revoked.Entry.AggregateVersion,
 	)
-	if err != nil || reissued.Entry.State != competioscontract.EntryInvited ||
+	if err != nil || reissued.Entry.State != contract4competios.EntryInvited ||
 		reissued.Entry.InvitationID != "" ||
 		len(reissued.Entry.History) != 0 {
 		t.Fatalf("reissued invitation = %#v, %v", reissued, err)
 	}
 	withdrawn, err := service.WithdrawEntry(
 		ctx,
-		competioscontract.WithdrawEntryCommand{
-			EntryCommandBase: competioscontract.EntryCommandBase{
+		contract4competios.WithdrawEntryCommand{
+			EntryCommandBase: contract4competios.EntryCommandBase{
 				Caller:        managedCaller("individual"),
 				CompetitionID: competitionID,
 				EntryID:       reissued.Entry.EntryID,
-				Metadata: competioscontract.CommandMetadata{
+				Metadata: contract4competios.CommandMetadata{
 					CommandID:                "withdraw-invitation",
 					ExpectedAggregateVersion: reissued.Entry.AggregateVersion,
 				},
 			},
 		},
 	)
-	if err != nil || withdrawn.Entry.State != competioscontract.EntryWithdrawn {
+	if err != nil || withdrawn.Entry.State != contract4competios.EntryWithdrawn {
 		t.Fatalf("withdrawn invitation = %#v, %v", withdrawn, err)
 	}
 }

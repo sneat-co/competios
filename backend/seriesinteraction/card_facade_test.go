@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type cardBindingFixture struct {
@@ -30,19 +30,19 @@ func (f *cardBindingFixture) PresentationForTournamentSeriesCard(_ context.Conte
 	return f.refresh, nil
 }
 
-func cardPresentation(now time.Time) competioscontract.TournamentSeriesCardPresentation {
+func cardPresentation(now time.Time) contract4competios.TournamentSeriesCardPresentation {
 	deadline := now.Add(24 * time.Hour).UTC()
-	return competioscontract.TournamentSeriesCardPresentation{
-		Series: competioscontract.PublicTournamentSeriesProjection{
+	return contract4competios.TournamentSeriesCardPresentation{
+		Series: contract4competios.PublicTournamentSeriesProjection{
 			Slug: "winter-cup", Name: "Winter Cup", Official: true, CurrentEdition: "season-1", MinimumParties: 8, TargetParties: 16, MaximumParties: 16,
-			Navigation: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationSeries, SeriesSlug: "winter-cup"}, ProjectionVersion: "catalogue-v1",
+			Navigation: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationSeries, SeriesSlug: "winter-cup"}, ProjectionVersion: "catalogue-v1",
 		},
-		Edition: competioscontract.PublicTournamentEditionProjection{
+		Edition: contract4competios.PublicTournamentEditionProjection{
 			Slug: "season-1", Name: "Winter Cup Season 1", State: "enrolling", ConfirmedParties: 8, MaximumParties: 16,
-			Bracket: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEdition, SeriesSlug: "winter-cup", EditionSlug: "season-1"},
-			History: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationHistory, SeriesSlug: "winter-cup", EditionSlug: "season-1"}, ProjectionVersion: "edition-v1",
+			Bracket: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEdition, SeriesSlug: "winter-cup", EditionSlug: "season-1"},
+			History: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationHistory, SeriesSlug: "winter-cup", EditionSlug: "season-1"}, ProjectionVersion: "edition-v1",
 		},
-		ParticipationRequirements: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"},
+		ParticipationRequirements: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"},
 		FormatSummary:             "Single-elimination, 8–16 parties",
 		PublishedTimeline:         "Applications close before the published qualifier window.",
 		PublishedDeadline:         &deadline,
@@ -53,8 +53,8 @@ func cardPresentation(now time.Time) competioscontract.TournamentSeriesCardPrese
 func newCardFacadeFixture(t *testing.T) (*TournamentSeriesCardFacade, *cardBindingFixture, *time.Time) {
 	t.Helper()
 	interactions, _, _, source, now := newFixture(t)
-	source.projection.Qualifier = &competioscontract.PersonalQualifierProjection{State: "not-started", Registration: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationQualifier, SeriesSlug: "winter-cup", EditionSlug: "season-1"}}
-	source.projection.Pairing = &competioscontract.PersonalPairingProjection{State: "scheduled", Battle: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationBattle, SeriesSlug: "winter-cup", EditionSlug: "season-1", OpaqueRef: "nav1.MDEyMzQ1Njc4OWFiY2RlZg"}}
+	source.projection.Qualifier = &contract4competios.PersonalQualifierProjection{State: "not-started", Registration: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationQualifier, SeriesSlug: "winter-cup", EditionSlug: "season-1"}}
+	source.projection.Pairing = &contract4competios.PersonalPairingProjection{State: "scheduled", Battle: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationBattle, SeriesSlug: "winter-cup", EditionSlug: "season-1", OpaqueRef: "nav1.MDEyMzQ1Njc4OWFiY2RlZg"}}
 	presentation := cardPresentation(*now)
 	bindings := &cardBindingFixture{
 		binding: TournamentSeriesCardBinding{OperationRef: testOperationRef(), BindingRef: testBindingRef(), ParticipationRequirementsVersion: "season-1-participation-v1", ExpiresAt: now.Add(time.Hour), Presentation: presentation},
@@ -67,9 +67,9 @@ func newCardFacadeFixture(t *testing.T) (*TournamentSeriesCardFacade, *cardBindi
 	return facade, bindings, now
 }
 
-func openCard(t *testing.T, facade *TournamentSeriesCardFacade) competioscontract.TournamentSeriesCard {
+func openCard(t *testing.T, facade *TournamentSeriesCardFacade) contract4competios.TournamentSeriesCard {
 	t.Helper()
-	card, err := facade.OpenTournamentSeriesCard(context.Background(), competioscontract.OpenTournamentSeriesCardRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), SeriesSlug: "winter-cup", Surface: competioscontract.InteractionSurfaceTelegram})
+	card, err := facade.OpenTournamentSeriesCard(context.Background(), contract4competios.OpenTournamentSeriesCardRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), SeriesSlug: "winter-cup", Surface: contract4competios.InteractionSurfaceTelegram})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestTournamentSeriesCardFacadeIssuesDisplaySafeBoundCard(t *testing.T) {
 			t.Fatalf("card leaked %q: %s", forbidden, encoded)
 		}
 	}
-	seen := map[competioscontract.TournamentSeriesCardActionKind]competioscontract.TournamentSeriesCardAction{}
+	seen := map[contract4competios.TournamentSeriesCardActionKind]contract4competios.TournamentSeriesCardAction{}
 	for _, action := range card.Actions {
 		if action.Callback != nil && action.Handoff != nil || action.Callback == nil && action.Handoff == nil {
 			t.Fatalf("action must have exactly one transport: %#v", action)
@@ -104,16 +104,16 @@ func TestTournamentSeriesCardFacadeIssuesDisplaySafeBoundCard(t *testing.T) {
 		}
 		seen[action.Kind] = action
 	}
-	for _, kind := range []competioscontract.TournamentSeriesCardActionKind{
-		competioscontract.TournamentSeriesCardActionRefresh,
-		competioscontract.TournamentSeriesCardActionOpenApplication,
-		competioscontract.TournamentSeriesCardActionOpenParticipationTerms,
-		competioscontract.TournamentSeriesCardActionOpenQualifier,
-		competioscontract.TournamentSeriesCardActionOpenEntry,
-		competioscontract.TournamentSeriesCardActionOpenPairing,
-		competioscontract.TournamentSeriesCardActionOpenBattle,
-		competioscontract.TournamentSeriesCardActionOpenBracket,
-		competioscontract.TournamentSeriesCardActionOpenHistory,
+	for _, kind := range []contract4competios.TournamentSeriesCardActionKind{
+		contract4competios.TournamentSeriesCardActionRefresh,
+		contract4competios.TournamentSeriesCardActionOpenApplication,
+		contract4competios.TournamentSeriesCardActionOpenParticipationTerms,
+		contract4competios.TournamentSeriesCardActionOpenQualifier,
+		contract4competios.TournamentSeriesCardActionOpenEntry,
+		contract4competios.TournamentSeriesCardActionOpenPairing,
+		contract4competios.TournamentSeriesCardActionOpenBattle,
+		contract4competios.TournamentSeriesCardActionOpenBracket,
+		contract4competios.TournamentSeriesCardActionOpenHistory,
 	} {
 		if _, ok := seen[kind]; !ok {
 			t.Fatalf("missing %q action: %#v", kind, card.Actions)
@@ -165,7 +165,7 @@ func TestTournamentSeriesCardPresentationCloneDoesNotAliasDeadline(t *testing.T)
 func TestTournamentSeriesCardFacadeRefreshIsBoundAndDeterministic(t *testing.T) {
 	facade, bindings, now := newCardFacadeFixture(t)
 	opened := openCard(t, facade)
-	request := competioscontract.RefreshTournamentSeriesCardRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), LaunchHandle: opened.LaunchHandle, Surface: competioscontract.InteractionSurfaceTelegram}
+	request := contract4competios.RefreshTournamentSeriesCardRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), LaunchHandle: opened.LaunchHandle, Surface: contract4competios.InteractionSurfaceTelegram}
 	first, err := facade.RefreshTournamentSeriesCard(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
@@ -202,8 +202,8 @@ func TestTournamentSeriesCardFacadeRefreshIsBoundAndDeterministic(t *testing.T) 
 func TestTournamentSeriesCardFacadeRejectsMissingOrSubstitutedRequirementsVersion(t *testing.T) {
 	for _, test := range []struct {
 		name            string
-		bindingDoc      competioscontract.DocumentVersion
-		presentationDoc competioscontract.DocumentVersion
+		bindingDoc      contract4competios.DocumentVersion
+		presentationDoc contract4competios.DocumentVersion
 	}{
 		{name: "missing", bindingDoc: ""},
 		{name: "substituted", bindingDoc: "season-1-participation-v1", presentationDoc: "some-other-document-v1"},
@@ -214,7 +214,7 @@ func TestTournamentSeriesCardFacadeRejectsMissingOrSubstitutedRequirementsVersio
 			if test.presentationDoc != "" {
 				bindings.binding.Presentation.ParticipationRequirements.DocumentVersion = test.presentationDoc
 			}
-			if _, err := facade.OpenTournamentSeriesCard(context.Background(), competioscontract.OpenTournamentSeriesCardRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), SeriesSlug: "winter-cup", Surface: competioscontract.InteractionSurfaceTelegram}); err == nil {
+			if _, err := facade.OpenTournamentSeriesCard(context.Background(), contract4competios.OpenTournamentSeriesCardRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), SeriesSlug: "winter-cup", Surface: contract4competios.InteractionSurfaceTelegram}); err == nil {
 				t.Fatal("expected invalid immutable requirements version to fail closed")
 			}
 		})
@@ -222,16 +222,16 @@ func TestTournamentSeriesCardFacadeRejectsMissingOrSubstitutedRequirementsVersio
 }
 
 func TestTournamentNavigationParticipationRequirementsRequiresExactVersion(t *testing.T) {
-	for _, target := range []competioscontract.TournamentNavigationTarget{
-		{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1"},
-		{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "bad.version"},
-		{Kind: competioscontract.TournamentNavigationEntry, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"},
+	for _, target := range []contract4competios.TournamentNavigationTarget{
+		{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1"},
+		{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "bad.version"},
+		{Kind: contract4competios.TournamentNavigationEntry, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"},
 	} {
 		if validNavigation(target) {
 			t.Fatalf("target should fail closed: %#v", target)
 		}
 	}
-	valid := competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"}
+	valid := contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"}
 	if !validNavigation(valid) {
 		t.Fatalf("exact immutable requirements target rejected: %#v", valid)
 	}
@@ -239,12 +239,12 @@ func TestTournamentNavigationParticipationRequirementsRequiresExactVersion(t *te
 
 func TestTournamentNavigationKindsUseCanonicalWebVocabulary(t *testing.T) {
 	tests := []struct {
-		target competioscontract.TournamentNavigationTarget
+		target contract4competios.TournamentNavigationTarget
 		want   string
 	}{
-		{target: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationCreatorApplication, SeriesSlug: "winter-cup", EditionSlug: "season-1"}, want: "creator-application"},
-		{target: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationQualifier, SeriesSlug: "winter-cup", EditionSlug: "season-1"}, want: "player-qualifier"},
-		{target: competioscontract.TournamentNavigationTarget{Kind: competioscontract.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"}, want: "edition-participation-requirements"},
+		{target: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationCreatorApplication, SeriesSlug: "winter-cup", EditionSlug: "season-1"}, want: "creator-application"},
+		{target: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationQualifier, SeriesSlug: "winter-cup", EditionSlug: "season-1"}, want: "player-qualifier"},
+		{target: contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEditionParticipationRequirements, SeriesSlug: "winter-cup", EditionSlug: "season-1", DocumentVersion: "season-1-participation-v1"}, want: "edition-participation-requirements"},
 	}
 	for _, test := range tests {
 		encoded, err := json.Marshal(test.target)

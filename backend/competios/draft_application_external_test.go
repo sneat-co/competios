@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type draftApplicationAuthority struct {
@@ -31,7 +31,7 @@ type provisionalDraftApplicationAuthority struct {
 
 func (a *provisionalDraftApplicationAuthority) ResolveDraftPrincipal(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 ) (competios.DraftPrincipal, error) {
 	a.authCalls++
 	return a.authenticated, nil
@@ -39,7 +39,7 @@ func (a *provisionalDraftApplicationAuthority) ResolveDraftPrincipal(
 
 func (a *provisionalDraftApplicationAuthority) ResolveProvisionalDraftPrincipal(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 ) (competios.DraftOwner, error) {
 	a.provisionalCalls++
 	return a.provisional, nil
@@ -47,7 +47,7 @@ func (a *provisionalDraftApplicationAuthority) ResolveProvisionalDraftPrincipal(
 
 func (a *provisionalDraftApplicationAuthority) ResolveProvisionalDraftClaimSource(
 	_ context.Context,
-	_ competioscontract.DraftID,
+	_ contract4competios.DraftID,
 ) (competios.DraftOwner, error) {
 	a.claimCalls++
 	return a.claimSource, nil
@@ -55,7 +55,7 @@ func (a *provisionalDraftApplicationAuthority) ResolveProvisionalDraftClaimSourc
 
 func (a *draftApplicationAuthority) ResolveDraftPrincipal(
 	_ context.Context,
-	_ competioscontract.CallerContext,
+	_ contract4competios.CallerContext,
 ) (competios.DraftPrincipal, error) {
 	a.calls++
 	if a.err != nil {
@@ -234,18 +234,18 @@ func newDraftApplication(t *testing.T) (*competios.DraftApplicationService, *mem
 	return service, repository, tracking, authority, rulesets, &now
 }
 
-func authenticatedCaller() competioscontract.CallerContext {
-	return competioscontract.CallerContext{
-		Principal: competioscontract.NewAuthenticatedPrincipal("actor-1"),
+func authenticatedCaller() contract4competios.CallerContext {
+	return contract4competios.CallerContext{
+		Principal: contract4competios.NewAuthenticatedPrincipal("actor-1"),
 		SpaceID:   "space-1",
 	}
 }
 
-func startDraft(t *testing.T, service *competios.DraftApplicationService, commandID string) competioscontract.DraftOutcome {
+func startDraft(t *testing.T, service *competios.DraftApplicationService, commandID string) contract4competios.DraftOutcome {
 	t.Helper()
-	result, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
+	result, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: competioscontract.CommandID(commandID)},
+		Metadata: contract4competios.CommandMetadata{CommandID: contract4competios.CommandID(commandID)},
 		GameID:   "chess-raiders",
 	})
 	if err != nil {
@@ -263,77 +263,77 @@ func TestDraftApplicationAuthorizesBeforeReplayConflictAndAuthorityLoss(t *testi
 
 	authority.err = errors.New("access revoked")
 	before := tracking.calls
-	_, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
+	_, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "start-1"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "start-1"},
 		GameID:   "chess-raiders",
 	})
-	if !errors.Is(err, competioscontract.ErrNotFound) || tracking.calls != before {
+	if !errors.Is(err, contract4competios.ErrNotFound) || tracking.calls != before {
 		t.Fatalf("replay after authority loss = %v, repository calls %d -> %d", err, before, tracking.calls)
 	}
 
 	authority.err = nil
-	_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "update-conflict", ExpectedAggregateVersion: started.Draft.AggregateVersion},
+		Metadata: contract4competios.CommandMetadata{CommandID: "update-conflict", ExpectedAggregateVersion: started.Draft.AggregateVersion},
 		DraftID:  started.Draft.DraftID,
-		Patch:    competioscontract.DraftPatch{Title: stringPtr("first")},
+		Patch:    contract4competios.DraftPatch{Title: stringPtr("first")},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "update-conflict", ExpectedAggregateVersion: "v2"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "update-conflict", ExpectedAggregateVersion: "v2"},
 		DraftID:  started.Draft.DraftID,
-		Patch:    competioscontract.DraftPatch{Title: stringPtr("conflicting")},
+		Patch:    contract4competios.DraftPatch{Title: stringPtr("conflicting")},
 	})
-	if !errors.Is(err, competioscontract.ErrCommandConflict) {
+	if !errors.Is(err, contract4competios.ErrCommandConflict) {
 		t.Fatalf("conflict mapping = %v", err)
 	}
-	_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "stale-before-loss", ExpectedAggregateVersion: "v1"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "stale-before-loss", ExpectedAggregateVersion: "v1"},
 		DraftID:  started.Draft.DraftID,
-		Patch:    competioscontract.DraftPatch{Title: stringPtr("stale")},
+		Patch:    contract4competios.DraftPatch{Title: stringPtr("stale")},
 	})
-	var staleVersion *competioscontract.StaleVersionError
-	if !errors.Is(err, competioscontract.ErrStaleVersion) || !errors.As(err, &staleVersion) || staleVersion.CurrentAggregateVersion != "v2" {
+	var staleVersion *contract4competios.StaleVersionError
+	if !errors.Is(err, contract4competios.ErrStaleVersion) || !errors.As(err, &staleVersion) || staleVersion.CurrentAggregateVersion != "v2" {
 		t.Fatalf("typed stale mapping = %v, details = %+v", err, staleVersion)
 	}
 	authority.err = errors.New("access revoked")
 	before = tracking.calls
-	_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "update-conflict", ExpectedAggregateVersion: "v2"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "update-conflict", ExpectedAggregateVersion: "v2"},
 		DraftID:  started.Draft.DraftID,
-		Patch:    competioscontract.DraftPatch{Title: stringPtr("conflicting")},
+		Patch:    contract4competios.DraftPatch{Title: stringPtr("conflicting")},
 	})
-	if !errors.Is(err, competioscontract.ErrNotFound) || tracking.calls != before {
+	if !errors.Is(err, contract4competios.ErrNotFound) || tracking.calls != before {
 		t.Fatalf("conflict after authority loss = %v, repository calls %d -> %d", err, before, tracking.calls)
 	}
-	_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "stale-after-loss", ExpectedAggregateVersion: "v1"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "stale-after-loss", ExpectedAggregateVersion: "v1"},
 		DraftID:  started.Draft.DraftID,
-		Patch:    competioscontract.DraftPatch{Title: stringPtr("stale")},
+		Patch:    contract4competios.DraftPatch{Title: stringPtr("stale")},
 	})
-	if !errors.Is(err, competioscontract.ErrNotFound) || errors.As(err, &staleVersion) || tracking.calls != before {
+	if !errors.Is(err, contract4competios.ErrNotFound) || errors.As(err, &staleVersion) || tracking.calls != before {
 		t.Fatalf("stale after authority loss leaked version: %v, details = %+v, repository calls %d -> %d", err, staleVersion, before, tracking.calls)
 	}
 }
 
 func TestDraftApplicationRejectsProvisionalAndAnonymousBeforeRepository(t *testing.T) {
 	service, _, tracking, authority, _, _ := newDraftApplication(t)
-	for _, caller := range []competioscontract.CallerContext{
-		{Principal: competioscontract.NewProvisionalTelegramPrincipal("bot-1", "telegram-user-1"), SpaceID: "space-1"},
-		{Principal: competioscontract.NewAnonymousPrincipal()},
+	for _, caller := range []contract4competios.CallerContext{
+		{Principal: contract4competios.NewProvisionalTelegramPrincipal("bot-1", "telegram-user-1"), SpaceID: "space-1"},
+		{Principal: contract4competios.NewAnonymousPrincipal()},
 	} {
 		before := tracking.calls
-		_, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
-			Caller: caller, Metadata: competioscontract.CommandMetadata{CommandID: "start-1"}, GameID: "chess-raiders",
+		_, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
+			Caller: caller, Metadata: contract4competios.CommandMetadata{CommandID: "start-1"}, GameID: "chess-raiders",
 		})
-		if !errors.Is(err, competioscontract.ErrNotFound) || tracking.calls != before {
+		if !errors.Is(err, contract4competios.ErrNotFound) || tracking.calls != before {
 			t.Fatalf("caller %#v result = %v, repository calls %d -> %d", caller.Principal, err, before, tracking.calls)
 		}
 	}
@@ -361,33 +361,33 @@ func TestDraftApplicationProvisionalWizardClaimsWithoutReplacingAuthenticatedPri
 	if err != nil {
 		t.Fatal(err)
 	}
-	provisionalCaller := competioscontract.CallerContext{
-		Principal: competioscontract.NewProvisionalTelegramPrincipal("opaque-bot-profile", "opaque-telegram-user"),
+	provisionalCaller := contract4competios.CallerContext{
+		Principal: contract4competios.NewProvisionalTelegramPrincipal("opaque-bot-profile", "opaque-telegram-user"),
 	}
-	started, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
+	started, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
 		Caller:   provisionalCaller,
-		Metadata: competioscontract.CommandMetadata{CommandID: "provisional-app-start"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "provisional-app-start"},
 		GameID:   "chess-raiders",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if started.Draft.OwnerKind != competioscontract.PrincipalProvisional ||
+	if started.Draft.OwnerKind != contract4competios.PrincipalProvisional ||
 		started.Draft.OwningSpaceID != "" ||
-		!reflect.DeepEqual(started.Draft.AvailableActions, []competioscontract.DraftAction{
-			competioscontract.DraftActionEdit,
-			competioscontract.DraftActionAbandon,
+		!reflect.DeepEqual(started.Draft.AvailableActions, []contract4competios.DraftAction{
+			contract4competios.DraftActionEdit,
+			contract4competios.DraftActionAbandon,
 		}) {
 		t.Fatalf("provisional projection = %#v", started.Draft)
 	}
-	updated, err := service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	updated, err := service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller: provisionalCaller,
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "provisional-app-update",
 			ExpectedAggregateVersion: started.Draft.AggregateVersion,
 		},
 		DraftID: started.Draft.DraftID,
-		Patch:   competioscontract.DraftPatch{Title: stringPtr("Telegram to Mini App Cup")},
+		Patch:   contract4competios.DraftPatch{Title: stringPtr("Telegram to Mini App Cup")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -398,20 +398,20 @@ func TestDraftApplicationProvisionalWizardClaimsWithoutReplacingAuthenticatedPri
 		Subject:    "different-opaque-owner",
 		ContextRef: source.ContextRef,
 	}
-	if _, err := service.ClaimAndSubmitDraft(context.Background(), competioscontract.ClaimAndSubmitDraftCommand{
+	if _, err := service.ClaimAndSubmitDraft(context.Background(), contract4competios.ClaimAndSubmitDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "provisional-app-wrong-proof",
 			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
 		},
 		DraftID: updated.Draft.DraftID,
-	}); !errors.Is(err, competioscontract.ErrNotFound) {
+	}); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("draft ID without source proof = %v", err)
 	}
 	authority.claimSource = source
-	claimed, err := service.ClaimAndSubmitDraft(context.Background(), competioscontract.ClaimAndSubmitDraftCommand{
+	claimed, err := service.ClaimAndSubmitDraft(context.Background(), contract4competios.ClaimAndSubmitDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "provisional-app-claim",
 			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
 		},
@@ -420,41 +420,41 @@ func TestDraftApplicationProvisionalWizardClaimsWithoutReplacingAuthenticatedPri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claimed.Replayed || claimed.Draft.OwnerKind != competioscontract.PrincipalAuthenticated ||
-		claimed.Draft.OwningSpaceID != competioscontract.SpaceID(target.SpaceID) {
+	if claimed.Replayed || claimed.Draft.OwnerKind != contract4competios.PrincipalAuthenticated ||
+		claimed.Draft.OwningSpaceID != contract4competios.SpaceID(target.SpaceID) {
 		t.Fatalf("claimed projection = %#v", claimed)
 	}
 	competition, err := repository.Get(context.Background(), competios.CompetitionID(claimed.Competition.CompetitionID))
 	if err != nil || competition.OwnerSpaceID != target.SpaceID {
 		t.Fatalf("claimed competition owner = %#v, %v", competition, err)
 	}
-	listed, err := service.ListDrafts(context.Background(), competioscontract.ListDraftsRequest{
+	listed, err := service.ListDrafts(context.Background(), contract4competios.ListDraftsRequest{
 		Caller: authenticatedCaller(),
 		GameID: "chess-raiders",
 	})
 	if err != nil || listed.PrimaryDraftID != primary.Draft.DraftID || len(listed.Drafts) != 2 {
 		t.Fatalf("authenticated drafts after claim = %#v, %v", listed, err)
 	}
-	if _, err := service.GetDraft(context.Background(), competioscontract.GetDraftRequest{
+	if _, err := service.GetDraft(context.Background(), contract4competios.GetDraftRequest{
 		Caller:  provisionalCaller,
 		DraftID: claimed.Draft.DraftID,
-	}); !errors.Is(err, competioscontract.ErrNotFound) {
+	}); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("provisional source retained claimed draft: %v", err)
 	}
-	if _, err := service.SubmitDraft(context.Background(), competioscontract.SubmitDraftCommand{
+	if _, err := service.SubmitDraft(context.Background(), contract4competios.SubmitDraftCommand{
 		Caller: provisionalCaller,
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "provisional-direct-submit",
 			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
 		},
 		DraftID: updated.Draft.DraftID,
-	}); !errors.Is(err, competioscontract.ErrNotFound) {
+	}); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("provisional direct submit = %v", err)
 	}
 	rulesets.err = errors.New("provider unavailable")
-	replayed, err := service.ClaimAndSubmitDraft(context.Background(), competioscontract.ClaimAndSubmitDraftCommand{
+	replayed, err := service.ClaimAndSubmitDraft(context.Background(), contract4competios.ClaimAndSubmitDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "provisional-app-claim",
 			ExpectedAggregateVersion: updated.Draft.AggregateVersion,
 		},
@@ -471,18 +471,18 @@ func TestDraftApplicationProvisionalWizardClaimsWithoutReplacingAuthenticatedPri
 func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 	service, _, _, _, rulesets, _ := newDraftApplication(t)
 	telegram := startDraft(t, service, "start-1")
-	miniApp, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
+	miniApp, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "start-2"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "start-2"},
 		GameID:   "chess-raiders",
 	})
 	if err != nil || miniApp.Replayed || miniApp.Draft.DraftID != telegram.Draft.DraftID {
 		t.Fatalf("second command resume = %+v, %v", miniApp, err)
 	}
 	rulesets.version = "ruleset-2"
-	replayedMiniApp, err := service.StartOrResumeDraft(context.Background(), competioscontract.StartOrResumeDraftCommand{
+	replayedMiniApp, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "start-2"},
+		Metadata: contract4competios.CommandMetadata{CommandID: "start-2"},
 		GameID:   "chess-raiders",
 	})
 	if err != nil || !replayedMiniApp.Replayed || replayedMiniApp.Draft.DraftID != telegram.Draft.DraftID {
@@ -491,40 +491,40 @@ func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 	if rulesets.approvedCalls != 1 {
 		t.Fatalf("active primary pin should avoid provider re-resolution, approved calls = %d", rulesets.approvedCalls)
 	}
-	listed, err := service.ListDrafts(context.Background(), competioscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
+	listed, err := service.ListDrafts(context.Background(), contract4competios.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
 	if err != nil || len(listed.Drafts) != 1 || listed.PrimaryDraftID != telegram.Draft.DraftID {
 		t.Fatalf("authorised list = %+v, %v", listed, err)
 	}
 
-	updated, err := service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	updated, err := service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID: "update-1", ExpectedAggregateVersion: telegram.Draft.AggregateVersion,
 		},
 		DraftID: telegram.Draft.DraftID,
-		Patch:   competioscontract.DraftPatch{Title: stringPtr("Mini App title")},
+		Patch:   contract4competios.DraftPatch{Title: stringPtr("Mini App title")},
 	})
 	if err != nil || updated.Draft.AggregateVersion != "v2" || updated.Draft.ContentRevision != "r2" {
 		t.Fatalf("update = %+v, %v", updated, err)
 	}
 
-	reloaded, err := service.GetDraft(context.Background(), competioscontract.GetDraftRequest{Caller: authenticatedCaller(), DraftID: telegram.Draft.DraftID})
+	reloaded, err := service.GetDraft(context.Background(), contract4competios.GetDraftRequest{Caller: authenticatedCaller(), DraftID: telegram.Draft.DraftID})
 	if err != nil || reloaded.Content.Title != "Mini App title" || reloaded.AggregateVersion != updated.Draft.AggregateVersion {
 		t.Fatalf("cross-surface reload = %+v, %v", reloaded, err)
 	}
-	_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
+	_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
 		Caller:   authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{CommandID: "update-stale", ExpectedAggregateVersion: "v1"},
-		DraftID:  telegram.Draft.DraftID, Patch: competioscontract.DraftPatch{Title: stringPtr("stale")},
+		Metadata: contract4competios.CommandMetadata{CommandID: "update-stale", ExpectedAggregateVersion: "v1"},
+		DraftID:  telegram.Draft.DraftID, Patch: contract4competios.DraftPatch{Title: stringPtr("stale")},
 	})
-	var staleVersion *competioscontract.StaleVersionError
-	if !errors.Is(err, competioscontract.ErrStaleVersion) || !errors.As(err, &staleVersion) || staleVersion.CurrentAggregateVersion != "v2" {
+	var staleVersion *contract4competios.StaleVersionError
+	if !errors.Is(err, contract4competios.ErrStaleVersion) || !errors.As(err, &staleVersion) || staleVersion.CurrentAggregateVersion != "v2" {
 		t.Fatalf("stale update = %v, details = %+v", err, staleVersion)
 	}
-	for _, version := range []competioscontract.AggregateVersion{"v01", "r2", "v0", "v-1"} {
-		_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
-			Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: competioscontract.CommandID("bad-" + string(version)), ExpectedAggregateVersion: version},
-			DraftID: telegram.Draft.DraftID, Patch: competioscontract.DraftPatch{Title: stringPtr("bad")},
+	for _, version := range []contract4competios.AggregateVersion{"v01", "r2", "v0", "v-1"} {
+		_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
+			Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: contract4competios.CommandID("bad-" + string(version)), ExpectedAggregateVersion: version},
+			DraftID: telegram.Draft.DraftID, Patch: contract4competios.DraftPatch{Title: stringPtr("bad")},
 		})
 		if err == nil {
 			t.Fatalf("accepted malformed aggregate version %q", version)
@@ -535,38 +535,38 @@ func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 func TestDraftApplicationAdditionalDraftAndPrimaryProjection(t *testing.T) {
 	service, _, _, _, _, _ := newDraftApplication(t)
 	primary := startDraft(t, service, "m2-primary")
-	additional, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "m2-additional"}, GameID: "chess-raiders",
+	additional, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "m2-additional"}, GameID: "chess-raiders",
 	})
 	if err != nil || additional.Replayed || additional.Draft.DraftID == primary.Draft.DraftID {
 		t.Fatalf("create additional = %+v, %v", additional, err)
 	}
-	listed, err := service.ListDrafts(context.Background(), competioscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
+	listed, err := service.ListDrafts(context.Background(), contract4competios.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
 	if err != nil || listed.PrimaryDraftID != primary.Draft.DraftID || len(listed.Drafts) != 2 {
 		t.Fatalf("list before switch = %+v, %v", listed, err)
 	}
 	for _, draft := range listed.Drafts {
 		hasMakePrimary := false
 		for _, action := range draft.AvailableActions {
-			hasMakePrimary = hasMakePrimary || action == competioscontract.DraftActionMakePrimary
+			hasMakePrimary = hasMakePrimary || action == contract4competios.DraftActionMakePrimary
 		}
 		if (draft.DraftID == primary.Draft.DraftID && hasMakePrimary) || (draft.DraftID == additional.Draft.DraftID && !hasMakePrimary) {
 			t.Fatalf("list action for %s = %v", draft.DraftID, draft.AvailableActions)
 		}
 	}
-	switched, err := service.MakePrimaryDraft(context.Background(), competioscontract.MakePrimaryDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "m2-make-primary", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
+	switched, err := service.MakePrimaryDraft(context.Background(), contract4competios.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "m2-make-primary", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
 	})
 	if err != nil || switched.Replayed || switched.Draft.AggregateVersion != "v2" {
 		t.Fatalf("switch = %+v, %v", switched, err)
 	}
-	replayed, err := service.MakePrimaryDraft(context.Background(), competioscontract.MakePrimaryDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "m2-make-primary", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
+	replayed, err := service.MakePrimaryDraft(context.Background(), contract4competios.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "m2-make-primary", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
 	})
 	if err != nil || !replayed.Replayed {
 		t.Fatalf("switch replay = %+v, %v", replayed, err)
 	}
-	listed, err = service.ListDrafts(context.Background(), competioscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
+	listed, err = service.ListDrafts(context.Background(), contract4competios.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
 	if err != nil || listed.PrimaryDraftID != additional.Draft.DraftID {
 		t.Fatalf("list after switch = %+v, %v", listed, err)
 	}
@@ -575,15 +575,15 @@ func TestDraftApplicationAdditionalDraftAndPrimaryProjection(t *testing.T) {
 func TestDraftApplicationStartAndAdditionalReplaysDoNotListOrExpireUnrelatedDraft(t *testing.T) {
 	t.Run("start", func(t *testing.T) {
 		service, repository, tracking, authority, _, now := newDraftApplication(t)
-		unrelated, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{
-			Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "start-replay-unrelated"}, GameID: "chess-raiders",
+		unrelated, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
+			Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "start-replay-unrelated"}, GameID: "chess-raiders",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		*now = now.Add(time.Minute)
-		command := competioscontract.StartOrResumeDraftCommand{
-			Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "start-replay-target"}, GameID: "chess-raiders",
+		command := contract4competios.StartOrResumeDraftCommand{
+			Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "start-replay-target"}, GameID: "chess-raiders",
 		}
 		first, err := service.StartOrResumeDraft(context.Background(), command)
 		if err != nil || first.Replayed {
@@ -619,15 +619,15 @@ func TestDraftApplicationStartAndAdditionalReplaysDoNotListOrExpireUnrelatedDraf
 
 	t.Run("additional", func(t *testing.T) {
 		service, repository, tracking, authority, _, now := newDraftApplication(t)
-		unrelated, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{
-			Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "additional-replay-unrelated"}, GameID: "chess-raiders",
+		unrelated, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
+			Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "additional-replay-unrelated"}, GameID: "chess-raiders",
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		*now = now.Add(time.Minute)
-		command := competioscontract.CreateAdditionalDraftCommand{
-			Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "additional-replay-target"}, GameID: "chess-raiders",
+		command := contract4competios.CreateAdditionalDraftCommand{
+			Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "additional-replay-target"}, GameID: "chess-raiders",
 		}
 		first, err := service.CreateAdditionalDraft(context.Background(), command)
 		if err != nil || first.Replayed {
@@ -669,16 +669,16 @@ func TestDraftApplicationReconstructsSnapshotlessM1StartReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	startCommand := competioscontract.StartOrResumeDraftCommand{Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "m1-snapshotless-start"}, GameID: "chess-raiders"}
+	startCommand := contract4competios.StartOrResumeDraftCommand{Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "m1-snapshotless-start"}, GameID: "chess-raiders"}
 	started, err := service.StartOrResumeDraft(context.Background(), startCommand)
 	if err != nil || started.Draft.AggregateVersion != "v1" {
 		t.Fatalf("snapshotless start = %+v, %v", started, err)
 	}
-	additional, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "m1-snapshotless-additional"}, GameID: "chess-raiders"})
+	additional, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "m1-snapshotless-additional"}, GameID: "chess-raiders"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.MakePrimaryDraft(context.Background(), competioscontract.MakePrimaryDraftCommand{Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "m1-snapshotless-switch", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID}); err != nil {
+	if _, err := service.MakePrimaryDraft(context.Background(), contract4competios.MakePrimaryDraftCommand{Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "m1-snapshotless-switch", ExpectedAggregateVersion: additional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID}); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
@@ -693,8 +693,8 @@ func TestDraftApplicationReconstructsSnapshotlessM1StartReplay(t *testing.T) {
 func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots(t *testing.T) {
 	service, _, _, _, _, now := newDraftApplication(t)
 	primary := startDraft(t, service, "snapshot-primary")
-	additionalCommand := competioscontract.CreateAdditionalDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-additional"}, GameID: "chess-raiders",
+	additionalCommand := contract4competios.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-additional"}, GameID: "chess-raiders",
 	}
 	additional, err := service.CreateAdditionalDraft(context.Background(), additionalCommand)
 	if err != nil {
@@ -702,9 +702,9 @@ func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots
 	}
 	additionalOriginal := additional.Draft
 	additionalTitle := "before primary switch"
-	updatedAdditional, err := service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-additional-update", ExpectedAggregateVersion: additional.Draft.AggregateVersion},
-		DraftID: additional.Draft.DraftID, Patch: competioscontract.DraftPatch{Title: &additionalTitle},
+	updatedAdditional, err := service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-additional-update", ExpectedAggregateVersion: additional.Draft.AggregateVersion},
+		DraftID: additional.Draft.DraftID, Patch: contract4competios.DraftPatch{Title: &additionalTitle},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -714,8 +714,8 @@ func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots
 		t.Fatalf("additional replay = %+v, %v; want original %+v", replayedAdditional, err, additionalOriginal)
 	}
 
-	switchCommand := competioscontract.MakePrimaryDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-make-primary", ExpectedAggregateVersion: updatedAdditional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
+	switchCommand := contract4competios.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-make-primary", ExpectedAggregateVersion: updatedAdditional.Draft.AggregateVersion}, DraftID: additional.Draft.DraftID,
 	}
 	switched, err := service.MakePrimaryDraft(context.Background(), switchCommand)
 	if err != nil {
@@ -723,9 +723,9 @@ func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots
 	}
 	switchOriginal := switched.Draft
 	afterSwitchTitle := "after primary switch"
-	if _, err := service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-after-switch-update", ExpectedAggregateVersion: switched.Draft.AggregateVersion},
-		DraftID: additional.Draft.DraftID, Patch: competioscontract.DraftPatch{Title: &afterSwitchTitle},
+	if _, err := service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-after-switch-update", ExpectedAggregateVersion: switched.Draft.AggregateVersion},
+		DraftID: additional.Draft.DraftID, Patch: contract4competios.DraftPatch{Title: &afterSwitchTitle},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -735,22 +735,22 @@ func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots
 	}
 
 	firstTitle := "first update"
-	primaryCurrent, err := service.GetDraft(context.Background(), competioscontract.GetDraftRequest{Caller: authenticatedCaller(), DraftID: primary.Draft.DraftID})
+	primaryCurrent, err := service.GetDraft(context.Background(), contract4competios.GetDraftRequest{Caller: authenticatedCaller(), DraftID: primary.Draft.DraftID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstUpdate := competioscontract.UpdateDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-primary-update", ExpectedAggregateVersion: primaryCurrent.AggregateVersion},
-		DraftID: primary.Draft.DraftID, Patch: competioscontract.DraftPatch{Title: &firstTitle},
+	firstUpdate := contract4competios.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-primary-update", ExpectedAggregateVersion: primaryCurrent.AggregateVersion},
+		DraftID: primary.Draft.DraftID, Patch: contract4competios.DraftPatch{Title: &firstTitle},
 	}
 	firstOutcome, err := service.UpdateDraft(context.Background(), firstUpdate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	secondTitle := "second update"
-	if _, err := service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-primary-update-later", ExpectedAggregateVersion: firstOutcome.Draft.AggregateVersion},
-		DraftID: primary.Draft.DraftID, Patch: competioscontract.DraftPatch{Title: &secondTitle},
+	if _, err := service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-primary-update-later", ExpectedAggregateVersion: firstOutcome.Draft.AggregateVersion},
+		DraftID: primary.Draft.DraftID, Patch: contract4competios.DraftPatch{Title: &secondTitle},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -759,12 +759,12 @@ func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots
 		t.Fatalf("update replay = %+v, %v; want original %+v", replayedUpdate, err, firstOutcome.Draft)
 	}
 
-	primaryBeforeAbandon, err := service.GetDraft(context.Background(), competioscontract.GetDraftRequest{Caller: authenticatedCaller(), DraftID: primary.Draft.DraftID})
+	primaryBeforeAbandon, err := service.GetDraft(context.Background(), contract4competios.GetDraftRequest{Caller: authenticatedCaller(), DraftID: primary.Draft.DraftID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	abandonCommand := competioscontract.AbandonDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-abandon", ExpectedAggregateVersion: primaryBeforeAbandon.AggregateVersion}, DraftID: primary.Draft.DraftID,
+	abandonCommand := contract4competios.AbandonDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-abandon", ExpectedAggregateVersion: primaryBeforeAbandon.AggregateVersion}, DraftID: primary.Draft.DraftID,
 	}
 	abandoned, err := service.AbandonDraft(context.Background(), abandonCommand)
 	if err != nil {
@@ -777,8 +777,8 @@ func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots
 
 	*now = now.Add(time.Hour)
 	submittedDraft := startDraft(t, service, "snapshot-submit")
-	submitCommand := competioscontract.SubmitDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "snapshot-submit-final", ExpectedAggregateVersion: submittedDraft.Draft.AggregateVersion}, DraftID: submittedDraft.Draft.DraftID,
+	submitCommand := contract4competios.SubmitDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "snapshot-submit-final", ExpectedAggregateVersion: submittedDraft.Draft.AggregateVersion}, DraftID: submittedDraft.Draft.DraftID,
 	}
 	submitted, err := service.SubmitDraft(context.Background(), submitCommand)
 	if err != nil {
@@ -801,8 +801,8 @@ func TestDraftApplicationSubmitDoesNotReloadLaterCompetitionProjection(t *testin
 		t.Fatal(err)
 	}
 	started := startDraft(t, service, "submit-snapshot-start")
-	command := competioscontract.SubmitDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "submit-snapshot-final", ExpectedAggregateVersion: started.Draft.AggregateVersion}, DraftID: started.Draft.DraftID,
+	command := contract4competios.SubmitDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "submit-snapshot-final", ExpectedAggregateVersion: started.Draft.AggregateVersion}, DraftID: started.Draft.DraftID,
 	}
 	first, err := service.SubmitDraft(context.Background(), command)
 	if err != nil || first.Competition.Title != "Chess Raiders Cup" || competitionRepository.gets != 0 {
@@ -826,9 +826,9 @@ func TestDraftApplicationReconstructsSnapshotlessM1SubmitCompetitionAtVersionOne
 		t.Fatal(err)
 	}
 	started := startDraft(t, service, "m1-submit-start")
-	command := competioscontract.SubmitDraftCommand{
+	command := contract4competios.SubmitDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "m1-submit-final",
 			ExpectedAggregateVersion: started.Draft.AggregateVersion,
 		},
@@ -838,7 +838,7 @@ func TestDraftApplicationReconstructsSnapshotlessM1SubmitCompetitionAtVersionOne
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Competition.AggregateVersion != "v1" || first.Competition.State != competioscontract.CompetitionEnrolling ||
+	if first.Competition.AggregateVersion != "v1" || first.Competition.State != contract4competios.CompetitionEnrolling ||
 		first.Competition.EnrolledCount != 0 || competitions.gets != 0 {
 		t.Fatalf("snapshot-less first submit projection = %+v; competition reads=%d", first.Competition, competitions.gets)
 	}
@@ -878,7 +878,7 @@ func TestDraftApplicationReconstructsSnapshotlessM1SubmitCompetitionAtVersionOne
 
 	replay, err := service.SubmitDraft(context.Background(), command)
 	if err != nil || !replay.Replayed || !reflect.DeepEqual(replay.Competition, first.Competition) ||
-		replay.Competition.AggregateVersion != "v1" || replay.Competition.State != competioscontract.CompetitionEnrolling ||
+		replay.Competition.AggregateVersion != "v1" || replay.Competition.State != contract4competios.CompetitionEnrolling ||
 		replay.Competition.EnrolledCount != 0 || competitions.gets != 0 {
 		t.Fatalf("snapshot-less submit replay = %+v, %v; want original %+v; competition reads=%d", replay, err, first, competitions.gets)
 	}
@@ -898,8 +898,8 @@ func TestDraftApplicationAbandonReplayDoesNotReloadLaterDraftProjection(t *testi
 	// Start now resolves its deterministic candidate through GetDraft; isolate
 	// this test's projection assertion to the subsequent abandon operation.
 	drafts.gets = 0
-	command := competioscontract.AbandonDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "abandon-snapshot-final", ExpectedAggregateVersion: started.Draft.AggregateVersion}, DraftID: started.Draft.DraftID,
+	command := contract4competios.AbandonDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "abandon-snapshot-final", ExpectedAggregateVersion: started.Draft.AggregateVersion}, DraftID: started.Draft.DraftID,
 	}
 	first, err := service.AbandonDraft(context.Background(), command)
 	if err != nil || first.Draft.AggregateVersion != "v2" || drafts.gets != 0 {
@@ -916,14 +916,14 @@ func TestDraftApplicationAdvertisesPromotionOnlyWhenItCanCommit(t *testing.T) {
 	service, _, _, _, _, now := newDraftApplication(t)
 	primary := startDraft(t, service, "expiry-primary")
 	*now = now.Add(time.Minute)
-	additional, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "expiry-additional"}, GameID: "chess-raiders",
+	additional, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "expiry-additional"}, GameID: "chess-raiders",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	*now = primary.Draft.ExpiresAt
-	listed, err := service.ListDrafts(context.Background(), competioscontract.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
+	listed, err := service.ListDrafts(context.Background(), contract4competios.ListDraftsRequest{Caller: authenticatedCaller(), GameID: "chess-raiders"})
 	if err != nil || listed.PrimaryDraftID != "" {
 		t.Fatalf("list after primary expiry = %+v, %v", listed, err)
 	}
@@ -931,11 +931,11 @@ func TestDraftApplicationAdvertisesPromotionOnlyWhenItCanCommit(t *testing.T) {
 		if draft.DraftID != additional.Draft.DraftID {
 			continue
 		}
-		if !containsDraftAction(draft.AvailableActions, competioscontract.DraftActionMakePrimary) {
+		if !containsDraftAction(draft.AvailableActions, contract4competios.DraftActionMakePrimary) {
 			t.Fatalf("active additional missing make-primary action: %+v", draft)
 		}
-		promoted, promoteErr := service.MakePrimaryDraft(context.Background(), competioscontract.MakePrimaryDraftCommand{
-			Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "expiry-promote", ExpectedAggregateVersion: draft.AggregateVersion}, DraftID: draft.DraftID,
+		promoted, promoteErr := service.MakePrimaryDraft(context.Background(), contract4competios.MakePrimaryDraftCommand{
+			Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "expiry-promote", ExpectedAggregateVersion: draft.AggregateVersion}, DraftID: draft.DraftID,
 		})
 		if promoteErr != nil || promoted.Draft.DraftID != draft.DraftID {
 			t.Fatalf("advertised primary promotion = %+v, %v", promoted, promoteErr)
@@ -948,38 +948,38 @@ func TestDraftApplicationAdvertisesPromotionOnlyWhenItCanCommit(t *testing.T) {
 func TestDraftApplicationMapsClosedAndExpiredPrimaryTargets(t *testing.T) {
 	service, _, _, _, _, now := newDraftApplication(t)
 	startDraft(t, service, "closed-target-primary")
-	abandoned, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "closed-target-additional"}, GameID: "chess-raiders",
+	abandoned, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "closed-target-additional"}, GameID: "chess-raiders",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.AbandonDraft(context.Background(), competioscontract.AbandonDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "closed-target-abandon", ExpectedAggregateVersion: abandoned.Draft.AggregateVersion}, DraftID: abandoned.Draft.DraftID,
+	if _, err := service.AbandonDraft(context.Background(), contract4competios.AbandonDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "closed-target-abandon", ExpectedAggregateVersion: abandoned.Draft.AggregateVersion}, DraftID: abandoned.Draft.DraftID,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.MakePrimaryDraft(context.Background(), competioscontract.MakePrimaryDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "closed-target-promote", ExpectedAggregateVersion: "v2"}, DraftID: abandoned.Draft.DraftID,
-	}); !errors.Is(err, competioscontract.ErrInvalidTransition) {
+	if _, err := service.MakePrimaryDraft(context.Background(), contract4competios.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "closed-target-promote", ExpectedAggregateVersion: "v2"}, DraftID: abandoned.Draft.DraftID,
+	}); !errors.Is(err, contract4competios.ErrInvalidTransition) {
 		t.Fatalf("abandoned target mapping = %v, want ErrInvalidTransition", err)
 	}
 
-	expiring, err := service.CreateAdditionalDraft(context.Background(), competioscontract.CreateAdditionalDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "expired-target-additional"}, GameID: "chess-raiders",
+	expiring, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "expired-target-additional"}, GameID: "chess-raiders",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	*now = expiring.Draft.ExpiresAt
-	if _, err := service.MakePrimaryDraft(context.Background(), competioscontract.MakePrimaryDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "expired-target-promote", ExpectedAggregateVersion: expiring.Draft.AggregateVersion}, DraftID: expiring.Draft.DraftID,
-	}); !errors.Is(err, competioscontract.ErrDraftExpired) {
+	if _, err := service.MakePrimaryDraft(context.Background(), contract4competios.MakePrimaryDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "expired-target-promote", ExpectedAggregateVersion: expiring.Draft.AggregateVersion}, DraftID: expiring.Draft.DraftID,
+	}); !errors.Is(err, contract4competios.ErrDraftExpired) {
 		t.Fatalf("expired target mapping = %v, want ErrDraftExpired", err)
 	}
 }
 
-func containsDraftAction(actions []competioscontract.DraftAction, want competioscontract.DraftAction) bool {
+func containsDraftAction(actions []contract4competios.DraftAction, want contract4competios.DraftAction) bool {
 	for _, action := range actions {
 		if action == want {
 			return true
@@ -990,54 +990,54 @@ func containsDraftAction(actions []competioscontract.DraftAction, want competios
 
 func TestDraftApplicationCapabilitiesPatchesAndRedactedProjection(t *testing.T) {
 	service, _, _, _, _, _ := newDraftApplication(t)
-	capabilities, err := service.GetCapabilities(context.Background(), competioscontract.CapabilitiesRequest{Caller: authenticatedCaller()})
-	if err != nil || len(capabilities.EconomicModes) != 1 || capabilities.EconomicModes[0].Mode != competioscontract.EconomicModeFree || len(capabilities.GatedCapabilities) != 0 || len(capabilities.Formats) != 2 {
+	capabilities, err := service.GetCapabilities(context.Background(), contract4competios.CapabilitiesRequest{Caller: authenticatedCaller()})
+	if err != nil || len(capabilities.EconomicModes) != 1 || capabilities.EconomicModes[0].Mode != contract4competios.EconomicModeFree || len(capabilities.GatedCapabilities) != 0 || len(capabilities.Formats) != 2 {
 		t.Fatalf("capabilities = %+v, %v", capabilities, err)
 	}
 	game := capabilities.Games[0]
 	fixed := capabilities.Formats[0]
 	byeCapable := capabilities.Formats[1]
-	if len(game.FormatTemplateIDs) != 2 || game.FormatTemplateIDs[0] != competioscontract.FormatTemplateFixedKnockout ||
-		game.FormatTemplateIDs[1] != competioscontract.FormatTemplateByeCapableKnockoutV1 ||
-		fixed.TemplateID != competioscontract.FormatTemplateFixedKnockout || len(fixed.CapacityOptions) != 1 ||
+	if len(game.FormatTemplateIDs) != 2 || game.FormatTemplateIDs[0] != contract4competios.FormatTemplateFixedKnockout ||
+		game.FormatTemplateIDs[1] != contract4competios.FormatTemplateByeCapableKnockoutV1 ||
+		fixed.TemplateID != contract4competios.FormatTemplateFixedKnockout || len(fixed.CapacityOptions) != 1 ||
 		fixed.CapacityOptions[0].Rounds != 2 || fixed.CapacityOptions[0].Capacity != 4 ||
-		!reflect.DeepEqual(byeCapable, competioscontract.ByeCapableKnockoutV1FormatCapability()) {
+		!reflect.DeepEqual(byeCapable, contract4competios.ByeCapableKnockoutV1FormatCapability()) {
 		t.Fatalf("Milestone 1 capabilities expose unavailable format controls: %+v", capabilities)
 	}
 	encodedCapabilities, err := json.Marshal(capabilities)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(encodedCapabilities), string(competioscontract.FormatTemplatePreferans9)) {
+	if strings.Contains(string(encodedCapabilities), string(contract4competios.FormatTemplatePreferans9)) {
 		t.Fatalf("serialized capabilities reveal unavailable Preferans control: %s", encodedCapabilities)
 	}
 	started := startDraft(t, service, "start-1")
-	mode := competioscontract.EconomicModeGoldCommitment
-	futureGame := competioscontract.GameID("other-game")
-	futureFormat := competioscontract.FormatSelection{TemplateID: competioscontract.FormatTemplatePreferans9}
-	for commandID, patch := range map[string]competioscontract.DraftPatch{
+	mode := contract4competios.EconomicModeGoldCommitment
+	futureGame := contract4competios.GameID("other-game")
+	futureFormat := contract4competios.FormatSelection{TemplateID: contract4competios.FormatTemplatePreferans9}
+	for commandID, patch := range map[string]contract4competios.DraftPatch{
 		"gold":   {EconomicMode: &mode},
 		"game":   {GameID: &futureGame},
 		"format": {Format: &futureFormat},
 	} {
-		_, err = service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
-			Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: competioscontract.CommandID(commandID), ExpectedAggregateVersion: "v1"}, DraftID: started.Draft.DraftID,
+		_, err = service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
+			Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: contract4competios.CommandID(commandID), ExpectedAggregateVersion: "v1"}, DraftID: started.Draft.DraftID,
 			Patch: patch,
 		})
-		if !errors.Is(err, competioscontract.ErrInvalidTransition) {
+		if !errors.Is(err, contract4competios.ErrInvalidTransition) {
 			t.Fatalf("future %s patch = %v", commandID, err)
 		}
 	}
 	if string(started.Draft.ContentRevision) == string(started.Draft.AggregateVersion) {
 		t.Fatal("test fixture should prove revision has a distinct opaque type")
 	}
-	projectionType := reflect.TypeOf(competioscontract.DraftProjection{})
+	projectionType := reflect.TypeOf(contract4competios.DraftProjection{})
 	for _, forbidden := range []string{"Genesis", "Receipt", "Authority", "Storage", "OwnerSubject"} {
 		if _, exists := projectionType.FieldByName(forbidden); exists {
 			t.Fatalf("owner projection leaks %s", forbidden)
 		}
 	}
-	if len(started.Draft.AvailableActions) != 3 || started.Draft.Content.ParticipantKind != competioscontract.ParticipantTeam || started.Draft.Capacity != 4 {
+	if len(started.Draft.AvailableActions) != 3 || started.Draft.Content.ParticipantKind != contract4competios.ParticipantTeam || started.Draft.Capacity != 4 {
 		t.Fatalf("owner projection = %+v", started.Draft)
 	}
 }
@@ -1046,25 +1046,25 @@ func TestDraftApplicationExpiryAndAtomicSubmitReplay(t *testing.T) {
 	service, repository, _, _, rulesets, now := newDraftApplication(t)
 	started := startDraft(t, service, "start-1")
 	*now = now.Add(30*24*time.Hour + time.Nanosecond)
-	_, err := service.UpdateDraft(context.Background(), competioscontract.UpdateDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "late-update", ExpectedAggregateVersion: "v1"},
-		DraftID: started.Draft.DraftID, Patch: competioscontract.DraftPatch{Title: stringPtr("late")},
+	_, err := service.UpdateDraft(context.Background(), contract4competios.UpdateDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "late-update", ExpectedAggregateVersion: "v1"},
+		DraftID: started.Draft.DraftID, Patch: contract4competios.DraftPatch{Title: stringPtr("late")},
 	})
-	if !errors.Is(err, competioscontract.ErrDraftExpired) {
+	if !errors.Is(err, contract4competios.ErrDraftExpired) {
 		t.Fatalf("expired mutation = %v", err)
 	}
-	expired, err := service.GetDraft(context.Background(), competioscontract.GetDraftRequest{Caller: authenticatedCaller(), DraftID: started.Draft.DraftID})
-	if err != nil || expired.State != competioscontract.DraftExpired || expired.AggregateVersion != "v2" || len(expired.AvailableActions) != 0 {
+	expired, err := service.GetDraft(context.Background(), contract4competios.GetDraftRequest{Caller: authenticatedCaller(), DraftID: started.Draft.DraftID})
+	if err != nil || expired.State != contract4competios.DraftExpired || expired.AggregateVersion != "v2" || len(expired.AvailableActions) != 0 {
 		t.Fatalf("expired projection = %+v, %v", expired, err)
 	}
 
 	*now = time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
 	active := startDraft(t, service, "start-2")
-	command := competioscontract.SubmitDraftCommand{
-		Caller: authenticatedCaller(), Metadata: competioscontract.CommandMetadata{CommandID: "submit-1", ExpectedAggregateVersion: active.Draft.AggregateVersion}, DraftID: active.Draft.DraftID,
+	command := contract4competios.SubmitDraftCommand{
+		Caller: authenticatedCaller(), Metadata: contract4competios.CommandMetadata{CommandID: "submit-1", ExpectedAggregateVersion: active.Draft.AggregateVersion}, DraftID: active.Draft.DraftID,
 	}
 	first, err := service.SubmitDraft(context.Background(), command)
-	if err != nil || first.Replayed || first.Draft.State != competioscontract.DraftSubmitted || first.Competition.CompetitionID == "" || first.Competition.State != competioscontract.CompetitionEnrolling {
+	if err != nil || first.Replayed || first.Draft.State != contract4competios.DraftSubmitted || first.Competition.CompetitionID == "" || first.Competition.State != contract4competios.CompetitionEnrolling {
 		t.Fatalf("atomic submit = %+v, %v", first, err)
 	}
 	if _, err := repository.Get(context.Background(), competios.CompetitionID(first.Competition.CompetitionID)); err != nil {
@@ -1084,26 +1084,26 @@ func TestDraftApplicationExpiredSubmitSkipsProvider(t *testing.T) {
 	beforeRevalidations := rulesets.revalidateCalls
 	rulesets.err = providerErr
 
-	_, err := service.SubmitDraft(context.Background(), competioscontract.SubmitDraftCommand{
+	_, err := service.SubmitDraft(context.Background(), contract4competios.SubmitDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "expired-submit",
 			ExpectedAggregateVersion: started.Draft.AggregateVersion,
 		},
 		DraftID: started.Draft.DraftID,
 	})
-	if !errors.Is(err, competioscontract.ErrDraftExpired) {
+	if !errors.Is(err, contract4competios.ErrDraftExpired) {
 		t.Fatalf("expired submit during provider outage = %v, want ErrDraftExpired", err)
 	}
 	if rulesets.revalidateCalls != beforeRevalidations {
 		t.Fatalf("expired submit revalidated provider: %d -> %d", beforeRevalidations, rulesets.revalidateCalls)
 	}
 
-	expired, err := service.GetDraft(context.Background(), competioscontract.GetDraftRequest{
+	expired, err := service.GetDraft(context.Background(), contract4competios.GetDraftRequest{
 		Caller:  authenticatedCaller(),
 		DraftID: started.Draft.DraftID,
 	})
-	if err != nil || expired.State != competioscontract.DraftExpired {
+	if err != nil || expired.State != contract4competios.DraftExpired {
 		t.Fatalf("expired submit lifecycle projection = %+v, %v", expired, err)
 	}
 }
@@ -1127,9 +1127,9 @@ func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *tes
 		t.Fatal(err)
 	}
 	started := startDraft(t, service, "start-1")
-	command := competioscontract.SubmitDraftCommand{
+	command := contract4competios.SubmitDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "submit-1",
 			ExpectedAggregateVersion: started.Draft.AggregateVersion,
 		},
@@ -1162,7 +1162,7 @@ func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *tes
 	authority.err = errors.New("access revoked")
 	beforeRepository := tracking.calls
 	beforeRevalidation := rulesets.revalidateCalls
-	if _, err := service.SubmitDraft(context.Background(), command); !errors.Is(err, competioscontract.ErrNotFound) ||
+	if _, err := service.SubmitDraft(context.Background(), command); !errors.Is(err, contract4competios.ErrNotFound) ||
 		tracking.calls != beforeRepository || rulesets.revalidateCalls != beforeRevalidation {
 		t.Fatalf("unauthorised submit replay = %v, repository calls %d -> %d, revalidations %d -> %d", err, beforeRepository, tracking.calls, beforeRevalidation, rulesets.revalidateCalls)
 	}
@@ -1172,8 +1172,8 @@ func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *tes
 	rulesets.version = "ruleset-rotated"
 	rulesets.err = providerErr
 	replay, err := service.SubmitDraft(context.Background(), command)
-	if err != nil || !replay.Replayed || replay.Draft.State != competioscontract.DraftSubmitted ||
-		replay.Competition.CompetitionID != competioscontract.CompetitionID(committed.CompetitionID) ||
+	if err != nil || !replay.Replayed || replay.Draft.State != contract4competios.DraftSubmitted ||
+		replay.Competition.CompetitionID != contract4competios.CompetitionID(committed.CompetitionID) ||
 		rulesets.revalidateCalls != beforeRevalidation {
 		t.Fatalf("committed replay during provider outage = %+v, %v; revalidations=%d", replay, err, rulesets.revalidateCalls)
 	}
@@ -1198,9 +1198,9 @@ func TestDraftApplicationCapturesOneTimePerRequest(t *testing.T) {
 	if clockCalls != 1 {
 		t.Fatalf("start clock calls = %d, want 1", clockCalls)
 	}
-	_, err = service.SubmitDraft(context.Background(), competioscontract.SubmitDraftCommand{
+	_, err = service.SubmitDraft(context.Background(), contract4competios.SubmitDraftCommand{
 		Caller: authenticatedCaller(),
-		Metadata: competioscontract.CommandMetadata{
+		Metadata: contract4competios.CommandMetadata{
 			CommandID:                "submit-1",
 			ExpectedAggregateVersion: started.Draft.AggregateVersion,
 		},

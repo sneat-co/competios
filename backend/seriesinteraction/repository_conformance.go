@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // CheckRepositoryConformance exercises the storage invariants that matter to
@@ -19,7 +19,7 @@ func CheckRepositoryConformance(ctx context.Context, repository Repository, cloc
 		return fmt.Errorf("invalid conformance clock")
 	}
 	now := *clock
-	interaction := StoredInteraction{Hash: hashString("conformance-interaction"), BotProfileID: "bot", PrincipalRef: IdentityDigest(hashString("principal")), TelegramUserRef: IdentityDigest(hashString("telegram")), Purpose: competioscontract.InteractionPurposeCommitment, Surface: competioscontract.InteractionSurfaceTelegram, AllowedActions: []competioscontract.InteractionAction{competioscontract.InteractionActionAcceptInvite, competioscontract.InteractionActionDeclineInvite}, OperationRef: "op1.MDEyMzQ1Njc4OWFiY2RlZg", BindingRef: "br1.MDEyMzQ1Njc4OWFiY2RlZg", ExpiresAt: now.Add(time.Hour)}
+	interaction := StoredInteraction{Hash: hashString("conformance-interaction"), BotProfileID: "bot", PrincipalRef: IdentityDigest(hashString("principal")), TelegramUserRef: IdentityDigest(hashString("telegram")), Purpose: contract4competios.InteractionPurposeCommitment, Surface: contract4competios.InteractionSurfaceTelegram, AllowedActions: []contract4competios.InteractionAction{contract4competios.InteractionActionAcceptInvite, contract4competios.InteractionActionDeclineInvite}, OperationRef: "op1.MDEyMzQ1Njc4OWFiY2RlZg", BindingRef: "br1.MDEyMzQ1Njc4OWFiY2RlZg", ExpiresAt: now.Add(time.Hour)}
 	malformed := interaction
 	malformed.Hash = "ABCDEF" + malformed.Hash[6:]
 	if err := repository.Create(ctx, malformed); err == nil {
@@ -31,11 +31,11 @@ func CheckRepositoryConformance(ctx context.Context, repository Repository, cloc
 	if _, err := repository.Update(ctx, interaction.Hash, func(value *StoredInteraction) error { value.BindingRef = "br1.b3RoZXJvdGhlcm90aGVyb3RoZXI"; return nil }); err == nil {
 		return fmt.Errorf("accepted immutable interaction mutation")
 	}
-	command := func(name string, action competioscontract.InteractionAction) StoredCommand {
+	command := func(name string, action contract4competios.InteractionAction) StoredCommand {
 		id := "bot-i1-" + hashString(name)
 		return StoredCommand{Hash: hashString(id), CommandID: id, OperationKey: OperationKey(interaction), State: CommandInFlight, Action: action, Version: "v1", CreatedAt: now, LeaseExpiresAt: now.Add(30 * time.Second)}
 	}
-	accept, decline := command("accept", competioscontract.InteractionActionAcceptInvite), command("decline", competioscontract.InteractionActionDeclineInvite)
+	accept, decline := command("accept", contract4competios.InteractionActionAcceptInvite), command("decline", contract4competios.InteractionActionDeclineInvite)
 	results := make(chan StoredCommand, 2)
 	errors := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -81,8 +81,8 @@ func CheckRepositoryConformance(ctx context.Context, repository Repository, cloc
 	}
 	if _, err = repository.UpdateCommand(ctx, winner.Hash, func(value *StoredCommand) error {
 		value.State, value.CompletedAt, value.LeaseExpiresAt = CommandCompleted, now.Add(time.Second), time.Time{}
-		projection := competioscontract.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}
-		value.Outcome = competioscontract.InteractionOutcome{Status: competioscontract.InteractionOutcomeCompleted, Action: value.Action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}
+		projection := contract4competios.PersonalTournamentStatusProjection{ProjectionVersion: "v1"}
+		value.Outcome = contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Action: value.Action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("complete: %w", err)
@@ -102,7 +102,7 @@ func CheckRepositoryConformance(ctx context.Context, repository Repository, cloc
 		return fmt.Errorf("create expiring interaction: %w", err)
 	}
 	*clock = now.Add(2 * time.Second)
-	if _, _, err := repository.ReserveAndLinkCommand(ctx, expiring.Hash, StoredCommand{Hash: hashString("bot-i1-" + hashString("expired-command")), CommandID: "bot-i1-" + hashString("expired-command"), OperationKey: OperationKey(expiring), State: CommandInFlight, Action: competioscontract.InteractionActionAcceptInvite, Version: "v1", CreatedAt: now, LeaseExpiresAt: now.Add(30 * time.Second)}); err == nil {
+	if _, _, err := repository.ReserveAndLinkCommand(ctx, expiring.Hash, StoredCommand{Hash: hashString("bot-i1-" + hashString("expired-command")), CommandID: "bot-i1-" + hashString("expired-command"), OperationKey: OperationKey(expiring), State: CommandInFlight, Action: contract4competios.InteractionActionAcceptInvite, Version: "v1", CreatedAt: now, LeaseExpiresAt: now.Add(30 * time.Second)}); err == nil {
 		return fmt.Errorf("expired interaction reserved a command")
 	}
 	return nil

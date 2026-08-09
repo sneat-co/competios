@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // CompetitionOrganiserIdentity is the trusted current authority snapshot for
@@ -43,7 +43,7 @@ type CompetitionCreationAuthorityRequest struct {
 type CompetitionCreationAuthority interface {
 	ReserveCompetitionCreation(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		CompetitionCreationAuthorityRequest,
 	) (ReservedCompetitionOrganiserIdentity, error)
 }
@@ -67,8 +67,8 @@ type EnrollmentAuthorityReservationRequest struct {
 // resulting transition; repository transaction callbacks must remain free of
 // network calls.
 type EnrollmentAuthorityReservation struct {
-	ProviderID    string                      `json:"providerID"`
-	ReservationID string                      `json:"reservationID"`
+	ProviderID    string `json:"providerID"`
+	ReservationID string `json:"reservationID"`
 	// CommandDigest is an optional provider-private binding used by adapters
 	// whose transaction validator needs to reconstitute an opaque upstream
 	// reservation. Other providers may leave it empty.
@@ -96,7 +96,7 @@ type ManagedIndividualEnrollmentAuthority interface {
 	IndividualEnrollmentAuthority
 	ReserveIndividualEnrollmentIdentity(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		EnrollmentAuthorityReservationRequest,
 	) (ReservedIndividualEnrollmentIdentity, error)
 }
@@ -113,12 +113,12 @@ type ReservedCompetitionOrganiserIdentity struct {
 type CompetitionOrganiserAuthority interface {
 	ResolveCompetitionOrganiser(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		SpaceID,
 	) (CompetitionOrganiserIdentity, error)
 	ReserveCompetitionOrganiser(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		SpaceID,
 		EnrollmentAuthorityReservationRequest,
 	) (ReservedCompetitionOrganiserIdentity, error)
@@ -157,25 +157,25 @@ type ReservedTeamEntryAcceptance struct {
 type TeamEnrollmentAuthority interface {
 	ReserveTeamEntryProposal(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		SpaceID,
 		EnrollmentAuthorityReservationRequest,
 	) (ReservedTeamEnrollmentIdentity, error)
 	ReserveTeamEntryAcceptance(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		SpaceID,
 		[]string,
 		EnrollmentAuthorityReservationRequest,
 	) (ReservedTeamEntryAcceptance, error)
 	ResolveTeamEntryManager(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		SpaceID,
 	) (TeamEnrollmentIdentity, error)
 	ReserveTeamEntryManager(
 		context.Context,
-		competioscontract.CallerContext,
+		contract4competios.CallerContext,
 		SpaceID,
 		EnrollmentAuthorityReservationRequest,
 	) (ReservedTeamEnrollmentIdentity, error)

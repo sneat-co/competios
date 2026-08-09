@@ -5,12 +5,12 @@ import (
 	"sort"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const (
-	EventRosterRoleCreator           = string(competioscontract.EventRosterRoleCreator)
-	EventRosterRoleCommunityChampion = string(competioscontract.EventRosterRoleCommunityChampion)
+	EventRosterRoleCreator           = string(contract4competios.EventRosterRoleCreator)
+	EventRosterRoleCommunityChampion = string(contract4competios.EventRosterRoleCommunityChampion)
 )
 
 type EventRosterRolePolicy struct {

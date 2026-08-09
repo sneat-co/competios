@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type personalQualificationAuthority struct{}
@@ -257,7 +257,7 @@ func TestPersonalTerminalScreensDistinguishLoserAndChampion(t *testing.T) {
 		if err := projector.applyBracketPosition(context.Background(), binding, "competition", &competios.EntryBracketPosition{Kind: kind}, &state); err != nil {
 			t.Fatal(err)
 		}
-		if state.Completion == nil || state.Completion.State != want || state.NextAction != "open-history" || state.Pairing != nil || state.Completion.History.Kind != competioscontract.TournamentNavigationHistory {
+		if state.Completion == nil || state.Completion.State != want || state.NextAction != "open-history" || state.Pairing != nil || state.Completion.History.Kind != contract4competios.TournamentNavigationHistory {
 			t.Fatalf("kind=%q terminal state=%+v", kind, state)
 		}
 	}
@@ -295,7 +295,7 @@ func TestPersonalPairingNextActionRequiresMeaningfulBattleHandoff(t *testing.T) 
 			if err != nil || state.Pairing == nil || state.NextAction != test.wantAction || (state.Pairing.Battle.Kind != "") != test.wantBattle {
 				t.Fatalf("state=%+v err=%v", state, err)
 			}
-			if state.NextAction == "open-pairing" && state.Pairing.Battle.Kind != competioscontract.TournamentNavigationBattle {
+			if state.NextAction == "open-pairing" && state.Pairing.Battle.Kind != contract4competios.TournamentNavigationBattle {
 				t.Fatal("open-pairing was emitted without a battle handoff")
 			}
 		})

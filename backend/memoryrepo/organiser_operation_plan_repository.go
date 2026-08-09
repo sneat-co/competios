@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type OrganiserOperationPlanRepository struct {
@@ -50,7 +50,7 @@ func (r *OrganiserOperationPlanRepository) GetOrganiserOperationPlan(_ context.C
 	defer r.mu.RUnlock()
 	value := r.plans[organiserOperationPlanKey{spaceID: spaceID, editionID: editionID}]
 	if value == nil {
-		return nil, competioscontract.ErrNotFound
+		return nil, contract4competios.ErrNotFound
 	}
 	return competios.CloneOrganiserOperationPlan(value)
 }
@@ -64,7 +64,7 @@ func (r *OrganiserOperationPlanRepository) UpdateOrganiserOperationPlan(_ contex
 	defer r.mu.Unlock()
 	current := r.plans[key]
 	if current == nil {
-		return nil, competioscontract.ErrNotFound
+		return nil, contract4competios.ErrNotFound
 	}
 	candidate, err := competios.CloneOrganiserOperationPlan(current)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // CompetitionCreationService is the protected creation/ensure facade for
@@ -85,7 +85,7 @@ func NewCompetitionCreationService(service *Service, authority CompetitionCreati
 // collision with any different immutable field fails closed.
 func (s *CompetitionCreationService) EnsureCompetition(
 	ctx context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 	commandID string,
 	input NewCompetitionInput,
 ) (CreateCompetitionOutcome, *Competition, error) {
@@ -94,7 +94,7 @@ func (s *CompetitionCreationService) EnsureCompetition(
 
 func (s *CompetitionCreationService) EnsureCompetitionWithDelegation(
 	ctx context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 	commandID string,
 	input NewCompetitionInput,
 	delegation CompetitionCreationDelegation,
@@ -109,7 +109,7 @@ func (s *CompetitionCreationService) EnsureCompetitionWithDelegation(
 // ordinary production repository.
 func (s *CompetitionCreationService) EnsureCompetitionWithDelegationUsingRepository(
 	ctx context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 	commandID string,
 	input NewCompetitionInput,
 	delegation CompetitionCreationDelegation,
@@ -123,7 +123,7 @@ func (s *CompetitionCreationService) EnsureCompetitionWithDelegationUsingReposit
 
 func (s *CompetitionCreationService) ensureCompetition(
 	ctx context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 	commandID string,
 	input NewCompetitionInput,
 	delegation *CompetitionCreationDelegation,
@@ -134,11 +134,11 @@ func (s *CompetitionCreationService) ensureCompetition(
 	}
 	request := CompetitionCreationAuthorityRequest{CommandID: commandID, CompetitionID: input.ID, OwnerSpaceID: input.OwnerSpaceID, ActorID: string(caller.Principal.ActorID)}
 	if delegation != nil && !validCompetitionCreationDelegation(*delegation, request, s.clock().UTC()) {
-		return CreateCompetitionOutcome{}, nil, competioscontract.ErrNotFound
+		return CreateCompetitionOutcome{}, nil, contract4competios.ErrNotFound
 	}
 	reserved, err := s.authority.ReserveCompetitionCreation(ctx, caller, request)
 	if err != nil || !validReservedCompetitionCreation(reserved, request, s.clock().UTC()) {
-		return CreateCompetitionOutcome{}, nil, competioscontract.ErrNotFound
+		return CreateCompetitionOutcome{}, nil, contract4competios.ErrNotFound
 	}
 	reserved.Reservation = canonicalAuthorityReservation(reserved.Reservation)
 	if creationRepository == nil {
@@ -157,7 +157,7 @@ func (s *CompetitionCreationService) ensureCompetition(
 		return CreateCompetitionOutcome{}, nil, err
 	}
 	if !s.clock().UTC().Before(reserved.Reservation.ExpiresAt) {
-		return CreateCompetitionOutcome{}, nil, competioscontract.ErrNotFound
+		return CreateCompetitionOutcome{}, nil, contract4competios.ErrNotFound
 	}
 	outcome := CreateCompetitionOutcome{CompetitionID: competition.ID}
 	stored, created, err := creationRepository.EnsureCompetitionCreation(ctx, competition, CompetitionCreationReceipt{Request: request, Authority: reserved.Reservation, Delegation: delegation})

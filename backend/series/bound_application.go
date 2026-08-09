@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // BoundCreatorApplication is the exact application and edition-scoped
@@ -45,12 +45,12 @@ func ValidateBoundCreatorApplication(value *Series, creatorID CreatorID, edition
 // CreatorProgrammeRecordID derives the series-scoped identifier used by
 // qualification and organiser facts. The same creator may apply to multiple
 // Series Spaces, so a bare CreatorID is not a globally safe programme record.
-func CreatorProgrammeRecordID(spaceID SpaceID, creatorID CreatorID) competioscontract.CreatorProgrammeRecordID {
+func CreatorProgrammeRecordID(spaceID SpaceID, creatorID CreatorID) contract4competios.CreatorProgrammeRecordID {
 	if spaceID == "" || creatorID == "" {
 		return ""
 	}
 	digest := sha256.Sum256([]byte("competios:creator-programme-record:v1\x00" + string(spaceID) + "\x00" + string(creatorID)))
-	return competioscontract.CreatorProgrammeRecordID("cpr1_" + base64.RawURLEncoding.EncodeToString(digest[:24]))
+	return contract4competios.CreatorProgrammeRecordID("cpr1_" + base64.RawURLEncoding.EncodeToString(digest[:24]))
 }
 
 func validApplicationState(state ApplicationState) bool {

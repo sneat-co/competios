@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type Service struct {
@@ -436,7 +436,7 @@ func (s *Service) LockLineups(
 func (s *Service) acknowledgeContestStart(
 	ctx context.Context,
 	commandID string,
-	start competioscontract.ContestStart,
+	start contract4competios.ContestStart,
 ) (StartContestOutcome, error) {
 	var outcome StartContestOutcome
 	_, err := s.repository.Update(ctx, CompetitionID(start.CompetitionID), func(competition *Competition) error {
@@ -507,7 +507,7 @@ func (s *Service) LaunchContest(
 
 	launch, err := s.gameLauncher.LaunchContest(ctx, cloneLaunchRequest(request))
 	if err != nil {
-		if errors.Is(err, competioscontract.ErrCommandConflict) {
+		if errors.Is(err, contract4competios.ErrCommandConflict) {
 			return LaunchContestOutcome{}, ErrCommandConflict
 		}
 		return LaunchContestOutcome{}, err
@@ -562,7 +562,7 @@ func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID Comp
 	}
 	launch, err := s.gameLauncher.LaunchContest(ctx, cloneLaunchRequest(request))
 	if err != nil {
-		if errors.Is(err, competioscontract.ErrCommandConflict) {
+		if errors.Is(err, contract4competios.ErrCommandConflict) {
 			return LaunchContestOutcome{}, ErrCommandConflict
 		}
 		return LaunchContestOutcome{}, err
@@ -665,44 +665,44 @@ func buildLaunchRequest(
 	contest Contest,
 	commandID string,
 	sideAssignments []SideAssignmentInput,
-) (competioscontract.LaunchRequest, error) {
+) (contract4competios.LaunchRequest, error) {
 	if len(sideAssignments) != len(contest.Lineups) {
-		return competioscontract.LaunchRequest{}, ErrInvalidCommand
+		return contract4competios.LaunchRequest{}, ErrInvalidCommand
 	}
 	sides := make(map[EntryID]string, len(sideAssignments))
 	seenSides := make(map[string]struct{}, len(sideAssignments))
 	for _, assignment := range sideAssignments {
 		if assignment.EntryID == "" || assignment.Side == "" {
-			return competioscontract.LaunchRequest{}, ErrInvalidCommand
+			return contract4competios.LaunchRequest{}, ErrInvalidCommand
 		}
 		if _, duplicate := sides[assignment.EntryID]; duplicate {
-			return competioscontract.LaunchRequest{}, ErrInvalidCommand
+			return contract4competios.LaunchRequest{}, ErrInvalidCommand
 		}
 		if _, duplicate := seenSides[assignment.Side]; duplicate {
-			return competioscontract.LaunchRequest{}, ErrInvalidCommand
+			return contract4competios.LaunchRequest{}, ErrInvalidCommand
 		}
 		sides[assignment.EntryID] = assignment.Side
 		seenSides[assignment.Side] = struct{}{}
 	}
-	assignments := make([]competioscontract.SideAssignment, len(contest.Lineups))
+	assignments := make([]contract4competios.SideAssignment, len(contest.Lineups))
 	for i, lineup := range contest.Lineups {
 		side, exists := sides[lineup.EntryID]
 		if !exists {
-			return competioscontract.LaunchRequest{}, ErrInvalidCommand
+			return contract4competios.LaunchRequest{}, ErrInvalidCommand
 		}
-		members := make([]competioscontract.LineupMember, len(lineup.Members))
+		members := make([]contract4competios.LineupMember, len(lineup.Members))
 		for memberIndex, member := range lineup.Members {
-			members[memberIndex] = competioscontract.LineupMember{UserID: member.UserID}
+			members[memberIndex] = contract4competios.LineupMember{UserID: member.UserID}
 		}
-		assignments[i] = competioscontract.SideAssignment{
-			EntryID: competioscontract.EntryID(lineup.EntryID),
+		assignments[i] = contract4competios.SideAssignment{
+			EntryID: contract4competios.EntryID(lineup.EntryID),
 			Side:    side,
 			Lineup:  members,
 		}
 	}
-	return competioscontract.LaunchRequest{
-		CompetitionID:  competioscontract.CompetitionID(competition.ID),
-		ContestID:      competioscontract.ContestID(contest.ID),
+	return contract4competios.LaunchRequest{
+		CompetitionID:  contract4competios.CompetitionID(competition.ID),
+		ContestID:      contract4competios.ContestID(contest.ID),
 		CommandID:      commandID,
 		GameID:         competition.GameID,
 		RulesetVersion: competition.RulesetVersion,

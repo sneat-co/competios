@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // DraftAuthority resolves a host-supplied principal and current Space context
@@ -15,21 +15,21 @@ import (
 // Resolve is called for every S0 request, including rejected provisional and
 // anonymous callers, before a protected repository operation can occur.
 type DraftAuthority interface {
-	ResolveDraftPrincipal(context.Context, competioscontract.CallerContext) (DraftPrincipal, error)
+	ResolveDraftPrincipal(context.Context, contract4competios.CallerContext) (DraftPrincipal, error)
 }
 
 // ProvisionalDraftAuthority resolves only server-validated provisional
 // Telegram ownership and its stable intended-Space/opaque context. It must not
 // create an application account or derive authority from raw Telegram IDs.
 type ProvisionalDraftAuthority interface {
-	ResolveProvisionalDraftPrincipal(context.Context, competioscontract.CallerContext) (DraftOwner, error)
+	ResolveProvisionalDraftPrincipal(context.Context, contract4competios.CallerContext) (DraftOwner, error)
 }
 
 // DraftClaimSourceAuthority independently resolves current server-validated
 // proof of the provisional source owner from trusted host request context.
 // The public claim command deliberately contains no source identity or proof.
 type DraftClaimSourceAuthority interface {
-	ResolveProvisionalDraftClaimSource(context.Context, competioscontract.DraftID) (DraftOwner, error)
+	ResolveProvisionalDraftClaimSource(context.Context, contract4competios.DraftID) (DraftOwner, error)
 }
 
 // ApprovedDraftRuleset is an immutable ruleset approved for a new Chess

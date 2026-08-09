@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
-	"github.com/sneat-co/competios/backend/competioscontracttest"
 	"github.com/sneat-co/competios/backend/memoryrepo"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/ext-competios/backend/contract4competiostest"
 )
 
 type fakeContestStartAuthorizer struct {
@@ -21,7 +21,7 @@ func (f *fakeContestStartAuthorizer) AuthorizeContestStart(
 	context.Context,
 	competios.Competition,
 	competios.Contest,
-	competioscontract.ContestStart,
+	contract4competios.ContestStart,
 ) error {
 	f.calls++
 	return f.err
@@ -29,7 +29,7 @@ func (f *fakeContestStartAuthorizer) AuthorizeContestStart(
 
 func TestContestStartSinkAdapterConformance(t *testing.T) {
 	start, factory := newContestStartSinkFixture(t)
-	violations := competioscontracttest.CheckContestStartSinkWithStart(
+	violations := contract4competiostest.CheckContestStartSinkWithStart(
 		factory,
 		"deliver-start-1",
 		start,
@@ -78,7 +78,7 @@ func TestContestStartSinkAdapterFailsClosedAndReauthorizesReplay(t *testing.T) {
 	}
 
 	ack, err := sink.SubmitContestStart(ctx, "start", start)
-	if err != nil || ack.Status != competioscontract.ContestStartAcknowledgementAccepted {
+	if err != nil || ack.Status != contract4competios.ContestStartAcknowledgementAccepted {
 		t.Fatalf("accepted start acknowledgement = %+v, %v", ack, err)
 	}
 	// Replays must be re-authorized rather than returning the durable command
@@ -89,22 +89,22 @@ func TestContestStartSinkAdapterFailsClosedAndReauthorizesReplay(t *testing.T) {
 	}
 	authorizer.err = nil
 	replay, err := sink.SubmitContestStart(ctx, "start", start)
-	if err != nil || replay.Status != competioscontract.ContestStartAcknowledgementReplayed {
+	if err != nil || replay.Status != contract4competios.ContestStartAcknowledgementReplayed {
 		t.Fatalf("replayed start acknowledgement = %+v, %v", replay, err)
 	}
 	conflict := start
 	conflict.StartedAt = conflict.StartedAt.Add(time.Minute)
-	if _, err := sink.SubmitContestStart(ctx, "start", conflict); !errors.Is(err, competioscontract.ErrCommandConflict) {
+	if _, err := sink.SubmitContestStart(ctx, "start", conflict); !errors.Is(err, contract4competios.ErrCommandConflict) {
 		t.Fatalf("conflicting start error = %v, want contract conflict", err)
 	}
 }
 
 func newContestStartSinkFixture(
 	t *testing.T,
-) (competioscontract.ContestStart, competioscontracttest.ContestStartSinkFactory) {
+) (contract4competios.ContestStart, contract4competiostest.ContestStartSinkFactory) {
 	t.Helper()
 	start, _, _, _ := buildContestStartSink(t)
-	return start, func() competioscontract.ContestStartSink {
+	return start, func() contract4competios.ContestStartSink {
 		_, sink, _, _ := buildContestStartSink(t)
 		return sink
 	}
@@ -113,8 +113,8 @@ func newContestStartSinkFixture(
 func buildContestStartSink(
 	t *testing.T,
 ) (
-	competioscontract.ContestStart,
-	competioscontract.ContestStartSink,
+	contract4competios.ContestStart,
+	contract4competios.ContestStartSink,
 	*fakeContestStartAuthorizer,
 	*competios.Service,
 ) {
@@ -209,10 +209,10 @@ func buildContestStartSink(
 	}, serviceTestNow); err != nil {
 		t.Fatal(err)
 	}
-	start := competioscontract.ContestStart{
+	start := contract4competios.ContestStart{
 		ID:             "start-1",
-		CompetitionID:  competioscontract.CompetitionID(competition.ID),
-		ContestID:      competioscontract.ContestID(contest.ID),
+		CompetitionID:  contract4competios.CompetitionID(competition.ID),
+		ContestID:      contract4competios.ContestID(contest.ID),
 		GameAdapterID:  "chess-raiders",
 		GameInstanceID: "game-1",
 		StartedAt:      startsAt,

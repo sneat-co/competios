@@ -3,7 +3,7 @@ package competios
 import (
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type SideAssignmentInput struct {
@@ -12,13 +12,13 @@ type SideAssignmentInput struct {
 }
 
 type launchCommandPayload struct {
-	AdapterID string                          `json:"adapterID"`
-	Request   competioscontract.LaunchRequest `json:"request"`
+	AdapterID string                           `json:"adapterID"`
+	Request   contract4competios.LaunchRequest `json:"request"`
 }
 
 func (c *Competition) reserveGameLaunch(
 	commandID, adapterID string,
-	request competioscontract.LaunchRequest,
+	request contract4competios.LaunchRequest,
 	now time.Time,
 ) (LaunchContestOutcome, bool, error) {
 	const action = "launch-contest"
@@ -80,7 +80,7 @@ func (c *Competition) reserveGameLaunch(
 	return LaunchContestOutcome{}, false, nil
 }
 
-func (c *Competition) reserveGameLaunchAtVersion(commandID, adapterID string, request competioscontract.LaunchRequest, expectedVersion int64, now time.Time) (LaunchContestOutcome, bool, error) {
+func (c *Competition) reserveGameLaunchAtVersion(commandID, adapterID string, request contract4competios.LaunchRequest, expectedVersion int64, now time.Time) (LaunchContestOutcome, bool, error) {
 	const action = "launch-contest"
 	payload := launchCommandPayload{AdapterID: adapterID, Request: request}
 	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
@@ -110,8 +110,8 @@ func (c *Competition) reserveGameLaunchAtVersion(commandID, adapterID string, re
 
 func (c *Competition) bindGame(
 	commandID, adapterID string,
-	request competioscontract.LaunchRequest,
-	launch competioscontract.LaunchOutcome,
+	request contract4competios.LaunchRequest,
+	launch contract4competios.LaunchOutcome,
 	now time.Time,
 ) (LaunchContestOutcome, error) {
 	const action = "launch-contest"
@@ -193,7 +193,7 @@ func (c *Competition) bindGame(
 	return outcome, nil
 }
 
-func (c *Competition) bindGameAtVersion(commandID, adapterID string, request competioscontract.LaunchRequest, expectedVersion int64, launch competioscontract.LaunchOutcome, now time.Time) (LaunchContestOutcome, error) {
+func (c *Competition) bindGameAtVersion(commandID, adapterID string, request contract4competios.LaunchRequest, expectedVersion int64, launch contract4competios.LaunchOutcome, now time.Time) (LaunchContestOutcome, error) {
 	const action = "launch-contest"
 	payload := launchCommandPayload{AdapterID: adapterID, Request: request}
 	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
@@ -240,12 +240,12 @@ func validateLaunchRequest(
 	competition *Competition,
 	contest *Contest,
 	commandID, adapterID string,
-	request competioscontract.LaunchRequest,
+	request contract4competios.LaunchRequest,
 ) error {
 	if adapterID == "" ||
 		request.CommandID != commandID ||
-		request.CompetitionID != competioscontract.CompetitionID(competition.ID) ||
-		request.ContestID != competioscontract.ContestID(contest.ID) ||
+		request.CompetitionID != contract4competios.CompetitionID(competition.ID) ||
+		request.ContestID != contract4competios.ContestID(contest.ID) ||
 		request.GameID != competition.GameID ||
 		request.RulesetVersion != competition.RulesetVersion ||
 		!request.StartsAt.Equal(contest.Scheduling.ConfirmedStartAt) ||
@@ -257,7 +257,7 @@ func validateLaunchRequest(
 
 func assignmentsMatchContest(
 	contest *Contest,
-	assignments []competioscontract.SideAssignment,
+	assignments []contract4competios.SideAssignment,
 ) bool {
 	if len(assignments) != len(contest.Slots) {
 		return false
@@ -295,17 +295,17 @@ func assignmentsMatchContest(
 }
 
 func cloneContractAssignments(
-	assignments []competioscontract.SideAssignment,
-) []competioscontract.SideAssignment {
-	cloned := make([]competioscontract.SideAssignment, len(assignments))
+	assignments []contract4competios.SideAssignment,
+) []contract4competios.SideAssignment {
+	cloned := make([]contract4competios.SideAssignment, len(assignments))
 	for i, assignment := range assignments {
-		assignment.Lineup = append([]competioscontract.LineupMember(nil), assignment.Lineup...)
+		assignment.Lineup = append([]contract4competios.LineupMember(nil), assignment.Lineup...)
 		cloned[i] = assignment
 	}
 	return cloned
 }
 
-func cloneLaunchRequest(request competioscontract.LaunchRequest) competioscontract.LaunchRequest {
+func cloneLaunchRequest(request contract4competios.LaunchRequest) contract4competios.LaunchRequest {
 	request.Assignments = cloneContractAssignments(request.Assignments)
 	return request
 }

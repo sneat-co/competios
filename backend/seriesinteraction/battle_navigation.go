@@ -7,8 +7,8 @@ import (
 	"encoding/base64"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // ResolvedTournamentBattleTarget is an internal, typed handoff to the
@@ -25,7 +25,7 @@ type TournamentBattleNavigationIssuer interface {
 
 type tournamentBattleNavigationResolver interface {
 	TournamentBattleNavigationIssuer
-	ResolveTournamentBattleNavigation(context.Context, TournamentBinding, competioscontract.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error)
+	ResolveTournamentBattleNavigation(context.Context, TournamentBinding, contract4competios.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error)
 }
 
 // CompetiosTournamentBattleNavigation deterministically authenticates an
@@ -61,8 +61,8 @@ func (n *CompetiosTournamentBattleNavigation) IssueTournamentBattleNavigation(ct
 	return n.reference(binding, competition.ID, position.Contest.ID, *position.Contest.GameBinding), nil
 }
 
-func (n *CompetiosTournamentBattleNavigation) ResolveTournamentBattleNavigation(ctx context.Context, binding TournamentBinding, target competioscontract.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error) {
-	if n == nil || target.Kind != competioscontract.TournamentNavigationBattle || target.SeriesSlug != binding.SeriesSlug || target.EditionSlug != binding.EditionSlug || !validOpaqueRef(target.OpaqueRef, "nav1") {
+func (n *CompetiosTournamentBattleNavigation) ResolveTournamentBattleNavigation(ctx context.Context, binding TournamentBinding, target contract4competios.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error) {
+	if n == nil || target.Kind != contract4competios.TournamentNavigationBattle || target.SeriesSlug != binding.SeriesSlug || target.EditionSlug != binding.EditionSlug || !validOpaqueRef(target.OpaqueRef, "nav1") {
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
 	competition, err := n.resolveCompetition(ctx, binding, "")

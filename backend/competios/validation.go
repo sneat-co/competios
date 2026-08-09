@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const maxCompetitionIDLength = 128
@@ -741,8 +741,8 @@ func (c *Competition) validateStartAttestations(
 		startID := string(start.ID)
 		if attestation.CommandID == "" ||
 			startID == "" ||
-			start.CompetitionID != competioscontract.CompetitionID(c.ID) ||
-			start.ContestID != competioscontract.ContestID(contest.ID) ||
+			start.CompetitionID != contract4competios.CompetitionID(c.ID) ||
+			start.ContestID != contract4competios.ContestID(contest.ID) ||
 			start.GameAdapterID == "" ||
 			start.GameInstanceID == "" ||
 			start.StartedAt.IsZero() ||

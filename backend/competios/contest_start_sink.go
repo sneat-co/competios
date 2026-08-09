@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // ContestStartSinkAdapter exposes the Competios application service through the
@@ -16,13 +16,13 @@ type ContestStartSinkAdapter struct {
 	Authorizer ContestStartAuthorizer
 }
 
-var _ competioscontract.ContestStartSink = ContestStartSinkAdapter{}
+var _ contract4competios.ContestStartSink = ContestStartSinkAdapter{}
 
 func (a ContestStartSinkAdapter) SubmitContestStart(
 	ctx context.Context,
 	commandID string,
-	start competioscontract.ContestStart,
-) (competioscontract.ContestStartAcknowledgement, error) {
+	start contract4competios.ContestStart,
+) (contract4competios.ContestStartAcknowledgement, error) {
 	if a.Service == nil ||
 		a.Authorizer == nil ||
 		commandID == "" ||
@@ -32,31 +32,31 @@ func (a ContestStartSinkAdapter) SubmitContestStart(
 		start.GameAdapterID == "" ||
 		start.GameInstanceID == "" ||
 		start.StartedAt.IsZero() {
-		return competioscontract.ContestStartAcknowledgement{}, ErrInvalidCommand
+		return contract4competios.ContestStartAcknowledgement{}, ErrInvalidCommand
 	}
 	competition, err := a.Service.GetCompetition(ctx, CompetitionID(start.CompetitionID))
 	if err != nil {
-		return competioscontract.ContestStartAcknowledgement{}, err
+		return contract4competios.ContestStartAcknowledgement{}, err
 	}
 	contest := findContestInStages(competition.Stages, ContestID(start.ContestID))
 	if contest == nil {
-		return competioscontract.ContestStartAcknowledgement{}, ErrContestNotFound
+		return contract4competios.ContestStartAcknowledgement{}, ErrContestNotFound
 	}
 	// Authorize before service invocation, including a replay. The service then
 	// revalidates the binding and time inside its repository transaction.
 	if err := a.Authorizer.AuthorizeContestStart(ctx, *competition, *contest, start); err != nil {
-		return competioscontract.ContestStartAcknowledgement{}, err
+		return contract4competios.ContestStartAcknowledgement{}, err
 	}
 	outcome, err := a.Service.acknowledgeContestStart(ctx, commandID, start)
 	if errors.Is(err, ErrCommandConflict) {
-		return competioscontract.ContestStartAcknowledgement{}, competioscontract.ErrCommandConflict
+		return contract4competios.ContestStartAcknowledgement{}, contract4competios.ErrCommandConflict
 	}
 	if err != nil {
-		return competioscontract.ContestStartAcknowledgement{}, err
+		return contract4competios.ContestStartAcknowledgement{}, err
 	}
-	status := competioscontract.ContestStartAcknowledgementAccepted
+	status := contract4competios.ContestStartAcknowledgementAccepted
 	if outcome.Replayed {
-		status = competioscontract.ContestStartAcknowledgementReplayed
+		status = contract4competios.ContestStartAcknowledgementReplayed
 	}
-	return competioscontract.ContestStartAcknowledgement{Status: status}, nil
+	return contract4competios.ContestStartAcknowledgement{Status: status}, nil
 }

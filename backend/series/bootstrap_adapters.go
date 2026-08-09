@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // ServiceCatalogueBootstrapPort adapts the Series aggregate's existing
@@ -44,9 +44,9 @@ func NewServiceTargetCompetitionBootstrapPort(service *competios.CompetitionCrea
 }
 
 func (p *ServiceTargetCompetitionBootstrapPort) EnsureTargetCompetition(ctx context.Context, request EnsureTargetCompetitionRequest) error {
-	caller := competioscontract.CallerContext{
-		Principal: competioscontract.NewAuthenticatedPrincipal(competioscontract.ActorID(request.Provenance.ActorID)),
-		SpaceID:   competioscontract.SpaceID(request.SpaceID),
+	caller := contract4competios.CallerContext{
+		Principal: contract4competios.NewAuthenticatedPrincipal(contract4competios.ActorID(request.Provenance.ActorID)),
+		SpaceID:   contract4competios.SpaceID(request.SpaceID),
 	}
 	authority := request.AuthorityReservation
 	delegation := competios.CompetitionCreationDelegation{

@@ -10,8 +10,8 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/seriesinteraction"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 const (
@@ -447,7 +447,7 @@ func mapInteractionReadError(err error) error {
 }
 
 func cloneStoredInteraction(value seriesinteraction.StoredInteraction) seriesinteraction.StoredInteraction {
-	value.AllowedActions = append([]competioscontract.InteractionAction(nil), value.AllowedActions...)
+	value.AllowedActions = append([]contract4competios.InteractionAction(nil), value.AllowedActions...)
 	return value
 }
 

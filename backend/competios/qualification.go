@@ -8,12 +8,12 @@ import (
 	"sort"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
-type QualificationRelationID = competioscontract.QualificationRelationID
-type CreatorProgrammeRecordID = competioscontract.CreatorProgrammeRecordID
-type EventRosterID = competioscontract.EventRosterID
+type QualificationRelationID = contract4competios.QualificationRelationID
+type CreatorProgrammeRecordID = contract4competios.CreatorProgrammeRecordID
+type EventRosterID = contract4competios.EventRosterID
 
 type QualificationSourceKind string
 

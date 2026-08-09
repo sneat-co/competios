@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func TestPostLockWithdrawalRequiresAuditedForfeitWithoutReplacement(t *testing.T) {
@@ -520,7 +520,7 @@ func TestReplayAdjudicationPreservesTiedResultAndReopensLaunch(t *testing.T) {
 		"launch-replay",
 		"test-game",
 		request,
-		competioscontract.LaunchOutcome{GameInstanceID: preReplayBinding.GameInstanceID},
+		contract4competios.LaunchOutcome{GameInstanceID: preReplayBinding.GameInstanceID},
 		testNow.Add(90*time.Minute),
 	); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("historical game reuse error = %v, want ErrCommandConflict", err)
@@ -529,7 +529,7 @@ func TestReplayAdjudicationPreservesTiedResultAndReopensLaunch(t *testing.T) {
 		"launch-replay",
 		"test-game",
 		request,
-		competioscontract.LaunchOutcome{GameInstanceID: "replayed-game"},
+		contract4competios.LaunchOutcome{GameInstanceID: "replayed-game"},
 		testNow.Add(90*time.Minute),
 	); err != nil {
 		t.Fatal(err)
@@ -572,15 +572,15 @@ func TestContestStartIDCannotBeReusedAfterReplay(t *testing.T) {
 		"launch-"+string(contest.ID),
 		"test-game",
 		initialRequest,
-		competioscontract.LaunchOutcome{GameInstanceID: "initial-game"},
+		contract4competios.LaunchOutcome{GameInstanceID: "initial-game"},
 		testNow.Add(-time.Minute),
 	); err != nil {
 		t.Fatal(err)
 	}
-	initialStart := competioscontract.ContestStart{
+	initialStart := contract4competios.ContestStart{
 		ID:             "durable-start",
-		CompetitionID:  competioscontract.CompetitionID(competition.ID),
-		ContestID:      competioscontract.ContestID(contest.ID),
+		CompetitionID:  contract4competios.CompetitionID(competition.ID),
+		ContestID:      contract4competios.ContestID(contest.ID),
 		GameAdapterID:  "test-game",
 		GameInstanceID: "initial-game",
 		StartedAt:      testNow,
@@ -636,7 +636,7 @@ func TestContestStartIDCannotBeReusedAfterReplay(t *testing.T) {
 		"launch-replayed-start",
 		"test-game",
 		replayRequest,
-		competioscontract.LaunchOutcome{GameInstanceID: "replayed-game"},
+		contract4competios.LaunchOutcome{GameInstanceID: "replayed-game"},
 		testNow.Add(90*time.Minute),
 	); err != nil {
 		t.Fatal(err)

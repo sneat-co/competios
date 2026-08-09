@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/competios/backend/competioscontract"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func draftTestFixture(t *testing.T) (*Draft, DraftPrincipal, time.Time) {
@@ -773,9 +773,9 @@ func TestByeCapableKnockoutProjectsItsPublishedFormatTemplate(t *testing.T) {
 		Kind:           FormatKindByeCapableKnockoutV1,
 		KnockoutRounds: 4,
 	})
-	want := competioscontract.FormatSelection{
-		TemplateID: competioscontract.FormatTemplateByeCapableKnockoutV1,
-		Parameters: competioscontract.FormatParameters{Rounds: 4},
+	want := contract4competios.FormatSelection{
+		TemplateID: contract4competios.FormatTemplateByeCapableKnockoutV1,
+		Parameters: contract4competios.FormatParameters{Rounds: 4},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("bye-capable format projection = %#v, want %#v", got, want)

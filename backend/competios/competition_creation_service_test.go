@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competioscontract"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriesmemory"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 type competitionCreationAuthority struct {
@@ -28,7 +28,7 @@ type competitionCreationAuthority struct {
 
 func (a *competitionCreationAuthority) ReserveCompetitionCreation(
 	_ context.Context,
-	caller competioscontract.CallerContext,
+	caller contract4competios.CallerContext,
 	request competios.CompetitionCreationAuthorityRequest,
 ) (competios.ReservedCompetitionOrganiserIdentity, error) {
 	a.mu.Lock()
@@ -98,7 +98,7 @@ func TestProtectedCompetitionCreationRevocationWinsBeforeReservation(t *testing.
 	authority.denied = true
 	authority.mu.Unlock()
 	close(authority.barrierRelease)
-	if err := <-errs; !errors.Is(err, competioscontract.ErrNotFound) {
+	if err := <-errs; !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("revocation race = %v", err)
 	}
 	if _, err := repository.Get(context.Background(), protectedCompetitionInput().ID); !errors.Is(err, competios.ErrCompetitionNotFound) {
@@ -115,7 +115,7 @@ func TestProtectedCompetitionCreationReservationBindsCommitButReplayRechecksCurr
 	if _, _, err := service.EnsureCompetition(context.Background(), competitionCreationCaller(), "bound-command", input); err != nil {
 		t.Fatalf("commit with issued reservation = %v", err)
 	}
-	if _, _, err := service.EnsureCompetition(context.Background(), competitionCreationCaller(), "replay-after-revoke", input); !errors.Is(err, competioscontract.ErrNotFound) {
+	if _, _, err := service.EnsureCompetition(context.Background(), competitionCreationCaller(), "replay-after-revoke", input); !errors.Is(err, contract4competios.ErrNotFound) {
 		t.Fatalf("replay after revocation = %v", err)
 	}
 }
@@ -342,8 +342,8 @@ func newProtectedCompetitionCreationService(t *testing.T, repository *memoryrepo
 	return service
 }
 
-func competitionCreationCaller() competioscontract.CallerContext {
-	return competioscontract.CallerContext{Principal: competioscontract.NewAuthenticatedPrincipal("organiser"), SpaceID: "owner-space"}
+func competitionCreationCaller() contract4competios.CallerContext {
+	return contract4competios.CallerContext{Principal: contract4competios.NewAuthenticatedPrincipal("organiser"), SpaceID: "owner-space"}
 }
 
 func protectedCompetitionInput() competios.NewCompetitionInput {
