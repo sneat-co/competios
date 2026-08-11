@@ -94,8 +94,9 @@ not a game implementation. Its real provider belongs to its future game repo.
 
 ### Delivery sequence and parallelism
 
-1. **Decide and spike:** resolve owner questions; benchmark hostile/normal bots,
-   virtual-time execution and replay; prove two-provider and token flows.
+1. **Decide and spike:** resolve owner questions; validate hostile/normal bots,
+   virtual-time execution and replay under game-owned resource limits; prove
+   two-provider and token flows.
 2. **Contract first:** publish the external provider/token contract and negative
    conformance suite. No consumer invents a local copy.
 3. **Parallel provider/consumer cores:** Competios participant/freeze/worker and
@@ -149,8 +150,9 @@ launch gate. Replay is derived from Chess's sealed authoritative event log, not
 by rerunning bots, and is limited to the game-approved terminal public
 projection. During a Bots Cup game, public projection is lifecycle status only;
 live board and move-feed spectating are out of scope, while human-match live
-spectating is a later Creators Cup question. Keep
-operator-cost thresholds as explicit owner questions. Before UI implementation, prepare desktop and
+spectating is a later Creators Cup question. Petamatic Limited, Ireland manually
+monitors actual provider billing; this creates no Competios domain model,
+automated budget enforcement, stop mechanism or entrant fee. Before UI implementation, prepare desktop and
 mobile mockups for empty, registration, live, failed and final states and pass
 the founder screenshot-selection gate.
 Record zero-data/old-client evidence and freeze exact-operation
@@ -257,8 +259,8 @@ Run the full `n(n-1)` two-sided schedule through real Competios → token → Ch
 runs, post-freeze committed seeds, sandbox failure, callback recovery,
 event-log digest and immediate terminal replay/result link, including a typed
 publication/materialisation fault and durable retry that preserves the accepted
-result, separate Cup/ladder views and capacity/cost at the agreed launch cohort plus the
-10/25/50/100/250 planning scenarios. All implementation receipts come from the
+result, separate Cup/ladder views and capacity/performance at the agreed launch
+cohort. All implementation receipts come from the
 children; this task owns only their integrated circuit and other-actor evidence.
 
 ### Task 8: Freeze rules, prizes, sponsorship and eligibility
@@ -298,8 +300,8 @@ only final text; the master authors no host implementation.
 **Depends-On:** 9
 **Status:** planning
 
-Open registration only after launch gates are green, monitor the published
-SLIs/costs, freeze and execute Season 1, record adjudications/fulfilment, publish
+Open registration only after launch gates are green, monitor published SLIs and
+manually monitor actual provider billing, freeze and execute Season 1, record adjudications/fulfilment, publish
 history and compare primary KPIs. Land every compatible child in dependency
 order, prove remote target receipt/post-merge CI, and terminally clean all WB
 branches/worktrees. Record follow-up Ideas for integrity, HTTP bots, additional

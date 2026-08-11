@@ -94,7 +94,7 @@ editing a database, while a spectator can follow it without an account.
 | Must-be-true | A game-issued scoped token can authorise Competios to request a bot match without a shared permanent bearer secret. | Build a contract spike with token issuance, audience/scope validation, key rotation and replay tests across two fake providers. |
 | Must-be-true | The provider contract contains no Chess Raiders vocabulary. | Make a deliberately different Bidding Tic-Tac-Toe fake satisfy the same conformance suite without adding game-specific fields. |
 | Should-be-true | Four to six weeks is enough for a credible first development window. | Recruit a small private cohort and measure template-to-valid-submission time before dates are published. |
-| Should-be-true | A complete two-sided round robin remains affordable at the likely Season 1 field size. | Benchmark real official matches and publish cost/elapsed-time projections for 10, 25, 50, 100 and 250 entrants. |
+| Should-be-true | A complete two-sided round robin completes reliably at the likely Season 1 field size. | Exercise official execution, queue recovery and terminal replay under the intended concurrency and game-owned resource limits. |
 | Might-be-true | Public bot repositories and creator coverage produce durable acquisition and useful backlinks. | Track template creations, eligible public repositories, referral traffic, replay views and next-season retention without promising SEO outcomes. |
 
 

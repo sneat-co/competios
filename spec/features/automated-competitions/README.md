@@ -305,13 +305,12 @@ primary actions clear, keep standings legible on mobile, support accessibility
 and reduced motion, present evidence beside claims, and never invent dates,
 prizes, sponsors, entrants or replay capability.
 
-### Cost and operational bounds
+### Capacity and operational monitoring
 
-For `n` entrants, base official battles are `n(n-1)`: 90, 600, 2,450, 9,900
-and 62,250 at 10, 25, 50, 100 and 250 entrants. If mean charged runtime is `t`
-seconds, CPU-hours are `n(n-1)t/3600`; storage is that battle count multiplied
-by measured retained event bytes. The launch gate benchmarks real Starlark
-battles, replay/log sizes and retry rates before publishing a capacity promise.
+For `n` entrants, base official battles are `n(n-1)`. This is a scheduling
+fact used to validate queue throughput, retries, durable result delivery and
+terminal replay under the game-owned resource limits. It is not a cost model or
+an entrant charge.
 
 The founder's no-entrant-cap requirement is an eligibility rule, not a promise
 of unbounded parallel execution. The worker is queue-bounded, rate-limited and observable;
@@ -320,17 +319,17 @@ freeze, while provisional runs are optional, coalesced and best-effort.
 
 The approved Season 1 envelope is eight eligible disclosed bots as the minimum
 Cup cohort and twelve as the target; a four-to-six-week development window, a
-72-hour disclosure-verification window and a 48-hour official-run target for up
-to 100 entrants. Below eight, the run is an explicitly labelled exhibition with
-no prizes. Above 100, retain open eligibility but publish a measured queue
-forecast and scale concurrency before freeze. Recurrence is decided only after
-the 30/90-day review, never promised quarterly in advance.
+72-hour disclosure-verification window and a 48-hour official-run target.
+Below eight, the run is an explicitly labelled exhibition with no prizes. Open
+eligibility remains separate from bounded execution: validate capacity before
+freeze and adjust concurrency or the run window when needed. Recurrence is
+decided only after the 30/90-day review, never promised quarterly in advance.
 
 Before registration, freeze metric definitions, denominators and event
 ownership. Participation and entry are free; no purchase or payment is required
-to enter, compete or claim a prize. The operator-cost categories and any Season
-1 spend threshold remain open; they are not entrant prices, public fees or prize
-deductions.
+to enter, compete or claim a prize. Petamatic Limited, Ireland manually monitors
+actual provider billing. This creates no Competios domain model, automated
+budget enforcement, stop mechanism, entrant fee or prize deduction.
 
 ### Failure and abuse policy
 
@@ -516,9 +515,6 @@ generic public projection contracts, the superseded shapes are removed, and no
 dual-read, migration or compatibility path remains.
 
 ## Open Questions
-- Which costs belong in the operator budget—such as execution compute, retained
-  artifacts/logs/replays, delivery egress, monitoring, human operations and
-  legal review—and what, if any, Season 1 spend threshold should apply?
 - Which desktop and mobile reference screenshots for empty, registration, live,
   failed and final states does the founder select before UI implementation?
 

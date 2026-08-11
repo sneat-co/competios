@@ -18,10 +18,11 @@ Publish truthful configured prize and sponsor facts, calculate tied entitlements
 The Bots Cup is free: no fee, purchase or payment is required to enter, compete
 or claim a prize. It may have cash or non-cash contributions, but Competios
 has no model for a truthful published prize fund, sponsor contribution, tied
-entitlement or manual fulfilment. A founder willingness to spend up to
-approximately €500 is a private ceiling, not a promised pool. Publishing it as
-one would create a consumer promise before amount, eligibility, tax, delivery
-and sponsor terms are settled.
+entitlement or manual fulfilment. The founder is prepared to subsidise up to
+approximately €500 overall. This is a private, manually managed ceiling—not a
+public prize pool, spending target or automatic gate—and publishing it as one
+would create a consumer promise before eligibility, tax, delivery and sponsor
+terms are settled.
 
 Building a wallet or payment rail would also cross Competios' boundary and
 delay the first event. The MVP needs honest commitments and an auditable manual
@@ -65,10 +66,11 @@ sponsor or value that has not been committed.
 The founder approved a **€250** Season 1 target allocation on 2026-08-11: €125
 for first, €75 for second and €50 for third. Funding confirmation and the
 legal/operations gate must still pass before registration or public promotion.
-This makes the inaugural result tangible while leaving roughly half of the
-approximate €500 private ceiling uncommitted for operations or a later
-evidence-based decision. It is not a public promise until the contribution is
-funded and the rules are approved.
+This makes the inaugural result tangible. It is not a public promise until the
+contribution is funded and the rules are approved. The remaining approximate
+€250 within the private overall ceiling is unallocated. Petamatic decides
+manually whether to use it while monitoring actual provider bills; it is
+separate from prize funding and does not change entrant entitlements.
 
 Confirmed sponsor value may add to that table or supply separately labelled
 developer-tool prizes; it must not reduce the founder-funded positions or turn
