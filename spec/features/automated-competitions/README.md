@@ -62,8 +62,10 @@ The complete Season 1 participant journey is:
    signs in only when submitting to Competios; the browser draft survives;
 5. later eligible versions may replace the selected version until the deadline,
    with every selection preserved in history;
-6. the deadline freezes one version; a separate disclosure check verifies the
-   required public source and exact artifact digest;
+6. the deadline freezes one version and the participation terms allow the
+   platform to publish its exact frozen executable source closure; before
+   official results are finalised or published, the owner makes the submitted
+   GitHub repository public and Competios verifies that public access;
 7. without any participant action, Competios creates the complete official
    schedule, obtains a game-issued scoped token and requests each two-bot Chess
    Raiders execution;
@@ -129,6 +131,11 @@ its slots. The model never adds fields such as `botScript`, `whiteBot` or
 
 ### Source repository, freeze and disclosure
 
+For this feature, **source** means only the entrant bot's frozen executable
+source closure: its Starlark/script, manifest, parameters/configuration and
+other declared source files. It never means Chess Raiders or Competios code,
+secrets, credentials or unrelated repository history.
+
 The Competios GitHub App has read-only repository Contents permission and only
 the necessary installation/webhook events. A participant explicitly installs
 it on selected repositories. The binding stores GitHub repository node ID,
@@ -157,15 +164,21 @@ frozen artifact has explicit file/count/byte limits and remains runnable if the
 branch moves, the repository is deleted or the GitHub App later loses access.
 Official execution reads retained bytes only, never a live ref.
 
-At freeze, the chosen version cannot change. Disclosure is a separate bounded
-state (`pending`, `verified`, `failed`, `waived-by-adjudication` only when rules
-permit). Competios never changes repository visibility. If private development
-is allowed, the published rules must choose either a user-controlled in-place
-publication with an explicit history/secrets warning or a separate public
-release repository whose canonical source digest matches the frozen artifact.
-Public verification uses a clean unauthenticated GitHub client, never the App's
-privileged installation token, and also checks the published attribution and
-licence rules. A private repository readable only by the App remains ineligible.
+Development may remain private until the submission deadline. At that deadline,
+the chosen version cannot change and the participation terms authorise
+Competios to publish the exact frozen executable source files, regardless of
+any later GitHub visibility change. Disclosure is a separate bounded state
+(`pending`, `verified`, `failed`, `waived-by-adjudication` only when rules
+permit). Between the deadline and finalisation or publication of official
+results, the entrant owner must make the submitted GitHub repository public.
+Competios verifies it with a clean unauthenticated GitHub client, never the
+App's privileged installation token. The platform does not change repository
+visibility. If that public-repository check has not passed by the gate, the
+entry is ineligible for the official Cup result/standing and prize entitlement;
+for Season 1, that result/standing is the event's official rating and does not
+feed a persistent ladder. A private repository readable only by the App remains
+ineligible. Later repository changes, deletion or lost App access cannot alter
+the retained artifact or prevent its execution.
 
 ### Execution policies and provider contract
 
@@ -271,20 +284,14 @@ the founder named must resolve. Pages remain useful when no event data exists.
 Forms fill without authentication; sign-in is required only at submission and
 the browser draft survives.
 
-The visual direction remains an open product choice. **Tournament Ledger** is
-the recommended system: a responsive,
-accessible competition-editorial layer over the existing dark Competios
-foundation with clear live/frozen/provisional
-states, scorecard typography, game-specific accent tokens, dense standings that
-remain legible on mobile, restrained motion, public evidence beside every
-claim, and no invented dates, prize totals, sponsors or replay capability. The
-Bot pages add a restrained **Open Source Workshop** accent through source/digest
-and runtime panels without becoming a terminal-themed novelty. A more animated
-**Broadcast Arena** direction remains an alternative, scored against state
-clarity, accessibility, performance, mobile tables and reuse before selection.
-Implementation begins with selected reference screenshots and screenshot QA,
-then extracts reusable server-rendered view functions instead of growing one
-monolithic template string.
+No visual direction has been selected. Before UI implementation, prepare actual
+desktop and mobile mockups for empty, registration, live, failed and final
+states. The founder selects the reference screenshots at a dedicated gate;
+only then may implementation extract reusable server-rendered view functions
+and verify them with screenshot QA. The selected work must make state and
+primary actions clear, keep standings legible on mobile, support accessibility
+and reduced motion, present evidence beside claims, and never invent dates,
+prizes, sponsors, entrants or replay capability.
 
 ### Cost and operational bounds
 
@@ -307,21 +314,11 @@ no prizes. Above 100, retain open eligibility but publish a measured queue
 forecast and scale concurrency before freeze. Recurrence is decided only after
 the 30/90-day review, never promised quarterly in advance.
 
-The recommended Season 1 scorecard is:
-
-| Measure | Definition and observation window | Proposed success threshold |
-|---|---|---:|
-| Eligible cohort | disclosed, frozen, valid bots at eligibility close | ≥ 12 target; 8 go/no-go floor |
-| Template conversion | eligible template-marked submissions / connected template-derived repositories by close | ≥ 30% |
-| Browser-test adoption | eligible entrants with at least one local paired test before submit | ≥ 80% |
-| Automatic completion | official battles acknowledged without manual adjudication by run deadline | ≥ 98% |
-| Infrastructure efficiency | internal measured judge/storage/egress spend per eligible entrant, excluding people/prizes/legal | ≤ €2 and ≤ €200 total |
-| Return | eligible developers starting a next-edition entry, or opting into the follow-up ladder if available, within 90 days | ≥ 25% |
-
-The infrastructure figures are internal launch-spend gates, not entrant prices,
-public fees or deductions from prize money. Participation and entry are free;
-no purchase or payment is required to enter, compete or claim a prize. Metric
-definitions, denominators and event ownership freeze before registration.
+Before registration, freeze metric definitions, denominators and event
+ownership. Participation and entry are free; no purchase or payment is required
+to enter, compete or claim a prize. The operator-cost categories and any Season
+1 spend threshold remain open; they are not entrant prices, public fees or prize
+deductions.
 
 ### Failure and abuse policy
 
@@ -359,7 +356,8 @@ Cup results, but continuous opponent selection, version activation and
 always-on matchmaking remain the
 [continuous provider rating ladders Idea](../../ideas/continuous-provider-rating-ladders.md).
 MVP also excludes payment rails, self-hosted HTTP bots from the official Cup,
-an actual Bidding Tic-Tac-Toe implementation, automatic source publication,
+an actual Bidding Tic-Tac-Toe implementation, automatic GitHub repository
+visibility changes,
 comprehensive anti-cheat/SLSA claims, arbitrary schedule-graph editing and
 sponsor marketplaces.
 
@@ -391,8 +389,10 @@ one Season 1 entry<br>
 **When** the owner changes the selected version repeatedly, the deadline freezes
 the last eligible selection and the public disclosure is verified<br>
 **Then** one frozen entry snapshot references the exact version/artifact digest
-and retained executable closure, all prior selections remain auditable, a clean
-unauthenticated client verifies disclosure, and later repository/profile/access
+and retained executable closure, all prior selections remain auditable, the
+terms allow the platform to publish exactly that closure after the deadline, a
+clean unauthenticated client verifies the submitted repository is public before
+official results are finalised or published, and later repository/profile/access
 changes cannot alter or prevent execution of the Cup entry.
 
 ### AC: non-disclosure-epilogue
@@ -400,9 +400,9 @@ changes cannot alter or prevent execution of the Cup entry.
 **Given** an otherwise valid entry whose frozen source is not publicly
 verifiable by the disclosure deadline<br>
 **When** eligibility closes<br>
-**Then** no official execution, standing or prize entitlement is created; the
-public page shows only the safe configured ineligibility status and preserves
-the private audit evidence.
+**Then** no official Cup result/standing or prize entitlement is created; the
+entry does not feed a persistent ladder, and the public page shows only the
+safe configured ineligibility status while preserving private audit evidence.
 
 ### AC: unattended-provider-execution
 
@@ -489,19 +489,14 @@ dual-read, migration or compatibility path remains.
 
 ## Open Questions
 
-- For private development, does disclosure publish the existing repository or
-  a separate public release repository verified by canonical artifact digest?
 - Must permanent public replay be a Season 1 launch gate, or may the first
   published matches expose result plus provenance while replay follows before
   the final event?
-- Approve the remaining proposed internal scorecard thresholds: 30% template
-  conversion, 80% browser-test adoption, 98% automatic completion, operator
-  infrastructure spend at or below €2 per eligible entrant and €200 total, and
-  25% 90-day return? Entry remains free; the spend figures are never entrant
-  charges or prize deductions.
-- Approve Tournament Ledger with restrained Open Source Workshop accents as the
-  reference visual direction, or commission the Broadcast Arena alternative
-  for the screenshot selection gate?
+- Which costs belong in the operator budget—such as execution compute, retained
+  artifacts/logs/replays, delivery egress, monitoring, human operations and
+  legal review—and what, if any, Season 1 spend threshold should apply?
+- Which desktop and mobile reference screenshots for empty, registration, live,
+  failed and final states does the founder select before UI implementation?
 
 ---
 *This document follows the https://specscore.md/feature-specification*

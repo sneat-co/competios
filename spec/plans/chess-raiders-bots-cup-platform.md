@@ -41,7 +41,7 @@ master and product children do not place behavior in that repository.
 | Discover | A visitor opens `/cups`, `/cups/creators-cup/season-1` or `/cups/bots-cup/season-1` before configuration. | Competios renders both real Cups and honest empty states; Chess links only after canonical targets exist; nobody is asked to sign in. `/cups/competitors-cup/season-1` does not exist or redirect. | Empty public-projection/route tests in Competios and a Chess link-state test. |
 | Build | A developer creates from the public template or edits in Bot Lab without an account. | The bot runs both sides locally with bounded evidence; no official server call, participant, rating or result exists. | Template CI plus Chess browser/WASM test with zero protected calls. |
 | Save and submit | The developer signs in at save/submit, connects GitHub and chooses immutable versions. | Chess and Competios show one linked bot/participant; the draft survives; organisers see safe eligibility; earlier versions remain history. | Cross-repo identity/version contract test and browser sign-in-resume journey. |
-| Freeze and disclose | The deadline passes and the developer does nothing further. | One retained content-addressed artifact freezes; an unauthenticated client verifies disclosure; a private/mismatched entry becomes safely ineligible. | Digest/storage/public-access conformance, including repository deletion and App removal. |
+| Freeze and disclose | The deadline passes and the developer does nothing further. | One retained content-addressed artifact freezes; the terms authorise publication of its exact source closure, and an unauthenticated client verifies the submitted repository is public before official results are finalised or published; an entry that misses that gate is safely ineligible for official Cup result/standing and prize. | Digest/storage/public-access conformance, including repository deletion and App removal. |
 | Execute | No participant schedules anything; Competios requests every pairing using game-issued authority. | Chess's trusted coordinator runs two isolated bots; entrants/spectators see safe queue/live/failure state; one start/result path converges without a human schedule. | Exact-operation token, sandbox-fault and durable callback-recovery tests. |
 | Close | Results, standings and prize derivation settle. | Cup order never reads ladder rating, and Season 1 Cup results do not enter the persistent ladder; tied entitlements derive once; permanent result/replay evidence is truthful. | Pure vectors plus cross-repo E2E with other-actor projections. |
 | Diverge | One entrant shares/replays, one leaves, and an organiser creates the next edition. | Both retain immutable Season 1 history; only the share branch publishes a share event; reusable identities may select new versions next season. | Share, leave, non-disclosure, adjudication and next-season epilogues in the launch rehearsal. |
@@ -141,9 +141,12 @@ cleaned through WB.
 **Status:** planning
 
 Record the approved route/name, Season 1 envelope, two-battle pairings/ties,
-separate Cup/ladder results, security/host model, prize/legal direction and
-template name. Keep source-disclosure/replay and visual direction as explicit
-owner questions, along with the proposed internal success/spend thresholds.
+separate Cup/ladder results, security/host model, prize/legal direction,
+Petamatic Limited, Ireland as legal and operations owner, template name and the
+post-deadline source-disclosure rule. Keep replay and operator-cost thresholds
+as explicit owner questions. Before UI implementation, prepare desktop and
+mobile mockups for empty, registration, live, failed and final states and pass
+the founder screenshot-selection gate.
 Record zero-data/old-client evidence and freeze exact-operation
 launch/validation/event grants, retained artifact digest and post-freeze
 seed-commitment policy. Run timeboxed spikes for hostile
@@ -225,7 +228,8 @@ those contracts.
 **Status:** planning
 
 Accept the Competios public-view/page receipts and Chess landing/profile-link
-receipts against the selected reference screenshots. `/cups`, the canonical
+receipts only after the founder has selected actual desktop and mobile reference
+screenshots for empty, registration, live, failed and final states. `/cups`, the canonical
 Creators Cup Season 1 route and `/cups/bots-cup/season-1` must render real empty/
 registration/live/final projections, standings/ladder/prizes/sponsors/history
 and cross-promotion with responsive/a11y/performance evidence. This is a cross-
@@ -253,7 +257,7 @@ children; this task owns only their integrated circuit and other-actor evidence.
 **Depends-On:** 1, 6, 7
 **Status:** planning
 
-Obtain legal/operations review and configure exact UTC milestones, free-entry
+Petamatic Limited, Ireland obtains legal/operations review and configures exact UTC milestones, free-entry
 eligibility, one-bot rule, source disclosure, match/tie/adjudication, funded
 prizes, tie-split, sponsor roles and manual fulfilment. Publish only confirmed
 facts; the approximate founder ceiling and sponsor prospects remain private.
@@ -272,7 +276,7 @@ owned route mounts, separated key/secret families, bounded callbacks on the
 existing scheduler/task transport and one active Cloud Run Cup circuit. Then
 execute one secretless end-to-end rehearsal: anonymous discovery → template →
 browser test → identity handoff → version selection → freeze/disclose → no-
-action official run → replay/standing/prize, plus non-disclosure, failed match,
+action official run → selected replay/evidence state/standing/prize, plus non-disclosure, failed match,
 share and leave epilogues. Assert mechanism and cross-actor visibility, not
 only final text; the master authors no host implementation.
 

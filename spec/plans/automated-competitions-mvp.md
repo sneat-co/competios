@@ -37,7 +37,7 @@ Detailed child-Feature delivery lives in:
 | Empty discovery | A spectator opens `/cups` and both Season 1 pages before anyone configures dates, entrants or prizes. | The visitor sees both real Cups, honest unannounced/empty states and a safe preparation CTA; no organiser/private fact or auth prompt appears. | Public projection + Worker route test with an empty API fixture and no upstream mutation. |
 | Prepare | A developer follows the template/Bot Lab path without signing in. | Competios creates no participant, entry, rating or server execution; the browser draft remains available for later submit. | Browser test asserts zero protected calls and preserved local draft. |
 | Save and submit | The developer signs in only at save/submit, links one repository and selects versions A, B, then C. | The developer resumes the draft; Competios sees one participant/entry with append-only version history; organisers see only permitted eligibility state. | Command/idempotency/API test plus cross-session browser test. |
-| Freeze and disclose | The deadline passes and the developer takes no further action. | C becomes one retained immutable artifact; an unauthenticated verifier proves public disclosure; a private/mismatched entry becomes safely ineligible with no match/prize. | Freeze/storage/digest and clean-client disclosure conformance, including repository deletion after snapshot. |
+| Freeze and disclose | The deadline passes and the developer takes no further action. | C becomes one retained immutable artifact; the terms permit publication of its exact source closure, and the owner makes the submitted repository public before official-result finalisation; a private entry becomes safely ineligible for official Cup result/standing and prize. | Freeze/storage/digest and clean-client public-repository conformance, including repository deletion after snapshot. |
 | Automatic run | Nobody schedules a match; the worker claims each pairing. | Entrants and spectators see safe queued/running/failure state; the game receives one exact token-bound request; the organiser sees lease/retry health without a ToGethered fact. | Worker/provider/token tests plus another-actor projection assertion. |
 | Completion | Starts/results arrive. | Cup standings become final from Cup results; any persistent ladder rating remains separately labelled and is unchanged by Season 1 Cup results; tied prizes derive once; failures remain adjudicable. | Pure standing/prize vectors and public projection test. |
 | Divergent epilogues | One entrant shares/replays, one simply leaves, and an organiser opens the next edition. | Both entrants retain identical immutable history; only the share branch emits a share event; the new edition reuses identities but not frozen versions/results. | Cross-repository E2E covers share, leave, non-disclosure, callback loss and next-season branches. |
@@ -144,16 +144,19 @@ tokens/private source.
 
 Add idempotent edition deadline/freeze commands, bounded worker scheduling,
 latest-eligible selection semantics and separate disclosure verification.
-Do not implement repository publication until the owner records whether private
-development discloses the original repository or a separate public release
-repository in the source Feature; that selected model is a task entry gate.
+Allow private development until the deadline. At freeze, retain the selected
+executable source closure and use the participation terms to authorise its
+publication after the deadline. Require the owner to make that submitted
+repository public before official results are finalised or published; this is a
+task entry gate for official Cup result/standing and prize entitlement.
 Call the published game-validation contract with the separate exact-operation
 grant, retain its digest-bound receipt and verify disclosure through a clean
-unauthenticated GitHub client. Implement the owner-selected publication model
+unauthenticated GitHub client. Implement the in-place public-repository check
 and safe public/private receipts. Tests cover repeated
 submissions, one-bot-per-user policy, private-repo App access, source deletion
 after retained snapshot, rewritten branches, attribution/licence failure,
-mismatched public release digest, withdrawal and adjudicated correction.
+failure to make the submitted repository public before the gate, withdrawal and
+adjudicated correction.
 
 ### Task 6: Implement the durable automated execution worker
 

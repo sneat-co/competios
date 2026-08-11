@@ -27,9 +27,15 @@ legal/operations and cost.
    pass conformance without adding game fields; its real game is outside MVP.
 4. **Official source is retained bytes, not merely a Git reference.** A branch
    is mutable and even a full commit may become inaccessible. Freeze a complete
-   content-addressed executable closure; verify disclosure without privileged
-   App access; execute retained bytes. GitHub templates remain onboarding, not
-   release identity, and the platform must not change repository visibility.
+   content-addressed executable closure—the bot script, manifest,
+   parameters/configuration and declared source files only—and execute retained
+   bytes. It excludes platform code, secrets and unrelated repository history.
+   Development may remain private to the deadline; the terms allow publication
+   of the exact frozen closure after it, while the owner must make the submitted
+   repository public before official results are finalised or published.
+   Competios verifies that with an unauthenticated client but never changes
+   repository visibility. GitHub templates remain onboarding, not release
+   identity.
 5. **Browser Workers improve fault isolation but are not a complete sandbox.**
    They can use network APIs and storage. Official untrusted execution needs an
    external hard CPU/memory boundary in addition to Starlark step cancellation
@@ -204,11 +210,16 @@ domain-tagged, length-prefixed sorted path/raw-byte framing; include manifest,
 entrypoint and declared configuration and reject traversal, ambiguous paths,
 symlinks, submodules, Git LFS pointers and undeclared dependencies.
 
-Disclosure verification must use a clean unauthenticated client, never the
-App's privileged token. Owner must choose in-place publication with warning or
-a separate public release repository whose retained artifact digest matches the
-frozen private version. Publish both repository/commit identities in the latter
-case; repository deletion after verification must not prevent execution.
+**Founder decision, superseding the earlier alternative.** Disclosure
+verification uses a clean unauthenticated client, never the App's privileged
+token. The owner makes the submitted repository public between the deadline and
+finalisation or publication of official results; there is no separate public
+release-repository option. The participation terms allow Competios to publish
+the exact retained frozen executable source files after the deadline regardless
+of later GitHub visibility. If public access is not verified by that gate, the
+entry is ineligible for the official Cup result/standing and prize entitlement;
+Season 1 Cup results still do not feed the persistent ladder. Repository
+deletion after the retained snapshot must not prevent execution.
 
 ## Runtime and sandbox research
 
@@ -347,15 +358,14 @@ version plus one reconciliation read per active repository/day: about 750 reads
 to ingest 250 entrants and 250/day while active, before retries. It has no
 per-read budget here but must be measured against installation rate limits.
 Provisional play stays in the browser, so it adds no judge compute. Public HTML
-is small; replay downloads dominate modeled egress. The proposed internal
-launch-spend gate is measured infrastructure spend at or below €2 per eligible
-entrant and €200 total with the official queue finishing inside the published
-window. These are organiser infrastructure controls, never an entrant charge,
-public fee or deduction from prize money; participation and entry remain free.
-The 250-entrant
-high case visibly fails those gates and therefore requires more concurrency,
-smaller evidence/replay delivery, a longer published run window or explicit
-budget approval—never an undisclosed cap.
+is small; replay downloads dominate modeled egress. The earlier
+€2-per-eligible-entrant and €200-total figures are an illustrative planning
+proposal, not an approved launch-spend gate. The operating-cost categories and
+any Season 1 threshold remain open. Whatever is selected remains an organiser
+control, never an entrant charge, public fee or prize deduction; participation
+and entry remain free. The 250-entrant high case is a sensitivity warning that
+must inform an explicit budget, concurrency, evidence-delivery or run-window
+decision—never an undisclosed cap.
 
 ## Rating recommendation
 
@@ -429,8 +439,9 @@ and the legal/operations gate pass, say prizes are being finalised. Freeze
 allocation before registration, combine/split divisible occupied-position
 prizes for ties and prepublish policy for indivisible goods.
 
-**Legal/operations checklist (not legal advice).** Before registration, obtain
-review for organiser/rules contract, free entry/no purchase, age/country,
+**Legal/operations checklist (not legal advice).** Petamatic Limited, Ireland,
+is the legal and operations owner for the first event. Before registration, it
+obtains review for organiser/rules contract, free entry/no purchase, age/country,
 sanctions/export, exact UTC dates, source/IP/disclosure, judging/ties/appeal,
 prize value/count/timing, winner tax wording, privacy/controller/retention,
 sponsor role and governing law. EU consumer rules prohibit misleading prize
@@ -452,31 +463,23 @@ winner treatment varies by jurisdiction.
   separate ladder rating, deadline, prizes/sponsors/history and badges/sharing.
 - Chess: Bot Lab, My Bots, bot/version pages and `Submit to Competios` handoff.
 
-### Visual recommendation
+### Visual selection gate
 
-Evaluate three named directions against state clarity, mobile standings,
-accessibility, performance and cross-game reuse:
-
-1. **Tournament Ledger (recommended):** editorial scorecards, strong numeric
-   hierarchy, restrained game accent tokens and evidence/status beside claims.
-2. **Open Source Workshop:** denser source/digest/runtime panels and monospace
-   accents for bot pages, used as a secondary layer rather than an all-terminal
-   theme.
-3. **Broadcast Arena:** larger live cards, gradients and motion; visually
-   energetic but highest risk for empty-state honesty, performance and a11y.
-
-Use Tournament Ledger with restrained Workshop accents unless the founder
-selects otherwise from desktop/mobile reference screenshots. Enforce screenshots
-for empty/registration/frozen/live/failed/final states, keyboard order,
-screen-reader labels, contrast/focus, reduced motion, no-JS, table overflow and
-layout shift. Do not invent dates, prizes, sponsors, entrants or replay links to
-make a mockup feel complete.
+No visual direction is selected. An earlier exploration used the labels
+“Tournament Ledger”, “Open Source Workshop” and “Broadcast Arena”; those labels
+are superseded and have no approval or normative force. Before UI implementation,
+prepare actual desktop and mobile mockups for empty, registration, live, failed
+and final states. The founder selects the reference screenshots at a dedicated
+gate. The selected work is then tested for keyboard order, screen-reader labels,
+contrast/focus, reduced motion, no-JavaScript use, table overflow and layout
+shift. Do not invent dates, prizes, sponsors, entrants or replay links to make
+a mockup feel complete.
 
 Highest-value Creators Cup integration: curated match commentary, linked
 bot/developer stories and one shared final/exhibition only if live/replay and
 schedule are real. Other editorial ideas remain content, not schema.
 
-## Recommended Season 1 KPI set
+## Proposed Season 1 KPI measurements
 
 Primary operating thresholds:
 
@@ -488,14 +491,14 @@ Primary operating thresholds:
    test before submission.
 4. **Automatic completion:** at least 98% of official battles receive an
    acknowledgement without manual adjudication inside the run window.
-5. **Efficiency:** internal measured judge/storage/egress spend at or below €2
-   per eligible entrant and €200 total, excluding people, prizes and legal
-   review. This is not an entry charge, public fee or prize deduction.
+5. **Operator cost:** the included categories and any threshold remain open;
+   it is not an entry charge, public fee or prize deduction.
 6. **Return:** at least 25% of eligible developers start a next-edition entry,
    or opt into the follow-up ladder if it is available, within 90 days.
 
 Freeze metric owners, event definitions and denominators before registration.
-Internal operating thresholds are not public promises or entrant terms.
+Proposed measurements and any internal operating thresholds are not public
+promises or entrant terms.
 
 Secondary: public source repositories, replay views, source/result shares,
 creator referral/coverage, sponsor conversations and GitHub stars/forks. These

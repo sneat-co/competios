@@ -35,6 +35,12 @@ receipts after handing prizes to winners; it does not become a bank.
 
 ## Behavior
 
+### Legal and operations owner
+
+Petamatic Limited, Ireland, is the legal and operations owner for the first
+event. It remains responsible for arranging the required review and publishing
+only confirmed rules, prize and eligibility facts.
+
 ### Fund and contribution facts
 
 A `PrizeFund` belongs to one edition and has a publication state. It contains
@@ -195,9 +201,9 @@ unless that principal separately holds the required organiser role.
 
 ## Open Questions
 
-- Which countries and minimum age are eligible for the first event, and who
-  provides the required Irish/global promotion, tax, sanctions and privacy
-  review?
+- Which countries and minimum age are eligible for the first event?
+- What Irish/global promotion, tax, sanctions and privacy review is required
+  before registration and public promotion?
 - Are non-cash components allowed to vary by winner location, and what equal-
   value substitute policy is acceptable?
 
