@@ -51,17 +51,19 @@ provider/contest/command/body/method/resource and source-version bindings. Freez
 raw-byte hashing, clock skew, OAuth client authentication, safe errors/logs and
 cross-family negative fixtures before choosing handlers or persistence.
 
-### Task 2: Acquire game validation and launch authority
+### Task 2: Acquire game source-operation and launch authority
 
 **Id:** task-2
-**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate
+**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate, automated-competitions/provider-security-and-federated-identity#ac:disclosure-and-publication-never-create-a-competios-source-copy
 **Depends-On:** 1
 **Status:** planning
 
 Implement the Competios confidential-client/token cache for game-issued
-validation and launch purposes using asymmetric client authentication. Bind one
-retained artifact or one execution body, persist replay-safe token fingerprints
-only and prove a launch token cannot ingest source or move to another contest.
+manifest-plan, validate-and-retain, disclosure-match, exact-publish and launch
+purposes using asymmetric client authentication. Bind plan/body/artifact facts
+to their exact operation, persist replay-safe token fingerprints only, and prove
+Competios neither stores a source/public copy nor launches from a live GitHub
+ref.
 
 ### Task 3: Issue and verify exact Competios event tokens
 
@@ -104,15 +106,16 @@ merge by email/nickname; preserve the form draft through redirect.
 ### Task 6: Run adversarial conformance and the cross-service journey
 
 **Id:** task-6
-**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:callback-token-and-business-replay-are-distinct, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate, automated-competitions/provider-security-and-federated-identity#ac:event-token-cannot-cross-contests, automated-competitions/provider-security-and-federated-identity#ac:signing-key-rotation, automated-competitions/provider-security-and-federated-identity#ac:shared-game-sign-in, automated-competitions/provider-security-and-federated-identity#ac:independent-game-oidc-link, automated-competitions/provider-security-and-federated-identity#ac:token-families-never-cross
+**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:callback-token-and-business-replay-are-distinct, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate, automated-competitions/provider-security-and-federated-identity#ac:disclosure-and-publication-never-create-a-competios-source-copy, automated-competitions/provider-security-and-federated-identity#ac:event-token-cannot-cross-contests, automated-competitions/provider-security-and-federated-identity#ac:signing-key-rotation, automated-competitions/provider-security-and-federated-identity#ac:shared-game-sign-in, automated-competitions/provider-security-and-federated-identity#ac:independent-game-oidc-link, automated-competitions/provider-security-and-federated-identity#ac:token-families-never-cross
 **Depends-On:** 4, 5
 **Status:** planning
 
 Run Chess, fake-provider and real Competios adapters through wrong issuer/
 audience/type/scope/purpose/contest/body, cross-family, expiry, rotation overlap,
-unknown outcome and cancellation cases. Walk shared sign-in and OIDC link
-journeys in a real browser and assert no bearer/private source reaches logs,
-public projections or caches.
+unknown outcome and cancellation cases. Walk the manifest-plan → transient
+fixed-commit fetch → validate-and-retain → disclosure-match → exact-publish
+journey and assert no bearer/private source reaches logs, public projections or
+caches, while Chess alone stores/publishes the executable closure.
 
 ### Task 7: Publish trust requirements and accept host binding
 

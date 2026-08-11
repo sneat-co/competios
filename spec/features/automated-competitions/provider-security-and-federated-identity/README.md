@@ -39,9 +39,10 @@ doors.
 
 Validation rules, keys and token types are mutually exclusive:
 
-1. **game-issued provider access tokens** — mutually exclusive validation and
-   launch purposes let Competios validate one source version or create one
-   automated contest;
+1. **game-issued provider access tokens** — mutually exclusive manifest-plan,
+   validate-and-retain, disclosure-match, exact-publish and launch purposes let
+   Competios ask the game to plan/validate/publish one source artifact or create
+   one automated contest;
 2. **Competios-issued event access token** — permits that game provider to
    attest an allowed contest start or result;
 3. **human platform/OIDC token** — identifies a player to Competios; and
@@ -88,21 +89,34 @@ The generic scope authorises an N-slot provider request; the Chess Raiders
 provider profile additionally enforces exactly two frozen bot versions. A token
 valid for Chess Raiders cannot call Bidding Tic-Tac-Toe or another deployment.
 
-### Separate source-validation authority
+### Separate source-plan, validation, disclosure and publication authority
 
-Private pre-freeze source validation never reuses a launch grant. Competios
-requests a game-issued token scoped to `participant.version.validate` and bound
-to its deployment, participant/version, repository node ID, full commit,
-canonical path, expected artifact/manifest digests, exact request-body digest,
-byte limit, method and validation resource. A validation token cannot launch a
-match and a launch token cannot ingest source.
+Private source handling never reuses a launch grant. Competios first requests a
+game-issued `participant.version.manifest.plan` token bound to deployment,
+participant/version, repository node ID, full commit, manifest path, method and
+plan resource. The game returns a canonical plan: ordered declared paths and
+entry kinds, limits and a plan digest. Competios then fetches only those exact
+Git tree entries at that full commit, retaining raw bytes in request memory only
+and never persisting, logging or publishing them.
 
-Competios passes only the bounded retained source bytes and metadata over TLS;
-it never passes the GitHub installation token. The game handles bytes
-ephemerally or in encrypted digest-keyed immutable artifact storage, never logs
-private content, and returns an authenticated digest-bound eligibility receipt.
-Cross-purpose, cross-version, over-limit and digest-mismatch calls fail before
-compilation or persistence.
+Competios requests a separate `participant.version.validate-and-retain` token
+bound to the plan digest, exact tree entries, expected metadata, raw-body
+digest, limits, method and validation resource. It passes the bounded candidate
+over TLS and never passes the GitHub installation token. Chess Raiders alone
+validates and stores encrypted digest-keyed immutable artifact bytes, returning
+an authenticated artifact receipt/digest. A validate-and-retain token cannot
+launch, publish or disclose, and a launch token cannot plan, ingest or retain
+source.
+
+For public disclosure, Competios obtains a clean unauthenticated fixed-commit
+candidate and uses a separate `participant.version.disclosure.match` token;
+Chess returns only a digest-bound disclosure-match receipt. After the deadline,
+an exact `participant.version.publish` token bound to that retained artifact and
+publication resource lets Chess publish the immutable public artifact URL and
+return its receipt. Competios stores only GitHub metadata, provider receipts and
+the URL/receipt—not executable bytes or a public copy. Cross-purpose,
+cross-version, changed-plan/body, over-limit and digest-mismatch calls fail
+before compilation or persistence.
 
 ### Competios-issued start/result token
 
@@ -209,11 +223,24 @@ ID or command ID with another body fails without a second lifecycle/result fact.
 
 ### AC: source-validation-authority-is-separate
 
-**Given** private source retained from a selected repository version<br>
-**When** Competios requests Chess validation with an exact-operation token<br>
-**Then** only the named bounded participant/version/commit/path/digests reach the
-validation resource, no GitHub token or source log is created, and launch-token,
-cross-version, over-limit and changed-digest attempts fail before compilation.
+**Given** private source at a selected repository version<br>
+**When** Competios requests a Chess manifest plan, transiently fetches exactly
+the planned Git tree entries, then requests validation and retention with an
+exact-operation token<br>
+**Then** only the named bounded participant/version/commit/plan/body facts reach
+the validation resource, Chess alone retains the artifact, Competios stores no
+source/log/public copy or GitHub token, and launch-token, cross-version,
+changed-plan/body and over-limit attempts fail before compilation.
+
+### AC: disclosure-and-publication-never-create-a-competios-source-copy
+
+**Given** a Chess-retained frozen artifact and the owner later exposes the fixed
+repository commit publicly<br>
+**When** Competios sends an unauthenticated candidate under the disclosure-match
+grant and later requests exact post-deadline publication<br>
+**Then** Chess returns the disclosure-match receipt and immutable public-artifact
+URL receipt, Competios derives eligibility/links from those receipts only, and
+no Competios executable-byte retention, public mirror or live-ref launch exists.
 
 ### AC: event-token-cannot-cross-contests
 
