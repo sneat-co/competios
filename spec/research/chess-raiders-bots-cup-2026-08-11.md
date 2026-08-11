@@ -40,9 +40,15 @@ legal/operations and cost.
    They can use network APIs and storage. Official untrusted execution needs an
    external hard CPU/memory boundary in addition to Starlark step cancellation
    and bounded capability inputs/outputs.
-6. **Do not replay bot code to show a match.** Derive public terminal replay
-   from the authoritative event log and bind its digest. Current Chess replay is
-   roster-only and requires a new explicit anonymous projection.
+6. **Do not replay bot code to show a match.** Public terminal replay is a
+   Season 1 launch gate: as soon as an official game finishes, derive it from
+   Chess's sealed authoritative event log, bind its immutable digest and link it
+   from the public Competios result/match page. Expose only the game-approved
+   terminal public projection. While it runs, the Bots Cup shows lifecycle
+   status only—no live board or move feed. Current Chess replay is roster-only
+   and requires a new explicit anonymous projection. A rare publication/materialisation fault
+   is a truthful typed processing/unavailable state with durable retry, never a
+   deliberate result-to-replay embargo or a reason to mutate the accepted result.
 7. **The approved Season 1 format uses two battles per pairing and allows a tied pairing.** Repeating identical
    deterministic bots/inputs does not break a tie. A complete two-sided round
    robin is `n(n-1)` battles; reserve one independently seeded two-battle playoff
@@ -104,7 +110,9 @@ legal/operations and cost.
   than build another match path.
 - Battle events are authoritative and replayable, but no bot source/manifest/
   runtime digest is bound to a match. Full replay truth is currently available
-  only to rostered players after terminal state.
+  only to rostered players after terminal state. The new public terminal replay
+  must be derived from a sealed authoritative event log, expose only Chess's
+  game-approved public terminal projection and never rerun bots.
 - No InGitDb integration or HTTP bot endpoint currently exists.
 
 **Recommendation.** Do not introduce InGitDb in the MVP. Authoritative battle
@@ -163,6 +171,20 @@ selected immutable artifact and fresh official run after freeze.
 
 **Recommendation.** Keep browser/provisional matches, frozen Cup source,
 official fresh execution and persistent rating as four visibly distinct facts.
+
+### Terminal public replay decision
+
+**Founder decision (2026-08-11).** Public terminal replay is available as soon
+as each official game finishes and is a launch gate before the first official
+game. Chess seals the authoritative event log, retains its immutable digest and
+materialises the terminal public projection without rerunning either bot;
+Competios immediately links the replay from the accepted public result/match
+page. A rare publication or materialisation failure must be visible as typed
+`replay-processing` or `replay-unavailable` and retry durably without mutating
+or erasing the accepted game result. This fault branch is operational
+robustness, not an allowed planned delay. Live spectating during a running game
+is not Bots Cup MVP scope: its public surface is lifecycle status only, while
+human-match live spectating is a later Creators Cup question.
 
 ### Approved Season 1 envelope and naming
 
@@ -459,7 +481,8 @@ winner treatment varies by jurisdiction.
   `/cups/creators-cup/season-1` route only; do not create or redirect
   `/cups/competitors-cup/season-1`.
 - Bots Cup Season 1: explanation, registration/submit, entrant cards/count,
-  source/runtime/state/disclosure, schedule/live/result/replay, Cup standing,
+  source/runtime/state/disclosure, schedule/lifecycle status/result/immediate
+  replay, Cup standing,
   separate ladder rating, deadline, prizes/sponsors/history and badges/sharing.
 - Chess: Bot Lab, My Bots, bot/version pages and `Submit to Competios` handoff.
 
@@ -513,7 +536,7 @@ diagnose the acquisition loop but must not replace participant quality/return.
 - read-only GitHub integration, version freeze and source disclosure;
 - controlled Starlark-only official execution, stateless/battle-stateful;
 - complete two-sided round robin, standing and Glicko-2 ladder separation;
-- functional/polished Cup and Bot surfaces, terminal replay/provenance;
+- functional/polished Cup and Bot surfaces, immediate terminal replay/provenance;
 - configured prize/sponsor facts and manual fulfilment; and
 - greenfield full cutover with no migrations or compatibility paths.
 

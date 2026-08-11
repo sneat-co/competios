@@ -38,8 +38,8 @@ Detailed child-Feature delivery lives in:
 | Prepare | A developer follows the template/Bot Lab path without signing in. | Competios creates no participant, entry, rating or server execution; the browser draft remains available for later submit. | Browser test asserts zero protected calls and preserved local draft. |
 | Save and submit | The developer signs in only at save/submit, links one repository and selects versions A, B, then C. | The developer resumes the draft; Competios sees one participant/entry with append-only version history; organisers see only permitted eligibility state. | Command/idempotency/API test plus cross-session browser test. |
 | Freeze and disclose | The deadline passes and the developer takes no further action. | C becomes one retained immutable artifact; the terms permit publication of its exact source closure, and the owner makes the submitted repository public before official-result finalisation; a private entry becomes safely ineligible for official Cup result/standing and prize. | Freeze/storage/digest and clean-client public-repository conformance, including repository deletion after snapshot. |
-| Automatic run | Nobody schedules a match; the worker claims each pairing. | Entrants and spectators see safe queued/running/failure state; the game receives one exact token-bound request; the organiser sees lease/retry health without a ToGethered fact. | Worker/provider/token tests plus another-actor projection assertion. |
-| Completion | Starts/results arrive. | Cup standings become final from Cup results; any persistent ladder rating remains separately labelled and is unchanged by Season 1 Cup results; tied prizes derive once; failures remain adjudicable. | Pure standing/prize vectors and public projection test. |
+| Automatic run | Nobody schedules a match; the worker claims each pairing. | Entrants and spectators see truthful scheduled/queued/running/failed lifecycle status only, never a live board or move feed; the game receives one exact token-bound request; the organiser sees lease/retry health without a ToGethered fact. | Worker/provider/token tests plus another-actor public-status-only assertion. |
+| Completion | Starts/results arrive. | Cup standings become final from Cup results; each accepted official game immediately has an immutable event-log digest and game-approved terminal public replay linked from its result/match page; any persistent ladder rating remains separately labelled and is unchanged by Season 1 Cup results; tied prizes derive once; failures remain adjudicable. | Result/replay public-projection test plus pure standing/prize vectors. |
 | Divergent epilogues | One entrant shares/replays, one simply leaves, and an organiser opens the next edition. | Both entrants retain identical immutable history; only the share branch emits a share event; the new edition reuses identities but not frozen versions/results. | Cross-repository E2E covers share, leave, non-disclosure, callback loss and next-season branches. |
 
 ## Approach
@@ -161,7 +161,7 @@ adjudicated correction.
 ### Task 6: Implement the durable automated execution worker
 
 **Id:** task-6
-**Verifies:** automated-competitions#ac:unattended-provider-execution, automated-competitions#ac:two-provider-conformance, automated-competitions#ac:callback-loss-is-recoverable
+**Verifies:** automated-competitions#ac:unattended-provider-execution, automated-competitions#ac:two-provider-conformance, automated-competitions#ac:callback-loss-is-recoverable, automated-competitions#ac:bots-cup-status-only-until-terminal-replay
 **Depends-On:** 2, 3, 5
 **Status:** planning
 
@@ -172,7 +172,13 @@ Accept authenticated start before result and keep business command receipts
 separate from transport-token replay. Implement memory and Firestore adapters
 through the same positive/negative conformance suite. Add retained provider-
 outbox replay, callback watchdog, `awaiting-adjudication` and late-after-cancel/
-void rejection; no migration worker is created.
+void rejection; no migration worker is created. On accepted Chess result,
+persist and project the provider's immutable event-log digest and replay
+reference immediately; Chess, not Competios, materialises the terminal replay
+from its sealed authoritative log. Before that terminal transition, expose only
+truthful lifecycle status, never a live board or move feed. A typed `replay-processing` or
+`replay-unavailable` publication fault retries durably and cannot mutate or
+erase the accepted result.
 
 ### Task 7: Derive pairing points, tie-breaks and immutable standings
 
@@ -250,7 +256,7 @@ current authority is checked before idempotent receipt detail.
 ### Task 12: Build `/cups` and both Season 1 pages from real data
 
 **Id:** task-12
-**Verifies:** automated-competitions#ac:anonymous-discovery-with-no-activity, automated-competitions#ac:truthful-public-projections, automated-competitions#ac:beautiful-accessible-cup-pages
+**Verifies:** automated-competitions#ac:anonymous-discovery-with-no-activity, automated-competitions#ac:truthful-public-projections, automated-competitions#ac:beautiful-accessible-cup-pages, automated-competitions#ac:bots-cup-status-only-until-terminal-replay
 **Depends-On:** 10, 11
 **Status:** planning
 
@@ -259,8 +265,12 @@ implement `/cups`, `/cups/creators-cup/season-1` and
 `/cups/bots-cup/season-1`. Do not implement or redirect
 `/cups/competitors-cup/season-1`; apply only the existing trailing-slash
 canonicalisation policy. Render truthful empty/configured/live/final states, registration,
-entrants, source/disclosure, schedule/replays, standings, separate rating,
-prizes/sponsors/history and cross-promotion. Implement the selected reference
+entrants, source/disclosure, schedule and result/match replay links, standings,
+separate rating, prizes/sponsors/history and cross-promotion. A running Bots
+Cup match renders lifecycle status only—never a live board or move feed. The accepted-game
+view links terminal replay immediately; it renders only a truthful typed
+processing/unavailable state while the durable provider-publication retry is
+active, never a planned replay embargo. Implement the selected reference
 direction in design tokens/components with keyboard, screen-reader, mobile,
 reduced-motion, screenshot and no-JavaScript coverage.
 
@@ -280,19 +290,20 @@ Organiser consoles operate on sealed choices and never require internal IDs.
 ### Task 14: Prove the full journey and divergent epilogues
 
 **Id:** task-14
-**Verifies:** automated-competitions#ac:anonymous-discovery-with-no-activity, automated-competitions#ac:non-disclosure-epilogue, automated-competitions#ac:fixed-round-robin-standing, automated-competitions#ac:complete-and-divergent-epilogues, automated-competitions#ac:beautiful-accessible-cup-pages, automated-competitions#ac:callback-loss-is-recoverable
+**Verifies:** automated-competitions#ac:anonymous-discovery-with-no-activity, automated-competitions#ac:non-disclosure-epilogue, automated-competitions#ac:fixed-round-robin-standing, automated-competitions#ac:complete-and-divergent-epilogues, automated-competitions#ac:beautiful-accessible-cup-pages, automated-competitions#ac:callback-loss-is-recoverable, automated-competitions#ac:bots-cup-status-only-until-terminal-replay
 **Depends-On:** 6, 7, 8, 9, 12, 13
 **Status:** planning
 
 Add one real cross-repository E2E: empty public Cups → template bot source →
 shared/game sign-in at submit → immutable updates → freeze/disclose → automatic
-two-bot games → start/results → standing/rating/prizes → history/share. Run
+two-bot games → status-only running projection → accepted result → immediate terminal replay/result link → standing/rating/prizes → history/share. Run
 parallel non-disclosure, token expiry/replay, provider failure, rating outage,
 wrong issuer/audience/type/scope, cross-contest token swap, key-rotation overlap,
 source disappearance after retained snapshot, callback outage/operator replay,
-late result after cancel, tie/shared-prize, creator cross-link and leave-without-
-action branches. Assert the durable commands/receipts and what the other actor
-sees.
+late result after cancel, result-to-replay publication/materialisation fault and
+durable retry without result mutation, tie/shared-prize, creator cross-link and
+leave-without-action branches. Assert the durable commands/receipts and what
+the other actor sees.
 
 ### Task 15: Publish Competios releases and accept host deployment
 

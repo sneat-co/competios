@@ -42,7 +42,8 @@ master and product children do not place behavior in that repository.
 | Build | A developer creates from the public template or edits in Bot Lab without an account. | The bot runs both sides locally with bounded evidence; no official server call, participant, rating or result exists. | Template CI plus Chess browser/WASM test with zero protected calls. |
 | Save and submit | The developer signs in at save/submit, connects GitHub and chooses immutable versions. | Chess and Competios show one linked bot/participant; the draft survives; organisers see safe eligibility; earlier versions remain history. | Cross-repo identity/version contract test and browser sign-in-resume journey. |
 | Freeze and disclose | The deadline passes and the developer does nothing further. | One retained content-addressed artifact freezes; the terms authorise publication of its exact source closure, and an unauthenticated client verifies the submitted repository is public before official results are finalised or published; an entry that misses that gate is safely ineligible for official Cup result/standing and prize. | Digest/storage/public-access conformance, including repository deletion and App removal. |
-| Execute | No participant schedules anything; Competios requests every pairing using game-issued authority. | Chess's trusted coordinator runs two isolated bots; entrants/spectators see safe queue/live/failure state; one start/result path converges without a human schedule. | Exact-operation token, sandbox-fault and durable callback-recovery tests. |
+| Execute | No participant schedules anything; Competios requests every pairing using game-issued authority. | Chess's trusted coordinator runs two isolated bots; entrants/spectators see truthful scheduled/queued/running/failed lifecycle status only—never a live board or move feed—and one start/result path converges without a human schedule. | Exact-operation token, public-status-only, sandbox-fault and durable callback-recovery tests. |
+| Terminal replay | An official game finishes and the viewer takes no further action. | Chess seals the authoritative event log; Competios immediately links its immutable digest and game-approved terminal public replay from the result/match page, without rerunning bots. A rare publication fault is visibly processing/unavailable and retries durably without changing the accepted result. | Cross-repository result-to-replay E2E proves the normal immediate path, terminal-only public projection and fault/retry invariants. |
 | Close | Results, standings and prize derivation settle. | Cup order never reads ladder rating, and Season 1 Cup results do not enter the persistent ladder; tied entitlements derive once; permanent result/replay evidence is truthful. | Pure vectors plus cross-repo E2E with other-actor projections. |
 | Diverge | One entrant shares/replays, one leaves, and an organiser creates the next edition. | Both retain immutable Season 1 history; only the share branch publishes a share event; reusable identities may select new versions next season. | Share, leave, non-disclosure, adjudication and next-season epilogues in the launch rehearsal. |
 
@@ -67,12 +68,12 @@ flowchart LR
   Artifact --> Runner
   Runner --> BotA["Disposable bot sandbox A"]
   Runner --> BotB["Disposable bot sandbox B"]
-  Runner --> Events["Authoritative events + replay/provenance"]
+  Runner --> Events["Sealed authoritative event log + digest"]
   Runner --> Result["Authenticated start/result"]
   CompetiosIssuer["Competios OAuth issuer"] -->|"exact event token"| Result
   Result --> Orchestrator
   Orchestrator --> Public["competios.com /cups + standings + prizes"]
-  Events --> Public
+  Events --> Public["Competios result/match page + immediate terminal replay link"]
   Identity["Shared Sneat identity / OIDC federation"] --> ChessWeb
   Identity --> Public
 ```
@@ -142,9 +143,14 @@ cleaned through WB.
 
 Record the approved route/name, Season 1 envelope, two-battle pairings/ties,
 separate Cup/ladder results, security/host model, prize/legal direction,
-Petamatic Limited, Ireland as legal and operations owner, template name and the
-post-deadline source-disclosure rule. Keep replay and operator-cost thresholds
-as explicit owner questions. Before UI implementation, prepare desktop and
+Petamatic Limited, Ireland as legal and operations owner, template name, the
+post-deadline source-disclosure rule and immediate terminal public replay as a
+launch gate. Replay is derived from Chess's sealed authoritative event log, not
+by rerunning bots, and is limited to the game-approved terminal public
+projection. During a Bots Cup game, public projection is lifecycle status only;
+live board and move-feed spectating are out of scope, while human-match live
+spectating is a later Creators Cup question. Keep
+operator-cost thresholds as explicit owner questions. Before UI implementation, prepare desktop and
 mobile mockups for empty, registration, live, failed and final states and pass
 the founder screenshot-selection gate.
 Record zero-data/old-client evidence and freeze exact-operation
@@ -188,7 +194,7 @@ remains solely in those child tasks.
 ### Task 4: Accept the official execution foundation milestone
 
 **Id:** task-4
-**Verifies:** automated-competitions#ac:unattended-provider-execution, automated-competitions#ac:two-provider-conformance
+**Verifies:** automated-competitions#ac:unattended-provider-execution, automated-competitions#ac:two-provider-conformance, automated-competitions#ac:bots-cup-status-only-until-terminal-replay
 **Depends-On:** 2
 **Status:** planning
 
@@ -196,8 +202,12 @@ This integration gate accepts receipts from the Competios child plan's policy,
 worker, standing/rating/prize and recovery tasks and the Chess child plan's
 isolated official runner, exact-operation token, provider outbox, provenance and
 terminal replay tasks. Prove a frozen two-bot request reaches one trusted
-coordinator and one authenticated result returns. It may proceed beside Task 3;
-the master adds no duplicate implementation.
+coordinator and one authenticated result returns, with its sealed event-log
+digest and terminal public replay linked immediately from the public result/match
+projection, while an active game has status only and never a public board or
+move feed. Prove the rare publication/materialisation fault is a typed durable
+retry path that cannot mutate or erase the accepted game result. It may proceed
+beside Task 3; the master adds no duplicate implementation.
 
 ### Task 5: Bootstrap and dispatch the public bot template repository
 
@@ -238,15 +248,16 @@ repository visual/data gate, not a second page implementation task.
 ### Task 7: Pass the official circuit integration gate
 
 **Id:** task-7
-**Verifies:** automated-competitions#ac:fixed-round-robin-standing, automated-competitions#ac:rating-is-separate-and-recoverable, automated-competitions#ac:callback-loss-is-recoverable
+**Verifies:** automated-competitions#ac:fixed-round-robin-standing, automated-competitions#ac:rating-is-separate-and-recoverable, automated-competitions#ac:callback-loss-is-recoverable, automated-competitions#ac:bots-cup-status-only-until-terminal-replay
 **Depends-On:** 4, 5, 6
 **Status:** planning
 
 Run the full `n(n-1)` two-sided schedule through real Competios → token → Chess
 → start/result → standing and prize-entitlement boundaries. Prove fresh official
 runs, post-freeze committed seeds, sandbox failure, callback recovery,
-event/provenance digest,
-separate Cup/ladder views and capacity/cost at the agreed launch cohort plus the
+event-log digest and immediate terminal replay/result link, including a typed
+publication/materialisation fault and durable retry that preserves the accepted
+result, separate Cup/ladder views and capacity/cost at the agreed launch cohort plus the
 10/25/50/100/250 planning scenarios. All implementation receipts come from the
 children; this task owns only their integrated circuit and other-actor evidence.
 

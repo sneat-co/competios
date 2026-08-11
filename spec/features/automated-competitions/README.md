@@ -70,8 +70,9 @@ The complete Season 1 participant journey is:
    schedule, obtains a game-issued scoped token and requests each two-bot Chess
    Raiders execution;
 8. authenticated start/result attestations advance the execution ledger and
-   standing; spectators see live status and, where Chess publishes one, a
-   permanent replay;
+   standing; while a Bots Cup game runs, spectators see only truthful lifecycle
+   status, never a live board or move feed; as soon as it finishes, they can
+   open its permanent public terminal replay from the result or match page;
 9. the edition closes with immutable standings, source/version links, prize
    entitlements and season history; the participant remains reusable for a
    later Cup or continuous ladder.
@@ -201,9 +202,20 @@ whose tied ranks, failures and provider metrics remain generic.
 The Chess Raiders provider profile for the Competios automated execution
 contract v1 accepts exactly two frozen bot slots. It decides colour/side,
 runtime limits, deterministic seeds, battle semantics and replay production.
-Those facts are opaque provider configuration/evidence from Competios' point of
-view. A future N-participant provider uses the same envelope with a different
-slot bound.
+On each accepted terminal game, Chess seals its authoritative event log and
+supplies its immutable event-log digest plus replay reference. Chess derives
+the replay only from that sealed log and exposes only the game-approved terminal
+public projection; it never reruns bots to show a match. Competios retains the
+accepted game result and links that replay from its public result/match
+projection immediately. This capability is a Season 1 launch gate before the
+first official game. Those facts are opaque provider configuration/evidence
+from Competios' point of view. A future N-participant provider uses the same
+envelope with a different slot bound.
+
+For the Bots Cup MVP, a running-game public projection is lifecycle status only
+(`scheduled`, `queued`, `running` or `failed` as applicable). It contains no
+live board, move feed or other live spectator surface. Human-match live
+spectating belongs to a later Creators Cup decision, not this Feature.
 
 ### Durable unattended orchestration
 
@@ -440,6 +452,22 @@ unavailable rating worker<br>
 applied to the correct pool/version and a recalculation from canonical results
 reproduces its snapshot checksum.
 
+### AC: bots-cup-status-only-until-terminal-replay
+
+**Given** Chess accepts the terminal result of an official game and seals its
+authoritative event log<br>
+**When** Competios accepts that game's result and renders its public result or
+match projection<br>
+**Then** during the running phase the public projection contains only truthful
+lifecycle status—never a live board or move feed—and at terminal acceptance the
+result/match page immediately links the immutable event-log digest and
+game-approved terminal public replay. The replay is derived from the sealed log
+without rerunning either bot or disclosing non-public game information. A rare
+replay-publication or materialisation fault shows a truthful typed
+`replay-processing` or `replay-unavailable` state and durable retry while
+preserving the accepted result unchanged; it is an observable fault branch, not
+a planned result-to-replay delay.
+
 ### AC: truthful-public-projections
 
 **Given** public, private, hidden, provisional, frozen, failed and completed
@@ -488,10 +516,6 @@ generic public projection contracts, the superseded shapes are removed, and no
 dual-read, migration or compatibility path remains.
 
 ## Open Questions
-
-- Must permanent public replay be a Season 1 launch gate, or may the first
-  published matches expose result plus provenance while replay follows before
-  the final event?
 - Which costs belong in the operator budget—such as execution compute, retained
   artifacts/logs/replays, delivery egress, monitoring, human operations and
   legal review—and what, if any, Season 1 spend threshold should apply?
