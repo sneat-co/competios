@@ -13,6 +13,8 @@ format: https://specscore.md/decisions-index-specification
 | [0003](0003-public-creator-metrics-are-consented-and-provenanced.md) | Publish only consented primary-channel creator metrics | Draft | 2026-08-05 | privacy,metrics,moderation | tournament-series-and-creator-programme |
 | [0004](0004-public-navigation-is-origin-neutral.md) | Public Navigation Is Origin Neutral | In Review | 2026-08-05 | navigation,public-contract,hosting | tournament-series-and-creator-programme |
 | [0005](0005-competios-firestore-namespace.md) | Use `competios` as the Firestore Extension Namespace | Draft | 2026-08-06 | architecture,persistence,firestore,compatibility | tournament-series-and-creator-programme |
+| [0006](0006-automated-contests-use-provider-execution-policy.md) | Automated contests use a separate provider execution policy | Draft | 2026-08-11 | architecture,automation,providers,scheduling | [Automated competitions](../features/automated-competitions/README.md), [Game-agnostic competitions](../features/competitions/README.md) |
+| [0007](0007-games-issue-scoped-execution-authority.md) | Games issue scoped execution authority to Competios | Draft | 2026-08-11 | security,tokens,oauth,providers,identity | [Provider security and federated identity](../features/automated-competitions/provider-security-and-federated-identity/README.md), [Automated competitions](../features/automated-competitions/README.md) |
 
 ## Open Questions
 

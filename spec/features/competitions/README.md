@@ -49,7 +49,8 @@ gameplay, game scoring, wallet balances or Telegram presentation:
 Every competition:
 
 - is bound to exactly one game and immutable ruleset version;
-- declares exactly one participant kind: `individual` or `team`;
+- declares exactly one participant policy whose allowed reusable participant
+  kinds are `person`, `team` and/or `provider-entity`;
 - optionally references a hosting League Space;
 - has independent visibility (`public` or `unlisted`) and enrolment policy
   (`open`, `approval-required` or `invite-only`);
@@ -62,12 +63,16 @@ competitions rather than mixing rules within one competition.
 
 ### Participants, rosters and lineups
 
-An individual entry references one application user. A team entry references
-one existing Team Space and requires confirmation by an authorised team
-captain or manager; a competition organiser cannot commit another team's
-roster or treasury.
+A reusable participant is a person, Team Space or provider-owned external
+entity. A person participant references one application user. A team
+participant references one existing Team Space and requires confirmation by an
+authorised team captain or manager; a competition organiser cannot commit
+another team's roster or treasury. A provider-entity participant has one owner
+principal and opaque provider identity. Its immutable versions are specified by
+[Automated competitions](../automated-competitions/README.md); Competios never
+interprets game-specific executable content.
 
-Every entry's participant kind must match its competition. Team acceptance
+Every entry's participant kind must be allowed by its competition policy. Team acceptance
 records the accepting actor, role/authority evidence and timestamp; a free-form
 actor string is not sufficient authority. Competios validates this evidence
 through a team-authority port before accepting the entry.
@@ -144,7 +149,7 @@ Initial approved format templates are:
   seeded bye advances without fabricating a contest, launch or game result.
   Byes and resulting positions are immutable and auditable at enrolment lock;
   a bye never bypasses a qualification-slot mapping or creates a mutable
-  reseeding rule. Legacy descriptors do not silently acquire byes.
+  reseeding rule. The exact-capacity descriptor does not silently acquire byes.
 - **Preferans 9:** nine entrants form three three-player semifinal contests;
   the top one from each advances to a three-player final.
 
@@ -226,17 +231,25 @@ If exact capacity is not reached by lock, the competition does not start. All
 entry-value reservations and the organiser contribution are released
 idempotently, and no platform service fee is charged.
 
-### Scheduling
+### Scheduling and execution policy
 
-Each contest has a scheduling window and deadline. Individuals negotiate for
-themselves; teams act through captains or managers. Lineup members may
-contribute availability without each receiving veto authority. ToGethered is
-used through an injected scheduling port.
+Every competition freezes one execution policy. A `participant-scheduled`
+competition gives each contest a scheduling window and deadline. Individuals
+negotiate for themselves; teams act through captains or managers. Lineup
+members may contribute availability without each receiving veto authority.
+ToGethered is used through an injected scheduling port.
 
-The contest stores the scheduling request identifier, current scheduling state,
-confirmed start time and deadline. When a contest starts it also stores an
-immutable lineup snapshot for every participant; future roster or lineup
-changes cannot alter that history.
+A `provider-executed` competition instead uses the unattended lifecycle in
+[Automated competitions](../automated-competitions/README.md). It stores a run
+window and provider configuration and never creates a ToGethered request or
+human-confirmed time. The two policies are a closed discriminated union: a
+caller cannot skip schedule confirmation on the human path or attach a fake
+schedule to the provider path.
+
+Only a `participant-scheduled` contest stores a scheduling request identifier,
+current scheduling state, confirmed start time and deadline. When that contest
+starts it also stores an immutable lineup snapshot for every participant;
+future roster or lineup changes cannot alter that history.
 
 Schedule confirmation is accepted only after the trusted scheduling port
 authorises the command, contest/request and proposed time. A caller-supplied
@@ -259,6 +272,13 @@ If participants do not agree before the deadline, the contest enters
 `awaiting-adjudication`; the initial release never auto-eliminates a participant
 for failure to agree. Competition templates may introduce explicit automatic
 forfeit policies later.
+
+A `provider-executed` contest instead stores ordered frozen participant-version
+slots, run window, execution command/payload digest, provider receipt and
+lifecycle. It has no scheduling request, confirmed human time or mutable lineup.
+Cancellation/adjudication race with the execution reservation through the same
+reserve-then-bind invariant without pretending that an external scheduling
+resource exists.
 
 ### Results and adjudication
 
@@ -470,19 +490,27 @@ single-elimination descriptor
 **When** enrolment locks and deterministic seeding generates the bracket
 **Then** Competios records explicit immutable bye advances into the same
 forward-only qualification graph, creates no fake game or result, and launches
-only actual contests. Existing exact-capacity and persisted legacy competitions
-retain their prior graph and cancellation behaviour.
+only actual contests.
+
+### AC: automated-execution-preserves-human-scheduling
+
+**Given** one `participant-scheduled` contest without a trusted confirmed time
+and one eligible `provider-executed` contest in its run window
+**When** each is offered for launch<br>
+**Then** the human contest remains blocked, the automated contest may enter its
+provider outbox without a ToGethered fact, and neither policy can be changed
+after competition terms freeze.
 
 ## Open Questions
 
 - Which approved post-lock withdrawal policies should be offered after the
   first free Cup proves the lifecycle? The engine models the policy explicitly;
   the first slice uses forfeiture with no replacement.
-- Which ranking authority and snapshot feed the `ranked` seeding policy? The
-  domain records supplied ranks and deterministic placement; the first slice
-  does not define a cross-game rating system.
-- Which automatic scheduling-window presets should be approved beyond the
-  first manually selected Cup window?
+- Which configured rating pools may supply a ranked seeding snapshot? The
+  domain records the pool, algorithm/run and snapshot checksum but never
+  calculates a rating while locking enrolment.
+- Which participant-scheduled window presets and provider-executed run-window
+  presets should be approved beyond each product's first configured Cup?
 - What are the first approved roster bounds, lineup-selection rules and
   substitution policy for each game? The first Chess Raiders Cup freezes the
   full accepted roster as its eligible roster and validates contest lineups
@@ -490,8 +518,9 @@ retain their prior graph and cancellation behaviour.
 - Should a future cross-game Championship be a Competios parent record containing
   child game-specific competitions, or a separate product projection over
   independent competitions? This does not block a game-specific Cup.
-- Which persisted format-version and reader-before-writer fence should activate
-  the bye-capable descriptor while preserving the exact-capacity first release?
+- None of these greenfield models needs a deployed-data migration or
+  reader-before-writer compatibility fence. Before launch, every provisional
+  caller must cut over together and the superseded shapes must be removed.
 
 ---
 *This document follows the https://specscore.md/feature-specification*

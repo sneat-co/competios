@@ -10,7 +10,13 @@ Canonical index of all plans in this repository. Each plan is a single Markdown 
 
 | Plan | Status | Source | Date | Owner |
 |---|---|---|---|---|
+| [automated-competitions-mvp](automated-competitions-mvp.md) | Draft | automated-competitions | 2026-08-11 | alex |
+| [automated-execution-policy-foundation](automated-execution-policy-foundation.md) | Draft | competitions | 2026-08-11 | alex |
+| [chess-raiders-bots-cup-platform](chess-raiders-bots-cup-platform.md) | Draft | none | 2026-08-11 | alex |
 | [crcc-tournament-series-mvp](crcc-tournament-series-mvp.md) | Executing | tournament-series-and-creator-programme | 2026-08-05 | codex |
+| [prizes-and-sponsorship](prizes-and-sponsorship.md) | Draft | automated-competitions/prizes-and-sponsorship | 2026-08-11 | alex |
+| [provider-security-and-federated-identity](provider-security-and-federated-identity.md) | Draft | automated-competitions/provider-security-and-federated-identity | 2026-08-11 | alex |
+| [rating-pools-and-history](rating-pools-and-history.md) | Draft | automated-competitions/rating-pools-and-history | 2026-08-11 | alex |
 
 ## Recently Closed
 

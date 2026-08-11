@@ -16,6 +16,7 @@ Feature specifications for this project.
 | [Competition drafts and presentation API](competition-drafts-and-presentation/README.md) | Implementing | Provide durable resumable competition drafts, authorised projections and surface-neutral commands for Telegram wizards and Mini Apps. |
 | [External competition coordination](external-competition-coordination/README.md) | Draft | Define game-agnostic handoffs for Team and League Spaces, external bookings and append-only downstream curation facts. |
 | [Tournament series and creator programme](tournament-series-and-creator-programme/README.md) | Implementing | Compose Competios competitions into Space-backed recurring tournament series with reusable creator-programme, qualifier and public-discovery capabilities; CRCC is the configured first listing. |
+| [Automated competitions](automated-competitions/README.md) | Draft | Run recurring game-agnostic competitions over immutable participant artifacts through authenticated execution providers, with unattended scheduling, public projections, standings, ratings and auditable results. |
 
 ## Open Questions
 

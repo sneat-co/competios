@@ -24,8 +24,9 @@ First bind existing Space/link authority and evolve generic competition formats
 without a second model. Then add programme facts and redacted projections, then
 qualifier/roster composition, and finally configure surfaces and prove the
 complete cross-actor journey. Each layer introduces durable contracts and
-conformance before the next surface relies on it. Readers deploy before writers
-where persisted schema or capability descriptors change.
+conformance before the next surface relies on it. A read-only inventory must
+confirm the greenfield premise, then every provisional reader/writer/client
+cuts over together.
 
 ## Tasks
 
@@ -99,10 +100,10 @@ and exact creator/community-champion entry roster. Add the Competios-owned,
 deployment/job/purpose-authorised bounded qualification-link outbox repair
 worker with a pending-only index and at-least-once acknowledgement. Verify safe
 correction races, mirror retry/crash/concurrency repair, distinct role
-cardinality, one main slot and the post-play adjudication fence. Verify the
-legacy pending-ledger backfill advances a durable exclusive document-ID cursor
-one bounded page at a time, atomically couples each index rewrite to cursor
-advance, survives either write boundary, and converges under concurrent sweeps.
+cardinality, one main slot and the post-play adjudication fence. Verify every
+writer maintains the pending-only index from its first write and that a
+deliberately unindexed implementation fails conformance; no backfill or
+migration cursor is created.
 
 ### Task 7: Extend existing knockout and battle adapter paths
 
@@ -126,16 +127,18 @@ Run web/Telegram duplicate-callback, stale-version, conflicting-command-ID and
 authority-loss conformance against the programme, qualifier and public-surface
 operations. Verify current authorisation precedes replay detail.
 
-### Task 9: Roll out compatibility and migration fence
+### Task 9: Prove and execute the greenfield contract cutover
 
 **Id:** task-9
-**Verifies:** tournament-series-and-creator-programme#ac:compatibility-and-migration
+**Verifies:** tournament-series-and-creator-programme#ac:greenfield-contract-cutover
 **Depends-On:** 1, 2, 7
 **Status:** planning
 
-Deploy readers before writers for additive series references and bye-capable
-format descriptors, with legacy fixtures and old-client contract conformance.
-Verify no mixed writer can produce a partially linked series/edition.
+Record zero deployed documents/production old clients and inventory every
+provisional reader, writer, route and fixture. Cut them to the series and
+bye-capable contract in one change, delete the superseded shapes, and verify no
+old symbol, dual decoder or partially linked series/edition remains. Stop for a
+founder decision if the zero-data evidence is false.
 
 ### Task 10: Configure CRCC and run both epilogues end to end
 
