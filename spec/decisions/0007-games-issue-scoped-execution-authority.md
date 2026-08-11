@@ -29,15 +29,34 @@ keys.
 
 ## Decision
 
-Each game provider issues Competios a short-lived OAuth client-credentials
-access token, authenticated with asymmetric service credentials and scoped to
-that game's exact execution operation: provider, competition, contest, request,
-business command, body digest, method and resource. Chess Raiders' launch scope
-permits one authorised two-bot launch. A separate game-issued
-`participant.version.validate` scope binds private-source validation to one
-version/commit/path/digest and cannot launch. Competios separately issues the
-game a short-lived token bound to one contest/provider instance and scoped to
-one start or result submission.
+Each game provider issues Competios short-lived OAuth client-credentials access
+tokens, authenticated with asymmetric service credentials and divided into
+strictly separate exact-operation purposes:
+
+- `participant.version.manifest.plan` binds one participant/version,
+  repository node, full commit, manifest path and plan resource; it returns
+  canonical paths, Git entry kinds, limits and plan digest but cannot ingest
+  bytes;
+- `participant.version.validate-and-retain` binds that plan digest, the same
+  version/commit, exact raw-body digest, limits and validation resource; it lets
+  the game validate and immutably retain the bounded candidate but cannot
+  launch, disclose or publish;
+- `participant.version.disclosure.match` binds one unauthenticated public
+  fixed-commit candidate and Chess-retained artifact, returning only the
+  disclosure-match receipt used by Competios eligibility;
+- `participant.version.publish` binds the retained artifact and post-deadline
+  publication resource, returning the game's immutable public-artifact URL
+  receipt; and
+- `competition.contest.launch` binds provider, competition, contest, request,
+  business command, request body digest, method and resource. Chess Raiders'
+  profile permits one authorised two-bot launch and requires each slot to name
+  a Chess-retained artifact digest/receipt.
+
+No purpose is accepted by another resource. Competios may fetch bounded Git
+entries transiently, but never persists executable bytes or a public copy;
+Chess alone validates, retains, publishes and executes them. Competios
+separately issues the game a short-lived token bound to one contest/provider
+instance and scoped to one start or result submission.
 
 Machine tokens use separate issuer/audience/type/key sets from player and
 GitHub tokens. Human sign-in defaults to the shared Sneat platform Firebase
@@ -53,9 +72,9 @@ service bindings and separate key references.
 ## Rationale
 
 Game-issued authority lets the resource owner revoke or narrow which Competios
-deployment/competition may consume its execution capacity. Five-minute tokens,
-exact operation-bound audiences/scopes/digests, asymmetric keys and key
-rotation reduce the blast
+deployment/competition may inspect, retain, publish or execute one artifact.
+Five-minute tokens, mutually exclusive purpose/audience/scope/resource bindings,
+exact plan/body/artifact digests, asymmetric keys and key rotation reduce the blast
 radius compared with permanent bearer secrets. Durable command ID and payload
 digest remain the product idempotency boundary; token ID protects only
 transport replay.
@@ -97,14 +116,19 @@ matching. Rejected; use shared identity or OIDC federation.
 ## Consequences at Decision Time
 
 - The external integration-auth contract needs token issuer/verifier metadata,
-  exact operation claims/scopes, source-validation separation, JWKS rotation,
-  token replay receipts and conformance.
-- Chess/game providers run an execution token endpoint/resource; Competios runs
-  the event token endpoint/resource. Shared host code may bind these, but
-  `sneat-go` contains no auth policy or domain logic.
+  exact claims/scopes for mutually exclusive manifest-plan,
+  validate-and-retain, disclosure-match, exact-publish, launch and event
+  purposes, JWKS rotation, token replay receipts and negative cross-purpose
+  conformance.
+- Chess/game providers run separate source-operation and execution resources;
+  Competios runs the event token endpoint/resource. Shared host code may bind
+  these, but `sneat-go` contains no auth policy or domain logic.
 - Private keys remain per service/purpose in KMS/secret boundaries. The existing
   Competios platform crypto root and any shared HMAC secret are not reused.
 - Logs store safe token fingerprints/IDs and verdicts, never bearer tokens.
+- Competios persists GitHub identity/commit/manifest metadata and authenticated
+  provider receipts only; Chess alone persists and publishes executable bytes,
+  and launch resolves only its retained artifact digest/receipt.
 - Player identity links require proof of both accounts, atomic uniqueness,
   explicit unlink/recovery and no email/nickname matching.
 - No legacy service credential or dual auth path ships before launch.
