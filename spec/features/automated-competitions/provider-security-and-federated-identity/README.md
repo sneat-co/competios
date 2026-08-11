@@ -91,13 +91,19 @@ valid for Chess Raiders cannot call Bidding Tic-Tac-Toe or another deployment.
 
 ### Separate source-plan, validation, disclosure and publication authority
 
-Private source handling never reuses a launch grant. Competios first requests a
-game-issued `participant.version.manifest.plan` token bound to deployment,
-participant/version, repository node ID, full commit, manifest path, method and
-plan resource. The game returns a canonical plan: ordered declared paths and
-entry kinds, limits and a plan digest. Competios then fetches only those exact
-Git tree entries at that full commit, retaining raw bytes in request memory only
-and never persisting, logging or publishing them.
+Private source handling never reuses a launch grant. Competios first uses its
+GitHub installation to fetch only the raw manifest under the provider-registered
+bootstrap byte limit at the selected full commit. It preserves repository node
+ID, commit, canonical manifest path, Git
+entry kind and exact raw-manifest digest as source identity in request memory,
+but never persists, logs or publishes the bytes. It then requests a game-issued
+`participant.version.manifest.plan` token bound to deployment,
+participant/version, that source identity, raw-manifest digest/limit, exact
+request-body digest, method and plan resource. Competios sends only the
+transient raw manifest to the game, never its GitHub token. The game returns a
+canonical plan: ordered declared paths and expected entry kinds, limits and a
+plan digest. Competios then fetches only those exact Git tree entries at the
+same full commit, retaining their kinds and raw bytes in request memory only.
 
 Competios requests a separate `participant.version.validate-and-retain` token
 bound to the plan digest, exact tree entries, expected metadata, raw-body
@@ -224,13 +230,15 @@ ID or command ID with another body fails without a second lifecycle/result fact.
 ### AC: source-validation-authority-is-separate
 
 **Given** private source at a selected repository version<br>
-**When** Competios requests a Chess manifest plan, transiently fetches exactly
-the planned Git tree entries, then requests validation and retention with an
-exact-operation token<br>
-**Then** only the named bounded participant/version/commit/plan/body facts reach
-the validation resource, Chess alone retains the artifact, Competios stores no
-source/log/public copy or GitHub token, and launch-token, cross-version,
-changed-plan/body and over-limit attempts fail before compilation.
+**When** Competios transiently fetches only the bounded raw manifest at the full
+commit, obtains a manifest-plan grant bound to its source identity/digest/limit,
+sends those bytes to Chess, fetches exactly the returned planned entries/kinds,
+then requests validation and retention<br>
+**Then** only the named bounded participant/version/commit/manifest/plan/body
+facts reach Chess, Chess alone retains the artifact, Competios stores no source/
+log/public copy and Chess receives no GitHub credential; launch-token,
+cross-version, changed-manifest/plan/body and over-limit attempts fail before
+compilation.
 
 ### AC: disclosure-and-publication-never-create-a-competios-source-copy
 

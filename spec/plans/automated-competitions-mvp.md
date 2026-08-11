@@ -37,7 +37,7 @@ Detailed child-Feature delivery lives in:
 | Empty discovery | A spectator opens `/cups` and both Season 1 pages before anyone configures dates, entrants or prizes. | The visitor sees both real Cups, honest unannounced/empty states and a safe preparation CTA; no organiser/private fact or auth prompt appears. | Public projection + Worker route test with an empty API fixture and no upstream mutation. |
 | Prepare | A developer follows the template/Bot Lab path without signing in. | Competios creates no participant, entry, rating or server execution; the browser draft remains available for later submit. | Browser test asserts zero protected calls and preserved local draft. |
 | Save and submit | The developer signs in only at save/submit, links one repository and selects versions A, B, then C. | The developer resumes the draft; Competios sees one participant/entry with append-only version history; organisers see only permitted eligibility state. | Command/idempotency/API test plus cross-session browser test. |
-| Freeze and disclose | The deadline passes and the developer takes no further action. | Chess retains C as the sole immutable artifact authority; the terms permit Chess publication of its exact source closure, and the owner makes the submitted repository public before official-result finalisation; a private entry becomes safely ineligible for official Cup result/standing and prize. | Plan/fetch/validate-retain/disclosure-match/publication-receipt conformance, including repository deletion after snapshot and proof that Competios retains no source bytes. |
+| Freeze and disclose | The deadline passes and the developer takes no further action. | Chess retains C as the sole immutable artifact authority; the terms permit Chess publication of its exact source closure, and the owner makes the submitted repository public before official-result finalisation; a private entry becomes safely ineligible for official Cup result/standing and prize. | Bounded-manifest-fetch/plan/exact-entry-fetch/validate-retain/disclosure-match/publication-receipt conformance, including repository deletion after snapshot and proof that Competios retains no source bytes. |
 | Automatic run | Nobody schedules a match; the worker claims each pairing. | Entrants and spectators see truthful scheduled/queued/running/failed lifecycle status only, never a live board or move feed; the game receives one exact token-bound request; the organiser sees lease/retry health without a ToGethered fact. | Worker/provider/token tests plus another-actor public-status-only assertion. |
 | Completion | Starts/results arrive. | Cup standings become final from Cup results; each accepted official game immediately has an immutable event-log digest and game-approved terminal public replay linked from its result/match page; any persistent ladder rating remains separately labelled and is unchanged by Season 1 Cup results; tied prizes derive once; failures remain adjudicable. | Result/replay public-projection test plus pure standing/prize vectors. |
 | Divergent epilogues | One entrant shares/replays, one simply leaves, and an organiser opens the next edition. | Both entrants retain identical immutable history; only the share branch emits a share event; the new edition reuses identities but not frozen versions/results. | Cross-repository E2E covers share, leave, non-disclosure, callback loss and next-season branches. |
@@ -129,12 +129,15 @@ owns detailed auth/identity task and acceptance-criterion coverage.
 Create least-privilege GitHub App installation/repository bindings, HMAC-verified
 raw webhook inbox keyed by delivery GUID, coalescing worker and periodic
 reconciliation. Resolve full commits and persist only repository node/commit/
-manifest-path/installation metadata. Under a game-issued manifest-plan grant,
-ask Chess Raiders for canonical paths, entry kinds, limits and plan digest; then
-transiently fetch only those exact Git tree entries with their raw bytes and
-kind. Never materialise, cache, log, persist or publish a source closure in
-Competios. Do not call validation/retention yet, write participant repositories
-or log tokens/private source.
+manifest-path/installation metadata. First transiently fetch only the bounded
+raw manifest, preserving repository/commit/path/kind and raw digest as source
+identity without persisting bytes. Obtain a game-issued manifest-plan grant
+bound to that identity/digest/limit, send the transient raw manifest to Chess
+without any GitHub credential, and receive canonical paths, expected entry
+kinds, limits and plan digest. Then transiently fetch only those exact planned
+Git tree entries with their raw bytes and kinds. Never materialise, cache, log,
+persist or publish a source closure in Competios. Do not call validation/
+retention yet, write participant repositories or log tokens/private source.
 
 ### Task 5: Implement deadline freeze and disclosure eligibility
 

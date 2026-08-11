@@ -159,14 +159,20 @@ source. Competios records repository and participant metadata plus authenticated
 provider receipts; it never persists executable source bytes, a closure copy or
 a public source mirror.
 
-Source acquisition is deliberately two-stage. First Competios requests a
-game-issued `participant.version.manifest.plan` grant for the fixed repository
-node/commit/manifest path. Chess Raiders returns the canonical declared paths,
-entry kinds and file/count/byte limits plus a canonical plan digest. Only then
-does Competios transiently fetch those exact Git tree entries at the full commit,
-preserving each entry kind and raw bytes. It sends the bounded candidate under a
-separate game-issued `participant.version.validate-and-retain` grant bound to
-the plan digest and request-body digest. Chess Raiders alone validates,
+Source acquisition is deliberately staged. Competios first transiently fetches
+only the raw manifest under the provider-registered bootstrap byte limit at the
+full commit, preserving repository node, commit, canonical manifest path, Git
+entry kind and raw-manifest digest as its source identity while holding the
+bytes in request memory only. Competios then requests a game-issued
+`participant.version.manifest.plan` grant bound to that source identity, raw-
+manifest digest/limit, request-body digest, method and resource, and sends the
+transient raw manifest to Chess Raiders without any GitHub credential. Chess
+returns canonical declared paths, expected Git entry kinds, file/count/byte
+limits and a canonical plan digest. Competios next transiently fetches exactly
+those planned Git tree entries at the same full commit, preserving each entry
+kind and raw bytes. It sends that bounded candidate under a separate game-issued
+`participant.version.validate-and-retain` grant bound to the plan digest and
+request-body digest. Chess Raiders alone validates,
 content-addresses and immutably retains the executable closure, whose `sha256:`
 identity frames sorted canonical POSIX paths and exact raw bytes with a
 domain-tagged length-prefixed encoding. Traversal, duplicate paths, symlinks,

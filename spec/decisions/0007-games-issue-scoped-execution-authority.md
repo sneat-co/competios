@@ -34,9 +34,12 @@ tokens, authenticated with asymmetric service credentials and divided into
 strictly separate exact-operation purposes:
 
 - `participant.version.manifest.plan` binds one participant/version,
-  repository node, full commit, manifest path and plan resource; it returns
-  canonical paths, Git entry kinds, limits and plan digest but cannot ingest
-  bytes;
+  repository node, full commit, canonical manifest path/kind, bounded raw-
+  manifest digest, exact request-body digest and plan resource. Competios first
+  fetches only that manifest transiently under a provider-registered bootstrap
+  byte limit, then sends those bytes without its GitHub credential; the grant
+  authorises a plan resource that returns canonical paths, expected Git entry
+  kinds, limits and plan digest but cannot retain an artifact;
 - `participant.version.validate-and-retain` binds that plan digest, the same
   version/commit, exact raw-body digest, limits and validation resource; it lets
   the game validate and immutably retain the bounded candidate but cannot
@@ -52,9 +55,10 @@ strictly separate exact-operation purposes:
   profile permits one authorised two-bot launch and requires each slot to name
   a Chess-retained artifact digest/receipt.
 
-No purpose is accepted by another resource. Competios may fetch bounded Git
-entries transiently, but never persists executable bytes or a public copy;
-Chess alone validates, retains, publishes and executes them. Competios
+No purpose is accepted by another resource. Competios may fetch the bounded raw
+manifest and then the planned Git entries transiently at one fixed commit, but
+never persists executable bytes or a public copy and never gives Chess a GitHub
+credential. Chess alone validates, retains, publishes and executes them. Competios
 separately issues the game a short-lived token bound to one contest/provider
 instance and scoped to one start or result submission.
 
@@ -128,7 +132,9 @@ matching. Rejected; use shared identity or OIDC federation.
 - Logs store safe token fingerprints/IDs and verdicts, never bearer tokens.
 - Competios persists GitHub identity/commit/manifest metadata and authenticated
   provider receipts only; Chess alone persists and publishes executable bytes,
-  and launch resolves only its retained artifact digest/receipt.
+  and launch resolves only its retained artifact digest/receipt. Manifest-plan
+  conformance proves bounded raw-manifest fetch precedes grant acquisition,
+  binds its exact digest/source identity and reveals no GitHub credential.
 - Player identity links require proof of both accounts, atomic uniqueness,
   explicit unlink/recovery and no email/nickname matching.
 - No legacy service credential or dual auth path ships before launch.
