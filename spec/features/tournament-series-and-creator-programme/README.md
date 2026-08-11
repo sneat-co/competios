@@ -66,19 +66,18 @@ history, hall of fame, follower-facing announcements and the public catalogue
 projection. A `Competition` is exactly one edition and records an immutable
 `seriesSpaceID` reference. A normal community-created series uses the same
 records and commands as CRCC; configured trust/link evidence makes CRCC
-official. Existing standalone and League-hosted competitions remain readable
-and behaviourally unchanged: `seriesSpaceID` is additive and absent for their
-legacy records.
+official. Provisional standalone and League-hosted callers cut to the same
+current record contract together; there are no deployed records requiring an
+absent-field decoder.
 
 The existing fixed-knockout capability is extended, not copied, to generate a
 deterministic power-of-two bracket for a permitted non-power-of-two confirmed
 entry count. A bye is an explicit immutable generated contest/advance fact,
 never a fabricated battle or result. It must pass through the existing graph,
-seeding, entry-lock and audit rules. Existing exact-capacity formats retain
-their published behaviour; legacy persisted competitions decode under their
-prior format version. A format capability/projection revision and a migration
-fence deploy readers before writers so older callers either receive their
-existing descriptor or fail closed for the new `bye-capable-knockout` option.
+seeding, entry-lock and audit rules. Exact-capacity formats retain their
+published behaviour but every provisional caller consumes the one current
+capability/projection revision. Unsupported format versions fail closed; no
+legacy decoder, reader-before-writer fence or migration ships.
 
 ### Series catalogue and configured CRCC reference
 
@@ -244,10 +243,10 @@ pending-count index with every writer so repair pages query pending targets in
 deterministic order without scanning delivered history. Linkage deduplicates
 by immutable relation ID; a mirror or acknowledgement failure remains
 repairable and concurrent workers may repeat delivery but cannot lose a fact.
-Pre-index qualification ledgers are reached by a durable bounded migration
-ordered on the typed document identity. Each legacy index rewrite and exclusive
-cursor advance share one transaction, so crashes retry the same record and a
-deleted cursor document cannot strand later pending relations.
+Every qualification writer maintains the pending index from its first write.
+There is no pre-index record backfill or migration cursor because no deployed
+ledger exists; conformance fails any writer that can create an unindexed pending
+relation.
 
 The qualifier winner becomes the creator's Community Champion only through an
 idempotent qualification command that verifies source result provenance—or,
@@ -306,7 +305,7 @@ reference/catalogue, official association, Season 1 bootstrap, application and
 commitment state machines, consented/moderated public directory and metrics,
 qualifier relation/manual evidence, event-local duo roster, 8–16 bye-capable
 knockout, battle adapter links, authorised web/Telegram flows, analytics,
-migration/compatibility tests and an end-to-end thin slice.
+greenfield full-cutover tests and an end-to-end thin slice.
 
 It defers creator payouts, sponsor and paid-promotion marketplaces, automatic
 social API verification or cross-platform audience de-duplication, automatic
@@ -412,14 +411,15 @@ the closed CRCC edition remains visible; and the reusable community Series
 reuses the same capability for its next edition without inheriting CRCC
 official association, branding or creator data.
 
-### AC: compatibility-and-migration
+### AC: greenfield-contract-cutover
 
-**Given** persisted standalone/League competitions and old presentation clients
-exist before the series and bye-capable capability is deployed<br>
-**When** readers then writers are rolled out through the documented fence<br>
-**Then** legacy competition behaviour and projections remain source-compatible,
-new optional series fields decode absent, legacy descriptors do not claim byes,
-and unsupported old writers cannot create partially linked series records.
+**Given** the provisional standalone/League and presentation contracts, no
+deployed Competios records or production old clients, and a complete consumer
+inventory<br>
+**When** the series and bye-capable capability land<br>
+**Then** every reader, writer, fixture and client cuts to the one current
+contract together, unsupported persisted envelopes still fail closed, and no
+legacy decoder, migration fence or partially linked series path remains.
 
 ### AC: competios-route-and-cache-contract
 
