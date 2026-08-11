@@ -15,7 +15,8 @@ Publish truthful configured prize and sponsor facts, calculate tied entitlements
 
 ## Problem
 
-The Bots Cup is free and may have cash or non-cash contributions, but Competios
+The Bots Cup is free: no fee, purchase or payment is required to enter, compete
+or claim a prize. It may have cash or non-cash contributions, but Competios
 has no model for a truthful published prize fund, sponsor contribution, tied
 entitlement or manual fulfilment. A founder willingness to spend up to
 approximately €500 is a private ceiling, not a promised pool. Publishing it as
@@ -114,8 +115,7 @@ Season 1 supports at most three simple contribution roles:
 - **Community/media partner** — contributes promotion/commentary and receives
   relevant cross-promotion.
 
-Naming sponsorship is not offered unless it materially funds or distributes the
-event and receives explicit founder approval. Sponsor association grants no
+Season 1 does not offer naming sponsorship. Sponsor association grants no
 competition, moderation, eligibility or result authority. Page design groups
 sponsors beside the value they provide and keeps gameplay/standing primary.
 
@@ -200,8 +200,6 @@ unless that principal separately holds the required organiser role.
   review?
 - Are non-cash components allowed to vary by winner location, and what equal-
   value substitute policy is acceptable?
-- Is any naming sponsorship acceptable for Season 1, or are sponsor roles
-  limited to prize, developer-tool and community/media partners?
 
 ---
 *This document follows the https://specscore.md/feature-specification*

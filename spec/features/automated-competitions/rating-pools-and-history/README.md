@@ -54,9 +54,10 @@ Examples include `runtime:starlark`, `runtime:http`, `source:public`,
 pools do not imply comparable numeric scales.
 
 Cup standing has its own configured points/tie-break ledger and never reads a
-rating. A Cup result may optionally emit a rating event to an explicitly named
-persistent pool after it becomes effective; voided/superseded/adjudicated
-results follow that pool's frozen correction policy.
+rating. Season 1 Cup results remain outside persistent ladder pools. A later
+edition may explicitly configure a result to emit a rating event to a named
+pool after it becomes effective; voided/superseded/adjudicated results follow
+that pool's frozen correction policy.
 
 ### Immutable ledger and materialised snapshots
 
@@ -82,11 +83,11 @@ Use Glicko-2 for the first persistent two-player Chess Raiders bot ladder:
   league points;
 - display rating plus uncertainty, recommended as `rating ± 2 × RD`, and mark
   a high-RD participant provisional;
-- process versioned pool-wide synchronous periods: one whole Cup when Cup
-  results are configured as rated, and fixed UTC ladder windows sized during
-  simulation to target roughly ten games per active participant; late results
-  enter the next open period unless an audited correction rebuilds a new run;
-  and
+- process versioned pool-wide synchronous periods: fixed UTC ladder windows
+  sized during simulation to target roughly ten games per active participant;
+  later explicitly rated editions may define their own named period; late
+  results enter the next open period unless an audited correction rebuilds a
+  new run; and
 - freeze numeric tolerance, canonical opponent/result order and inactivity
   advancement so recalculation is byte-for-byte deterministic.
 
@@ -173,15 +174,13 @@ relabelled as C.
 
 ## Open Questions
 
-- Should the inaugural Cup results update the persistent bot ladder, or should
-  the Cup and ladder remain entirely separate result pools for Season 1? Either
-  choice leaves Cup placement independent.
 - Approve Glicko-2 and the proposed initial defaults/ten-game rating periods for
   the Chess Raiders ladder, subject to pool-wide window simulation and
   reference-vector review?
-- If Cup results enter the ladder, does each official battle count as one rating
-  observation or does its two-battle pairing collapse into one win/draw/loss?
-  The result unit and period boundary must freeze before calculation.
+- If a future explicitly rated edition enters the ladder, does each official
+  battle count as one rating observation or does its two-battle pairing collapse
+  into one win/draw/loss? The result unit and period boundary must freeze before
+  calculation. Season 1 Cup results do not enter the ladder.
 - Which rating deviation threshold and copy should mark a public rating
   `provisional` without misleading participants about statistical confidence?
 

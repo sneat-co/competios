@@ -46,8 +46,9 @@ authorization-code + PKCE and explicit `(issuer, subject)` account linking.
 
 `sneat-co/ext-competios` owns dependency-free grant/wire types, verification
 ports and conformance. Games and Competios own issuer policy, private keys,
-OAuth/JWT/HTTP implementations and durable replay. `sneat-go` only wires their
-configuration.
+OAuth/JWT/HTTP implementations and durable replay. The approved Season 1 host
+is one Cloud Run Cup circuit; `sneat-go` only wires its configuration, schedule,
+service bindings and separate key references.
 
 ## Rationale
 

@@ -59,8 +59,8 @@ ranking circuit; gym sparring and every training edit do not change the table.
 - **Count browser Bot Lab results:** loses because the client is not an
   authoritative executor and can replay, fabricate or selectively omit games.
 - **Reuse only seasonal Cups:** loses because ratings would become too sparse
-  for an ongoing discovery ladder, although Cup results may still be an
-  explicitly configured input.
+  for an ongoing discovery ladder. Season 1 Cup results remain separate from
+  the persistent ladder.
 - **Point at one mutable bot endpoint:** loses reproducibility and makes result
   evidence impossible to audit after the endpoint changes.
 
@@ -91,7 +91,7 @@ change.
 | Must-be-true | Queue cost and completion stay inside an approved per-participant budget. | Replay the Cup measurements against proposed cadence, quotas and concurrency before promotion. |
 | Should-be-true | Authors prefer explicit activation over rating every commit. | Interview Cup entrants and prototype the activation/version-history journey. |
 | Should-be-true | Published opponent selection resists self-play and repeated-opponent farming. | Simulate adversarial entrants and compare diversity/volatility policies. |
-| Might-be-true | Cup results should seed or update the same public ladder pool. | Compare a Cup-only period with a separate-placement-period model using Season 1 data. |
+| Might-be-true | A future Cup's results should seed or update the same public ladder pool. | Compare a later Cup-only period with a separate-placement-period model after Season 1 data is available. |
 
 ## SpecScore Integration
 
@@ -111,9 +111,7 @@ change.
 - What per-version daily/weekly evaluation quota and whole-pool budget is
   sustainable from measured provider cost?
 - Does one official battle or one paired side-swapped encounter form the
-  rating observation?
-- Do Cup results enter the continuous pool, a placement pool or a separate
-  seasonal pool?
+  rating observation for a future explicitly rated edition or ladder?
 - How long is activation retained when a repository becomes private, is
   deleted or publishes a newer version?
 - Which additional provider classes may share a pool, and what equivalence

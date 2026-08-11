@@ -37,13 +37,14 @@ legal/operations and cost.
 6. **Do not replay bot code to show a match.** Derive public terminal replay
    from the authoritative event log and bind its digest. Current Chess replay is
    roster-only and requires a new explicit anonymous projection.
-7. **Use two battles per pairing and allow a tied pairing.** Repeating identical
+7. **The approved Season 1 format uses two battles per pairing and allows a tied pairing.** Repeating identical
    deterministic bots/inputs does not break a tie. A complete two-sided round
    robin is `n(n-1)` battles; reserve one independently seeded two-battle playoff
    for a published unique-title requirement.
 8. **Use Glicko-2 for the first two-player ladder, not for Cup placement.** Cup
-   standings use frozen 3/1/0 pairing points and tie-breaks. The rating ledger
-   stays pluggable so a real N-player/team journey may add OpenSkill later.
+   standings use the approved frozen 3/1/0 pairing points and tie-breaks, and
+   Season 1 Cup results remain separate from the persistent ladder. The rating
+   ledger stays pluggable so a real N-player/team journey may add OpenSkill later.
 9. **Machine and human tokens are different systems.** Each game issues
    Competios separate exact-operation validation/launch tokens; Competios
    separately authorises one bound start/result callback. Players use the shared
@@ -52,8 +53,9 @@ legal/operations and cost.
 10. **The approximate €500 founder amount is a private ceiling.** The founder
     approved a €250 Season 1 target split of €125/€75/€50 for first through
     third on 2026-08-11; funding and legal/operations review remain launch
-    gates. Prize facts and manual fulfilment belong in MVP; payment rails and
-    sponsor marketplace do not.
+   gates. Participation and entry are free: no fee, purchase or payment is
+   required to enter, compete or claim a prize. Prize facts and manual
+   fulfilment belong in MVP; payment rails and sponsor marketplace do not.
 11. **All projects are greenfield.** Full schema/contract cutover is cheaper and
     safer than migrations, dual reads or compatibility shims.
 
@@ -136,10 +138,13 @@ guarantee that their cadence fits this event.
 [Halite organisation](https://github.com/HaliteChallenge),
 [Screeps Arena](https://arena.screeps.com/docs/)
 
-**Recommendation.** Create `sneat-games/chessraiders-bot-template` with one
-simple bot, contrasting examples, manifest, public CI, strategy/experiment
-artifacts and browser/local instructions. Measure template-to-valid-submission
-time and strategy diversity; do not optimise for backlink count.
+**Founder decision.** Create `sneat-games/chessraiders-bot-template`, using a
+copy of the published Chess Raiders standard bot as the working baseline rather
+than separately developing bot strategy. Add its matching manifest, parameters,
+test material, public CI and browser/local instructions; do not add a new
+strategy script or aggressive/defensive examples in the initial template.
+Measure template-to-valid-submission time and strategy diversity; do not
+optimise for backlink count.
 
 ### Freeze and authoritative runs
 
@@ -153,24 +158,22 @@ selected immutable artifact and fresh official run after freeze.
 **Recommendation.** Keep browser/provisional matches, frozen Cup source,
 official fresh execution and persistent rating as four visibly distinct facts.
 
-### Cadence and naming
+### Approved Season 1 envelope and naming
 
-**Assumption.** A four-to-six-week development/registration window followed by
-a short disclosure-verification window and official run is enough for Season 1.
-No source establishes one universal best duration; validate with a private
-cohort.
+**Founder decision.** Season 1 has a four-to-six-week development/registration
+window, a 72-hour disclosure-verification window and a 48-hour official-run
+target for up to 100 eligible entrants. Validate the operating assumptions with
+a private cohort before publishing dates.
 
 **Recommendation.** Publicly call the edition `Season 1` plus exact UTC dates.
 Use `Autumn` only as optional campaign copy after timing is approved. Do not
 promise quarterly recurrence until cost and returning-developer data exist.
 
-Use four-to-six weeks for development/registration, 72 hours for public-source
-verification/correction, and target completion of the official queue within 48
-hours for up to 100 eligible bots. Eight disclosed/valid bots is the proposed
-go/no-go floor and twelve the target. Below eight, postpone or explicitly call
-the run an exhibition; above 100, keep the no-cap eligibility promise but scale
-from measured throughput and publish a queue forecast. Decide recurrence at a
-30/90-day review, not in launch copy.
+Eight disclosed/valid bots is the approved Cup floor and twelve the target.
+Below eight, run an explicitly labelled exhibition with no prizes. Above 100,
+keep the no-cap eligibility promise but scale from measured throughput and
+publish a queue forecast. Decide recurrence at a 30/90-day review, not in
+launch copy.
 
 ## GitHub source and webhook design
 
@@ -344,9 +347,12 @@ version plus one reconciliation read per active repository/day: about 750 reads
 to ingest 250 entrants and 250/day while active, before retries. It has no
 per-read budget here but must be measured against installation rate limits.
 Provisional play stays in the browser, so it adds no judge compute. Public HTML
-is small; replay downloads dominate modeled egress. The proposed launch gate is
-measured infrastructure spend at or below €2 per eligible entrant and €200 total
-with the official queue finishing inside the published window. The 250-entrant
+is small; replay downloads dominate modeled egress. The proposed internal
+launch-spend gate is measured infrastructure spend at or below €2 per eligible
+entrant and €200 total with the official queue finishing inside the published
+window. These are organiser infrastructure controls, never an entrant charge,
+public fee or deduction from prize money; participation and entry remain free.
+The 250-entrant
 high case visibly fails those gates and therefore requires more concurrency,
 smaller evidence/replay delivery, a longer published run window or explicit
 budget approval—never an undisclosed cap.
@@ -371,11 +377,12 @@ budget approval—never an undisclosed cap.
 
 Use Glicko-2 for the first persistent Chess Raiders two-player ladder with
 initial rating 1500, rating deviation 350 and volatility 0.06; publish rating
-plus uncertainty and process pool-wide versioned periods: one whole Cup if Cup
-results are rated, or fixed UTC ladder windows tuned to approximately ten games
-per active participant. Late results enter the next open window unless an
-audited correction rebuilds a new run. Store canonical result order, parameters,
-tolerance and snapshot checksum. Freeze whether each battle or two-battle
+plus uncertainty and process fixed UTC ladder windows tuned to approximately ten
+games per active participant. Season 1 Cup results do not enter the ladder. A
+future explicitly rated edition may define its own named period. Late results
+enter the next open window unless an audited correction rebuilds a new run.
+Store canonical result order, parameters, tolerance and snapshot checksum.
+Freeze whether each battle or two-battle
 pairing is the rating observation. Cup standing never reads it. Keep a pure
 algorithm adapter so a future real multiplayer/team journey may add OpenSkill
 without rewriting Season 1 history.
@@ -437,8 +444,9 @@ winner treatment varies by jurisdiction.
 ### Functional information architecture
 
 - `/cups`: both Cups, real current edition/status and deliberate cross-linking.
-- Creators Cup Season 1: dedicated canonical route after resolving
-  `creators-cup` versus requested `competitors-cup` spelling.
+- Creators Cup Season 1: dedicated canonical
+  `/cups/creators-cup/season-1` route only; do not create or redirect
+  `/cups/competitors-cup/season-1`.
 - Bots Cup Season 1: explanation, registration/submit, entrant cards/count,
   source/runtime/state/disclosure, schedule/live/result/replay, Cup standing,
   separate ladder rating, deadline, prizes/sponsors/history and badges/sharing.
@@ -470,7 +478,7 @@ schedule are real. Other editorial ideas remain content, not schema.
 
 ## Recommended Season 1 KPI set
 
-Primary proposed thresholds:
+Primary operating thresholds:
 
 1. **Cohort:** at least 12 eligible disclosed bots at close; eight is the
    go/no-go floor.
@@ -480,13 +488,14 @@ Primary proposed thresholds:
    test before submission.
 4. **Automatic completion:** at least 98% of official battles receive an
    acknowledgement without manual adjudication inside the run window.
-5. **Efficiency:** measured judge/storage/egress cost at or below €2 per
-   eligible entrant and €200 total, excluding people, prizes and legal review.
+5. **Efficiency:** internal measured judge/storage/egress spend at or below €2
+   per eligible entrant and €200 total, excluding people, prizes and legal
+   review. This is not an entry charge, public fee or prize deduction.
 6. **Return:** at least 25% of eligible developers start a next-edition entry,
    or opt into the follow-up ladder if it is available, within 90 days.
 
-Freeze metric owners, event definitions and denominators before registration;
-these thresholds are recommendations for founder approval, not public promises.
+Freeze metric owners, event definitions and denominators before registration.
+Internal operating thresholds are not public promises or entrant terms.
 
 Secondary: public source repositories, replay views, source/result shares,
 creator referral/coverage, sponsor conversations and GitHub stars/forks. These

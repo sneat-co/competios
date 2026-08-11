@@ -91,8 +91,8 @@ requires a database edit. The spectator journey needs no account.
 
 Use the existing Series and edition relationship for recurring Cups. Cadence and
 display label are data: Competios does not hard-code quarters, northern seasons
-or game names. The recommended inaugural label is `Season 1`; an optional
-campaign label may be added only with approved UTC dates. Historical editions
+or game names. The approved inaugural label is `Season 1`; an optional campaign
+label may be added only with approved UTC dates. Historical editions
 retain entrants, frozen versions, executions, standings, champions, prizes and
 public artifacts.
 
@@ -241,9 +241,11 @@ two-battle, side-reversed playoff on an independently precommitted seed set,
 then share the position if still tied. All scoring and tie handling are
 versioned competition configuration and are frozen before registration opens.
 
-Cup standing never reads persistent rating. Ratings consume immutable results
-through [rating-pools-and-history](rating-pools-and-history/README.md) only
-after the competition result is accepted.
+Cup standing never reads persistent rating. Season 1 Cup results do not enter a
+persistent ladder rating pool. A later product decision may configure a future
+edition or ladder result to feed a named pool through
+[rating-pools-and-history](rating-pools-and-history/README.md), but never to
+affect Cup placement.
 
 ### Public projections and cup routes
 
@@ -255,8 +257,8 @@ edge-cacheable; protected submission/organiser responses are private/no-store.
 The public information architecture contains:
 
 - `/cups` — both Cups, current editions, honest status and cross-promotion;
-- a canonical Creators Cup Season 1 route, pending the `creators` versus
-  `competitors` route decision;
+- `/cups/creators-cup/season-1` — the only Creators Cup Season 1 route; no
+  `/cups/competitors-cup/season-1` route or redirect exists;
 - `/cups/bots-cup/season-1` — how it works, dates/deadline, create/submit CTA,
   entrant count/cards, runtime/source/state attributes, disclosure status,
   schedule/live/result/replay links, Cup standing, separate ladder rating,
@@ -269,7 +271,8 @@ the founder named must resolve. Pages remain useful when no event data exists.
 Forms fill without authentication; sign-in is required only at submission and
 the browser draft survives.
 
-The recommended visual system is **Tournament Ledger**: a responsive,
+The visual direction remains an open product choice. **Tournament Ledger** is
+the recommended system: a responsive,
 accessible competition-editorial layer over the existing dark Competios
 foundation with clear live/frozen/provisional
 states, scorecard typography, game-specific accent tokens, dense standings that
@@ -279,7 +282,7 @@ Bot pages add a restrained **Open Source Workshop** accent through source/digest
 and runtime panels without becoming a terminal-themed novelty. A more animated
 **Broadcast Arena** direction remains an alternative, scored against state
 clarity, accessibility, performance, mobile tables and reuse before selection.
-Implementation begins with approved reference screenshots and screenshot QA,
+Implementation begins with selected reference screenshots and screenshot QA,
 then extracts reusable server-rendered view functions instead of growing one
 monolithic template string.
 
@@ -296,11 +299,11 @@ of unbounded parallel execution. The worker is queue-bounded, rate-limited and o
 official execution for every eligible frozen entrant is guaranteed after
 freeze, while provisional runs are optional, coalesced and best-effort.
 
-Recommended launch gates are eight eligible disclosed bots as the minimum Cup
-cohort and twelve as the Season 1 target; a four-to-six-week development window,
+The approved Season 1 envelope is eight eligible disclosed bots as the minimum
+Cup cohort and twelve as the target; a four-to-six-week development window, a
 72-hour disclosure-verification window and a 48-hour official-run target for up
-to 100 entrants. Below eight, postpone or explicitly relabel the run as an
-exhibition; above 100, retain open eligibility but publish a measured queue
+to 100 entrants. Below eight, the run is an explicitly labelled exhibition with
+no prizes. Above 100, retain open eligibility but publish a measured queue
 forecast and scale concurrency before freeze. Recurrence is decided only after
 the 30/90-day review, never promised quarterly in advance.
 
@@ -312,10 +315,12 @@ The recommended Season 1 scorecard is:
 | Template conversion | eligible template-marked submissions / connected template-derived repositories by close | ≥ 30% |
 | Browser-test adoption | eligible entrants with at least one local paired test before submit | ≥ 80% |
 | Automatic completion | official battles acknowledged without manual adjudication by run deadline | ≥ 98% |
-| Infrastructure efficiency | measured judge/storage/egress spend per eligible entrant, excluding people/prizes/legal | ≤ €2 and ≤ €200 total |
+| Infrastructure efficiency | internal measured judge/storage/egress spend per eligible entrant, excluding people/prizes/legal | ≤ €2 and ≤ €200 total |
 | Return | eligible developers starting a next-edition entry, or opting into the follow-up ladder if available, within 90 days | ≥ 25% |
 
-Targets are founder approval candidates, not published commitments. Metric
+The infrastructure figures are internal launch-spend gates, not entrant prices,
+public fees or deductions from prize money. Participation and entry are free;
+no purchase or payment is required to enter, compete or claim a prize. Metric
 definitions, denominators and event ownership freeze before registration.
 
 ### Failure and abuse policy
@@ -447,7 +452,7 @@ private source data never enters a public response.
 
 ### AC: beautiful-accessible-cup-pages
 
-**Given** approved desktop/mobile Tournament Ledger reference screenshots and
+**Given** selected desktop/mobile reference screenshots and
 empty, registration, frozen, live, failed and final fixture states<br>
 **When** `/cups` and both Season 1 routes render with JavaScript enabled or
 disabled, keyboard/screen-reader input and reduced motion<br>
@@ -484,26 +489,16 @@ dual-read, migration or compatibility path remains.
 
 ## Open Questions
 
-- Is `/cups/competitors-cup/season-1` intentional, or is the canonical product
-  route `/cups/creators-cup/season-1` to match Chess Raiders Creators Cup?
-- Approve `Season 1` as the neutral edition title, with exact UTC dates and any
-  seasonal campaign label configured later?
-- Approve exactly two official battles per pairing for the base round robin,
-  allowing a tied pairing, rather than automatically repeating pairs after
-  every draw?
 - For private development, does disclosure publish the existing repository or
   a separate public release repository verified by canonical artifact digest?
 - Must permanent public replay be a Season 1 launch gate, or may the first
   published matches expose result plus provenance while replay follows before
   the final event?
-- Which production service owns the automated worker schedule and signing-key
-  custody? Domain orchestration remains in Competios; the host only wires it.
-- Approve eight eligible disclosed bots as the go/no-go floor, twelve as the
-  target, a four-to-six-week development window, 72-hour disclosure window and
-  48-hour execution target up to 100 entrants? If the floor is missed, should
-  the event postpone or run as an explicitly labelled exhibition?
-- Approve the proposed Season 1 KPI thresholds/90-day review and require that
-  recurrence be decided from them rather than promised quarterly?
+- Approve the remaining proposed internal scorecard thresholds: 30% template
+  conversion, 80% browser-test adoption, 98% automatic completion, operator
+  infrastructure spend at or below €2 per eligible entrant and €200 total, and
+  25% 90-day return? Entry remains free; the spend figures are never entrant
+  charges or prize deductions.
 - Approve Tournament Ledger with restrained Open Source Workshop accents as the
   reference visual direction, or commission the Broadcast Arena alternative
   for the screenshot selection gate?
