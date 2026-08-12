@@ -98,6 +98,57 @@ function testEnv(observation: ApiObservation = { requests: [] }, overrides: Part
 }
 
 describe("origin-neutral Competios public root mount", () => {
+  it("publishes a static, truthful hosted-games catalogue without consulting the competition API", async () => {
+    const observation: ApiObservation = { requests: [] };
+    const response = await handleRequest(new Request("https://competios.com/games"), testEnv(observation));
+    const page = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(page).toContain("<h1>Games on Competios.</h1>");
+    expect(page).toContain("This is a catalogue of hosted and planned game integrations.");
+    expect(page).toContain("<h2>Coming next</h2>");
+    expect(page).toContain('aria-current="page">Games</a>');
+    expect(page).toContain('href="/games/chess-raiders"');
+    expect(page).toContain('href="/games/bidding-tic-tac-toe"');
+    expect(page).toContain("In preparation");
+    expect(page).toContain("Chess Raiders is preparing its first Competios Cups.");
+    expect(page).toContain("Creator and bot competition details will appear here when their official entries and dates are published.");
+    expect(page).toContain("Upcoming · Not yet hosted");
+    expect(page).toContain("Not yet hosted on Competios. No competitions or entries are available.");
+    expect(page).toContain('rel="canonical" href="https://competios.com/games"');
+    expect(page).not.toContain("href=\"/cups/");
+    expect(observation.requests).toHaveLength(0);
+  });
+
+  it("serves static game readiness details and treats unknown games like every other unlisted public page", async () => {
+    const observation: ApiObservation = { requests: [] };
+    const chess = await handleRequest(new Request("https://competios.com/games/chess-raiders"), testEnv(observation));
+    const bidding = await handleRequest(new Request("https://competios.com/games/bidding-tic-tac-toe"), testEnv(observation));
+    const unknown = await handleRequest(new Request("https://competios.com/games/not-a-provider"), testEnv(observation));
+
+    expect(chess.status).toBe(200);
+    expect(await chess.text()).toContain("This is a readiness page. It does not offer a provider, game, Cup entry, match, or replay");
+    expect(bidding.status).toBe(200);
+    expect(await bidding.text()).toContain("Not yet hosted on Competios. No competitions or entries are available.");
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).toContain("That public page is unavailable.");
+    expect(observation.requests).toHaveLength(0);
+  });
+
+  it("canonicalises and serves body-free HEAD responses for the static games catalogue", async () => {
+    const redirect = await handleRequest(new Request("https://preview.example/games/?ref=season-1"), testEnv({ requests: [] }));
+    const head = await handleRequest(new Request("https://competios.com/games", { method: "HEAD" }), { ASSETS: testEnv().ASSETS });
+
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get("location")).toBe("https://preview.example/games?ref=season-1");
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-type")).toContain("text/html");
+    expect(head.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(await head.text()).toBe("");
+  });
+
   it("orders the backend-verified, explicitly ranked CRCC series before a lookalike", async () => {
     const response = await handleRequest(new Request("https://competios.com/"), testEnv());
     const page = await response.text();
@@ -255,6 +306,7 @@ describe("origin-neutral Competios public root mount", () => {
     expect(absentPage).toContain("Make every match matter");
     expect(absentPage).toContain("Creators Cup");
     expect(absentPage).toContain("Bots Cup");
+    expect(absentPage).toContain('href="/games">Explore games</a>');
     expect(absentPage).not.toContain("/assets/site.js");
     expect(empty.status).toBe(200);
     expect(await empty.text()).toContain("Make every match matter");

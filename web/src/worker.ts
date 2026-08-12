@@ -25,6 +25,15 @@ export type WorkerEnv = {
   FIREBASE_APP_CHECK_SITE_KEY?: string;
 };
 type CanonicalRoute = Readonly<{ path: string; projection: object }>;
+type CatalogueStatus = "in-preparation" | "upcoming" | "available";
+type HostedGame = Readonly<{
+  slug: string;
+  name: string;
+  catalogueStatus: CatalogueStatus;
+  summary: string;
+  availabilityNote: string;
+}>;
+type Seo = Readonly<{ canonicalPath: string; description: string }>;
 
 const HTML_HEADERS = { "content-type": "text/html; charset=utf-8" };
 const SECURITY_HEADERS = {
@@ -77,10 +86,13 @@ function withOpaqueContext(path: string, query: URLSearchParams): string {
   return value ? `${path}?${value}` : path;
 }
 
-function document(env: WorkerEnv, title: string, content: string, interactive = false, footer = "Public competition discovery. No account is needed to browse or prepare an application; sign-in is required only when you submit."): string {
+function document(env: WorkerEnv, title: string, content: string, interactive = false, footer = "Public competition discovery. No account is needed to browse or prepare an application; sign-in is required only when you submit.", currentNavigation?: "home" | "games", seo?: Seo): string {
   const product = escapeHtml(productName(env));
   const script = interactive ? '<script type="module" src="/assets/site.js"></script>' : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · ${product}</title><link rel="stylesheet" href="/assets/site.css">${script}</head><body><header><div class="shell"><a class="brand" href="/">${product}</a></div></header><main class="shell">${content}</main><footer><div class="shell">${escapeHtml(footer)}</div></footer></body></html>`;
+  const homeCurrent = currentNavigation === "home" ? ' aria-current="page"' : "";
+  const gamesCurrent = currentNavigation === "games" ? ' aria-current="page"' : "";
+  const seoMarkup = seo ? `<meta name="description" content="${escapeHtml(seo.description)}"><link rel="canonical" href="https://competios.com${escapeHtml(seo.canonicalPath)}"><meta property="og:title" content="${escapeHtml(title)} · ${product}"><meta property="og:description" content="${escapeHtml(seo.description)}"><meta property="og:url" content="https://competios.com${escapeHtml(seo.canonicalPath)}">` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · ${product}</title>${seoMarkup}<link rel="stylesheet" href="/assets/site.css">${script}</head><body><header><div class="shell site-header"><a class="brand" href="/">${product}</a><nav aria-label="Primary"><a href="/"${homeCurrent}>Home</a><a href="/games"${gamesCurrent}>Games</a></nav></div></header><main class="shell">${content}</main><footer><div class="shell"><p>${escapeHtml(footer)}</p><nav aria-label="Footer"><a href="/games">Games</a></nav></div></footer></body></html>`;
 }
 
 function dates(value: PublicDates): string {
@@ -143,14 +155,75 @@ function orderedSeries(series: readonly PublicSeriesSummary[]): readonly PublicS
 }
 
 const LANDING_REVISION = "competios-landing-r1";
+const GAMES_CATALOGUE_REVISION = "games-catalogue-r1";
+const HOSTED_GAMES: readonly HostedGame[] = [
+  {
+    slug: "chess-raiders",
+    name: "Chess Raiders",
+    catalogueStatus: "in-preparation",
+    summary: "Chess Raiders is preparing its first Competios Cups.",
+    availabilityNote: "Creator and bot competition details will appear here when their official entries and dates are published.",
+  },
+  {
+    slug: "bidding-tic-tac-toe",
+    name: "Bidding Tic-Tac-Toe",
+    catalogueStatus: "upcoming",
+    summary: "A planned future game provider for Competios.",
+    availabilityNote: "Not yet hosted on Competios. No competitions or entries are available.",
+  },
+];
+
+function catalogueStatusLabel(status: CatalogueStatus): string {
+  switch (status) {
+    case "in-preparation":
+      return "In preparation";
+    case "upcoming":
+      return "Upcoming · Not yet hosted";
+    case "available":
+      return "Available";
+  }
+}
 
 function landingPage(env: WorkerEnv): string {
   return document(
     env,
     "Competitions for people and bots",
-    `<p class="eyebrow">Competitions for people and bots</p><h1>Make every match matter.</h1><p>Competios is a home for competitions run across games: clear entry rules, public progress, trusted results and public replays.</p><section aria-label="First cups"><h2>First cups</h2><div class="grid"><article class="card"><span class="status">Season 1 · In preparation</span><h3>Creators Cup</h3><p>Creators and their communities meet in a competition built to be easy to follow.</p></article><article class="card"><span class="status">Season 1 · In preparation</span><h3>Bots Cup</h3><p>Versioned bots compete in reproducible matches with public results and replays.</p></article></div></section><section aria-label="How Competios works"><h2>One clear competition journey</h2><div class="grid"><article class="card"><h3>Discover</h3><p>Find the format, rules and schedule in one public place.</p></article><article class="card"><h3>Compete</h3><p>Games run the matches while Competios keeps the competition moving.</p></article><article class="card"><h3>Replay</h3><p>Completed matches keep their result and replay together.</p></article></div></section>`,
+    `<p class="eyebrow">Competitions for people and bots</p><h1>Make every match matter.</h1><p>Competios is a home for competitions run across games: clear entry rules, public progress, trusted results and public replays.</p><p class="actions"><a class="button" href="/games">Explore games</a></p><section aria-label="First cups"><h2>First cups</h2><div class="grid"><article class="card"><span class="status">Season 1 · In preparation</span><h3>Creators Cup</h3><p>Creators and their communities meet in a competition built to be easy to follow.</p></article><article class="card"><span class="status">Season 1 · In preparation</span><h3>Bots Cup</h3><p>Versioned bots compete in reproducible matches with public results and replays.</p></article></div></section><section aria-label="How Competios works"><h2>One clear competition journey</h2><div class="grid"><article class="card"><h3>Discover</h3><p>Find the format, rules and schedule in one public place.</p></article><article class="card"><h3>Compete</h3><p>Games run the matches while Competios keeps the competition moving.</p></article><article class="card"><h3>Replay</h3><p>Completed matches keep their result and replay together.</p></article></div></section>`,
     false,
     "Competios is in early development. Cup pages and entry details are being prepared.",
+    "home",
+  );
+}
+
+function gamesCataloguePage(env: WorkerEnv): string {
+  const card = (game: HostedGame) => `<article class="card game-card"><span class="status">${escapeHtml(catalogueStatusLabel(game.catalogueStatus))}</span><h2><a href="/games/${encodeURIComponent(game.slug)}">${escapeHtml(game.name)}</a></h2><p>${escapeHtml(game.summary)}</p><p class="meta">${escapeHtml(game.availabilityNote)}</p></article>`;
+  const preparing = HOSTED_GAMES.filter((game) => game.catalogueStatus !== "upcoming").map(card).join("");
+  const upcoming = HOSTED_GAMES.filter((game) => game.catalogueStatus === "upcoming").map(card).join("");
+  return document(
+    env,
+    "Games",
+    `<p class="eyebrow">Game integrations</p><h1>Games on Competios.</h1><p>This is a catalogue of hosted and planned game integrations. Each listing states its current readiness rather than promising an entry, match or replay that is not yet available.</p><section aria-label="Games in preparation"><h2>In preparation</h2><div class="grid games-grid">${preparing}</div></section><section aria-label="Coming next"><h2>Coming next</h2><div class="grid games-grid">${upcoming}</div></section><section class="catalogue-note" aria-label="Availability rule"><h2>When a game becomes available</h2><p>A game is marked available only after its provider is registered and its authoritative public competition projection is ready. No game is available yet.</p></section>`,
+    false,
+    "Game readiness is published independently from Cup entries and results. No account is needed to browse.",
+    "games",
+    { canonicalPath: "/games", description: "Read the current readiness of hosted and planned game integrations on Competios." },
+  );
+}
+
+function hostedGameBySlug(slug: string): HostedGame | undefined {
+  return HOSTED_GAMES.find((game) => game.slug === slug);
+}
+
+function hostedGamePage(env: WorkerEnv, game: HostedGame): string {
+  const path = `/games/${encodeURIComponent(game.slug)}`;
+  return document(
+    env,
+    game.name,
+    `<p class="eyebrow"><a href="/games">Games on Competios</a></p><h1>${escapeHtml(game.name)}</h1><p class="status">${escapeHtml(catalogueStatusLabel(game.catalogueStatus))}</p><p>${escapeHtml(game.summary)}</p><section class="card"><h2>Current readiness</h2><p>${escapeHtml(game.availabilityNote)}</p><p class="meta">This is a readiness page. It does not offer a provider, game, Cup entry, match, or replay before those official public details are published.</p></section>`,
+    false,
+    "Game readiness is published independently from Cup entries and results. No account is needed to browse.",
+    "games",
+    { canonicalPath: path, description: `${game.name} readiness on Competios: ${catalogueStatusLabel(game.catalogueStatus)}.` },
   );
 }
 
@@ -336,6 +409,13 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise
   const head = request.method === "HEAD";
   const path = url.pathname;
   const context = opaqueContext(url);
+  if (path === "/games") return publicResponse(request, { path, projection: { revision: GAMES_CATALOGUE_REVISION, games: HOSTED_GAMES } }, context, gamesCataloguePage(env));
+  const hostedGameMatch = /^\/games\/([^/]+)$/.exec(path);
+  if (hostedGameMatch?.[1]) {
+    const game = hostedGameBySlug(hostedGameMatch[1]);
+    if (!game) return notFound(env, head);
+    return publicResponse(request, { path, projection: { revision: GAMES_CATALOGUE_REVISION, game } }, context, hostedGamePage(env, game));
+  }
   if (!binding) {
     if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
     return unavailable(env, head);

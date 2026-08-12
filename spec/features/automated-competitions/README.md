@@ -301,6 +301,12 @@ edge-cacheable; protected submission/organiser responses are private/no-store.
 
 The public information architecture contains:
 
+- `/games` — a cacheable catalogue of game providers that Competios can host
+  competitions through. Each published game has a bounded, visible readiness
+  status; `available` is permitted only after provider registration and an
+  authoritative public projection. Planned or in-preparation games never imply
+  that entries, matches, replays or a Cup are available. `/games/{slug}` may
+  explain the same bounded readiness without exposing provider internals;
 - `/cups` — both Cups, current editions, honest status and cross-promotion;
 - `/cups/creators-cup/season-1` — the only Creators Cup Season 1 route; no
   `/cups/competitors-cup/season-1` route or redirect exists;
