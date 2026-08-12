@@ -45,9 +45,12 @@ owns — engine and ruleset parameters.
 A game publishes a versioned **configuration descriptor** alongside its
 capabilities. Founder-set requirements:
 
-- **Typed parameters with linked/conditional parameters** — a parameter is
-  meaningful only while a condition over sibling parameters holds;
-- **Groups** — parameters reference named groups rendered as group boxes;
+- **Typed parameters with linked conditions** — `hidden_if` (not rendered)
+  and `disabled_if` (rendered greyed-out, kept visible for discoverability),
+  each a condition over sibling parameters;
+- **Groups** — parameters reference named groups rendered as group boxes,
+  and groups accept the same `hidden_if`/`disabled_if` conditions, which
+  cascade to every member parameter;
 - **Localized display strings** — group titles and parameter labels are
   locale maps, never bare strings.
 
@@ -57,14 +60,18 @@ groups:
     title: { en: Beacon }
   agility:
     title: { en: Agility }
+    hidden_if: game_mode == 'classic'
 parameters:
+  game_mode:
+    type: enum
+    values: [classic, raiders]
   beacon_enabled:
     type: boolean
     group: beacon
   beacon_activity:
     type: float
     group: beacon
-    if: beacon_enabled == true
+    disabled_if: beacon_enabled == false
   king_speed:
     type: float
     group: agility
@@ -79,8 +86,11 @@ Design constraints:
   combinators over sibling parameters only, never arbitrary expressions —
   because descriptors arrive from third-party games and are evaluated in both
   the browser form and Competios's fail-closed server validation.
-- A false condition means both *hidden in the form* and *must be absent in
-  the submitted configuration* — one semantic, never two.
+- `hidden_if` and `disabled_if` differ in **presentation only** (removed
+  versus greyed-out). They share one validation consequence: an inactive
+  parameter — hidden or disabled, directly or via its group — must be absent
+  from the submitted configuration. The compiled JSON Schema treats both
+  identically; the flavor only tells the renderer what to draw.
 - Descriptors **version alongside rulesets**; a locked competition pins the
   exact descriptor version its configuration was validated against, so
   historical records stay interpretable.
@@ -170,6 +180,8 @@ none of it is chess-shaped.
   competios.com, and what are the size/complexity bounds?
 - What are the locale fallback rules when a descriptor lacks the viewer's
   language (default `en`, or the game's declared primary locale)?
+- What does a disabled parameter display — its declared default, nothing, or
+  the value it held before its condition became false?
 
 ---
 *This document follows the https://specscore.md/idea-specification*
