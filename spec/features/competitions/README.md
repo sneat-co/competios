@@ -98,40 +98,46 @@ The domain is not a binary winner/loser bracket. A competition contains ordered
 stages. Each stage contains contests with two or more participant slots and
 explicit qualification-slot mappings to a following stage.
 
-The authoritative game adapter submits an ordered result, optionally including
-tied ranks and non-finishing statuses. Competios validates that result against
-the pinned ruleset contract, computes qualifiers using the stage's advancement
-policy and fills the mapped qualification slots. A contest may produce zero,
-one or many qualifiers.
+A game backend completes a bound execution with an ordered result, optionally
+including tied ranks and non-finishing statuses. Competios validates that
+result against the pinned ruleset contract, computes qualifiers using the
+stage's advancement policy and fills the mapped qualification slots. A contest
+may produce zero, one or many qualifiers.
 
-Every submitted game result attests the immutable game-adapter ID,
-game-instance ID and launch command recorded by contest launch. The durable
-launch receipt identifies the exact contest and adapter, so replay history
-cannot be detached from its original game. A result from another game fails
-closed. Adapter/game-instance identity is unique to one contest throughout a
-competition. A tie-break result carries the result ID it supersedes; both
-records remain append-only, timestamps are monotonic, and the newer one becomes
-effective only when the contest is awaiting a tie-break.
+Before it calls a game, Competios freezes one immutable
+`ExecutionRequest`—including the selected execution profile—and asks the
+configured `ExecutionProvider` for a sealed raw launch envelope. The game
+issues the opaque scoped token and canonically binds it to the exact method,
+resource, content type and raw request bytes; Competios forwards that envelope
+unchanged. The accepted `ExecutionReceipt` identifies the exact request,
+provider, adapter and provider instance. It is the durable execution binding:
+a different game, provider or receipt fails closed, and one provider instance
+cannot bind any contest (including historical replay) twice.
 
-The launch caller cannot choose the adapter identity. Competios derives it from
-the trusted configured game-launch port and verifies that port's game ID against
-the competition before reserving the launch. Result submission also passes a
-required source-authorisation port before ruleset validation, allowing the host
-to authenticate the delivering game service against the stored binding.
+The profile is the sole source of launch truth. A `participant-scheduled`
+request contains generic ordered confirmed-lineup slots and its confirmed time.
+A `provider-executed` request instead contains frozen ordered
+participant-version/artifact slots, provider configuration, not-before and
+deadline facts; it never has a ToGethered request, human confirmation or
+lineups. Completion evidence is discriminated by that same profile, so an
+automated result proves its frozen artifact/configuration provenance and a
+human result cannot borrow automated evidence. Mechanically, these immutable
+facts make both launch paths auditable without adding game-specific sides,
+colours, bots or runtime vocabulary. In everyday terms, the tournament record
+keeps either a signed court booking or a sealed machine-job ticket, never a
+mixture of both.
 
-A game-bound contest transitions to `started` only when the configured game
-source delivers an authenticated, durable `ContestStartSink` attestation. It
-contains a stable start ID, the competition and contest IDs, the bound adapter
-and game-instance identities, and the actual start time. Competios authorises
-the source, verifies the immutable game binding and confirmed schedule, and
-atomically accepts or replays that attestation. Start attestations remain
-append-only across game replay; delivery command IDs and game-side start IDs
-are unique within the competition aggregate and receipt-correlated. Their
-durable identities are therefore `(CompetitionID, CommandID)` and
-`(CompetitionID, StartID)`, matching the repository transaction boundary.
-Schedule confirmation, launch, administrative actions and public application
-APIs cannot mark actual play as started; they must not bypass the game-source
-boundary.
+The only game-to-Competios lifecycle boundary is `ExecutionEventIngress`.
+Its raw JSON endpoint first bounds the body, verifies the opaque bearer token,
+then validates the configured method/resource/content type and exact raw-body
+digest before it decodes an event or reads/mutates a competition. A valid event
+is bound to its request, receipt, provider, adapter, instance, command and
+event identities. Started, completed, failed and cancelled events are appended
+atomically; exact redelivery is acknowledged as a replay, while changed event
+or command reuse fails closed. Event sequence, terminal state and monotonic
+time are validated. Scheduling, launch, administration and public application
+APIs cannot mark actual play as started or completed; they cannot bypass this
+opaque-token event boundary.
 
 If a tie crosses a qualification cutoff, progression remains unresolved until
 the game reports a tie-break result, a replay completes, or an authorised
@@ -255,14 +261,14 @@ Schedule confirmation is accepted only after the trusted scheduling port
 authorises the command, contest/request and proposed time. A caller-supplied
 time without ToGethered/representative evidence cannot mutate the contest.
 
-Scheduling uses the same reserve-then-bind durability as game launch. Competios
+Scheduling uses the same reserve-then-bind durability as execution. Competios
 persists a pending request containing the command ID and payload hash before
 calling the scheduling port. The port must return the same request ID for an
 identical command retry and reject conflicting payload reuse. Competios binds
 that ID in a second transaction. A process failure at any boundary therefore
 retries without creating an orphan or duplicate ToGethered request.
 
-While a scheduling or game-launch reservation is pending, withdrawal and
+While a scheduling or execution reservation is pending, withdrawal and
 adjudication transitions affecting that contest fail with an explicit
 in-progress outcome. This short exclusion window prevents an external resource
 from being created after the aggregate has moved into a state where its
@@ -304,7 +310,8 @@ transitions:
 - `forfeit` records the forfeited entry, effective result identity and ordered
   placements, then applies normal progression;
 - `replay` preserves the tied result and confirmed schedule but clears the
-  prior game binding so a new authoritative game can be launched; and
+  prior execution binding so a new authoritative game execution can be
+  launched; and
 - `void` closes a contest without progression.
 
 Every action records its decision ID, actor, reason and expected affected
@@ -340,13 +347,13 @@ Delivery proceeds in independently testable layers:
    authoritative ordered results idempotently, fail closed on qualification
    ties, and progress zero-to-many qualifiers without game-specific logic.
 2. **Ports and conformance:** define repository, team-authority, adjudication
-   authority, scheduling, game-launch and result ports; ship an in-memory
-   repository; require persistent adapters and every real/test game adapter to
-   pass the same positive and negative transactional/contract conformance
-   suites.
-3. **Chess Raiders adapter:** map a free four-Team-Space Cup onto the generic
-   engine, pin the Chess Raiders ruleset, launch games through the game port and
-   submit their ordered results.
+   authority, scheduling, `ExecutionProvider` and opaque
+   `ExecutionEventIngress` ports; ship an in-memory repository; require
+   persistent adapters and every real/test game provider to pass the same
+   positive and negative transactional/contract conformance suites.
+3. **Chess Raiders provider:** map a free four-Team-Space Cup onto the generic
+   engine, pin the Chess Raiders ruleset, issue and receive sealed execution
+   envelopes, then submit ordered lifecycle events through the ingress.
 4. **Telegram-first workflow:** use the existing chat-scoped wizard machinery
    for creation, invitation/acceptance, lock, scheduling and progress updates.
    Every command carries a durable business command ID so callbacks and retries
@@ -428,20 +435,21 @@ qualifier.
 
 ### AC9 — Authoritative game lifecycle boundary
 
-**Given** a scheduled contest bound to a game instance
-**When** the configured game source delivers its authenticated actual-start
-attestation
-**Then** Competios verifies the stored adapter, game instance and confirmed
-schedule, records the durable start identity exactly once, and returns an
-accepted or replayed acknowledgement.
+**Given** a scheduled contest bound to an execution request and receipt
+**When** the configured game sends an opaque-token-authorised `started` event
+to `ExecutionEventIngress`
+**Then** Competios verifies the exact raw route/body grant, stored provider,
+adapter, instance and confirmed schedule, records the durable event exactly
+once, and returns an accepted or replayed acknowledgement.
 
-**Given** any non-game-source caller, including a schedule, launch or
-administrative workflow
-**When** it attempts to mark that bound contest as actually started
+**Given** any caller without the bound raw event grant, including a schedule,
+launch or administrative workflow
+**When** it attempts to mark that bound contest as actually started or completed
 **Then** Competios rejects the attempt without changing the contest lifecycle.
 
-**Given** a game adapter submits a valid ordered result for the pinned ruleset  
-**When** Competios accepts it idempotently
+**Given** a game sends a valid opaque-token-authorised `completed` event with
+an ordered result for the pinned ruleset
+**When** Competios accepts it idempotently through `ExecutionEventIngress`
 **Then** the original result is immutable and progression is derived exactly
 once.
 
@@ -466,10 +474,10 @@ without the required authenticated approval flow.
 
 ### AC12 — Conformance
 
-Every real game adapter and fake used by tests MUST run a shared result-adapter
+Every real game provider and fake used by tests MUST run a shared execution
 conformance suite, including a negative implementation proving the suite rejects
-invalid ordering, unknown participants, duplicate ranks where forbidden and
-replayed result IDs with conflicting payloads.
+invalid ordering, unknown participants, duplicate ranks where forbidden,
+wrong raw route/body grants and replayed event IDs with conflicting payloads.
 
 ### AC13 — Durable repository parity
 

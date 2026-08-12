@@ -224,7 +224,7 @@ func replaceQualifiedEntryAndSafeLineups(competition *Competition, entryID Entry
 			if !contest.StartedAt.IsZero() || contest.Status == ContestStatusStarted || contest.Status == ContestStatusCompleted || len(contest.Results) != 0 {
 				return ErrQualificationRosterCorrectionRequiresAdjudication
 			}
-			if len(contest.Lineups) != 0 && (contest.Status != ContestStatusReady || contest.GameBinding != nil || contest.PendingGameLaunch != nil) {
+			if len(contest.Lineups) != 0 && (contest.Status != ContestStatusReady || contest.ExecutionBinding != nil || contest.PendingExecution != nil) {
 				return ErrQualificationRosterCorrectionRequiresAdjudication
 			}
 		}

@@ -2,6 +2,7 @@ package seriesinteraction
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -30,12 +31,6 @@ func (battleAdjudicationAuthority) AuthorizeAdjudication(context.Context, compet
 	return nil
 }
 
-type battleResultAuthority struct{}
-
-func (battleResultAuthority) AuthorizeResult(context.Context, competios.Competition, competios.Contest, competios.OrderedResult) error {
-	return nil
-}
-
 type battleRulesets struct{}
 
 func (battleRulesets) ValidateCompetition(context.Context, competios.RulesetRef) error { return nil }
@@ -60,16 +55,25 @@ func (battleScheduling) AuthorizeScheduleConfirmation(context.Context, string, c
 
 type battleLauncher struct{}
 
-func (battleLauncher) AdapterID() string { return "chess-raiders" }
-func (battleLauncher) GameID() string    { return "chess-raiders" }
-func (battleLauncher) LaunchContest(_ context.Context, request contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
-	return contract4competios.LaunchOutcome{GameInstanceID: "battle-" + string(request.ContestID)}, nil
+func (battleLauncher) ProviderID() contract4competios.ProviderID { return "chess-raiders-provider" }
+func (battleLauncher) AdapterID() contract4competios.AdapterID   { return "chess-raiders" }
+func (battleLauncher) GameID() string                            { return "chess-raiders" }
+func (battleLauncher) CallbackResource(id contract4competios.ExecutionRequestID) contract4competios.CallbackResource {
+	return contract4competios.CallbackResource{Resource: "/callbacks/" + string(id)}
 }
-
-type battleStartAuthority struct{}
-
-func (battleStartAuthority) AuthorizeContestStart(context.Context, competios.Competition, competios.Contest, contract4competios.ContestStart) error {
-	return nil
+func (battleLauncher) IssueExecutionLaunchEnvelope(_ context.Context, request contract4competios.ExecutionRequest) (contract4competios.ExecutionLaunchEnvelope, error) {
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return contract4competios.ExecutionLaunchEnvelope{}, err
+	}
+	return contract4competios.ExecutionLaunchEnvelope{AccessToken: "battle-opaque-token", Method: "POST", Resource: "/executions", ContentType: "application/json", RawBody: raw}, nil
+}
+func (battleLauncher) LaunchRawExecution(_ context.Context, envelope contract4competios.ExecutionLaunchEnvelope) (contract4competios.ExecutionReceipt, error) {
+	var request contract4competios.ExecutionRequest
+	if err := json.Unmarshal(envelope.RawBody, &request); err != nil {
+		return contract4competios.ExecutionReceipt{}, err
+	}
+	return contract4competios.ExecutionReceipt{RequestID: request.ID, CommandID: request.CommandID, ProviderID: request.ProviderID, AdapterID: request.AdapterID, ProviderInstanceID: contract4competios.ProviderInstanceID("battle-" + string(request.ContestID)), Status: contract4competios.ReceiptAccepted}, nil
 }
 
 type battleQualificationAuthority struct{}
@@ -99,7 +103,7 @@ func (battleQualificationContests) HasStartedContest(context.Context, competios.
 
 func newBattleCompetition(t *testing.T, repository *memoryrepo.Repository, now time.Time, rounds int) (*competios.Service, *competios.Competition) {
 	t.Helper()
-	service, err := competios.NewService(repository, battleEnrollmentAuthority{}, battleTeamAuthority{}, battleAdjudicationAuthority{}, battleResultAuthority{}, battleRulesets{}, battleScheduling{}, battleLauncher{})
+	service, err := competios.NewService(repository, battleEnrollmentAuthority{}, battleTeamAuthority{}, battleAdjudicationAuthority{}, battleRulesets{}, battleScheduling{}, battleLauncher{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,16 +186,14 @@ func launchBattleContest(t *testing.T, service *competios.Service, competitionID
 		t.Fatal(err)
 	}
 	lineups := make([]competios.LineupSnapshot, 0, len(contest.Slots))
-	sides := make([]competios.SideAssignmentInput, 0, len(contest.Slots))
-	for index, slot := range contest.Slots {
+	for _, slot := range contest.Slots {
 		entry := battleEntry(t, competition, slot.EntryID)
 		lineups = append(lineups, competios.LineupSnapshot{EntryID: entry.ID, Members: append([]competios.RosterMember(nil), entry.Roster...)})
-		sides = append(sides, competios.SideAssignmentInput{EntryID: entry.ID, Side: []string{"white", "black"}[index]})
 	}
 	if _, err := service.LockLineups(context.Background(), competition.ID, "lineups-"+commandSuffix, contest.ID, lineups, at); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.LaunchContest(context.Background(), competition.ID, "launch-"+commandSuffix, contest.ID, sides, at.Add(time.Minute)); err != nil {
+	if _, err := service.LaunchContest(context.Background(), competition.ID, "launch-"+commandSuffix, contest.ID, at.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	competition, err = service.GetCompetition(context.Background(), competition.ID)
@@ -203,14 +205,12 @@ func launchBattleContest(t *testing.T, service *competios.Service, competitionID
 
 func completeBattleContest(t *testing.T, service *competios.Service, competitionID competios.CompetitionID, contest competios.Contest, winner competios.EntryID) {
 	t.Helper()
-	if contest.GameBinding == nil {
-		t.Fatal("contest has no game binding")
+	if contest.ExecutionBinding == nil {
+		t.Fatal("contest has no execution binding")
 	}
 	startedAt := contest.Scheduling.ConfirmedStartAt
-	start := contract4competios.ContestStart{ID: contract4competios.ContestStartID("start-" + string(contest.ID)), CompetitionID: contract4competios.CompetitionID(competitionID), ContestID: contract4competios.ContestID(contest.ID), GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, StartedAt: startedAt}
-	if _, err := (competios.ContestStartSinkAdapter{Service: service, Authorizer: battleStartAuthority{}}).SubmitContestStart(context.Background(), "start-command-"+string(contest.ID), start); err != nil {
-		t.Fatal(err)
-	}
+	started := battleExecutionEvent(t, competitionID, contest, "started-"+string(contest.ID), contract4competios.LifecycleEventStarted, startedAt, nil)
+	submitBattleExecutionEvent(t, service, started)
 	placements := make([]competios.Placement, 0, len(contest.Slots))
 	placements = append(placements, competios.Placement{EntryID: winner, Rank: 1, Status: competios.PlacementStatusFinished})
 	for _, slot := range contest.Slots {
@@ -218,8 +218,62 @@ func completeBattleContest(t *testing.T, service *competios.Service, competition
 			placements = append(placements, competios.Placement{EntryID: slot.EntryID, Rank: 2, Status: competios.PlacementStatusFinished})
 		}
 	}
-	result := competios.OrderedResult{ID: competios.ResultID("result-" + string(contest.ID)), ContestID: contest.ID, RulesetVersion: "v1", GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, Placements: placements, SubmittedAt: startedAt.Add(time.Minute)}
-	if _, err := service.SubmitResult(context.Background(), competitionID, "result-command-"+string(contest.ID), result, startedAt.Add(time.Minute)); err != nil {
+	completed := battleExecutionEvent(t, competitionID, contest, "completed-"+string(contest.ID), contract4competios.LifecycleEventCompleted, startedAt.Add(time.Minute), placements)
+	submitBattleExecutionEvent(t, service, completed)
+}
+
+type battleEventVerifier struct {
+	grant contract4competios.VerifiedOperationGrant
+}
+
+func (v battleEventVerifier) VerifyOperationGrant(context.Context, contract4competios.EncodedAccessToken) (contract4competios.VerifiedOperationGrant, error) {
+	return v.grant, nil
+}
+
+func battleExecutionEvent(t *testing.T, competitionID competios.CompetitionID, contest competios.Contest, commandID string, kind contract4competios.LifecycleEventKind, occurredAt time.Time, placements []competios.Placement) contract4competios.ExecutionEvent {
+	t.Helper()
+	binding := contest.ExecutionBinding
+	if binding == nil {
+		t.Fatal("execution binding missing")
+	}
+	payload := contract4competios.ExecutionEventPayload{ID: contract4competios.EventID("event-" + commandID), Kind: kind, CompetitionID: contract4competios.CompetitionID(competitionID), ContestID: contract4competios.ContestID(contest.ID), RequestID: binding.Request.ID, ProviderID: binding.Receipt.ProviderID, AdapterID: binding.Receipt.AdapterID, ProviderInstanceID: binding.Receipt.ProviderInstanceID, CommandID: contract4competios.CommandID(commandID), OccurredAt: occurredAt}
+	if kind == contract4competios.LifecycleEventCompleted {
+		resultPlacements := make([]contract4competios.Placement, len(placements))
+		for index, placement := range placements {
+			ordinal := uint16(index)
+			for slotIndex, slot := range contest.Slots {
+				if slot.EntryID == placement.EntryID {
+					ordinal = uint16(slotIndex)
+					break
+				}
+			}
+			resultPlacements[index] = contract4competios.Placement{SlotOrdinal: ordinal, EntryID: contract4competios.EntryID(placement.EntryID), Rank: uint16(placement.Rank), Status: contract4competios.PlacementStatus(placement.Status)}
+		}
+		payload.Result = &contract4competios.ExecutionResult{Placements: resultPlacements, Evidence: contract4competios.CompletionEvidence{ProfileKind: contract4competios.ExecutionProfileParticipantScheduled, ParticipantScheduled: &contract4competios.ParticipantScheduledCompletionEvidence{}, Replay: contract4competios.TerminalReplay{State: contract4competios.ReplayUnavailable}}}
+	}
+	event, err := contract4competios.NewExecutionEvent(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return event
+}
+
+func submitBattleExecutionEvent(t *testing.T, service *competios.Service, event contract4competios.ExecutionEvent) {
+	t.Helper()
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	purpose, scope := contract4competios.GrantPurposeContestStarted, contract4competios.GrantScopeContestStarted
+	if event.Kind != contract4competios.LifecycleEventStarted {
+		purpose, scope = contract4competios.GrantPurposeContestResultSubmit, contract4competios.GrantScopeContestResultSubmit
+	}
+	verifier := battleEventVerifier{grant: contract4competios.VerifiedOperationGrant{Claims: contract4competios.OperationGrant{Issuer: "battle-game", Subject: "battle-service", Audience: "competios", TokenType: contract4competios.GrantTokenTypeAccessJWT, Scope: scope, Purpose: purpose, KeyID: "battle-key", TokenID: "battle-token-" + string(event.CommandID), IssuedAt: event.OccurredAt.Add(-time.Minute), NotBefore: event.OccurredAt.Add(-time.Minute), ExpiresAt: event.OccurredAt.Add(time.Hour), ProviderID: event.ProviderID, AdapterID: event.AdapterID, CompetitionID: event.CompetitionID, ContestID: event.ContestID, RequestID: event.RequestID, ProviderInstanceID: event.ProviderInstanceID, CommandID: event.CommandID, TypedPayloadDigest: event.TypedPayloadDigest, TransportContentType: "application/json", RawTransportDigest: contract4competios.DigestRawTransportBody("application/json", raw), Method: "POST", Resource: "/execution/events"}}}
+	ingress, err := competios.NewExecutionEventIngress(service, verifier, competios.ExecutionEventRoutePolicy{Issuer: "battle-game", Subject: "battle-service", Audience: "competios", TokenType: contract4competios.GrantTokenTypeAccessJWT, ContentType: "application/json", Method: "POST", Resource: "/execution/events"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ingress.SubmitJSON(context.Background(), "battle-opaque-event-token", "POST", "/execution/events", "application/json", raw); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -273,8 +327,8 @@ func TestBattleNavigationIssueValidateResolveAndRejectSubstitution(t *testing.T)
 	}
 	registry.battleNavigation = navigation
 	stored := StoredInteraction{BotProfileID: binding.BotProfileID, PrincipalRef: binding.Principal, TelegramUserRef: binding.Telegram, Purpose: binding.Purpose, Surface: binding.Surface, OperationRef: binding.OperationRef, BindingRef: bindingRef, ExpectedVersion: "v7", ExpiresAt: binding.ExpiresAt}
-	opaqueRef, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, contest.ID, contest.GameBinding)
-	if err != nil || strings.Contains(opaqueRef, contest.GameBinding.GameInstanceID) || strings.Contains(opaqueRef, string(contest.ID)) {
+	opaqueRef, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, contest.ID, contest.ExecutionBinding)
+	if err != nil || strings.Contains(opaqueRef, string(contest.ExecutionBinding.Receipt.ProviderInstanceID)) || strings.Contains(opaqueRef, string(contest.ID)) {
 		t.Fatalf("issue opaque ref=%q err=%v", opaqueRef, err)
 	}
 	target := contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: opaqueRef}
@@ -282,7 +336,7 @@ func TestBattleNavigationIssueValidateResolveAndRejectSubstitution(t *testing.T)
 		t.Fatalf("validate issued navigation: %v", err)
 	}
 	resolved, err := registry.ResolveTournamentBattleNavigation(context.Background(), subject, stored, target)
-	if err != nil || resolved.AdapterID != "chess-raiders" || resolved.BattleID != contest.GameBinding.GameInstanceID {
+	if err != nil || resolved.AdapterID != "chess-raiders" || resolved.BattleID != string(contest.ExecutionBinding.Receipt.ProviderInstanceID) {
 		t.Fatalf("resolved=%+v err=%v", resolved, err)
 	}
 	forged := target
@@ -323,13 +377,13 @@ func TestProductionBattleHandoffResolvesTelegramCardThroughWebAdapter(t *testing
 		t.Fatal(err)
 	}
 	navigation := assembled.registry.battleNavigation
-	ref, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, contest.ID, contest.GameBinding)
+	ref, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, contest.ID, contest.ExecutionBinding)
 	if err != nil {
 		t.Fatal(err)
 	}
 	target := contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationBattle, SeriesSlug: binding.SeriesSlug, EditionSlug: binding.EditionSlug, OpaqueRef: ref}
 	resolved, err := assembled.ResolveTournamentBattleNavigation(context.Background(), ResolveTournamentBattleNavigationRequest{BotProfileID: "bot-a", Subject: subject, LaunchHandle: card.LaunchHandle, Target: target})
-	if err != nil || resolved.AdapterID != contest.GameBinding.AdapterID || resolved.BattleID != contest.GameBinding.GameInstanceID {
+	if err != nil || resolved.AdapterID != string(contest.ExecutionBinding.Receipt.AdapterID) || resolved.BattleID != string(contest.ExecutionBinding.Receipt.ProviderInstanceID) {
 		t.Fatalf("web handoff resolved=%+v err=%v", resolved, err)
 	}
 	wrongSubject := subject
@@ -367,7 +421,7 @@ func TestBattleNavigationRejectsEarlierRoundAfterCreatorAdvances(t *testing.T) {
 	creatorEntryID := competios.EntryID("entry-creator-private-id")
 	first := battleContestForEntry(t, competition.Stages[0].Contests, creatorEntryID)
 	first = launchBattleContest(t, service, competition.ID, first.ID, now.Add(10*time.Minute))
-	oldRef, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, first.ID, first.GameBinding)
+	oldRef, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, first.ID, first.ExecutionBinding)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,14 +451,14 @@ func TestBattleNavigationRejectsEarlierRoundAfterCreatorAdvances(t *testing.T) {
 		t.Fatalf("current final position=%+v err=%v", position, err)
 	}
 	final := launchBattleContest(t, service, competition.ID, position.Contest.ID, now.Add(70*time.Minute))
-	currentRef, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, final.ID, final.GameBinding)
+	currentRef, err := navigation.IssueTournamentBattleNavigation(context.Background(), binding, competition.ID, final.ID, final.ExecutionBinding)
 	if err != nil {
 		t.Fatal(err)
 	}
 	currentTarget := oldTarget
 	currentTarget.OpaqueRef = currentRef
 	resolved, err := registry.ResolveTournamentBattleNavigation(context.Background(), subject, stored, currentTarget)
-	if err != nil || resolved.BattleID != final.GameBinding.GameInstanceID {
+	if err != nil || resolved.BattleID != string(final.ExecutionBinding.Receipt.ProviderInstanceID) {
 		t.Fatalf("current final target=%+v err=%v", resolved, err)
 	}
 	if err := registry.ValidatePersonalNavigation(context.Background(), subject, stored, oldTarget); err == nil {
@@ -419,7 +473,7 @@ func TestBattleNavigationRejectsEarlierRoundAfterCreatorAdvances(t *testing.T) {
 // production-card journey can observe the real enrolment/bracket transition.
 func newUnlockedBattleCompetition(t *testing.T, repository *memoryrepo.Repository, now time.Time) (*competios.Service, *competios.Competition) {
 	t.Helper()
-	service, err := competios.NewService(repository, battleEnrollmentAuthority{}, battleTeamAuthority{}, battleAdjudicationAuthority{}, battleResultAuthority{}, battleRulesets{}, battleScheduling{}, battleLauncher{})
+	service, err := competios.NewService(repository, battleEnrollmentAuthority{}, battleTeamAuthority{}, battleAdjudicationAuthority{}, battleRulesets{}, battleScheduling{}, battleLauncher{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,11 +636,9 @@ func TestProductionTournamentCardRejectsEveryStaleSourceCallbackAcrossRealBattle
 	}
 	contest = battleContest(t, competition, contest.ID)
 	lineups := make([]competios.LineupSnapshot, 0, len(contest.Slots))
-	sides := make([]competios.SideAssignmentInput, 0, len(contest.Slots))
-	for index, slot := range contest.Slots {
+	for _, slot := range contest.Slots {
 		entry := battleEntry(t, competition, slot.EntryID)
 		lineups = append(lineups, competios.LineupSnapshot{EntryID: entry.ID, Members: append([]competios.RosterMember(nil), entry.Roster...)})
-		sides = append(sides, competios.SideAssignmentInput{EntryID: entry.ID, Side: []string{"white", "black"}[index]})
 	}
 	prior = refreshCallbackFromCard(t, card)
 	if _, err := service.LockLineups(ctx, competition.ID, "lineups-journey", contest.ID, lineups, now.Add(8*time.Minute)); err != nil {
@@ -596,7 +648,7 @@ func TestProductionTournamentCardRejectsEveryStaleSourceCallbackAcrossRealBattle
 	card = refreshJourneyCard(t, assembled, request, card.LaunchHandle, "awaiting-battle")
 
 	prior = refreshCallbackFromCard(t, card)
-	if _, err := service.LaunchContest(ctx, competition.ID, "launch-journey", contest.ID, sides, now.Add(9*time.Minute)); err != nil {
+	if _, err := service.LaunchContest(ctx, competition.ID, "launch-journey", contest.ID, now.Add(9*time.Minute)); err != nil {
 		t.Fatalf("launch contest: %v", err)
 	}
 	assertStaleCardCallback(t, assembled, request, prior, "open-pairing")
@@ -612,10 +664,8 @@ func TestProductionTournamentCardRejectsEveryStaleSourceCallbackAcrossRealBattle
 	}
 	contest = battleContest(t, competition, contest.ID)
 	prior = refreshCallbackFromCard(t, card)
-	start := contract4competios.ContestStart{ID: "start-journey", CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID), GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, StartedAt: contest.Scheduling.ConfirmedStartAt}
-	if _, err := (competios.ContestStartSinkAdapter{Service: service, Authorizer: battleStartAuthority{}}).SubmitContestStart(ctx, "start-command-journey", start); err != nil {
-		t.Fatalf("start launched contest: %v", err)
-	}
+	started := battleExecutionEvent(t, competition.ID, contest, "started-journey", contract4competios.LifecycleEventStarted, contest.Scheduling.ConfirmedStartAt, nil)
+	submitBattleExecutionEvent(t, service, started)
 	assertStaleCardCallback(t, assembled, request, prior, "open-pairing")
 	card = refreshJourneyCard(t, assembled, request, card.LaunchHandle, "open-pairing")
 
@@ -625,13 +675,12 @@ func TestProductionTournamentCardRejectsEveryStaleSourceCallbackAcrossRealBattle
 	}
 	contest = battleContest(t, competition, contest.ID)
 	prior = refreshCallbackFromCard(t, card)
-	result := competios.OrderedResult{ID: "result-journey", ContestID: contest.ID, RulesetVersion: "v1", GameAdapterID: contest.GameBinding.AdapterID, GameInstanceID: contest.GameBinding.GameInstanceID, Placements: []competios.Placement{{EntryID: creatorEntry.ID, Rank: 1, Status: competios.PlacementStatusFinished}, {EntryID: contest.Slots[1].EntryID, Rank: 2, Status: competios.PlacementStatusFinished}}, SubmittedAt: contest.Scheduling.ConfirmedStartAt.Add(time.Minute)}
+	placements := []competios.Placement{{EntryID: creatorEntry.ID, Rank: 1, Status: competios.PlacementStatusFinished}, {EntryID: contest.Slots[1].EntryID, Rank: 2, Status: competios.PlacementStatusFinished}}
 	if contest.Slots[0].EntryID != creatorEntry.ID {
-		result.Placements[0].EntryID, result.Placements[1].EntryID = result.Placements[1].EntryID, result.Placements[0].EntryID
+		placements[0].EntryID, placements[1].EntryID = placements[1].EntryID, placements[0].EntryID
 	}
-	if _, err := service.SubmitResult(ctx, competition.ID, "result-command-journey", result, result.SubmittedAt); err != nil {
-		t.Fatalf("submit terminal result: %v", err)
-	}
+	completed := battleExecutionEvent(t, competition.ID, contest, "completed-journey", contract4competios.LifecycleEventCompleted, contest.Scheduling.ConfirmedStartAt.Add(time.Minute), placements)
+	submitBattleExecutionEvent(t, service, completed)
 	assertStaleCardCallback(t, assembled, request, prior, "open-history")
 	card = refreshJourneyCard(t, assembled, request, card.LaunchHandle, "open-history")
 	if card.Personal.Completion == nil || card.Personal.Completion.State != "champion" {

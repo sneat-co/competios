@@ -46,7 +46,7 @@ func TestByeCapableKnockoutLocksDeterministicAuditableByes(t *testing.T) {
 			}
 			for _, contest := range competition.Stages[0].Contests {
 				if !contestSlotsResolved(&contest) || contest.Status != ContestStatusReady ||
-					len(contest.Results) != 0 || contest.GameBinding != nil {
+					len(contest.Results) != 0 || contest.ExecutionBinding != nil {
 					t.Fatalf("first-round contest fabricated gameplay state: %+v", contest)
 				}
 			}
@@ -79,7 +79,7 @@ func TestByeCapableKnockoutAdvancesWithoutFakeFirstRoundContest(t *testing.T) {
 	}
 	realContest := &competition.Stages[0].Contests[0]
 	prepareContestForPlay(t, competition, realContest)
-	if _, err := competition.submitResult("result-real", finishedResult("result-real", realContest), testNow.Add(time.Minute)); err != nil {
+	if _, err := submitCompletedExecutionEvent(t, competition, "result-real", finishedResult("result-real", realContest), testNow.Add(time.Minute)); err != nil {
 		t.Fatalf("submit real contest = %v", err)
 	}
 	if quarterfinal.Status != ContestStatusReady || !contestSlotsResolved(quarterfinal) {
@@ -98,7 +98,7 @@ func TestByeAdvanceWithdrawalUsesOrdinaryDownstreamForfeitAdjudication(t *testin
 	quarterfinal := &competition.Stages[1].Contests[0]
 	realContest := &competition.Stages[0].Contests[0]
 	prepareContestForPlay(t, competition, realContest)
-	if _, err := competition.submitResult("result-before-bye-withdrawal", finishedResult("result-before-bye-withdrawal", realContest), testNow.Add(time.Minute)); err != nil {
+	if _, err := submitCompletedExecutionEvent(t, competition, "result-before-bye-withdrawal", finishedResult("result-before-bye-withdrawal", realContest), testNow.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if !contestSlotsResolved(quarterfinal) || quarterfinal.Status != ContestStatusReady {
@@ -141,7 +141,7 @@ func TestByeWithdrawalCannotBeResurrectedWhenUpstreamOpponentAdvances(t *testing
 	}
 
 	prepareContestForPlay(t, competition, realContest)
-	if _, err := competition.submitResult(
+	if _, err := submitCompletedExecutionEvent(t, competition,
 		"result-after-bye-withdrawal",
 		finishedResult("result-after-bye-withdrawal", realContest),
 		testNow.Add(2*time.Minute),

@@ -40,28 +40,6 @@ type AdjudicationAuthorizer interface {
 	) error
 }
 
-type ResultAuthorizer interface {
-	AuthorizeResult(
-		ctx context.Context,
-		competition Competition,
-		contest Contest,
-		result OrderedResult,
-	) error
-}
-
-// ContestStartAuthorizer authenticates the configured game source that is
-// delivering an actual-play attestation. The adapter must call it before
-// returning a replay, so a former or forged source cannot retrieve outcomes
-// merely by reusing a durable command ID.
-type ContestStartAuthorizer interface {
-	AuthorizeContestStart(
-		ctx context.Context,
-		competition Competition,
-		contest Contest,
-		start contract4competios.ContestStart,
-	) error
-}
-
 type RulesetValidator interface {
 	ValidateCompetition(ctx context.Context, ruleset RulesetRef) error
 	ValidateEntry(ctx context.Context, ruleset RulesetRef, entry Entry) error
@@ -98,10 +76,19 @@ type SchedulingPort interface {
 	) error
 }
 
-// GameLauncher is a trusted configured game adapter. Callers do not choose its
-// identity; Competios derives and persists it from this port.
-type GameLauncher interface {
-	contract4competios.GameLauncher
-	AdapterID() string
+// ExecutionProvider is the configured game execution boundary. The game owns
+// canonical request transport and opaque-token issuance, then receives the
+// exact sealed envelope it issued. It deliberately exposes no game side,
+// colour, bot or runtime vocabulary.
+type ExecutionProvider interface {
+	// IssueExecutionLaunchEnvelope creates raw transport and game-issued opaque
+	// authority as one fact. Competios never receives verified claims.
+	IssueExecutionLaunchEnvelope(context.Context, contract4competios.ExecutionRequest) (contract4competios.ExecutionLaunchEnvelope, error)
+	// LaunchRawExecution sends that exact envelope. The game verifies its opaque
+	// token against bytes/route before decoding it into a private launch method.
+	LaunchRawExecution(context.Context, contract4competios.ExecutionLaunchEnvelope) (contract4competios.ExecutionReceipt, error)
+	ProviderID() contract4competios.ProviderID
+	AdapterID() contract4competios.AdapterID
 	GameID() string
+	CallbackResource(contract4competios.ExecutionRequestID) contract4competios.CallbackResource
 }

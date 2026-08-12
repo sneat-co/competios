@@ -20,7 +20,7 @@ type ResolvedTournamentBattleTarget struct {
 }
 
 type TournamentBattleNavigationIssuer interface {
-	IssueTournamentBattleNavigation(context.Context, TournamentBinding, competios.CompetitionID, competios.ContestID, *competios.GameBinding) (string, error)
+	IssueTournamentBattleNavigation(context.Context, TournamentBinding, competios.CompetitionID, competios.ContestID, *competios.ExecutionBinding) (string, error)
 }
 
 type tournamentBattleNavigationResolver interface {
@@ -46,8 +46,8 @@ func NewCompetiosTournamentBattleNavigation(key []byte, editions series.EditionS
 	return &CompetiosTournamentBattleNavigation{key: append([]byte(nil), key...), editions: editions, competitions: competitions, qualifications: qualifications}, nil
 }
 
-func (n *CompetiosTournamentBattleNavigation) IssueTournamentBattleNavigation(ctx context.Context, binding TournamentBinding, competitionID competios.CompetitionID, contestID competios.ContestID, game *competios.GameBinding) (string, error) {
-	if n == nil || game == nil || game.AdapterID == "" || game.GameInstanceID == "" {
+func (n *CompetiosTournamentBattleNavigation) IssueTournamentBattleNavigation(ctx context.Context, binding TournamentBinding, competitionID competios.CompetitionID, contestID competios.ContestID, execution *competios.ExecutionBinding) (string, error) {
+	if n == nil || execution == nil || execution.Receipt.AdapterID == "" || execution.Receipt.ProviderInstanceID == "" {
 		return "", ErrInvalidInteraction
 	}
 	competition, err := n.resolveCompetition(ctx, binding, competitionID)
@@ -55,10 +55,10 @@ func (n *CompetiosTournamentBattleNavigation) IssueTournamentBattleNavigation(ct
 		return "", ErrInvalidInteraction
 	}
 	position, err := n.currentCreatorPairing(ctx, binding, competition)
-	if err != nil || position.Contest.ID != contestID || position.Contest.GameBinding == nil || position.Contest.GameBinding.AdapterID != game.AdapterID || position.Contest.GameBinding.GameInstanceID != game.GameInstanceID {
+	if err != nil || position.Contest.ID != contestID || position.Contest.ExecutionBinding == nil || position.Contest.ExecutionBinding.Receipt.AdapterID != execution.Receipt.AdapterID || position.Contest.ExecutionBinding.Receipt.ProviderInstanceID != execution.Receipt.ProviderInstanceID {
 		return "", ErrInvalidInteraction
 	}
-	return n.reference(binding, competition.ID, position.Contest.ID, *position.Contest.GameBinding), nil
+	return n.reference(binding, competition.ID, position.Contest.ID, *position.Contest.ExecutionBinding), nil
 }
 
 func (n *CompetiosTournamentBattleNavigation) ResolveTournamentBattleNavigation(ctx context.Context, binding TournamentBinding, target contract4competios.TournamentNavigationTarget) (ResolvedTournamentBattleTarget, error) {
@@ -70,12 +70,12 @@ func (n *CompetiosTournamentBattleNavigation) ResolveTournamentBattleNavigation(
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
 	position, err := n.currentCreatorPairing(ctx, binding, competition)
-	if err != nil || position.Contest.GameBinding == nil {
+	if err != nil || position.Contest.ExecutionBinding == nil {
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
-	expected := n.reference(binding, competition.ID, position.Contest.ID, *position.Contest.GameBinding)
+	expected := n.reference(binding, competition.ID, position.Contest.ID, *position.Contest.ExecutionBinding)
 	if hmac.Equal([]byte(target.OpaqueRef), []byte(expected)) {
-		return ResolvedTournamentBattleTarget{AdapterID: position.Contest.GameBinding.AdapterID, BattleID: position.Contest.GameBinding.GameInstanceID}, nil
+		return ResolvedTournamentBattleTarget{AdapterID: string(position.Contest.ExecutionBinding.Receipt.AdapterID), BattleID: string(position.Contest.ExecutionBinding.Receipt.ProviderInstanceID)}, nil
 	}
 	return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 }
@@ -120,9 +120,9 @@ func (n *CompetiosTournamentBattleNavigation) currentCreatorPairing(ctx context.
 	return position, nil
 }
 
-func (n *CompetiosTournamentBattleNavigation) reference(binding TournamentBinding, competitionID competios.CompetitionID, contestID competios.ContestID, game competios.GameBinding) string {
+func (n *CompetiosTournamentBattleNavigation) reference(binding TournamentBinding, competitionID competios.CompetitionID, contestID competios.ContestID, execution competios.ExecutionBinding) string {
 	mac := hmac.New(sha256.New, n.key)
-	for _, value := range []string{string(binding.Principal), string(binding.SpaceID), string(binding.CreatorID), string(binding.EditionID), string(competitionID), string(contestID), game.AdapterID, game.GameInstanceID} {
+	for _, value := range []string{string(binding.Principal), string(binding.SpaceID), string(binding.CreatorID), string(binding.EditionID), string(competitionID), string(contestID), string(execution.Receipt.AdapterID), string(execution.Receipt.ProviderInstanceID)} {
 		_, _ = mac.Write([]byte(value))
 		_, _ = mac.Write([]byte{0})
 	}

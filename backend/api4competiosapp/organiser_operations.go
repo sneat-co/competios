@@ -58,7 +58,6 @@ type OrganiserOperationSelection struct {
 	RosterCorrection   *competios.QualifiedEventRosterCorrectionCommand
 	Seeding            *competios.SeedInput
 	ContestID          competios.ContestID
-	Assignments        []competios.SideAssignmentInput
 }
 
 // organiserOperationState derives choices from durable Competios aggregates.
@@ -476,16 +475,16 @@ func (p *productionOrganiserOperations) recoverExact(ctx context.Context, op Org
 		}
 		return recoveredOrganiserOutcome(choice, version), true, nil
 	case api4competios.OrganiserOperationLaunchContest:
-		_, version, completed, pending, err := p.compete.ProbeLaunchReceipt(ctx, choice.CompetitionID, commandID, choice.ContestID, choice.Assignments)
+		_, version, completed, pending, err := p.compete.ProbeLaunchReceipt(ctx, choice.CompetitionID, commandID, choice.ContestID)
 		if err != nil || (!completed && !pending) {
 			return api4competios.OrganiserOperationDTO{}, false, err
 		}
-		outcome, err := p.compete.LaunchContestAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, choice.ContestID, append([]competios.SideAssignmentInput(nil), choice.Assignments...), p.now().UTC())
+		outcome, err := p.compete.LaunchContestAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, choice.ContestID, p.now().UTC())
 		if err != nil {
 			return api4competios.OrganiserOperationDTO{}, false, err
 		}
 		if pending {
-			_, version, completed, _, err = p.compete.ProbeLaunchReceipt(ctx, choice.CompetitionID, commandID, choice.ContestID, choice.Assignments)
+			_, version, completed, _, err = p.compete.ProbeLaunchReceipt(ctx, choice.CompetitionID, commandID, choice.ContestID)
 			if err != nil || !completed {
 				return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
 			}
@@ -562,7 +561,7 @@ func (p *productionOrganiserOperations) execute(ctx context.Context, op Organise
 		}
 		replayed = o.Replayed
 	case api4competios.OrganiserOperationLaunchContest:
-		o, err := p.compete.LaunchContestAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, choice.ContestID, append([]competios.SideAssignmentInput(nil), choice.Assignments...), p.now().UTC())
+		o, err := p.compete.LaunchContestAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, choice.ContestID, p.now().UTC())
 		if err != nil {
 			return api4competios.OrganiserOperationDTO{}, err
 		}
@@ -586,15 +585,15 @@ func validPrivateSelection(value OrganiserOperationSelection) bool {
 	}
 	switch value.Action {
 	case api4competios.OrganiserOperationQualifyChampion:
-		return value.Qualification != nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID == "" && len(value.Assignments) == 0
+		return value.Qualification != nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID == ""
 	case api4competios.OrganiserOperationCorrectQualifiedRoster:
-		return value.Qualification == nil && value.RosterCorrection != nil && value.RosterLock == nil && value.Seeding == nil && value.ContestID == "" && len(value.Assignments) == 0
+		return value.Qualification == nil && value.RosterCorrection != nil && value.RosterLock == nil && value.Seeding == nil && value.ContestID == ""
 	case api4competios.OrganiserOperationLockQualifiedRoster:
-		return value.Qualification == nil && value.RosterLock != nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID == "" && len(value.Assignments) == 0
+		return value.Qualification == nil && value.RosterLock != nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID == ""
 	case api4competios.OrganiserOperationLockBracket:
-		return value.Qualification == nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding != nil && value.ContestID == "" && len(value.Assignments) == 0
+		return value.Qualification == nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding != nil && value.ContestID == ""
 	case api4competios.OrganiserOperationLaunchContest:
-		return value.Qualification == nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID != "" && len(value.Assignments) > 0
+		return value.Qualification == nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID != ""
 	}
 	return false
 }
@@ -626,7 +625,6 @@ func canonicalSelectionDigest(value OrganiserOperationSelection) string {
 }
 
 func clonePrivateSelection(value OrganiserOperationSelection) OrganiserOperationSelection {
-	value.Assignments = append([]competios.SideAssignmentInput(nil), value.Assignments...)
 	if value.Qualification != nil {
 		clone := *value.Qualification
 		value.Qualification = &clone

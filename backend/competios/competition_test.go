@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 func TestValidateCompetitionID(t *testing.T) {
@@ -118,24 +116,19 @@ func TestCompetitionValidateAcceptsEveryPersistedLifecycleState(t *testing.T) {
 	}
 	assertCompetitionValid(t, competition)
 
-	request, err := buildLaunchRequest(*competition, *contest, "launch", []SideAssignmentInput{
-		{EntryID: contest.Slots[0].EntryID, Side: "white"},
-		{EntryID: contest.Slots[1].EntryID, Side: "black"},
-	})
+	request, err := buildParticipantScheduledExecutionRequest(*competition, *contest, "launch", testExecutionProvider{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, completed, err := competition.reserveGameLaunch("launch", "test-game", request, testNow); err != nil || completed {
-		t.Fatalf("reserveGameLaunch() = completed=%v, err=%v", completed, err)
+	if _, completed, err := competition.reserveExecution("launch", request, testNow); err != nil || completed {
+		t.Fatalf("reserveExecution() = completed=%v, err=%v", completed, err)
 	}
 	assertCompetitionValid(t, competition)
-	if _, err := competition.bindGame("launch", "test-game", request, contract4competios.LaunchOutcome{
-		GameInstanceID: "game-1",
-	}, testNow); err != nil {
+	if _, err := competition.bindExecution("launch", request, ExecutionReceiptForTest(request, "instance-1"), testNow); err != nil {
 		t.Fatal(err)
 	}
 	assertCompetitionValid(t, competition)
-	if _, err := competition.startContest("start", contest.ID, testNow); err != nil {
+	if _, err := competition.acceptExecutionEvent("start", mustExecutionEvent(t, executionStartedPayload(competition, contest, "start", testNow))); err != nil {
 		t.Fatal(err)
 	}
 	assertCompetitionValid(t, competition)
@@ -149,7 +142,7 @@ func TestCompetitionValidateAcceptsEveryPersistedLifecycleState(t *testing.T) {
 		t.Fatalf("locked-after-start Validate() error = %v, want ErrInvalidCompetition", err)
 	}
 
-	if _, err := competition.submitResult("result", finishedResult("result-1", contest), testNow); err != nil {
+	if _, err := submitCompletedExecutionEvent(t, competition, "result", finishedResult("result-1", contest), testNow); err != nil {
 		t.Fatal(err)
 	}
 	assertCompetitionValid(t, competition)

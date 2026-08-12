@@ -41,7 +41,7 @@ func (personalQualificationContests) HasStartedContest(context.Context, competio
 
 type personalBattleIssuer struct{}
 
-func (personalBattleIssuer) IssueTournamentBattleNavigation(context.Context, TournamentBinding, competios.CompetitionID, competios.ContestID, *competios.GameBinding) (string, error) {
+func (personalBattleIssuer) IssueTournamentBattleNavigation(context.Context, TournamentBinding, competios.CompetitionID, competios.ContestID, *competios.ExecutionBinding) (string, error) {
 	return "nav1.MDEyMzQ1Njc4OWFiY2RlZg", nil
 }
 
@@ -266,26 +266,26 @@ func TestPersonalTerminalScreensDistinguishLoserAndChampion(t *testing.T) {
 func TestPersonalPairingNextActionRequiresMeaningfulBattleHandoff(t *testing.T) {
 	projector := &CompetiosTournamentPersonalState{battleNavigation: personalBattleIssuer{}}
 	binding := TournamentBinding{SeriesSlug: "winter-cup", EditionSlug: "season-1"}
-	game := &competios.GameBinding{AdapterID: "chess-raiders", GameInstanceID: "battle"}
+	execution := &competios.ExecutionBinding{Receipt: contract4competios.ExecutionReceipt{AdapterID: "chess-raiders", ProviderInstanceID: "battle"}}
 	for _, test := range []struct {
 		name       string
 		status     competios.ContestStatus
-		game       *competios.GameBinding
+		execution  *competios.ExecutionBinding
 		wantAction string
 		wantBattle bool
 		wantErr    bool
 	}{
 		{name: "waiting for opponent", status: competios.ContestStatusPending, wantAction: "awaiting-opponent"},
 		{name: "ready before launch", status: competios.ContestStatusReady, wantAction: "awaiting-battle"},
-		{name: "ready after launch", status: competios.ContestStatusReady, game: game, wantAction: "open-pairing", wantBattle: true},
-		{name: "started", status: competios.ContestStatusStarted, game: game, wantAction: "open-pairing", wantBattle: true},
+		{name: "ready after execution bind", status: competios.ContestStatusReady, execution: execution, wantAction: "open-pairing", wantBattle: true},
+		{name: "started", status: competios.ContestStatusStarted, execution: execution, wantAction: "open-pairing", wantBattle: true},
 		{name: "started without launch binding", status: competios.ContestStatusStarted, wantErr: true},
-		{name: "awaiting tiebreak", status: competios.ContestStatusAwaitingTiebreak, game: game, wantAction: "awaiting-tiebreak", wantBattle: true},
+		{name: "awaiting tiebreak", status: competios.ContestStatusAwaitingTiebreak, execution: execution, wantAction: "awaiting-tiebreak", wantBattle: true},
 		{name: "awaiting adjudication", status: competios.ContestStatusAwaitingAdjudication, wantAction: "awaiting-adjudication"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state := TournamentPersonalState{NextAction: "awaiting-bracket"}
-			err := projector.applyBracketPosition(context.Background(), binding, "competition", &competios.EntryBracketPosition{Kind: competios.EntryBracketPositionPairing, Contest: competios.Contest{ID: "contest", Status: test.status, GameBinding: test.game}}, &state)
+			err := projector.applyBracketPosition(context.Background(), binding, "competition", &competios.EntryBracketPosition{Kind: competios.EntryBracketPositionPairing, Contest: competios.Contest{ID: "contest", Status: test.status, ExecutionBinding: test.execution}}, &state)
 			if test.wantErr {
 				if err == nil {
 					t.Fatal("invalid pairing state was projected")

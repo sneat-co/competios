@@ -101,39 +101,29 @@ func TestDeriveSeedingSelectionBindsTheCurrentEntrantSet(t *testing.T) {
 }
 
 // Launch handles are issued only for a fully scheduled, lineup-complete
-// contest and preserve the exact side assignment set. The failure cases are
-// deliberately distinct: a future contest is a null action, while a changed
-// staged assignment is unsafe and therefore rejected.
-func TestDeriveLaunchSelectionRequiresReadyExactContestAssignments(t *testing.T) {
+// contest. Ordered human slots are frozen in the generic execution request,
+// never in organiser-chosen game sides.
+func TestDeriveLaunchSelectionRequiresReadyContest(t *testing.T) {
 	contest := competios.Contest{
 		ID: "contest-one", Status: competios.ContestStatusReady, Scheduling: competios.SchedulingDetails{Status: competios.SchedulingStatusConfirmed},
 		Slots:   []competios.Slot{{EntryID: "entry-one"}, {EntryID: "entry-two"}},
 		Lineups: []competios.LineupSnapshot{{EntryID: "entry-one"}, {EntryID: "entry-two"}},
 	}
 	competition := &competios.Competition{ID: "competition-one", Version: 11, Stages: []competios.Stage{{Contests: []competios.Contest{contest}}}}
-	plan := competios.OrganiserContestLaunchPlan{ContestID: contest.ID, Assignments: []competios.SideAssignmentInput{{EntryID: "entry-one", Side: "white"}, {EntryID: "entry-two", Side: "black"}}}
+	plan := competios.OrganiserContestLaunchPlan{ContestID: contest.ID}
 	selection, present, err := deriveLaunchSelection(plan, competition)
-	if err != nil || !present || selection.Action != api4competios.OrganiserOperationLaunchContest || selection.ContestID != contest.ID || len(selection.Assignments) != 2 || !validPrivateSelection(selection) {
+	if err != nil || !present || selection.Action != api4competios.OrganiserOperationLaunchContest || selection.ContestID != contest.ID || !validPrivateSelection(selection) {
 		t.Fatalf("launch selection = (%+v, %t, %v)", selection, present, err)
-	}
-	plan.Assignments[0].Side = "mutated-after-read"
-	if selection.Assignments[0].Side != "white" {
-		t.Fatalf("launch selection aliases staged assignments: %+v", selection.Assignments)
 	}
 
 	changed := contest
-	changed.PendingGameLaunch = &competios.PendingGameLaunch{CommandID: "pending"}
+	changed.PendingExecution = &competios.PendingExecution{CommandID: "pending"}
 	competition.Stages[0].Contests[0] = changed
 	if selection, present, err := deriveLaunchSelection(plan, competition); err != nil || present || selection.Action != "" {
 		t.Fatalf("pending launch = (%+v, %t, %v)", selection, present, err)
 	}
 	competition.Stages[0].Contests[0] = contest
-	unsafe := plan
-	unsafe.Assignments = []competios.SideAssignmentInput{{EntryID: "entry-one", Side: "white"}, {EntryID: "entry-two", Side: "white"}}
-	if selection, present, err := deriveLaunchSelection(unsafe, competition); err == nil || present || selection.Action != "" {
-		t.Fatalf("duplicate side assignment = (%+v, %t, %v)", selection, present, err)
-	}
-	if selection, present, err := deriveLaunchSelection(competios.OrganiserContestLaunchPlan{ContestID: "missing", Assignments: plan.Assignments}, competition); err == nil || present || selection.Action != "" {
+	if selection, present, err := deriveLaunchSelection(competios.OrganiserContestLaunchPlan{ContestID: "missing"}, competition); err == nil || present || selection.Action != "" {
 		t.Fatalf("missing contest in non-empty bracket = (%+v, %t, %v)", selection, present, err)
 	}
 }

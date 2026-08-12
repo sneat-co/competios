@@ -30,7 +30,7 @@ func TestCurrentEntryBracketPositionFollowsRealByeProgression(t *testing.T) {
 		t.Fatal("bye opponent source missing")
 	}
 	prepareContestForPlay(t, competition, source)
-	if _, err := competition.submitResult("source-result", finishedResult("source-result", source), testNow.Add(2)); err != nil {
+	if _, err := submitCompletedExecutionEvent(t, competition, "source-result", finishedResult("source-result", source), testNow.Add(2)); err != nil {
 		t.Fatal(err)
 	}
 	position, err = competition.CurrentEntryBracketPosition(bye.EntryID)
@@ -43,7 +43,7 @@ func TestCurrentEntryBracketPositionFollowsRealByeProgression(t *testing.T) {
 	if target.Slots[0].EntryID == bye.EntryID {
 		result.Placements[0].EntryID, result.Placements[1].EntryID = result.Placements[1].EntryID, result.Placements[0].EntryID
 	}
-	if _, err := competition.submitResult("bye-loses", result, testNow.Add(3)); err != nil {
+	if _, err := submitCompletedExecutionEvent(t, competition, "bye-loses", result, testNow.Add(3)); err != nil {
 		t.Fatalf("submit bye destination result: %v contest=%+v", err, target)
 	}
 	position, err = competition.CurrentEntryBracketPosition(bye.EntryID)
@@ -59,7 +59,7 @@ func TestCurrentEntryBracketPositionDistinguishesFinalWinnerAndLoser(t *testing.
 	final := &competition.Stages[0].Contests[0]
 	prepareContestForPlay(t, competition, final)
 	winner, loser := final.Slots[0].EntryID, final.Slots[1].EntryID
-	if _, err := competition.submitResult("final-result", finishedResult("final-result", final), testNow.Add(2)); err != nil {
+	if _, err := submitCompletedExecutionEvent(t, competition, "final-result", finishedResult("final-result", final), testNow.Add(2)); err != nil {
 		t.Fatal(err)
 	}
 	for entryID, want := range map[EntryID]EntryBracketPositionKind{winner: EntryBracketPositionChampion, loser: EntryBracketPositionEliminated} {

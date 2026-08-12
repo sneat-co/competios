@@ -445,8 +445,8 @@ func (c *Competition) validateStages() bool {
 	seededEntries := make(map[EntryID]struct{}, len(c.Entries))
 	resultIDs := make(map[ResultID]struct{})
 	adjudicationIDs := make(map[string]struct{})
-	contestStartIDs := make(map[string]struct{})
-	gameInstanceOwners := make(map[string]ContestID)
+	executionEventIDs := make(map[string]struct{})
+	providerInstanceOwners := make(map[string]ContestID)
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {
 			contest := &c.Stages[stageIndex].Contests[contestIndex]
@@ -455,25 +455,16 @@ func (c *Competition) validateStages() bool {
 				entries,
 				resultIDs,
 				adjudicationIDs,
-				contestStartIDs,
+				executionEventIDs,
 			) {
 				return false
 			}
-			if contest.GameBinding != nil &&
-				!registerGameInstanceOwner(
-					gameInstanceOwners,
-					contest.ID,
-					contest.GameBinding.AdapterID,
-					contest.GameBinding.GameInstanceID,
-				) {
-				return false
-			}
-			for _, result := range contest.Results {
-				if !registerGameInstanceOwner(
-					gameInstanceOwners,
-					contest.ID,
-					result.GameAdapterID,
-					result.GameInstanceID,
+			for _, binding := range contest.executionBindings() {
+				if !registerProviderInstanceOwner(
+					providerInstanceOwners, contest.ID,
+					binding.Receipt.ProviderID,
+					binding.Receipt.AdapterID,
+					binding.Receipt.ProviderInstanceID,
 				) {
 					return false
 				}
@@ -593,12 +584,14 @@ func byeAdvanceMatchesSlot(
 	return false
 }
 
-func registerGameInstanceOwner(
+func registerProviderInstanceOwner(
 	owners map[string]ContestID,
 	contestID ContestID,
-	adapterID, gameInstanceID string,
+	providerID contract4competios.ProviderID,
+	adapterID contract4competios.AdapterID,
+	instanceID contract4competios.ProviderInstanceID,
 ) bool {
-	key := adapterID + "\x00" + gameInstanceID
+	key := string(providerID) + "\x00" + string(adapterID) + "\x00" + string(instanceID)
 	if owner, exists := owners[key]; exists {
 		return owner == contestID
 	}
@@ -611,29 +604,46 @@ func (c *Competition) validateContest(
 	entries map[EntryID]Entry,
 	resultIDs map[ResultID]struct{},
 	adjudicationIDs map[string]struct{},
-	contestStartIDs map[string]struct{},
+	executionEventIDs map[string]struct{},
 ) bool {
 	if contest == nil || contest.Revision < 0 || !validateScheduling(contest.Scheduling) ||
 		!c.validateLineups(contest, entries) ||
 		!validateAdjudications(c, contest, adjudicationIDs) ||
-		!c.validateStartAttestations(contest, contestStartIDs) ||
+		!c.validateExecutionEvents(contest, executionEventIDs) ||
 		!c.validateResults(contest, resultIDs) {
 		return false
 	}
 	resolved := contestSlotsResolved(contest)
-	if !validatePendingScheduling(c, contest) || !validatePendingGameLaunch(c, contest) {
+	if !validatePendingScheduling(c, contest) || !validatePendingExecution(c, contest) {
 		return false
 	}
-	if contest.GameBinding != nil {
-		if contest.PendingGameLaunch != nil || contest.GameBinding.AdapterID == "" ||
-			contest.GameBinding.GameInstanceID == "" || contest.GameBinding.LaunchCommandID == "" ||
-			contest.GameBinding.LaunchedAt.IsZero() ||
-			contest.Scheduling.Status != SchedulingStatusConfirmed ||
-			len(contest.Lineups) != len(contest.Slots) ||
-			!assignmentsMatchContest(contest, contest.GameBinding.Assignments) ||
-			!c.validateGameBindingReceipt(contest) {
+	if contest.ExecutionBinding != nil && contest.PendingExecution != nil {
+		return false
+	}
+	bindings := contest.executionBindings()
+	seenRequests := make(map[contract4competios.ExecutionRequestID]struct{}, len(bindings))
+	seenInstances := make(map[string]struct{}, len(bindings))
+	for index := range bindings {
+		binding := &bindings[index]
+		if binding.BoundAt.IsZero() ||
+			contract4competios.ValidateExecutionRequest(binding.Request) != nil ||
+			contract4competios.ValidateExecutionReceiptForRequest(binding.Receipt, binding.Request) != nil ||
+			validateExecutionRequest(c, contest, string(binding.Request.CommandID), binding.Request) != nil ||
+			!c.validateExecutionBindingReceipt(contest, binding) {
 			return false
 		}
+		if _, duplicate := seenRequests[binding.Request.ID]; duplicate {
+			return false
+		}
+		seenRequests[binding.Request.ID] = struct{}{}
+		instance := string(binding.Receipt.ProviderID) + "\x00" + string(binding.Receipt.AdapterID) + "\x00" + string(binding.Receipt.ProviderInstanceID)
+		if _, duplicate := seenInstances[instance]; duplicate {
+			return false
+		}
+		seenInstances[instance] = struct{}{}
+	}
+	if contest.ExecutionBinding == nil && len(contest.ExecutionHistory) != 0 && !hasReplayAfterBindings(contest) {
+		return false
 	}
 	if replayAt, replayed := latestAdjudicationTime(
 		contest.Adjudications,
@@ -643,21 +653,10 @@ func (c *Competition) validateContest(
 			!replayAt.After(contest.Results[len(contest.Results)-1].SubmittedAt) {
 			return false
 		}
-		if contest.GameBinding != nil &&
-			contest.GameBinding.LaunchedAt.Before(replayAt) {
+		if contest.ExecutionBinding != nil && contest.ExecutionBinding.BoundAt.Before(replayAt) {
 			return false
 		}
-		if contest.GameBinding != nil &&
-			gameInstanceUsedBefore(
-				contest.Results,
-				contest.GameBinding.AdapterID,
-				contest.GameBinding.GameInstanceID,
-				replayAt,
-			) {
-			return false
-		}
-		if contest.PendingGameLaunch != nil &&
-			contest.PendingGameLaunch.RequestedAt.Before(replayAt) {
+		if contest.PendingExecution != nil && contest.PendingExecution.RequestedAt.Before(replayAt) {
 			return false
 		}
 	}
@@ -665,9 +664,9 @@ func (c *Competition) validateContest(
 	switch contest.Status {
 	case ContestStatusPending:
 		return !resolved && contest.Scheduling.Status == SchedulingStatusNotRequested &&
-			len(contest.Lineups) == 0 && contest.GameBinding == nil &&
-			contest.PendingScheduling == nil && contest.PendingGameLaunch == nil &&
-			contest.EffectiveResultID == "" && contest.ContestStartID == "" && contest.StartedAt.IsZero()
+			len(contest.Lineups) == 0 && contest.ExecutionBinding == nil &&
+			contest.PendingScheduling == nil && contest.PendingExecution == nil &&
+			len(contest.ExecutionEvents) == 0 && contest.EffectiveResultID == "" && contest.StartedAt.IsZero()
 	case ContestStatusReady:
 		if !resolved {
 			return false
@@ -675,7 +674,7 @@ func (c *Competition) validateContest(
 		// A replay deliberately returns the contest to ready while retaining its
 		// historic results and actual-start attestation for auditability.
 		if len(contest.Results) == 0 {
-			return contest.ContestStartID == "" && contest.StartedAt.IsZero()
+			return contest.StartedAt.IsZero()
 		}
 		_, replayed := latestAdjudicationTime(
 			contest.Adjudications,
@@ -684,33 +683,31 @@ func (c *Competition) validateContest(
 		return replayed &&
 			!contest.StartedAt.IsZero() &&
 			contest.EffectiveResultID == "" &&
-			contest.Scheduling.Status == SchedulingStatusConfirmed &&
-			len(contest.Lineups) == len(contest.Slots)
+			contest.ExecutionBinding == nil && len(contest.ExecutionHistory) != 0
 	case ContestStatusAwaitingTiebreak:
-		return resolved && contest.Scheduling.Status == SchedulingStatusConfirmed &&
-			len(contest.Lineups) == len(contest.Slots) && contest.GameBinding != nil &&
+		return resolved && contest.ExecutionBinding != nil &&
 			!contest.StartedAt.IsZero() && contest.EffectiveResultID != "" &&
 			len(contest.Results) > 0 &&
 			contest.EffectiveResultID == contest.Results[len(contest.Results)-1].ID &&
 			resultWithID(contest.Results, contest.EffectiveResultID) != nil &&
 			tieCrossesCutoff(orderedPlacements(resultWithID(contest.Results, contest.EffectiveResultID).Placements), contest.AdvanceCount)
 	case ContestStatusAwaitingAdjudication:
-		return contest.PendingScheduling == nil && contest.PendingGameLaunch == nil
+		return contest.PendingScheduling == nil && contest.PendingExecution == nil
 	case ContestStatusStarted:
-		return resolved && contest.Scheduling.Status == SchedulingStatusConfirmed &&
-			len(contest.Lineups) == len(contest.Slots) && contest.GameBinding != nil &&
+		return resolved && contest.ExecutionBinding != nil &&
 			!contest.StartedAt.IsZero() && contest.EffectiveResultID == ""
 	case ContestStatusCompleted:
-		if !resolved || contest.PendingScheduling != nil || contest.PendingGameLaunch != nil ||
+		if !resolved || contest.PendingScheduling != nil || contest.PendingExecution != nil ||
 			contest.EffectiveResultID == "" {
 			return false
 		}
 		if result := resultWithID(contest.Results, contest.EffectiveResultID); result != nil {
 			return len(contest.Results) > 0 &&
 				contest.EffectiveResultID == contest.Results[len(contest.Results)-1].ID &&
-				contest.GameBinding != nil &&
-				result.GameAdapterID == contest.GameBinding.AdapterID &&
-				result.GameInstanceID == contest.GameBinding.GameInstanceID &&
+				contest.ExecutionBinding != nil &&
+				result.ProviderID == contest.ExecutionBinding.Receipt.ProviderID &&
+				result.AdapterID == contest.ExecutionBinding.Receipt.AdapterID &&
+				result.ProviderInstanceID == contest.ExecutionBinding.Receipt.ProviderInstanceID &&
 				!tieCrossesCutoff(orderedPlacements(result.Placements), contest.AdvanceCount)
 		}
 		for _, adjudication := range contest.Adjudications {
@@ -721,101 +718,20 @@ func (c *Competition) validateContest(
 		}
 		return false
 	case ContestStatusVoided:
-		return contest.PendingScheduling == nil && contest.PendingGameLaunch == nil &&
+		return contest.PendingScheduling == nil && contest.PendingExecution == nil &&
 			contest.EffectiveResultID == ""
 	default:
 		return false
 	}
 }
 
-func (c *Competition) validateStartAttestations(
-	contest *Contest,
-	globalStartIDs map[string]struct{},
-) bool {
-	if len(contest.StartAttestations) == 0 {
-		return contest.ContestStartID == ""
-	}
-	commandIDs := make(map[string]struct{}, len(contest.StartAttestations))
-	for _, attestation := range contest.StartAttestations {
-		start := attestation.Start
-		startID := string(start.ID)
-		if attestation.CommandID == "" ||
-			startID == "" ||
-			start.CompetitionID != contract4competios.CompetitionID(c.ID) ||
-			start.ContestID != contract4competios.ContestID(contest.ID) ||
-			start.GameAdapterID == "" ||
-			start.GameInstanceID == "" ||
-			start.StartedAt.IsZero() ||
-			start.StartedAt.Before(contest.Scheduling.ConfirmedStartAt) ||
-			!contestGameIdentityExists(
-				contest,
-				start.GameAdapterID,
-				start.GameInstanceID,
-			) {
-			return false
-		}
-		if _, duplicate := commandIDs[attestation.CommandID]; duplicate {
-			return false
-		}
-		commandIDs[attestation.CommandID] = struct{}{}
-		if _, duplicate := globalStartIDs[startID]; duplicate {
-			return false
-		}
-		globalStartIDs[startID] = struct{}{}
-		processed, exists := c.ProcessedCommands[attestation.CommandID]
-		if !exists || processed.Action != "acknowledge-contest-start" ||
-			!processed.ProcessedAt.Equal(start.StartedAt) {
-			return false
-		}
-		payloadHash, err := commandPayloadHash("acknowledge-contest-start", start)
-		if err != nil || processed.PayloadHash != payloadHash {
-			return false
-		}
-		var outcome StartContestOutcome
-		if !decodeOutcome(
-			processed.Outcome,
-			&outcome,
-			"Replayed",
-			"ContestID",
-			"StartedAt",
-		) ||
-			outcome.Replayed ||
-			outcome.ContestID != contest.ID ||
-			!outcome.StartedAt.Equal(start.StartedAt) {
-			return false
-		}
-	}
-	latest := contest.StartAttestations[len(contest.StartAttestations)-1].Start
-	return contest.ContestStartID == latest.ID &&
-		contest.StartedAt.Equal(latest.StartedAt)
-}
-
-func contestGameIdentityExists(
-	contest *Contest,
-	adapterID, gameInstanceID string,
-) bool {
-	if contest.GameBinding != nil &&
-		contest.GameBinding.AdapterID == adapterID &&
-		contest.GameBinding.GameInstanceID == gameInstanceID {
-		return true
-	}
-	for _, result := range contest.Results {
-		if result.GameAdapterID == adapterID &&
-			result.GameInstanceID == gameInstanceID {
-			return true
-		}
-	}
-	return false
-}
-
-func (c *Competition) validateGameBindingReceipt(contest *Contest) bool {
-	if contest == nil || contest.GameBinding == nil {
+func (c *Competition) validateExecutionBindingReceipt(contest *Contest, binding *ExecutionBinding) bool {
+	if contest == nil || binding == nil {
 		return false
 	}
-	binding := contest.GameBinding
-	processed, exists := c.ProcessedCommands[binding.LaunchCommandID]
+	processed, exists := c.ProcessedCommands[string(binding.Request.CommandID)]
 	if !exists || processed.Action != "launch-contest" ||
-		!processed.ProcessedAt.Equal(binding.LaunchedAt) {
+		!processed.ProcessedAt.Equal(binding.BoundAt) {
 		return false
 	}
 	var outcome LaunchContestOutcome
@@ -824,13 +740,154 @@ func (c *Competition) validateGameBindingReceipt(contest *Contest) bool {
 		&outcome,
 		"Replayed",
 		"ContestID",
-		"AdapterID",
-		"GameInstanceID",
+		"ExecutionRequestID",
+		"ProviderInstanceID",
 	) &&
 		!outcome.Replayed &&
 		outcome.ContestID == contest.ID &&
-		outcome.AdapterID == binding.AdapterID &&
-		outcome.GameInstanceID == binding.GameInstanceID
+		outcome.ExecutionRequestID == binding.Request.ID &&
+		outcome.ProviderInstanceID == binding.Receipt.ProviderInstanceID
+}
+
+func (c *Competition) validateExecutionEvents(contest *Contest, globalIDs map[string]struct{}) bool {
+	commands := make(map[string]struct{}, len(contest.ExecutionEvents))
+	byRequest := make(map[contract4competios.ExecutionRequestID][]contract4competios.ExecutionEvent)
+	for _, attestation := range contest.ExecutionEvents {
+		event := attestation.Event
+		binding := contest.executionBindingForEvent(event)
+		if attestation.CommandID == "" || attestation.CommandID != string(event.CommandID) || contract4competios.ValidateExecutionEvent(event) != nil || event.CompetitionID != contract4competios.CompetitionID(c.ID) || event.ContestID != contract4competios.ContestID(contest.ID) || binding == nil || contract4competios.ValidateExecutionEventForExecution(event, binding.Request, binding.Receipt) != nil {
+			return false
+		}
+		if _, duplicate := commands[attestation.CommandID]; duplicate {
+			return false
+		}
+		commands[attestation.CommandID] = struct{}{}
+		if _, duplicate := globalIDs[string(event.ID)]; duplicate {
+			return false
+		}
+		globalIDs[string(event.ID)] = struct{}{}
+		processed, exists := c.ProcessedCommands[attestation.CommandID]
+		if !exists || processed.Action != executionEventAction || !processed.ProcessedAt.Equal(event.OccurredAt) {
+			return false
+		}
+		hash, err := commandPayloadHash(executionEventAction, event)
+		if err != nil || hash != processed.PayloadHash {
+			return false
+		}
+		var outcome EventAcknowledgementOutcome
+		if !decodeOutcome(processed.Outcome, &outcome, "Replayed", "ContestID") || outcome.Replayed || outcome.ContestID != contest.ID {
+			return false
+		}
+		byRequest[event.RequestID] = append(byRequest[event.RequestID], event)
+	}
+	for requestID, events := range byRequest {
+		binding := contest.executionBindingForRequest(requestID)
+		if binding == nil || !validateExecutionEventSequence(events, binding, contest) {
+			return false
+		}
+	}
+	for _, binding := range contest.ExecutionHistory {
+		events := byRequest[binding.Request.ID]
+		if len(events) == 0 || !validateExecutionEventSequence(events, &binding, contest) {
+			return false
+		}
+	}
+	if contest.ExecutionBinding != nil && len(byRequest[contest.ExecutionBinding.Request.ID]) == 0 && contest.Status != ContestStatusReady {
+		return false
+	}
+	return true
+}
+
+func (contest *Contest) executionBindings() []ExecutionBinding {
+	bindings := make([]ExecutionBinding, 0, len(contest.ExecutionHistory)+1)
+	bindings = append(bindings, contest.ExecutionHistory...)
+	if contest.ExecutionBinding != nil {
+		bindings = append(bindings, *contest.ExecutionBinding)
+	}
+	return bindings
+}
+
+func (contest *Contest) executionBindingForRequest(requestID contract4competios.ExecutionRequestID) *ExecutionBinding {
+	if contest.ExecutionBinding != nil && contest.ExecutionBinding.Request.ID == requestID {
+		return contest.ExecutionBinding
+	}
+	for index := range contest.ExecutionHistory {
+		if contest.ExecutionHistory[index].Request.ID == requestID {
+			return &contest.ExecutionHistory[index]
+		}
+	}
+	return nil
+}
+
+func (contest *Contest) executionBindingForEvent(event contract4competios.ExecutionEvent) *ExecutionBinding {
+	binding := contest.executionBindingForRequest(event.RequestID)
+	if binding == nil || binding.Receipt.ProviderID != event.ProviderID || binding.Receipt.AdapterID != event.AdapterID || binding.Receipt.ProviderInstanceID != event.ProviderInstanceID {
+		return nil
+	}
+	return binding
+}
+
+func hasReplayAfterBindings(contest *Contest) bool {
+	if len(contest.ExecutionHistory) == 0 {
+		return false
+	}
+	latest := contest.ExecutionHistory[len(contest.ExecutionHistory)-1].BoundAt
+	for _, adjudication := range contest.Adjudications {
+		if adjudication.Action == AdjudicationActionReplay && !adjudication.CreatedAt.Before(latest) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateExecutionEventSequence protects the persisted event log itself,
+// not just the current contest projection: each execution may start once,
+// completion must follow that start, terminal facts close the stream, and
+// provider timestamps cannot move backwards.
+func validateExecutionEventSequence(events []contract4competios.ExecutionEvent, binding *ExecutionBinding, contest *Contest) bool {
+	if len(events) == 0 || binding == nil || contest == nil {
+		return true
+	}
+	started := 0
+	terminal := false
+	var previous time.Time
+	for _, event := range events {
+		if !previous.IsZero() && event.OccurredAt.Before(previous) {
+			return false
+		}
+		previous = event.OccurredAt
+		if terminal {
+			return false
+		}
+		switch event.Kind {
+		case contract4competios.LifecycleEventStarted:
+			started++
+			if started != 1 {
+				return false
+			}
+		case contract4competios.LifecycleEventCompleted:
+			if started != 1 {
+				return false
+			}
+			terminal = true
+		case contract4competios.LifecycleEventFailed, contract4competios.LifecycleEventCancelled:
+			terminal = true
+		default:
+			return false
+		}
+	}
+	if contest.ExecutionBinding != nil && contest.ExecutionBinding.Request.ID == binding.Request.ID {
+		last := events[len(events)-1]
+		switch last.Kind {
+		case contract4competios.LifecycleEventStarted:
+			return (contest.Status == ContestStatusStarted || contest.Status == ContestStatusAwaitingAdjudication) && contest.StartedAt.Equal(last.OccurredAt) && len(contest.Results) == 0
+		case contract4competios.LifecycleEventCompleted:
+			return (contest.Status == ContestStatusCompleted || contest.Status == ContestStatusAwaitingTiebreak) && resultWithID(contest.Results, ResultID(last.ID)) != nil
+		case contract4competios.LifecycleEventFailed, contract4competios.LifecycleEventCancelled:
+			return contest.Status == ContestStatusAwaitingAdjudication
+		}
+	}
+	return terminal
 }
 
 func validateScheduling(scheduling SchedulingDetails) bool {
@@ -866,8 +923,8 @@ func validatePendingScheduling(c *Competition, contest *Contest) bool {
 	intent := pending.Intent
 	expectedHash, err := commandPayloadHash("request-scheduling", intent)
 	return contest.Status == ContestStatusReady && contestSlotsResolved(contest) &&
-		contest.Scheduling.Status == SchedulingStatusNotRequested && contest.GameBinding == nil &&
-		contest.PendingGameLaunch == nil && pending.CommandID != "" &&
+		contest.Scheduling.Status == SchedulingStatusNotRequested && contest.ExecutionBinding == nil &&
+		contest.PendingExecution == nil && pending.CommandID != "" &&
 		err == nil && pending.PayloadHash == expectedHash && intent.ContestID == contest.ID &&
 		pending.ReservedAggregateVersion > 0 &&
 		pending.ReservedAggregateVersion <= c.Version &&
@@ -877,23 +934,22 @@ func validatePendingScheduling(c *Competition, contest *Contest) bool {
 		c.ProcessedCommands[pending.CommandID].Action == ""
 }
 
-func validatePendingGameLaunch(c *Competition, contest *Contest) bool {
-	pending := contest.PendingGameLaunch
+func validatePendingExecution(c *Competition, contest *Contest) bool {
+	pending := contest.PendingExecution
 	if pending == nil {
 		return true
 	}
 	expectedHash, err := commandPayloadHash(
 		"launch-contest",
-		launchCommandPayload{AdapterID: pending.AdapterID, Request: pending.Request},
+		executionCommandPayload{AdapterID: pending.AdapterID, Request: pending.Request},
 	)
 	return contest.Status == ContestStatusReady && contestSlotsResolved(contest) &&
-		contest.Scheduling.Status == SchedulingStatusConfirmed &&
-		len(contest.Lineups) == len(contest.Slots) && contest.GameBinding == nil &&
+		contest.ExecutionBinding == nil &&
 		contest.PendingScheduling == nil && pending.CommandID != "" && pending.AdapterID != "" &&
 		pending.ReservedAggregateVersion > 0 &&
 		pending.ReservedAggregateVersion <= c.Version &&
 		err == nil && pending.PayloadHash == expectedHash && !pending.RequestedAt.IsZero() &&
-		validateLaunchRequest(c, contest, pending.CommandID, pending.AdapterID, pending.Request) == nil &&
+		validateExecutionRequest(c, contest, pending.CommandID, pending.Request) == nil &&
 		c.ProcessedCommands[pending.CommandID].Action == ""
 }
 
@@ -920,15 +976,15 @@ func (c *Competition) validateResults(contest *Contest, resultIDs map[ResultID]s
 	)
 	for index, result := range contest.Results {
 		if result.ID == "" || result.ContestID != contest.ID ||
-			result.RulesetVersion != c.RulesetVersion || result.GameAdapterID == "" ||
-			result.GameInstanceID == "" || result.LaunchCommandID == "" ||
-			result.SubmitCommandID == "" ||
+			result.RulesetVersion != c.RulesetVersion || result.ExecutionRequestID == "" ||
+			result.ProviderID == "" || result.AdapterID == "" || result.ProviderInstanceID == "" ||
+			result.ExecutionCommandID == "" || result.EventID == "" ||
 			result.SubmittedAt.IsZero() ||
 			len(result.Placements) != len(contest.Slots) {
 			return false
 		}
-		if !c.validateResultLaunchReceipt(result) ||
-			!c.validateResultCommandReceipt(result) ||
+		if !c.validateResultExecutionReceipt(contest, result) ||
+			!c.validateResultEventReceipt(result) ||
 			!c.validateStoredResultOutcome(contest, result) {
 			return false
 		}
@@ -964,15 +1020,15 @@ func (c *Competition) validateResults(contest *Contest, resultIDs map[ResultID]s
 	return true
 }
 
-func (c *Competition) validateResultCommandReceipt(result OrderedResult) bool {
-	if result.SubmitCommandID == "" {
+func (c *Competition) validateResultEventReceipt(result OrderedResult) bool {
+	if result.ExecutionCommandID == "" {
 		return false
 	}
 	occurrences := 0
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {
 			for _, candidate := range c.Stages[stageIndex].Contests[contestIndex].Results {
-				if candidate.SubmitCommandID == result.SubmitCommandID {
+				if candidate.ExecutionCommandID == result.ExecutionCommandID {
 					occurrences++
 				}
 			}
@@ -981,34 +1037,27 @@ func (c *Competition) validateResultCommandReceipt(result OrderedResult) bool {
 	if occurrences != 1 {
 		return false
 	}
-	processed, exists := c.ProcessedCommands[result.SubmitCommandID]
-	if !exists || processed.Action != "submit-result" {
+	processed, exists := c.ProcessedCommands[string(result.ExecutionCommandID)]
+	if !exists || processed.Action != executionEventAction {
 		return false
 	}
-	payloadHash, err := commandPayloadHash(
-		"submit-result",
-		canonicalSubmitResultCommandPayload(result),
-	)
+	attestation := executionEventForCommand(c, string(result.ExecutionCommandID))
+	if attestation == nil || attestation.Event.Kind != contract4competios.LifecycleEventCompleted || attestation.Event.ID != result.EventID || !processed.ProcessedAt.Equal(attestation.Event.OccurredAt) {
+		return false
+	}
+	payloadHash, err := commandPayloadHash(executionEventAction, attestation.Event)
 	if err != nil || processed.PayloadHash != payloadHash {
 		return false
 	}
-	if result.SubmittedAtDefaulted &&
-		!result.SubmittedAt.Equal(processed.ProcessedAt) {
-		return false
-	}
-	var outcome SubmitResultOutcome
+	var outcome EventAcknowledgementOutcome
 	return decodeOutcome(
 		processed.Outcome,
 		&outcome,
 		"Replayed",
-		"AwaitingTiebreak",
-		"AdvancedEntryIDs",
-		"CompetitionEnded",
+		"ContestID",
 	) &&
 		!outcome.Replayed &&
-		outcome.AwaitingTiebreak == result.Outcome.AwaitingTiebreak &&
-		slices.Equal(outcome.AdvancedEntryIDs, result.Outcome.AdvancedEntryIDs) &&
-		outcome.CompetitionEnded == result.Outcome.CompetitionEnded
+		outcome.ContestID == result.ContestID
 }
 
 func (c *Competition) validateStoredResultOutcome(
@@ -1032,8 +1081,12 @@ func (c *Competition) validateStoredResultOutcome(
 		result.Outcome.CompetitionEnded == (contest.StageIndex == len(c.Stages)-1)
 }
 
-func (c *Competition) validateResultLaunchReceipt(result OrderedResult) bool {
-	processed, exists := c.ProcessedCommands[result.LaunchCommandID]
+func (c *Competition) validateResultExecutionReceipt(contest *Contest, result OrderedResult) bool {
+	binding := contest.executionBindingForRequest(result.ExecutionRequestID)
+	if binding == nil || result.ProviderID != binding.Receipt.ProviderID || result.AdapterID != binding.Receipt.AdapterID || result.ProviderInstanceID != binding.Receipt.ProviderInstanceID {
+		return false
+	}
+	processed, exists := c.ProcessedCommands[string(binding.Request.CommandID)]
 	if !exists || processed.Action != "launch-contest" ||
 		processed.ProcessedAt.After(result.SubmittedAt) {
 		return false
@@ -1044,13 +1097,13 @@ func (c *Competition) validateResultLaunchReceipt(result OrderedResult) bool {
 		&outcome,
 		"Replayed",
 		"ContestID",
-		"AdapterID",
-		"GameInstanceID",
+		"ExecutionRequestID",
+		"ProviderInstanceID",
 	) &&
 		!outcome.Replayed &&
 		outcome.ContestID == result.ContestID &&
-		outcome.AdapterID == result.GameAdapterID &&
-		outcome.GameInstanceID == result.GameInstanceID
+		outcome.ExecutionRequestID == result.ExecutionRequestID &&
+		outcome.ProviderInstanceID == result.ProviderInstanceID
 }
 
 func hasReplayBetween(adjudications []Adjudication, after, before time.Time) bool {
@@ -1058,21 +1111,6 @@ func hasReplayBetween(adjudications []Adjudication, after, before time.Time) boo
 		if adjudication.Action == AdjudicationActionReplay &&
 			adjudication.CreatedAt.After(after) &&
 			!adjudication.CreatedAt.After(before) {
-			return true
-		}
-	}
-	return false
-}
-
-func gameInstanceUsedBefore(
-	results []OrderedResult,
-	adapterID, gameInstanceID string,
-	before time.Time,
-) bool {
-	for _, result := range results {
-		if !result.SubmittedAt.After(before) &&
-			result.GameAdapterID == adapterID &&
-			result.GameInstanceID == gameInstanceID {
 			return true
 		}
 	}
@@ -1118,33 +1156,13 @@ func resultWithID(results []OrderedResult, resultID ResultID) *OrderedResult {
 	return nil
 }
 
-func resultForSubmitCommand(
-	competition *Competition,
-	commandID string,
-) *OrderedResult {
+func executionEventForCommand(competition *Competition, commandID string) *ExecutionEventAttestation {
 	for stageIndex := range competition.Stages {
 		for contestIndex := range competition.Stages[stageIndex].Contests {
 			contest := &competition.Stages[stageIndex].Contests[contestIndex]
-			for resultIndex := range contest.Results {
-				if contest.Results[resultIndex].SubmitCommandID == commandID {
-					return &contest.Results[resultIndex]
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func startAttestationForCommand(
-	competition *Competition,
-	commandID string,
-) *ContestStartAttestation {
-	for stageIndex := range competition.Stages {
-		for contestIndex := range competition.Stages[stageIndex].Contests {
-			contest := &competition.Stages[stageIndex].Contests[contestIndex]
-			for attestationIndex := range contest.StartAttestations {
-				if contest.StartAttestations[attestationIndex].CommandID == commandID {
-					return &contest.StartAttestations[attestationIndex]
+			for attestationIndex := range contest.ExecutionEvents {
+				if contest.ExecutionEvents[attestationIndex].CommandID == commandID {
+					return &contest.ExecutionEvents[attestationIndex]
 				}
 			}
 		}
@@ -1305,8 +1323,8 @@ func (c *Competition) validateProcessedCommandsWithManaged(
 					return false
 				}
 			}
-			if contest.PendingGameLaunch != nil {
-				commandID := contest.PendingGameLaunch.CommandID
+			if contest.PendingExecution != nil {
+				commandID := contest.PendingExecution.CommandID
 				if _, processed := c.ProcessedCommands[commandID]; processed {
 					return false
 				}
@@ -1314,7 +1332,7 @@ func (c *Competition) validateProcessedCommandsWithManaged(
 					return false
 				}
 				pendingCommandIDs[commandID] = struct{}{}
-				if !occupy(contest.PendingGameLaunch.ReservedAggregateVersion) {
+				if !occupy(contest.PendingExecution.ReservedAggregateVersion) {
 					return false
 				}
 			}
@@ -1331,9 +1349,9 @@ func validCommandAction(action string) bool {
 		managedEntryActionAccept, managedEntryActionApprove,
 		managedEntryActionReject, managedEntryActionRevoke,
 		managedEntryActionWithdraw,
-		"lock-enrollment", "submit-result",
+		"lock-enrollment",
 		"request-scheduling", "confirm-schedule", "mark-scheduling-deadline-missed",
-		"lock-lineups", "start-contest", "acknowledge-contest-start", "launch-contest",
+		"lock-lineups", executionEventAction, "launch-contest",
 		"adjudicate-contest", qualifiedEventRosterCorrectionAction:
 		return true
 	default:
@@ -1431,15 +1449,6 @@ func validateProcessedOutcome(
 		required, err := c.Format.RequiredEntries()
 		return decodeOutcome(raw, &outcome, "Replayed", "Cancelled", "RequiredEntries") && !outcome.Replayed && err == nil &&
 			outcome.RequiredEntries == required && (!outcome.Cancelled || c.Status == CompetitionStatusCancelled)
-	case "submit-result":
-		var outcome SubmitResultOutcome
-		result := resultForSubmitCommand(c, commandID)
-		return decodeOutcome(raw, &outcome, "Replayed", "AwaitingTiebreak", "AdvancedEntryIDs", "CompetitionEnded") &&
-			!outcome.Replayed &&
-			result != nil &&
-			outcome.AwaitingTiebreak == result.Outcome.AwaitingTiebreak &&
-			slices.Equal(outcome.AdvancedEntryIDs, result.Outcome.AdvancedEntryIDs) &&
-			outcome.CompetitionEnded == result.Outcome.CompetitionEnded
 	case "request-scheduling", "mark-scheduling-deadline-missed":
 		var outcome SchedulingOutcome
 		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "Status") && !outcome.Replayed &&
@@ -1459,24 +1468,18 @@ func validateProcessedOutcome(
 		var outcome LockLineupsOutcome
 		return decodeOutcome(raw, &outcome, "Replayed", "ContestID") && !outcome.Replayed &&
 			findContestInStages(c.Stages, outcome.ContestID) != nil
-	case "start-contest":
-		var outcome StartContestOutcome
-		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "StartedAt") && !outcome.Replayed && !outcome.StartedAt.IsZero() &&
-			findContestInStages(c.Stages, outcome.ContestID) != nil
-	case "acknowledge-contest-start":
-		var outcome StartContestOutcome
-		attestation := startAttestationForCommand(c, commandID)
-		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "StartedAt") &&
-			!outcome.Replayed &&
-			attestation != nil &&
-			outcome.ContestID == ContestID(attestation.Start.ContestID) &&
-			outcome.StartedAt.Equal(attestation.Start.StartedAt)
+	case executionEventAction:
+		var outcome EventAcknowledgementOutcome
+		attestation := executionEventForCommand(c, commandID)
+		return decodeOutcome(raw, &outcome, "Replayed", "ContestID") && !outcome.Replayed &&
+			attestation != nil && attestation.CommandID == commandID &&
+			outcome.ContestID == ContestID(attestation.Event.ContestID)
 	case "launch-contest":
 		var outcome LaunchContestOutcome
-		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "AdapterID", "GameInstanceID") &&
+		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "ExecutionRequestID", "ProviderInstanceID") &&
 			!outcome.Replayed &&
 			findContestInStages(c.Stages, outcome.ContestID) != nil &&
-			outcome.AdapterID != "" && outcome.GameInstanceID != ""
+			outcome.ExecutionRequestID != "" && outcome.ProviderInstanceID != ""
 	case "adjudicate-contest":
 		var outcome AdjudicationOutcome
 		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "Action", "ContestStatus", "AdvancedEntryIDs", "CompetitionEnded") && !outcome.Replayed &&

@@ -209,22 +209,18 @@ func deriveLaunchSelection(plan competios.OrganiserContestLaunchPlan, competitio
 		}
 		return OrganiserOperationSelection{}, false, errOrganiserOperation
 	}
-	if contest.GameBinding != nil {
+	if contest.ExecutionBinding != nil {
 		return OrganiserOperationSelection{}, false, nil
 	}
-	if contest.PendingGameLaunch != nil {
+	if contest.PendingExecution != nil {
 		return OrganiserOperationSelection{}, false, nil
 	}
 	if contest.Status != competios.ContestStatusReady || contest.Scheduling.Status != competios.SchedulingStatusConfirmed || len(contest.Lineups) != len(contest.Slots) {
-		return OrganiserOperationSelection{}, false, nil
-	}
-	if !stagedAssignmentsMatchContest(plan.Assignments, contest) {
 		return OrganiserOperationSelection{}, false, errOrganiserOperation
 	}
 	return finaliseSelection(OrganiserOperationSelection{
 		Key: "launch-" + string(contest.ID), Action: api4competios.OrganiserOperationLaunchContest, Label: "Launch scheduled contest",
 		CompetitionID: competition.ID, CompetitionVersion: competition.Version, ContestID: contest.ID,
-		Assignments: append([]competios.SideAssignmentInput(nil), plan.Assignments...),
 	}), true, nil
 }
 
@@ -354,42 +350,4 @@ func stagedSeedingMatchesEntries(input competios.SeedInput, entries []competios.
 	default:
 		return false
 	}
-}
-
-func stagedAssignmentsMatchContest(assignments []competios.SideAssignmentInput, contest *competios.Contest) bool {
-	if contest == nil || len(assignments) != len(contest.Slots) || len(contest.Lineups) != len(contest.Slots) {
-		return false
-	}
-	lineups := make(map[competios.EntryID]struct{}, len(contest.Lineups))
-	for _, lineup := range contest.Lineups {
-		lineups[lineup.EntryID] = struct{}{}
-	}
-	entries, sides := make(map[competios.EntryID]struct{}, len(assignments)), make(map[string]struct{}, len(assignments))
-	for _, assignment := range assignments {
-		if assignment.EntryID == "" || assignment.Side == "" {
-			return false
-		}
-		if _, exists := lineups[assignment.EntryID]; !exists {
-			return false
-		}
-		if _, duplicate := entries[assignment.EntryID]; duplicate {
-			return false
-		}
-		if _, duplicate := sides[assignment.Side]; duplicate {
-			return false
-		}
-		entries[assignment.EntryID], sides[assignment.Side] = struct{}{}, struct{}{}
-	}
-	if len(entries) != len(lineups) {
-		return false
-	}
-	for _, slot := range contest.Slots {
-		if slot.EntryID == "" {
-			return false
-		}
-		if _, exists := entries[slot.EntryID]; !exists {
-			return false
-		}
-	}
-	return true
 }

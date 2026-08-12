@@ -206,7 +206,7 @@ func (c *Competition) applyPostLockWithdrawal(
 			contest := &c.Stages[stageIndex].Contests[contestIndex]
 			if contestHasEntry(contest, entryID) &&
 				(contest.PendingScheduling != nil ||
-					contest.PendingGameLaunch != nil) {
+					contest.PendingExecution != nil) {
 				return WithdrawalOutcome{}, ErrExternalOperationPending
 			}
 		}

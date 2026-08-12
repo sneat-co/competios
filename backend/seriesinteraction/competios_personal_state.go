@@ -146,8 +146,8 @@ func (p *CompetiosTournamentPersonalState) applyBracketPosition(ctx context.Cont
 	case competios.EntryBracketPositionPairing:
 		state.Pairing = &contract4competios.PersonalPairingProjection{State: string(position.Contest.Status)}
 		hasBattle := false
-		if position.Contest.GameBinding != nil {
-			ref, err := p.battleNavigation.IssueTournamentBattleNavigation(ctx, binding, competitionID, position.Contest.ID, position.Contest.GameBinding)
+		if position.Contest.ExecutionBinding != nil {
+			ref, err := p.battleNavigation.IssueTournamentBattleNavigation(ctx, binding, competitionID, position.Contest.ID, position.Contest.ExecutionBinding)
 			if err != nil {
 				return ErrInvalidInteraction
 			}
