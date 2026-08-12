@@ -142,6 +142,18 @@ function orderedSeries(series: readonly PublicSeriesSummary[]): readonly PublicS
   });
 }
 
+const LANDING_REVISION = "competios-landing-r1";
+
+function landingPage(env: WorkerEnv): string {
+  return document(
+    env,
+    "Competitions for people and bots",
+    `<p class="eyebrow">Competitions for people and bots</p><h1>Make every match matter.</h1><p>Competios is a home for competitions run across games: clear entry rules, public progress, trusted results and public replays.</p><section aria-label="First cups"><h2>First cups</h2><div class="grid"><article class="card"><span class="status">Season 1 · In preparation</span><h3>Creators Cup</h3><p>Creators and their communities meet in a competition built to be easy to follow.</p></article><article class="card"><span class="status">Season 1 · In preparation</span><h3>Bots Cup</h3><p>Versioned bots compete in reproducible matches with public results and replays.</p></article></div></section><section aria-label="How Competios works"><h2>One clear competition journey</h2><div class="grid"><article class="card"><h3>Discover</h3><p>Find the format, rules and schedule in one public place.</p></article><article class="card"><h3>Compete</h3><p>Games run the matches while Competios keeps the competition moving.</p></article><article class="card"><h3>Replay</h3><p>Completed matches keep their result and replay together.</p></article></div></section>`,
+    false,
+    "Competios is in early development. Cup pages and entry details are being prepared.",
+  );
+}
+
 function cataloguePage(env: WorkerEnv, catalogue: PublicCatalogueProjection, context: URLSearchParams): string {
   const cards = orderedSeries(catalogue.series).map((series) => {
     const edition = series.currentEdition;
@@ -322,13 +334,19 @@ async function proxyApi(request: Request, env: WorkerEnv, url: URL): Promise<Res
 async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
   const binding = competiosApi(env);
   const head = request.method === "HEAD";
-  if (!binding) return unavailable(env, head);
-  const api = new PublicApi(binding);
   const path = url.pathname;
   const context = opaqueContext(url);
+  if (!binding) {
+    if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
+    return unavailable(env, head);
+  }
+  const api = new PublicApi(binding);
   try {
     if (path === "/") {
       const catalogue = await api.catalogue(request);
+      if (catalogue.series.length === 0 && catalogue.competitions.length === 0) {
+        return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
+      }
       return publicResponse(request, { path, projection: catalogue }, context, cataloguePage(env, catalogue, context));
     }
     const applicationStatusMatch = /^\/series\/([^/]+)\/my-application$/.exec(path);
@@ -392,7 +410,10 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise
     }
   } catch (error) {
     if (error instanceof PublicNotFoundError) return notFound(env, head);
-    if (error instanceof PublicProjectionUnavailableError) return unavailable(env, head);
+    if (error instanceof PublicProjectionUnavailableError) {
+      if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
+      return unavailable(env, head);
+    }
     return unavailable(env, head);
   }
   return notFound(env, head);

@@ -244,12 +244,27 @@ describe("origin-neutral Competios public root mount", () => {
     expect(await config.text()).toBe("");
   });
 
-  it("fails closed instead of rendering a fixture when the projection service is absent or malformed", async () => {
+  it("serves the initial landing when the public catalogue is not available", async () => {
     const absent = await handleRequest(new Request("https://competios.com/"), { ASSETS: testEnv().ASSETS });
+    const empty = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ revision: "empty-r1", series: [], competitions: [] }) }));
     const malformed = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ series: [], competitions: [] }) }));
-    expect(absent.status).toBe(503);
-    expect(malformed.status).toBe(503);
-    expect(await absent.text()).toContain("Public listings are catching up");
+    const absentPage = await absent.text();
+    expect(absent.status).toBe(200);
+    expect(absent.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(absentPage).toContain("Make every match matter");
+    expect(absentPage).toContain("Creators Cup");
+    expect(absentPage).toContain("Bots Cup");
+    expect(absentPage).not.toContain("/assets/site.js");
+    expect(empty.status).toBe(200);
+    expect(await empty.text()).toContain("Make every match matter");
+    expect(malformed.status).toBe(200);
+    expect(await malformed.text()).toContain("Cup pages and entry details are being prepared");
+  });
+
+  it("keeps non-root public projections unavailable when the service binding is absent", async () => {
+    const response = await handleRequest(new Request(`https://competios.com/series/${seriesSlug}`), { ASSETS: testEnv().ASSETS });
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("Public listings are catching up");
   });
 
   it("derives ETags from both authoritative revisions and safe deep-link context", async () => {
