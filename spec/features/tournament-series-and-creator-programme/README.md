@@ -448,10 +448,11 @@ deep link opens the same web surface without leaking trusted context.
   then, Sneat Go must not register a fake `/v0/api4competios` route that cannot
   serve the product.
 
-- **Which Firebase project must receive the qualification-outbox composite
-  index?** The legacy deployment script names `sneat-euTODO1`, while repository
-  evidence also references `sneat-eu` and `sneat-eur3-1`. Confirm the production
-  project before deployment; do not infer or deploy an index to any of them.
+- **Resolved (founder, 2026-08-12):** the production Firebase project for the
+  qualification-outbox composite index is `sneat-eur3-1`. Correct the legacy
+  deployment script's `sneat-euTODO1` placeholder and any `sneat-eu` reference
+  to `sneat-eur3-1` as part of the deployment task; deploy the index to no
+  other project.
 
 CRCC dates, initial role assignments, channel-verification policy and
 proactive-notification cadence remain in the owning Chess CRCC Feature beside
