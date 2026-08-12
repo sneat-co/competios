@@ -41,7 +41,7 @@ master and product children do not place behavior in that repository.
 | Discover | A visitor opens `/cups`, `/cups/creators-cup/season-1` or `/cups/bots-cup/season-1` before configuration. | Competios renders both real Cups and honest empty states; Chess links only after canonical targets exist; nobody is asked to sign in. `/cups/competitors-cup/season-1` does not exist or redirect. | Empty public-projection/route tests in Competios and a Chess link-state test. |
 | Build | A developer creates from the public template or edits in Bot Lab without an account. | The bot runs both sides locally with bounded evidence; no official server call, participant, rating or result exists. | Template CI plus Chess browser/WASM test with zero protected calls. |
 | Save and submit | The developer signs in at save/submit, connects GitHub and chooses immutable versions. | Chess and Competios show one linked bot/participant; the draft survives; organisers see safe eligibility; earlier versions remain history. | Cross-repo identity/version contract test and browser sign-in-resume journey. |
-| Freeze and disclose | The deadline passes and the developer does nothing further. | One retained content-addressed artifact freezes; the terms authorise publication of its exact source closure, and an unauthenticated client verifies the submitted repository is public before official results are finalised or published; an entry that misses that gate is safely ineligible for official Cup result/standing and prize. | Digest/storage/public-access conformance, including repository deletion and App removal. |
+| Freeze and disclose | The deadline passes and the developer does nothing further. | Chess Raiders alone retains one content-addressed artifact; the terms authorise its publication of the exact source closure, and an unauthenticated fixed-commit candidate receives a Chess disclosure-match receipt before official results are finalised or published; an entry that misses that gate is safely ineligible for official Cup result/standing and prize. | Bounded-manifest-fetch/plan/exact-entry-fetch/validate-retain/disclosure-match/publication-receipt conformance, including repository deletion/App removal and no-Competios-source-copy proof. |
 | Execute | No participant schedules anything; Competios requests every pairing using game-issued authority. | Chess's trusted coordinator runs two isolated bots; entrants/spectators see truthful scheduled/queued/running/failed lifecycle status only—never a live board or move feed—and one start/result path converges without a human schedule. | Exact-operation token, public-status-only, sandbox-fault and durable callback-recovery tests. |
 | Terminal replay | An official game finishes and the viewer takes no further action. | Chess seals the authoritative event log; Competios immediately links its immutable digest and game-approved terminal public replay from the result/match page, without rerunning bots. A rare publication fault is visibly processing/unavailable and retries durably without changing the accepted result. | Cross-repository result-to-replay E2E proves the normal immediate path, terminal-only public projection and fault/retry invariants. |
 | Close | Results, standings and prize derivation settle. | Cup order never reads ladder rating, and Season 1 Cup results do not enter the persistent ladder; tied entitlements derive once; permanent result/replay evidence is truthful. | Pure vectors plus cross-repo E2E with other-actor projections. |
@@ -56,16 +56,21 @@ flowchart LR
   Dev["Developer / creator"] --> Template["sneat-games/chessraiders-bot-template"]
   Dev --> ChessWeb["Chess Raiders My Bots + Bot Lab"]
   Template --> Repo["Developer GitHub repository"]
-  Repo --> GitHubApp["Competios GitHub App"]
-  GitHubApp --> Artifact["Retained content-addressed artifact"]
+  Repo --> GitHubApp["Competios GitHub App (transient fixed-commit fetch)"]
+  GitHubApp -->|"bounded raw manifest + manifest-plan grant"| ChessArtifact["Chess source service + retained artifact"]
+  ChessArtifact -->|"canonical paths, kinds, limits, plan digest"| GitHubApp
+  Repo -->|"exact planned entries + kinds"| GitHubApp
+  GitHubApp -->|"validate-and-retain grant + planned candidate"| ChessArtifact
+  GitHubApp -->|"disclosure-match candidate / exact-publish request"| ChessArtifact
+  ChessArtifact -->|"artifact, disclosure and public-URL receipts"| GitHubApp
+  GameIssuer["Chess grant issuer"] -->|"exact launch grant"| Orchestrator["Competios provider-executed contests"]
   ChessWeb --> Participant["Competios participant + immutable versions"]
-  Artifact --> Participant
+  ChessArtifact --> Participant
   Participant --> Freeze["Entry freeze + disclosure"]
-  Freeze --> Orchestrator["Competios provider-executed contests"]
-  GameIssuer["Game OAuth issuer"] -->|"exact launch / validation token"| Orchestrator
+  Freeze --> Orchestrator
   Orchestrator --> Contract["ext-competios provider contract"]
   Contract --> Runner["Chess Raiders trusted coordinator"]
-  Artifact --> Runner
+  ChessArtifact --> Runner
   Runner --> BotA["Disposable bot sandbox A"]
   Runner --> BotB["Disposable bot sandbox B"]
   Runner --> Events["Sealed authoritative event log + digest"]
@@ -82,8 +87,8 @@ flowchart LR
 
 | Repository | Delivery responsibility |
 |---|---|
-| `sneat-co/competios` | Participant/version/entry model, automated policy and worker, GitHub App, provider registry/tokens, rating ledger, prize facts, generic public projections and all `/cups` pages. |
-| `sneat-co/chessraiders` | My Bots/Bot Lab client, manifest validation, official headless runner, deterministic limits, event/provenance, public replay and provider adapter. |
+| `sneat-co/competios` | Participant/version/entry model, automated policy and worker, GitHub App metadata/unauthenticated fixed-commit fetches, provider receipts/tokens, rating ledger, prize facts, generic public projections and all `/cups` pages; never executable-source retention or public mirroring. |
+| `sneat-co/chessraiders` | My Bots/Bot Lab client, manifest-plan/validation, sole executable-artifact retention, official headless runner, deterministic limits, event/provenance, exact post-deadline artifact publication, public replay and provider adapter. |
 | `sneat-co/ext-competios` | Minimal versioned provider execution/event and integration-auth contracts plus conformance fixtures. |
 | `sneat-games/chessraiders` | Reusable public Starlark runtime/contract/corpus changes only when the private host needs a portable primitive; no host/account/competition logic. |
 | future `sneat-games/chessraiders-bot-template` | Attributed standard-bot snapshot, matching manifest/parameters/tests, public validation, docs and its child delivery plan. |
@@ -155,8 +160,9 @@ monitors actual provider billing; this creates no Competios domain model,
 automated budget enforcement, stop mechanism or entrant fee. Before UI implementation, prepare desktop and
 mobile mockups for empty, registration, live, failed and final states and pass
 the founder screenshot-selection gate.
-Record zero-data/old-client evidence and freeze exact-operation
-launch/validation/event grants, retained artifact digest and post-freeze
+Record zero-data/old-client evidence and freeze exact-operation manifest-plan,
+validate-and-retain, disclosure-match, exact-publish, launch and event grants,
+Chess-retained artifact digest/receipt and post-freeze
 seed-commitment policy. Run timeboxed spikes for hostile
 per-bot isolation, virtual-time headless parity, replay redaction, bilateral
 token/key rotation and independent two-/three-slot fake providers.
@@ -173,8 +179,9 @@ fit a mechanical limit.
 Accept the delivery receipt from the
 [external automated execution contract child plan](https://github.com/sneat-co/ext-competios/blob/main/spec/plans/automated-execution-contract.md):
 published Competios automated execution contract v1, lifecycle/result receipts,
-mutually exclusive game-issued source-validation/launch-token and Competios-
-issued event-token verification ports, stable errors and positive/negative
+mutually exclusive game-issued manifest-plan/validate-and-retain/
+disclosure-match/exact-publish/launch grants and Competios-issued event-token
+verification ports, stable errors and positive/negative
 conformance. Verify that requests remain N-slot and provider configuration
 opaque while the Chess profile constrains two bot slots outside generic types.
 The master authors no contract implementation.
@@ -187,11 +194,13 @@ The master authors no contract implementation.
 **Status:** planning
 
 This integration gate accepts receipts from the Competios child plan's
-greenfield participant/version, retained GitHub artifact, validation/disclosure,
-identity/API and generic-projection tasks, plus the Chess child plan's manifest,
-validation and My Bots/Bot Lab tasks. Prove one anonymous draft becomes one
-linked, immutable, publicly verifiable submission. Repository implementation
-remains solely in those child tasks.
+greenfield participant/version, transient GitHub fixed-commit acquisition,
+validation/disclosure receipts, identity/API and generic-projection tasks, plus
+the Chess child plan's manifest-plan, sole artifact retention and My Bots/Bot
+Lab tasks. Prove one anonymous draft becomes one linked immutable submission
+whose executable closure exists only in Chess Raiders, while Competios holds
+metadata and receipts only. Repository implementation remains solely in those
+child tasks.
 
 ### Task 4: Accept the official execution foundation milestone
 

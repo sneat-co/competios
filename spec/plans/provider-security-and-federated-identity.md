@@ -13,7 +13,8 @@ status: Draft
 
 ## Summary
 
-Deliver mutually exclusive game-validation, game-launch, Competios-event,
+Deliver mutually exclusive game-issued manifest-plan, validate-and-retain,
+disclosure-match, exact-publish and launch boundaries, plus Competios-event,
 human-identity and GitHub token boundaries, including exact operation binding,
 rotation/replay and shared-platform/OIDC account linking.
 
@@ -22,7 +23,10 @@ rotation/replay and shared-platform/OIDC account linking.
 | Stage | Action or null action | Observable good result | Isolation proof |
 |---|---|---|---|
 | No authority | No executable/validation command exists. | No token is issued and neither service is called. | Issuer/client observation count is zero. |
-| Validate source | Competios requests one game-issued validation token for retained bytes. | Only the bound participant/version/commit/path/digests compile; no App token/source log exists. | Cross-purpose/body/size negative matrix. |
+| Fetch manifest and plan | Competios fetches only a bounded raw manifest at one full commit, preserves its source identity/kind/digest transiently, then obtains `participant.version.manifest.plan` and sends those bytes to Chess. | Chess receives no GitHub credential, returns only canonical paths/kinds/limits/plan digest, and neither service persists source bytes. | Fixed-commit/raw-manifest digest and limit mutations, Git-kind substitution, credential-leak trap and persistence-spy negatives. |
+| Validate and retain | Competios transiently fetches exactly the planned entries/kinds and presents `participant.version.validate-and-retain`. | Chess alone retains one digest-keyed artifact and returns its receipt; changed manifest/plan/body, extra/missing entry, wrong kind and another scope fail before retention. | Cross-purpose/source-identity/plan/body/size matrix plus Competios no-copy persistence spy. |
+| Match disclosure | Competios fetches an unauthenticated public fixed-commit candidate and presents `participant.version.disclosure.match`. | Chess returns a digest-bound match/non-match receipt; Competios derives eligibility without retaining or mirroring bytes. | Privileged-token trap, candidate mutation and no-copy projection/cache assertions. |
+| Publish exact artifact | After the deadline Competios presents `participant.version.publish` for the retained artifact. | Chess returns its immutable public-artifact URL receipt; Competios stores the receipt/link only and cannot publish another artifact. | Deadline/artifact/resource/cross-purpose negatives plus public-byte digest read-back. |
 | Launch | Competios requests one game-issued token for one contest body. | One provider receipt is created/replayed; another contest/provider/body fails before execution. | Raw-body digest and cross-contest conformance. |
 | Return events | The game obtains one Competios token for one start/result. | The stored provider instance/slots are reauthorised and one acknowledgement converges after safe retry. | Token-ID versus command-ID replay and cancellation race tests. |
 | Sign in/link | A player uses shared identity or an approved game OIDC issuer at submit. | The draft resumes under one canonical subject/link; no password, email merge or duplicate account exists. | PKCE/state/nonce/link uniqueness browser and service tests. |
@@ -51,17 +55,22 @@ provider/contest/command/body/method/resource and source-version bindings. Freez
 raw-byte hashing, clock skew, OAuth client authentication, safe errors/logs and
 cross-family negative fixtures before choosing handlers or persistence.
 
-### Task 2: Acquire game validation and launch authority
+### Task 2: Acquire game source-operation and launch authority
 
 **Id:** task-2
-**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate
+**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate, automated-competitions/provider-security-and-federated-identity#ac:disclosure-and-publication-never-create-a-competios-source-copy
 **Depends-On:** 1
 **Status:** planning
 
 Implement the Competios confidential-client/token cache for game-issued
-validation and launch purposes using asymmetric client authentication. Bind one
-retained artifact or one execution body, persist replay-safe token fingerprints
-only and prove a launch token cannot ingest source or move to another contest.
+manifest-plan, validate-and-retain, disclosure-match, exact-publish and launch
+purposes using asymmetric client authentication. Fetch only the raw manifest
+under the provider-registered bootstrap limit before requesting
+`participant.version.manifest.plan`; bind its fixed-commit source identity,
+entry kind, digest, limit and request body, and never forward a GitHub
+credential. Bind every later plan/body/artifact fact to its exact operation,
+persist replay-safe token fingerprints only, and prove Competios neither stores
+a source/public copy nor launches from a live GitHub ref.
 
 ### Task 3: Issue and verify exact Competios event tokens
 
@@ -104,15 +113,17 @@ merge by email/nickname; preserve the form draft through redirect.
 ### Task 6: Run adversarial conformance and the cross-service journey
 
 **Id:** task-6
-**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:callback-token-and-business-replay-are-distinct, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate, automated-competitions/provider-security-and-federated-identity#ac:event-token-cannot-cross-contests, automated-competitions/provider-security-and-federated-identity#ac:signing-key-rotation, automated-competitions/provider-security-and-federated-identity#ac:shared-game-sign-in, automated-competitions/provider-security-and-federated-identity#ac:independent-game-oidc-link, automated-competitions/provider-security-and-federated-identity#ac:token-families-never-cross
+**Verifies:** automated-competitions/provider-security-and-federated-identity#ac:game-token-authorises-one-provider, automated-competitions/provider-security-and-federated-identity#ac:scope-audience-and-state-fail-closed, automated-competitions/provider-security-and-federated-identity#ac:callback-token-and-business-replay-are-distinct, automated-competitions/provider-security-and-federated-identity#ac:source-validation-authority-is-separate, automated-competitions/provider-security-and-federated-identity#ac:disclosure-and-publication-never-create-a-competios-source-copy, automated-competitions/provider-security-and-federated-identity#ac:event-token-cannot-cross-contests, automated-competitions/provider-security-and-federated-identity#ac:signing-key-rotation, automated-competitions/provider-security-and-federated-identity#ac:shared-game-sign-in, automated-competitions/provider-security-and-federated-identity#ac:independent-game-oidc-link, automated-competitions/provider-security-and-federated-identity#ac:token-families-never-cross
 **Depends-On:** 4, 5
 **Status:** planning
 
 Run Chess, fake-provider and real Competios adapters through wrong issuer/
 audience/type/scope/purpose/contest/body, cross-family, expiry, rotation overlap,
-unknown outcome and cancellation cases. Walk shared sign-in and OIDC link
-journeys in a real browser and assert no bearer/private source reaches logs,
-public projections or caches.
+unknown outcome and cancellation cases. Walk bounded fixed-commit raw-manifest
+fetch → manifest-plan → exact planned-entry/kind fetch → validate-and-retain →
+disclosure-match → exact-publish and assert no bearer/private source reaches
+logs, public projections or caches, Chess receives no GitHub credential, and
+Chess alone stores/publishes the executable closure.
 
 ### Task 7: Publish trust requirements and accept host binding
 

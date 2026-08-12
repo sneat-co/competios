@@ -62,10 +62,13 @@ The complete Season 1 participant journey is:
    signs in only when submitting to Competios; the browser draft survives;
 5. later eligible versions may replace the selected version until the deadline,
    with every selection preserved in history;
-6. the deadline freezes one version and the participation terms allow the
-   platform to publish its exact frozen executable source closure; before
-   official results are finalised or published, the owner makes the submitted
-   GitHub repository public and Competios verifies that public access;
+6. the deadline freezes one version after Chess Raiders has validated and
+   immutably retained its exact executable closure; the participation terms
+   allow Chess Raiders to publish that exact retained closure after the
+   deadline; before official results are finalised or published, the owner
+   makes the submitted GitHub repository public and Competios asks Chess
+   Raiders to match an unauthenticated fixed-commit candidate against its
+   retained artifact;
 7. without any participant action, Competios creates the complete official
    schedule, obtains a game-issued scoped token and requests each two-bot Chess
    Raiders execution;
@@ -150,32 +153,49 @@ authority: periodic reconciliation covers missed delivery, deletion,
 installation removal and rewritten refs.
 
 An immutable source version is identified by repository node ID, full commit
-SHA, canonical path, canonical tree/file digest, provider protocol and runtime
-compatibility. Branch names never identify official source. The game provider
-validates the manifest and executable bytes; Competios records its authenticated,
-digest-bound eligibility receipt.
+SHA, manifest path, provider protocol/runtime compatibility and Chess Raiders'
+authenticated artifact receipt/digest. Branch names never identify official
+source. Competios records repository and participant metadata plus authenticated
+provider receipts; it never persists executable source bytes, a closure copy or
+a public source mirror.
 
-Selection/freeze also materialises the complete declared executable closure in
-immutable content-addressed storage. Its identity is `sha256:` over a
-domain-tagged, length-prefixed sequence of sorted canonical POSIX paths and
-their exact raw bytes, including the manifest and entrypoint; newline or Unicode
-normalisation never changes source. Path traversal, duplicate canonical paths,
-symlinks, submodules, Git LFS pointers and undeclared dependencies fail. The
-frozen artifact has explicit file/count/byte limits and remains runnable if the
-branch moves, the repository is deleted or the GitHub App later loses access.
-Official execution reads retained bytes only, never a live ref.
+Source acquisition is deliberately staged. Competios first transiently fetches
+only the raw manifest under the provider-registered bootstrap byte limit at the
+full commit, preserving repository node, commit, canonical manifest path, Git
+entry kind and raw-manifest digest as its source identity while holding the
+bytes in request memory only. Competios then requests a game-issued
+`participant.version.manifest.plan` grant bound to that source identity, raw-
+manifest digest/limit, request-body digest, method and resource, and sends the
+transient raw manifest to Chess Raiders without any GitHub credential. Chess
+returns canonical declared paths, expected Git entry kinds, file/count/byte
+limits and a canonical plan digest. Competios next transiently fetches exactly
+those planned Git tree entries at the same full commit, preserving each entry
+kind and raw bytes. It sends that bounded candidate under a separate game-issued
+`participant.version.validate-and-retain` grant bound to the plan digest and
+request-body digest. Chess Raiders alone validates,
+content-addresses and immutably retains the executable closure, whose `sha256:`
+identity frames sorted canonical POSIX paths and exact raw bytes with a
+domain-tagged length-prefixed encoding. Traversal, duplicate paths, symlinks,
+submodules, Git LFS pointers, wrong entry kinds, undeclared dependencies and
+limit violations fail. Competios discards the transient candidate after the
+request and stores only its Git metadata, plan/validation receipt and Chess
+artifact digest. Official execution names that Chess-retained artifact/receipt,
+never a live ref or a Competios source copy.
 
 Development may remain private until the submission deadline. At that deadline,
-the chosen version cannot change and the participation terms authorise
-Competios to publish the exact frozen executable source files, regardless of
-any later GitHub visibility change. Disclosure is a separate bounded state
+the chosen version cannot change and the participation terms authorise Chess
+Raiders to publish the exact frozen executable source files, regardless of any
+later GitHub visibility change. Disclosure is a separate bounded state
 (`pending`, `verified`, `failed`, `waived-by-adjudication` only when rules
 permit). Between the deadline and finalisation or publication of official
 results, the entrant owner must make the submitted GitHub repository public.
-Competios verifies it with a clean unauthenticated GitHub client, never the
-App's privileged installation token. The platform does not change repository
-visibility. If that public-repository check has not passed by the gate, the
-entry is ineligible for the official Cup result/standing and prize entitlement;
+Competios obtains a clean unauthenticated fixed-commit candidate, never the
+App's privileged installation token, and sends it to Chess Raiders under a
+dedicated disclosure-match grant. Chess returns a digest-bound disclosure-match
+receipt; Competios derives the disclosure/eligibility state from that receipt.
+The platform does not change repository visibility. If that public-repository
+check has not passed by the gate, the entry is ineligible for the official Cup
+result/standing and prize entitlement;
 for Season 1, that result/standing is the event's official rating and does not
 feed a persistent ladder. A private repository readable only by the App remains
 ineligible. Later repository changes, deletion or lost App access cannot alter
@@ -399,12 +419,13 @@ authentication prompt.
 one Season 1 entry<br>
 **When** the owner changes the selected version repeatedly, the deadline freezes
 the last eligible selection and the public disclosure is verified<br>
-**Then** one frozen entry snapshot references the exact version/artifact digest
-and retained executable closure, all prior selections remain auditable, the
-terms allow the platform to publish exactly that closure after the deadline, a
-clean unauthenticated client verifies the submitted repository is public before
-official results are finalised or published, and later repository/profile/access
-changes cannot alter or prevent execution of the Cup entry.
+**Then** one frozen entry snapshot references the exact version and
+Chess-retained artifact digest/receipt, all prior selections remain auditable,
+the terms allow Chess Raiders to publish exactly that closure after the
+deadline, and Competios retains no executable bytes or public copy. A clean
+unauthenticated fixed-commit candidate obtains a Chess disclosure-match receipt
+before official results are finalised or published; later repository/profile/
+access changes cannot alter or prevent execution of the Cup entry.
 
 ### AC: non-disclosure-epilogue
 
