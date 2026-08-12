@@ -73,4 +73,23 @@ describe("creator programme wire contract", () => {
     expect(decodeCreatorApplication({ ...base, contact: "must-not-reach-self-service@example.test" })).toBeUndefined();
     expect(decodeCreatorApplication({ ...base, publiclyHidden: "false" })).toBeUndefined();
   });
+
+  it("preserves allowed optional applicant and reviewer fields while rejecting malformed optional values", () => {
+    const creator = decodeCreatorApplication({
+      creatorID: "creator-1", state: "approved", seriesVersion: 7, submittedEditionSlug: "season-1",
+      commitment: { editionSlug: "season-1", state: "none", termsVersion: "season-1-v1" },
+      profile: { displayName: "A Creator", coarseRegion: "Ireland", category: "Strategy", primary: { platform: "youtube", url: "https://youtube.example/a" } },
+      listingConsent: true, metricsConsent: false, publiclyHidden: false,
+    });
+    expect(creator).toMatchObject({ profile: { coarseRegion: "Ireland", category: "Strategy" } });
+
+    const reviewer = decodeReviewerApplication({
+      creatorID: "creator-1", state: "approved", seriesVersion: 7, submittedEditionSlug: "season-1",
+      commitment: { editionSlug: "season-1", state: "none" }, displayName: "A Creator", primary: { platform: "YouTube", url: "https://youtube.example/a" },
+      coarseRegion: "Ireland", category: "Strategy", contact: "creator@example.test", motivation: "Play", qualifierPlan: "Weekly", listingConsent: true, metricsConsent: false, publiclyHidden: true, reviewerNotes: "Private", declineReason: "Not selected",
+    });
+    expect(reviewer).toMatchObject({ contact: "creator@example.test", publiclyHidden: true, reviewerNotes: "Private" });
+    expect(decodeReviewerApplication({ ...reviewer, seriesVersion: 0 })).toBeUndefined();
+    expect(decodeReviewerApplication({ ...reviewer, listingConsent: "true" })).toBeUndefined();
+  });
 });

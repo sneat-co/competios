@@ -1,0 +1,188 @@
+name: Competios CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: competios-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Select changed stacks
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      web: ${{ steps.filter.outputs.web }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      # dorny/paths-filter documents that an initial default-branch ref with
+      # no common ancestor treats every file in the new tree as added; on pull
+      # requests it reads the authoritative base comparison from the GitHub API.
+      - id: filter
+        name: Select backend and web jobs from changed paths
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # dorny/paths-filter v3.0.4
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/**'
+            web:
+              - 'web/**'
+              - '.github/workflows/**'
+
+  architecture:
+    name: Check backend architecture
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Reject host, bot framework, and sibling implementation imports
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          scan() {
+            local pattern="$1"
+            local output status
+            set +e
+            output="$(git grep -n -E "$pattern" -- ':(glob)backend/**/*.go' backend/go.mod 2>&1)"
+            status=$?
+            set -e
+            if (( status > 1 )); then
+              printf '%s\n' "$output" >&2
+              exit "$status"
+            fi
+            printf '%s' "$output"
+          }
+
+          forbidden="$(scan 'github\.com/sneat-co/sneat-go(/|"|$)|github\.com/bots-go-framework/')"
+          if [[ -n "$forbidden" ]]; then
+            printf '%s\n' "$forbidden" >&2
+            echo 'Competios backend must not import Sneat-Go or bot frameworks.' >&2
+            exit 1
+          fi
+
+          backend_imports="$(scan 'github\.com/sneat-co/[a-z0-9-]+/backend')"
+          violations="$(printf '%s\n' "$backend_imports" | awk '$0 !~ /github\.com\/sneat-co\/(competios|ext-[a-z0-9-]+)\/backend/ { print }')"
+          if [[ -n "$violations" ]]; then
+            printf '%s\n' "$violations" >&2
+            echo 'Use ext-<id>/backend contracts or injected ports, not sibling implementations.' >&2
+            exit 1
+          fi
+
+  firestore-repository:
+    name: Firestore repository conformance
+    needs: [changes, architecture]
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    env:
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_PROJECT_ID: competios-ci
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: cloud-firestore-emulator
+      - name: Start Firestore emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          gcloud emulators firestore start --host-port="$FIRESTORE_EMULATOR_HOST" --quiet >"$RUNNER_TEMP/firestore-emulator.log" 2>&1 &
+          for _ in {1..30}; do
+            if curl --silent --output /dev/null "http://$FIRESTORE_EMULATOR_HOST/"; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/firestore-emulator.log"
+          exit 1
+      - name: Run repository conformance against Firestore
+        working-directory: backend
+        run: >
+          go test -race -count=1
+          ./dal4competios
+          -run '^TestFirestoreEmulator'
+
+  backend:
+    name: Verify backend
+    needs: [changes, architecture, firestore-repository]
+    if: needs.changes.outputs.backend == 'true'
+    uses: strongo/cicd/.github/workflows/workflow.yml@v1
+    permissions:
+      contents: write
+    secrets:
+      GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
+    with:
+      working_directory: backend
+      GOPRIVATE: github.com/sneat-co
+      goprivate_git_host: github.com/sneat-co
+      tag_prefix: backend/v
+      # Measured at 78.4% for the first core milestone; this floor may only increase.
+      min_test_coverage_percent: 78.0
+
+  verify:
+    name: Verify web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+
+  ci:
+    name: CI
+    needs: [changes, architecture, firestore-repository, backend, verify]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every selected stack check to succeed
+        env:
+          BACKEND_SELECTED: ${{ needs.changes.outputs.backend }}
+          WEB_SELECTED: ${{ needs.changes.outputs.web }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          ARCHITECTURE_RESULT: ${{ needs.architecture.result }}
+          FIRESTORE_RESULT: ${{ needs.firestore-repository.result }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          WEB_RESULT: ${{ needs.verify.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CHANGES_RESULT" == success ]]
+          if [[ "$BACKEND_SELECTED" == true ]]; then
+            [[ "$ARCHITECTURE_RESULT" == success && "$FIRESTORE_RESULT" == success && "$BACKEND_RESULT" == success ]]
+          else
+            [[ "$ARCHITECTURE_RESULT" == skipped && "$FIRESTORE_RESULT" == skipped && "$BACKEND_RESULT" == skipped ]]
+          fi
+          if [[ "$WEB_SELECTED" == true ]]; then
+            [[ "$WEB_RESULT" == success ]]
+          else
+            [[ "$WEB_RESULT" == skipped ]]
+          fi
