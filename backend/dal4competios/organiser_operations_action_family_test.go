@@ -2,8 +2,8 @@ package dal4competios
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -91,21 +91,19 @@ func runProductionOrganiserOperationsActionFamilyAndRecovery(t *testing.T, handl
 	}
 	contest = competition.Stages[0].Contests[0]
 	lineups := make([]competios.LineupSnapshot, 0, len(contest.Slots))
-	assignments := make([]competios.SideAssignmentInput, 0, len(contest.Slots))
-	for index, slot := range contest.Slots {
+	for _, slot := range contest.Slots {
 		entry := organiserFixtureEntry(competition, slot.EntryID)
 		if entry == nil {
 			t.Fatalf("slot %s has no entry", slot.EntryID)
 		}
 		lineups = append(lineups, competios.LineupSnapshot{EntryID: entry.ID, Members: append([]competios.RosterMember(nil), entry.Roster...)})
-		assignments = append(assignments, competios.SideAssignmentInput{EntryID: entry.ID, Side: fmt.Sprintf("side-%d", index+1)})
 	}
 	if _, err := fixture.competitions.LockLineups(context.Background(), fixture.competitionID, "lock-lineups", contest.ID, lineups, fixture.now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fixture.plans.UpdateOrganiserOperationPlan(context.Background(), competios.SpaceID(fixture.operationContext.SeriesSpace), string(fixture.operationContext.EditionID), func(plan *competios.OrganiserOperationPlan) error {
 		plan.Version++
-		plan.ContestLaunches = []competios.OrganiserContestLaunchPlan{{ContestID: contest.ID, Assignments: assignments}}
+		plan.ContestLaunches = []competios.OrganiserContestLaunchPlan{{ContestID: contest.ID}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -118,8 +116,8 @@ func runProductionOrganiserOperationsActionFamilyAndRecovery(t *testing.T, handl
 		t.Fatal(err)
 	}
 	contest = competition.Stages[0].Contests[0]
-	if contest.GameBinding == nil || contest.PendingGameLaunch != nil || contest.GameBinding.LaunchCommandID == "" {
-		t.Fatalf("terminal launch state = binding %+v, pending %+v", contest.GameBinding, contest.PendingGameLaunch)
+	if contest.ExecutionBinding == nil || contest.PendingExecution != nil || contest.ExecutionBinding.Request.CommandID == "" {
+		t.Fatalf("terminal launch state = binding %+v, pending %+v", contest.ExecutionBinding, contest.PendingExecution)
 	}
 }
 
@@ -237,7 +235,7 @@ func newOrganiserActionFixture(t *testing.T, handles api4competiosapp.OrganiserO
 	spaceID, editionID, competitionID := series.SpaceID("series-space"), series.EditionID("edition-one"), competios.CompetitionID("competition-one")
 	ports := &organiserActionPorts{}
 	domainRepository := New(dalgo2memory.NewDB())
-	competitionService, err := competios.NewService(domainRepository, ports, ports, ports, ports, ports, ports, ports)
+	competitionService, err := competios.NewService(domainRepository, ports, ports, ports, ports, ports, ports)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,17 +433,32 @@ func (*organiserActionPorts) CreateSchedulingRequest(context.Context, string, co
 func (*organiserActionPorts) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (p *organiserActionPorts) LaunchContest(_ context.Context, request contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
+func (p *organiserActionPorts) IssueExecutionLaunchEnvelope(_ context.Context, request contract4competios.ExecutionRequest) (contract4competios.ExecutionLaunchEnvelope, error) {
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return contract4competios.ExecutionLaunchEnvelope{}, err
+	}
+	return contract4competios.ExecutionLaunchEnvelope{AccessToken: "organiser-token", Method: "POST", Resource: "/executions", ContentType: "application/json", RawBody: raw}, nil
+}
+func (p *organiserActionPorts) LaunchRawExecution(_ context.Context, envelope contract4competios.ExecutionLaunchEnvelope) (contract4competios.ExecutionReceipt, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.failNextLaunch {
 		p.failNextLaunch = false
-		return contract4competios.LaunchOutcome{}, errors.New("injected launcher interruption")
+		return contract4competios.ExecutionReceipt{}, errors.New("injected launcher interruption")
 	}
-	return contract4competios.LaunchOutcome{GameInstanceID: "game-" + request.CommandID}, nil
+	var request contract4competios.ExecutionRequest
+	if err := json.Unmarshal(envelope.RawBody, &request); err != nil {
+		return contract4competios.ExecutionReceipt{}, err
+	}
+	return contract4competios.ExecutionReceipt{RequestID: request.ID, CommandID: request.CommandID, ProviderID: request.ProviderID, AdapterID: request.AdapterID, ProviderInstanceID: contract4competios.ProviderInstanceID("game-" + string(request.CommandID)), Status: contract4competios.ReceiptAccepted}, nil
 }
-func (*organiserActionPorts) AdapterID() string { return "generic-adapter" }
-func (*organiserActionPorts) GameID() string    { return "generic-game" }
+func (*organiserActionPorts) ProviderID() contract4competios.ProviderID { return "generic-provider" }
+func (*organiserActionPorts) AdapterID() contract4competios.AdapterID   { return "generic-adapter" }
+func (*organiserActionPorts) GameID() string                            { return "generic-game" }
+func (*organiserActionPorts) CallbackResource(id contract4competios.ExecutionRequestID) contract4competios.CallbackResource {
+	return contract4competios.CallbackResource{Resource: "/callbacks/" + string(id)}
+}
 func (*organiserActionPorts) ReserveQualificationAuthority(_ context.Context, authorization competios.QualificationAuthorization) (competios.QualificationAuthorityReservation, error) {
 	return competios.QualificationAuthorityReservation{ID: "grant-" + authorization.Command.CommandID, CommandID: authorization.Command.CommandID, TargetCompetitionID: authorization.Command.TargetCompetitionID, ActorUserID: authorization.Command.ActorUserID}, nil
 }

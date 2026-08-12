@@ -117,7 +117,7 @@ func (s *Service) ProbeQualifiedRosterCorrectionReceipt(ctx context.Context, com
 // ProbeLaunchReceipt distinguishes exact completed and exact pending launch
 // commands. A matching pending result is safe to resume through LaunchContest,
 // whose adapter command ID is already durable and idempotent.
-func (s *Service) ProbeLaunchReceipt(ctx context.Context, competitionID CompetitionID, commandID string, contestID ContestID, assignments []SideAssignmentInput) (LaunchContestOutcome, int64, bool, bool, error) {
+func (s *Service) ProbeLaunchReceipt(ctx context.Context, competitionID CompetitionID, commandID string, contestID ContestID) (LaunchContestOutcome, int64, bool, bool, error) {
 	competition, err := s.repository.Get(ctx, competitionID)
 	if err != nil {
 		return LaunchContestOutcome{}, 0, false, false, err
@@ -126,14 +126,14 @@ func (s *Service) ProbeLaunchReceipt(ctx context.Context, competitionID Competit
 	if contest == nil {
 		return LaunchContestOutcome{}, 0, false, false, ErrContestNotFound
 	}
-	if competition.GameID != s.gameLauncher.GameID() {
+	if competition.GameID != s.executionProvider.GameID() {
 		return LaunchContestOutcome{}, 0, false, false, ErrInvalidCommand
 	}
-	request, err := buildLaunchRequest(*competition, *contest, commandID, assignments)
+	request, err := buildParticipantScheduledExecutionRequest(*competition, *contest, commandID, s.executionProvider)
 	if err != nil {
 		return LaunchContestOutcome{}, 0, false, false, err
 	}
-	payload := launchCommandPayload{AdapterID: s.gameLauncher.AdapterID(), Request: request}
+	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
 	hash, processed, err := competition.checkReservedCommand(commandID, "launch-contest", payload)
 	if err != nil {
 		return LaunchContestOutcome{}, 0, false, false, err
@@ -145,11 +145,11 @@ func (s *Service) ProbeLaunchReceipt(ctx context.Context, competitionID Competit
 	if err := competition.checkPendingCommand(commandID, "launch-contest", hash, contestID); err != nil {
 		return LaunchContestOutcome{}, 0, false, false, err
 	}
-	pending := contest.PendingGameLaunch
+	pending := contest.PendingExecution
 	if pending == nil {
 		return LaunchContestOutcome{}, 0, false, false, nil
 	}
-	if pending.CommandID != commandID || pending.AdapterID != s.gameLauncher.AdapterID() || pending.PayloadHash != hash {
+	if pending.CommandID != commandID || pending.AdapterID != request.AdapterID || pending.PayloadHash != hash {
 		return LaunchContestOutcome{}, 0, false, false, ErrCommandConflict
 	}
 	return LaunchContestOutcome{}, pending.ReservedAggregateVersion, false, true, nil

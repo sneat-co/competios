@@ -1,10 +1,6 @@
 package competios
 
-import (
-	"time"
-
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
-)
+import "time"
 
 type lockLineupsCommandPayload struct {
 	ContestID ContestID        `json:"contestID"`
@@ -273,132 +269,7 @@ func (c *Competition) lockLineups(
 	return outcome, nil
 }
 
-func (c *Competition) startContest(
-	commandID string,
-	contestID ContestID,
-	now time.Time,
-) (StartContestOutcome, error) {
-	const action = "start-contest"
-	hash, processed, err := c.checkCommand(commandID, action, contestID)
-	if err != nil {
-		return StartContestOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[StartContestOutcome](processed)
-		outcome.Replayed = true
-		return outcome, err
-	}
-	contest := findContestInStages(c.Stages, contestID)
-	if contest == nil {
-		return StartContestOutcome{}, ErrContestNotFound
-	}
-	if contest.Status == ContestStatusStarted {
-		return StartContestOutcome{}, ErrContestAlreadyStarted
-	}
-	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) {
-		return StartContestOutcome{}, ErrContestNotReady
-	}
-	if len(contest.StartAttestations) != 0 {
-		return StartContestOutcome{}, ErrInvalidCommand
-	}
-	if contest.Scheduling.Status != SchedulingStatusConfirmed {
-		return StartContestOutcome{}, ErrScheduleNotConfirmed
-	}
-	if len(contest.Lineups) != len(contest.Slots) {
-		return StartContestOutcome{}, ErrInvalidLineup
-	}
-	if contest.GameBinding == nil {
-		return StartContestOutcome{}, ErrContestNotReady
-	}
-	if now.Before(contest.Scheduling.ConfirmedStartAt) {
-		return StartContestOutcome{}, ErrInvalidSchedule
-	}
-	c.markContestStarted(contest, now)
-	outcome := StartContestOutcome{ContestID: contestID, StartedAt: now}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return StartContestOutcome{}, err
-	}
-	return outcome, nil
-}
-
-func (c *Competition) acknowledgeContestStart(
-	commandID string,
-	start contract4competios.ContestStart,
-) (StartContestOutcome, error) {
-	const action = "acknowledge-contest-start"
-	hash, processed, err := c.checkCommand(commandID, action, start)
-	if err != nil {
-		return StartContestOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[StartContestOutcome](processed)
-		outcome.Replayed = true
-		return outcome, err
-	}
-	if start.ID == "" ||
-		start.CompetitionID != contract4competios.CompetitionID(c.ID) ||
-		start.ContestID == "" ||
-		start.GameAdapterID == "" ||
-		start.GameInstanceID == "" ||
-		start.StartedAt.IsZero() {
-		return StartContestOutcome{}, ErrInvalidCommand
-	}
-	contest := findContestInStages(c.Stages, ContestID(start.ContestID))
-	if contest == nil {
-		return StartContestOutcome{}, ErrContestNotFound
-	}
-	if c.contestStartIDExists(start.ID) {
-		return StartContestOutcome{}, ErrCommandConflict
-	}
-	if contest.Status == ContestStatusStarted {
-		return StartContestOutcome{}, ErrContestAlreadyStarted
-	}
-	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) {
-		return StartContestOutcome{}, ErrContestNotReady
-	}
-	if contest.Scheduling.Status != SchedulingStatusConfirmed {
-		return StartContestOutcome{}, ErrScheduleNotConfirmed
-	}
-	if len(contest.Lineups) != len(contest.Slots) {
-		return StartContestOutcome{}, ErrInvalidLineup
-	}
-	if contest.GameBinding == nil ||
-		start.GameAdapterID != contest.GameBinding.AdapterID ||
-		start.GameInstanceID != contest.GameBinding.GameInstanceID {
-		return StartContestOutcome{}, ErrInvalidCommand
-	}
-	if start.StartedAt.Before(contest.Scheduling.ConfirmedStartAt) {
-		return StartContestOutcome{}, ErrInvalidSchedule
-	}
-	contest.ContestStartID = start.ID
-	contest.StartAttestations = append(
-		contest.StartAttestations,
-		ContestStartAttestation{CommandID: commandID, Start: start},
-	)
-	c.markContestStarted(contest, start.StartedAt)
-	outcome := StartContestOutcome{ContestID: contest.ID, StartedAt: start.StartedAt}
-	if err := c.recordCommand(commandID, action, hash, outcome, start.StartedAt); err != nil {
-		return StartContestOutcome{}, err
-	}
-	return outcome, nil
-}
-
-func (c *Competition) contestStartIDExists(
-	startID contract4competios.ContestStartID,
-) bool {
-	for stageIndex := range c.Stages {
-		for contestIndex := range c.Stages[stageIndex].Contests {
-			for _, attestation := range c.Stages[stageIndex].Contests[contestIndex].StartAttestations {
-				if attestation.Start.ID == startID {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func (c *Competition) markContestStarted(contest *Contest, startedAt time.Time) {
+func (c *Competition) markExecutionStarted(contest *Contest, startedAt time.Time) {
 	contest.Status = ContestStatusStarted
 	contest.StartedAt = startedAt
 	contest.Revision++

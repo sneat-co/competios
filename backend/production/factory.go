@@ -17,6 +17,7 @@ import (
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/dal4competios"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 // Config contains only the ports whose authority belongs outside Competios and
@@ -30,13 +31,14 @@ type Config struct {
 	Associations series.AssociationPort
 	Editions     series.EditionPort
 
-	Enrollment   competios.EnrollmentAuthorizer
-	Teams        competios.TeamAuthority
-	Adjudication competios.AdjudicationAuthorizer
-	Results      competios.ResultAuthorizer
-	Rulesets     competios.RulesetValidator
-	Scheduling   competios.SchedulingPort
-	GameLauncher competios.GameLauncher
+	Enrollment             competios.EnrollmentAuthorizer
+	Teams                  competios.TeamAuthority
+	Adjudication           competios.AdjudicationAuthorizer
+	Rulesets               competios.RulesetValidator
+	Scheduling             competios.SchedulingPort
+	ExecutionProvider      competios.ExecutionProvider
+	ExecutionEventVerifier contract4competios.OperationGrantVerifier
+	ExecutionEventRoute    competios.ExecutionEventRoutePolicy
 
 	QualificationAuth            competios.QualificationAuthorizer
 	QualificationEvidence        competios.QualificationEvidenceVerifier
@@ -74,6 +76,7 @@ type Application struct {
 	Series                  *series.Service
 	Competitions            *competios.Service
 	Qualifications          *competios.QualificationService
+	ExecutionEvents         *competios.ExecutionEventIngress
 	Bootstrapper            *series.ReferenceBootstrapper
 	QualificationOutboxCron *api4competiosapp.QualificationOutboxCron
 	RateLimiter             api4competios.RateLimiter
@@ -108,7 +111,7 @@ func (a *Application) CompactOrganiserHandles(ctx context.Context, before time.T
 // is returned until all externally-owned trust ports and local secrets exist.
 func New(config Config) (*Application, error) {
 	if config.DB == nil || config.Spaces == nil || config.SeriesAuth == nil || config.Associations == nil || config.Editions == nil ||
-		config.Enrollment == nil || config.Teams == nil || config.Adjudication == nil || config.Results == nil || config.Rulesets == nil || config.Scheduling == nil || config.GameLauncher == nil ||
+		config.Enrollment == nil || config.Teams == nil || config.Adjudication == nil || config.Rulesets == nil || config.Scheduling == nil || config.ExecutionProvider == nil || config.ExecutionEventVerifier == nil ||
 		config.QualificationAuth == nil || config.QualificationEvidence == nil || config.QualificationMirror == nil || config.QualificationOutboxAuthority == nil || config.OrganiserAuthority == nil || config.BootstrapValidator == nil || config.BootstrapCompetitionValidator == nil ||
 		config.BootstrapAuthority == nil || config.BootstrapSpaces == nil || config.BootstrapCompetitionAuthority == nil ||
 		config.Now == nil || len(config.PlatformCryptoKey) != 32 || config.DeploymentScope == "" || len(config.Presentation) == 0 {
@@ -135,7 +138,11 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	competitionService, err := competios.NewService(repository, config.Enrollment, config.Teams, config.Adjudication, config.Results, config.Rulesets, config.Scheduling, config.GameLauncher)
+	competitionService, err := competios.NewService(repository, config.Enrollment, config.Teams, config.Adjudication, config.Rulesets, config.Scheduling, config.ExecutionProvider)
+	if err != nil {
+		return nil, err
+	}
+	executionEvents, err := competios.NewExecutionEventIngress(competitionService, config.ExecutionEventVerifier, config.ExecutionEventRoute)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +200,7 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Application{API: api, Series: seriesService, Competitions: competitionService, Qualifications: qualificationService, RateLimiter: rateLimiter,
+	return &Application{API: api, Series: seriesService, Competitions: competitionService, Qualifications: qualificationService, ExecutionEvents: executionEvents, RateLimiter: rateLimiter,
 		Bootstrapper:            bootstrapper,
 		QualificationOutboxCron: qualificationOutboxCron,
 		privateData:             seriesService.SweepExpiredPrivateData,

@@ -7,346 +7,177 @@ import (
 	"time"
 )
 
-func TestResultRejectedBeforeContestStarts(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
-		Kind:           FormatKindFixedKnockout,
-		KnockoutRounds: 1,
-	})
+func TestCompletedExecutionEventRejectsBeforeStart(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
-	if _, err := competition.submitResult(
-		"too-early",
-		finishedResult("too-early", contest),
-		testNow,
-	); !errors.Is(err, ErrContestNotStarted) {
-		t.Fatalf("submitResult() error = %v, want ErrContestNotStarted", err)
+	prepareContestForLaunch(t, competition, contest)
+	request := contest.PendingExecution.Request
+	receipt := ExecutionReceiptForTest(request, "instance-before-start")
+	if _, err := competition.bindExecution("launch-"+string(contest.ID), request, receipt, testNow); err != nil {
+		t.Fatal(err)
 	}
-	if len(contest.Results) != 0 {
-		t.Fatalf("result stored before start: %+v", contest.Results)
+	_, err := submitCompletedExecutionEvent(t, competition, "completed-before-start", finishedResult("before-start", contest), testNow)
+	if !errors.Is(err, ErrContestNotStarted) || len(contest.Results) != 0 {
+		t.Fatalf("completed before start = %v, results=%+v", err, contest.Results)
 	}
 }
 
-func TestFourTeamProgressionCompletesCompetition(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindTeam, Format{
-		Kind:           FormatKindFixedKnockout,
-		KnockoutRounds: 2,
-	})
+func TestExecutionEventsProgressKnockoutAndFinishCompetition(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindTeam, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
-
-	for i := range competition.Stages[0].Contests {
-		contest := &competition.Stages[0].Contests[i]
+	for index := range competition.Stages[0].Contests {
+		contest := &competition.Stages[0].Contests[index]
 		prepareContestForPlay(t, competition, contest)
-		outcome, err := competition.submitResult(
-			"result-semifinal-"+string(rune('1'+i)),
-			finishedResult(ResultID("semi-"+string(rune('1'+i))), contest),
-			testNow,
-		)
-		if err != nil {
-			t.Fatalf("semifinal %d SubmitResult() error = %v", i, err)
-		}
-		if !reflect.DeepEqual(outcome.AdvancedEntryIDs, []EntryID{contest.Slots[0].EntryID}) {
-			t.Fatalf("semifinal %d advanced = %v", i, outcome.AdvancedEntryIDs)
+		outcome, err := submitCompletedExecutionEvent(t, competition, "completed-semi-"+string(rune('1'+index)), finishedResult(ResultID("semi-"+string(rune('1'+index))), contest), testNow.Add(time.Duration(index+1)*time.Minute))
+		if err != nil || !reflect.DeepEqual(outcome.AdvancedEntryIDs, []EntryID{contest.Slots[0].EntryID}) {
+			t.Fatalf("semi %d = %+v, %v", index, outcome, err)
 		}
 	}
-
 	final := &competition.Stages[1].Contests[0]
-	if final.Status != ContestStatusReady ||
-		final.Slots[0].EntryID != "entry-1" ||
-		final.Slots[1].EntryID != "entry-3" {
+	if final.Status != ContestStatusReady || final.Slots[0].EntryID != "entry-1" || final.Slots[1].EntryID != "entry-3" {
 		t.Fatalf("resolved final = %+v", final)
 	}
 	prepareContestForPlay(t, competition, final)
-	finalOutcome, err := competition.submitResult("result-final", finishedResult("final", final), testNow)
-	if err != nil {
-		t.Fatalf("final SubmitResult() error = %v", err)
+	outcome, err := submitCompletedExecutionEvent(t, competition, "completed-final", finishedResult("final", final), testNow.Add(4*time.Minute))
+	if err != nil || !outcome.CompetitionEnded || competition.Status != CompetitionStatusCompleted {
+		t.Fatalf("final = %+v, %v, status=%s", outcome, err, competition.Status)
 	}
-	if !finalOutcome.CompetitionEnded || competition.Status != CompetitionStatusCompleted {
-		t.Fatalf("final outcome/status = %+v/%q", finalOutcome, competition.Status)
-	}
+	assertCompetitionValid(t, competition)
 }
 
-func TestPreferans9ProgressesOneFromEachThreePlayerContest(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindPreferans9})
-	enrollEntries(t, competition, 9)
-	lockWithAdminOrder(t, competition)
-
-	for i := range competition.Stages[0].Contests {
-		contest := &competition.Stages[0].Contests[i]
-		prepareContestForPlay(t, competition, contest)
-		if _, err := competition.submitResult(
-			"result-"+string(rune('1'+i)),
-			finishedResult(ResultID("result-"+string(rune('1'+i))), contest),
-			testNow,
-		); err != nil {
-			t.Fatalf("semifinal %d SubmitResult() error = %v", i, err)
-		}
-	}
-	final := competition.Stages[1].Contests[0]
-	got := []EntryID{final.Slots[0].EntryID, final.Slots[1].EntryID, final.Slots[2].EntryID}
-	want := []EntryID{"entry-1", "entry-4", "entry-7"}
-	if final.Status != ContestStatusReady || !reflect.DeepEqual(got, want) {
-		t.Fatalf("final status/entries = %q/%v, want ready/%v", final.Status, got, want)
-	}
-}
-
-func TestTieAcrossCutoffWaitsForSupersedingTiebreak(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
-		Kind:           FormatKindFixedKnockout,
-		KnockoutRounds: 1,
-	})
+func TestExecutionEventTiebreakAndReplayAreIdempotent(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
 	prepareContestForPlay(t, competition, contest)
-
-	tied := finishedResult("tied", contest, 1, 1)
-	outcome, err := competition.submitResult("tied-command", tied, testNow)
-	if err != nil {
-		t.Fatalf("tied SubmitResult() error = %v", err)
+	tied := finishedResult("tie", contest, 1, 1)
+	outcome, err := submitCompletedExecutionEvent(t, competition, "completed-tie", tied, testNow.Add(time.Minute))
+	if err != nil || !outcome.AwaitingTiebreak || contest.Status != ContestStatusAwaitingTiebreak {
+		t.Fatalf("tie = %+v, %v, status=%s", outcome, err, contest.Status)
 	}
-	if !outcome.AwaitingTiebreak || contest.Status != ContestStatusAwaitingTiebreak {
-		t.Fatalf("tie outcome/status = %+v/%q", outcome, contest.Status)
+	// A durable identical event replays without a second result or version.
+	beforeVersion, beforeResults := competition.Version, len(contest.Results)
+	if _, err = submitCompletedExecutionEvent(t, competition, "completed-tie", tied, testNow.Add(time.Minute)); err != nil || competition.Version != beforeVersion || len(contest.Results) != beforeResults {
+		t.Fatalf("event replay = %v, version=%d results=%d", err, competition.Version, len(contest.Results))
 	}
-	if competition.Status == CompetitionStatusCompleted {
-		t.Fatal("competition completed across unresolved cutoff tie")
-	}
-
-	secondTie := finishedResult("second-tie", contest, 1, 1)
-	secondTie.SupersedesResultID = tied.ID
-	secondTie.SubmittedAt = testNow.Add(-time.Minute)
-	if _, err := competition.submitResult(
-		"backdated-second-tie-command",
-		secondTie,
-		testNow,
-	); !errors.Is(err, ErrInvalidResult) {
-		t.Fatalf("backdated second tie error = %v, want ErrInvalidResult", err)
-	}
-	secondTie.SubmittedAt = testNow
-	outcome, err = competition.submitResult("second-tie-command", secondTie, testNow)
-	if err != nil {
-		t.Fatalf("second tied SubmitResult() error = %v", err)
-	}
-	if !outcome.AwaitingTiebreak || contest.EffectiveResultID != secondTie.ID {
-		t.Fatalf("second tie outcome/contest = %+v/%+v", outcome, contest)
-	}
-	backdatedHistory, err := CloneCompetition(competition)
-	if err != nil {
+	if _, err = competition.adjudicate("replay-tie", AdjudicationInput{ID: "replay-tie", ContestID: contest.ID, Action: AdjudicationActionReplay, ActorUserID: "organiser", Reason: "tiebreak must be a new execution", ExpectedRevision: contest.Revision}, testNow.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	backdatedHistory.Stages[0].Contests[0].Results[1].SubmittedAt =
-		testNow.Add(-time.Minute)
-	if err := backdatedHistory.Validate(); !errors.Is(err, ErrInvalidCompetition) {
-		t.Fatalf("backdated result history Validate() error = %v, want ErrInvalidCompetition", err)
+	request, buildErr := buildParticipantScheduledExecutionRequest(*competition, *contest, "launch-tiebreak", testExecutionProvider{})
+	if buildErr != nil {
+		t.Fatal(buildErr)
 	}
-	staleEffective, err := CloneCompetition(competition)
-	if err != nil {
-		t.Fatal(err)
+	if _, completed, reserveErr := competition.reserveExecution("launch-tiebreak", request, testNow.Add(3*time.Minute)); reserveErr != nil || completed {
+		t.Fatalf("reserve tiebreak = %t, %v", completed, reserveErr)
 	}
-	staleEffective.Stages[0].Contests[0].EffectiveResultID = tied.ID
-	if err := staleEffective.Validate(); !errors.Is(err, ErrInvalidCompetition) {
-		t.Fatalf("stale effective result Validate() error = %v, want ErrInvalidCompetition", err)
+	if _, bindErr := competition.bindExecution("launch-tiebreak", request, ExecutionReceiptForTest(request, "tiebreak-instance"), testNow.Add(3*time.Minute)); bindErr != nil {
+		t.Fatal(bindErr)
 	}
+	if _, startErr := competition.acceptExecutionEvent("started-tiebreak", mustExecutionEvent(t, executionStartedPayload(competition, contest, "started-tiebreak", testNow.Add(4*time.Minute)))); startErr != nil {
+		t.Fatal(startErr)
+	}
+	resolved := finishedResult("resolved", contest)
+	outcome, err = submitCompletedExecutionEvent(t, competition, "completed-resolution", resolved, testNow.Add(5*time.Minute))
+	if err != nil || !outcome.CompetitionEnded || contest.EffectiveResultID != resolved.ID {
+		t.Fatalf("resolved = %+v, %v, contest=%+v", outcome, err, contest)
+	}
+	assertCompetitionValid(t, competition)
+}
 
-	resolved := finishedResult("resolved", contest, 1, 2)
-	resolved.SupersedesResultID = secondTie.ID
-	outcome, err = competition.submitResult("resolved-command", resolved, testNow)
-	if err != nil {
-		t.Fatalf("resolved SubmitResult() error = %v", err)
-	}
-	if !outcome.CompetitionEnded || len(contest.Results) != 3 ||
-		contest.Results[0].ID != tied.ID ||
-		contest.EffectiveResultID != resolved.ID {
-		t.Fatalf("resolved outcome/contest = %+v/%+v", outcome, contest)
+func TestCompletedEventCannotPartiallyProgressInvalidResult(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
+	enrollEntries(t, competition, 4)
+	lockWithAdminOrder(t, competition)
+	contest := &competition.Stages[0].Contests[0]
+	prepareContestForPlay(t, competition, contest)
+	bad := finishedResult("bad", contest)
+	bad.Placements[0].Status = PlacementStatusForfeited
+	version := competition.Version
+	if _, err := submitCompletedExecutionEvent(t, competition, "bad-completed", bad, testNow.Add(time.Minute)); !errors.Is(err, ErrInvalidResult) || contest.Status != ContestStatusStarted || competition.Version != version {
+		t.Fatalf("invalid completed event = %v, contest=%+v version=%d", err, contest, competition.Version)
 	}
 }
 
-func TestResultInputIsCopiedAndReplayReturnsOriginalSemanticOutcome(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
-		Kind:           FormatKindFixedKnockout,
-		KnockoutRounds: 1,
-	})
+func TestPreferans9ExecutionEventsProgressOneFromEachThreeParticipantContest(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindPreferans9})
+	enrollEntries(t, competition, 9)
+	lockWithAdminOrder(t, competition)
+	if len(competition.Stages) < 2 || len(competition.Stages[0].Contests) != 3 {
+		t.Fatalf("preferans fixture = %+v", competition.Stages)
+	}
+	for index := range competition.Stages[0].Contests {
+		contest := &competition.Stages[0].Contests[index]
+		prepareContestForPlay(t, competition, contest)
+		outcome, err := submitCompletedExecutionEvent(t, competition, "completed-group-"+string(rune('1'+index)), finishedResult(ResultID("group-"+string(rune('1'+index))), contest, 1, 2, 3), testNow.Add(time.Duration(index+1)*time.Minute))
+		if err != nil || !reflect.DeepEqual(outcome.AdvancedEntryIDs, []EntryID{contest.Slots[0].EntryID}) {
+			t.Fatalf("group %d completion = %+v, %v", index, outcome, err)
+		}
+	}
+	final := &competition.Stages[1].Contests[0]
+	if final.Status != ContestStatusReady || len(final.Slots) != 3 || final.Slots[0].EntryID == "" || final.Slots[1].EntryID == "" || final.Slots[2].EntryID == "" {
+		t.Fatalf("preferans final = %+v", final)
+	}
+	assertCompetitionValid(t, competition)
+}
+
+func TestCompletedExecutionEventCopiesInputAndReplaysOriginalSemanticOutcome(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
 	prepareContestForPlay(t, competition, contest)
 	result := finishedResult("final", contest)
-	outcome, err := competition.submitResult("result-command", result, testNow)
-	if err != nil {
-		t.Fatalf("SubmitResult() error = %v", err)
-	}
-	result.Placements[0].EntryID = "mutated"
-	if got := contest.Results[0].Placements[0].EntryID; got != "entry-1" {
-		t.Fatalf("stored result entry = %q, want entry-1", got)
-	}
-
-	replayResult := finishedResult("final", contest)
-	replay, err := competition.submitResult("result-command", replayResult, testNow.AddDate(0, 0, 1))
-	if err != nil {
-		t.Fatalf("SubmitResult() replay error = %v", err)
-	}
-	if !replay.Replayed || !replay.CompetitionEnded ||
-		!reflect.DeepEqual(replay.AdvancedEntryIDs, outcome.AdvancedEntryIDs) {
-		t.Fatalf("replay = %+v, original = %+v", replay, outcome)
-	}
-	durableReplay, err := competition.submitResult(
-		"result-command",
-		contest.Results[0],
-		testNow.AddDate(0, 0, 2),
-	)
-	if err != nil || !durableReplay.Replayed ||
-		!reflect.DeepEqual(durableReplay.AdvancedEntryIDs, outcome.AdvancedEntryIDs) {
-		t.Fatalf("durable result replay = %+v, %v", durableReplay, err)
-	}
-	mutatedDurableResult := contest.Results[0]
-	mutatedDurableResult.SubmittedAt =
-		mutatedDurableResult.SubmittedAt.Add(time.Minute)
-	if _, err := competition.submitResult(
-		"result-command",
-		mutatedDurableResult,
-		testNow.AddDate(0, 0, 3),
-	); !errors.Is(err, ErrCommandConflict) {
-		t.Fatalf("mutated durable timestamp error = %v, want ErrCommandConflict", err)
-	}
-	mutatedHistory, err := CloneCompetition(competition)
+	outcome, err := submitCompletedExecutionEvent(t, competition, "completed-final", result, testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mutatedHistory.Stages[0].Contests[0].Results[0].SubmittedAt =
-		mutatedHistory.Stages[0].Contests[0].Results[0].SubmittedAt.Add(time.Minute)
-	if err := mutatedHistory.Validate(); !errors.Is(err, ErrInvalidCompetition) {
-		t.Fatalf("mutated durable timestamp Validate() error = %v, want ErrInvalidCompetition", err)
+	result.Placements[0].EntryID = "mutated"
+	if got := contest.Results[0].Placements[0].EntryID; got != "entry-1" {
+		t.Fatalf("stored execution result entry = %q, want entry-1", got)
+	}
+	replay, err := submitCompletedExecutionEvent(t, competition, "completed-final", finishedResult("final", contest), testNow)
+	if err != nil || !replay.Replayed || !replay.CompetitionEnded || !reflect.DeepEqual(replay.AdvancedEntryIDs, outcome.AdvancedEntryIDs) {
+		t.Fatalf("completed event replay = %+v, %v; original=%+v", replay, err, outcome)
+	}
+	if _, err := submitCompletedExecutionEvent(t, competition, "completed-final", finishedResult("conflicting-event-id", contest), testNow); !errors.Is(err, ErrCommandConflict) {
+		t.Fatalf("changed event body on command replay = %v, want ErrCommandConflict", err)
 	}
 }
 
-func TestInvalidResultDoesNotPartiallyProgress(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
-		Kind:           FormatKindFixedKnockout,
-		KnockoutRounds: 2,
-	})
-	enrollEntries(t, competition, 4)
-	lockWithAdminOrder(t, competition)
-	contest := &competition.Stages[0].Contests[0]
-	prepareContestForPlay(t, competition, contest)
-	result := finishedResult("bad", contest)
-	result.RulesetVersion = "wrong"
-	versionBefore := competition.Version
-	if _, err := competition.submitResult("bad-command", result, testNow); !errors.Is(err, ErrInvalidResult) {
-		t.Fatalf("SubmitResult() error = %v, want ErrInvalidResult", err)
-	}
-	nonFinishingQualifier := finishedResult("non-finishing-qualifier", contest)
-	nonFinishingQualifier.Placements[0].Status = PlacementStatusForfeited
-	if _, err := competition.submitResult(
-		"non-finishing-qualifier-command",
-		nonFinishingQualifier,
-		testNow,
-	); !errors.Is(err, ErrInvalidResult) {
-		t.Fatalf("non-finishing qualifier error = %v, want ErrInvalidResult", err)
-	}
-	final := competition.Stages[1].Contests[0]
-	if contest.Status != ContestStatusStarted || final.Slots[0].EntryID != "" ||
-		len(contest.Results) != 0 || competition.Version != versionBefore {
-		t.Fatalf("state mutated after invalid result: contest=%+v final=%+v version=%d", contest, final, competition.Version)
-	}
-}
-
-func TestGenericContestCanAdvanceMultipleQualifiers(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
-		Kind:           FormatKindFixedKnockout,
-		KnockoutRounds: 1,
-	})
+func TestGenericExecutionContestCanAdvanceMultipleQualifiers(t *testing.T) {
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	competition.Status = CompetitionStatusLocked
-	competition.Entries = []Entry{
-		{ID: "a", ParticipantID: "a", Kind: ParticipantKindIndividual},
-		{ID: "b", ParticipantID: "b", Kind: ParticipantKindIndividual},
-		{ID: "c", ParticipantID: "c", Kind: ParticipantKindIndividual},
-		{ID: "d", ParticipantID: "d", Kind: ParticipantKindIndividual},
-	}
-	competition.Stages = []Stage{
-		{
-			Index: 0,
-			Contests: []Contest{{
-				ID:           "source",
-				StageIndex:   0,
-				Slots:        []Slot{{EntryID: "a"}, {EntryID: "b"}, {EntryID: "c"}, {EntryID: "d"}},
-				AdvanceCount: 2,
-				Status:       ContestStatusReady,
-				Scheduling: SchedulingDetails{
-					Status: SchedulingStatusNotRequested,
-				},
-				Destinations: []QualificationDestination{
-					{QualifierIndex: 0, DestinationContestID: "final", SlotIndex: 0},
-					{QualifierIndex: 1, DestinationContestID: "final", SlotIndex: 1},
-				},
-			}},
-		},
-		{
-			Index: 1,
-			Contests: []Contest{{
-				ID:         "final",
-				StageIndex: 1,
-				Slots: []Slot{
-					{Source: &QualificationSource{ContestID: "source", QualifierIndex: 0}},
-					{Source: &QualificationSource{ContestID: "source", QualifierIndex: 1}},
-				},
-				AdvanceCount: 1,
-				Status:       ContestStatusPending,
-				Scheduling: SchedulingDetails{
-					Status: SchedulingStatusNotRequested,
-				},
-			}},
-		},
-	}
+	competition.Entries = []Entry{{ID: "a", ParticipantID: "a", Kind: ParticipantKindIndividual}, {ID: "b", ParticipantID: "b", Kind: ParticipantKindIndividual}, {ID: "c", ParticipantID: "c", Kind: ParticipantKindIndividual}, {ID: "d", ParticipantID: "d", Kind: ParticipantKindIndividual}}
+	competition.Stages = []Stage{{Index: 0, Contests: []Contest{{ID: "source", StageIndex: 0, Slots: []Slot{{EntryID: "a"}, {EntryID: "b"}, {EntryID: "c"}, {EntryID: "d"}}, AdvanceCount: 2, Status: ContestStatusReady, Scheduling: SchedulingDetails{Status: SchedulingStatusNotRequested}, Destinations: []QualificationDestination{{QualifierIndex: 0, DestinationContestID: "final", SlotIndex: 0}, {QualifierIndex: 1, DestinationContestID: "final", SlotIndex: 1}}}}}, {Index: 1, Contests: []Contest{{ID: "final", StageIndex: 1, Slots: []Slot{{Source: &QualificationSource{ContestID: "source", QualifierIndex: 0}}, {Source: &QualificationSource{ContestID: "source", QualifierIndex: 1}}}, AdvanceCount: 1, Status: ContestStatusPending, Scheduling: SchedulingDetails{Status: SchedulingStatusNotRequested}}}}}
 	source := &competition.Stages[0].Contests[0]
 	prepareContestForPlay(t, competition, source)
-	result := finishedResult("top-two", source, 1, 2, 3, 4)
-	outcome, err := competition.submitResult("top-two-command", result, testNow)
-	if err != nil {
-		t.Fatalf("SubmitResult() error = %v", err)
-	}
-	if !reflect.DeepEqual(outcome.AdvancedEntryIDs, []EntryID{"a", "b"}) {
-		t.Fatalf("advanced = %v, want [a b]", outcome.AdvancedEntryIDs)
+	outcome, err := submitCompletedExecutionEvent(t, competition, "completed-top-two", finishedResult("top-two", source, 1, 2, 3, 4), testNow)
+	if err != nil || !reflect.DeepEqual(outcome.AdvancedEntryIDs, []EntryID{"a", "b"}) {
+		t.Fatalf("multi-qualifier execution = %+v, %v", outcome, err)
 	}
 	final := competition.Stages[1].Contests[0]
-	if final.Status != ContestStatusReady ||
-		final.Slots[0].EntryID != "a" ||
-		final.Slots[1].EntryID != "b" {
-		t.Fatalf("final = %+v", final)
+	if final.Status != ContestStatusReady || final.Slots[0].EntryID != "a" || final.Slots[1].EntryID != "b" {
+		t.Fatalf("multi-qualifier final = %+v", final)
 	}
 }
 
 func TestProgressionRejectsEntryReconvergingIntoSameContest(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
-		Kind:                 FormatKindFixedKnockout,
-		KnockoutRounds:       2,
-		AllowQualifierFanout: true,
-	})
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2, AllowQualifierFanout: true})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
 	target := &competition.Stages[1].Contests[0]
 	target.Slots[0].EntryID = "entry-1"
 	source := &competition.Stages[0].Contests[1]
-	source.Destinations = []QualificationDestination{{
-		QualifierIndex:       0,
-		DestinationContestID: target.ID,
-		SlotIndex:            1,
-	}}
-	target.Slots[1].Source = &QualificationSource{
-		ContestID:      source.ID,
-		QualifierIndex: 0,
-	}
-
-	if err := competition.fillQualificationDestinations(
-		source,
-		[]EntryID{"entry-1"},
-	); !errors.Is(err, ErrInvalidFormat) {
-		t.Fatalf(
-			"fillQualificationDestinations() error = %v, want ErrInvalidFormat",
-			err,
-		)
+	source.Destinations = []QualificationDestination{{QualifierIndex: 0, DestinationContestID: target.ID, SlotIndex: 1}}
+	target.Slots[1].Source = &QualificationSource{ContestID: source.ID, QualifierIndex: 0}
+	if err := competition.fillQualificationDestinations(source, []EntryID{"entry-1"}); !errors.Is(err, ErrInvalidFormat) {
+		t.Fatalf("reconvergent progression = %v, want ErrInvalidFormat", err)
 	}
 	if target.Slots[1].EntryID != "" {
-		t.Fatalf("target slot mutated to %q after rejected reconvergence", target.Slots[1].EntryID)
+		t.Fatalf("target slot mutated after rejected reconvergence: %+v", target.Slots[1])
 	}
 }

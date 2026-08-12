@@ -70,11 +70,21 @@ func (*ports) CreateSchedulingRequest(context.Context, string, competios.Competi
 func (*ports) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (*ports) LaunchContest(context.Context, contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
-	return contract4competios.LaunchOutcome{GameInstanceID: "game"}, nil
+func (*ports) IssueExecutionLaunchEnvelope(context.Context, contract4competios.ExecutionRequest) (contract4competios.ExecutionLaunchEnvelope, error) {
+	return contract4competios.ExecutionLaunchEnvelope{AccessToken: "token", Method: "POST", Resource: "/execution", ContentType: "application/json", RawBody: []byte("{}")}, nil
 }
-func (*ports) AdapterID() string { return "adapter" }
-func (*ports) GameID() string    { return "game" }
+func (*ports) LaunchRawExecution(context.Context, contract4competios.ExecutionLaunchEnvelope) (contract4competios.ExecutionReceipt, error) {
+	return contract4competios.ExecutionReceipt{}, nil
+}
+func (*ports) ProviderID() contract4competios.ProviderID { return "provider" }
+func (*ports) AdapterID() contract4competios.AdapterID   { return "adapter" }
+func (*ports) GameID() string                            { return "game" }
+func (*ports) CallbackResource(contract4competios.ExecutionRequestID) contract4competios.CallbackResource {
+	return contract4competios.CallbackResource{Resource: "/callback"}
+}
+func (*ports) VerifyOperationGrant(context.Context, contract4competios.EncodedAccessToken) (contract4competios.VerifiedOperationGrant, error) {
+	return contract4competios.VerifiedOperationGrant{}, errors.New("unused")
+}
 func (*ports) ReserveQualificationAuthority(_ context.Context, authorization competios.QualificationAuthorization) (competios.QualificationAuthorityReservation, error) {
 	command := authorization.Command
 	return competios.QualificationAuthorityReservation{ID: "qualification-grant", CommandID: command.CommandID, TargetCompetitionID: command.TargetCompetitionID, ActorUserID: command.ActorUserID}, nil
@@ -112,7 +122,7 @@ func (*ports) ReserveCompetitionCreation(context.Context, contract4competios.Cal
 
 func validConfig() Config {
 	p := new(ports)
-	return Config{DB: dalgo2memory.NewDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Results: p, Rulesets: p, Scheduling: p, GameLauncher: p, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapCompetitionValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, PlatformCryptoKey: []byte("0123456789abcdef0123456789abcdef"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
+	return Config{DB: dalgo2memory.NewDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Rulesets: p, Scheduling: p, ExecutionProvider: p, ExecutionEventVerifier: p, ExecutionEventRoute: competios.ExecutionEventRoutePolicy{Issuer: "game", Subject: "service", Audience: "competios", TokenType: contract4competios.GrantTokenTypeAccessJWT, ContentType: "application/json", Method: "POST", Resource: "/events"}, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapCompetitionValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, PlatformCryptoKey: []byte("0123456789abcdef0123456789abcdef"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
 }
 
 func TestDeriveKeyMaterialIsStableAndPurposeSeparated(t *testing.T) {

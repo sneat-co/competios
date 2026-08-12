@@ -705,20 +705,37 @@ func (r *gatedCompetitionRepository) Update(ctx context.Context, competitionID c
 	return r.Repository.Update(ctx, competitionID, update)
 }
 
-type recordingGameLauncher struct {
+type recordingExecutionProvider struct {
 	mu    sync.Mutex
 	calls int
 }
 
-func (*recordingGameLauncher) AdapterID() string { return "chess-raiders" }
-func (*recordingGameLauncher) GameID() string    { return "chess-raiders" }
-func (l *recordingGameLauncher) LaunchContest(context.Context, contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
+func (*recordingExecutionProvider) ProviderID() contract4competios.ProviderID {
+	return "chess-raiders-provider"
+}
+func (*recordingExecutionProvider) AdapterID() contract4competios.AdapterID { return "chess-raiders" }
+func (*recordingExecutionProvider) GameID() string                          { return "chess-raiders" }
+func (*recordingExecutionProvider) CallbackResource(id contract4competios.ExecutionRequestID) contract4competios.CallbackResource {
+	return contract4competios.CallbackResource{Resource: "/callbacks/" + string(id)}
+}
+func (*recordingExecutionProvider) IssueExecutionLaunchEnvelope(_ context.Context, request contract4competios.ExecutionRequest) (contract4competios.ExecutionLaunchEnvelope, error) {
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return contract4competios.ExecutionLaunchEnvelope{}, err
+	}
+	return contract4competios.ExecutionLaunchEnvelope{AccessToken: "recording-token", Method: "POST", Resource: "/executions", ContentType: "application/json", RawBody: raw}, nil
+}
+func (l *recordingExecutionProvider) LaunchRawExecution(_ context.Context, envelope contract4competios.ExecutionLaunchEnvelope) (contract4competios.ExecutionReceipt, error) {
+	var request contract4competios.ExecutionRequest
+	if err := json.Unmarshal(envelope.RawBody, &request); err != nil {
+		return contract4competios.ExecutionReceipt{}, err
+	}
 	l.mu.Lock()
 	l.calls++
 	l.mu.Unlock()
-	return contract4competios.LaunchOutcome{GameInstanceID: "recorded-game"}, nil
+	return contract4competios.ExecutionReceipt{RequestID: request.ID, CommandID: request.CommandID, ProviderID: request.ProviderID, AdapterID: request.AdapterID, ProviderInstanceID: "recorded-game", Status: contract4competios.ReceiptAccepted}, nil
 }
-func (l *recordingGameLauncher) Calls() int {
+func (l *recordingExecutionProvider) Calls() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.calls
@@ -728,10 +745,9 @@ type qualifiedRosterRaceScenario struct {
 	correction       competios.QualifiedEventRosterCorrectionCommand
 	launchRepository *gatedCompetitionRepository
 	launchService    *competios.Service
-	launcher         *recordingGameLauncher
+	launcher         *recordingExecutionProvider
 	competitionID    competios.CompetitionID
 	contestID        competios.ContestID
-	assignments      []competios.SideAssignmentInput
 	launchAt         time.Time
 	correctionAt     time.Time
 	originalRoster   competios.EventRosterSnapshot
@@ -746,7 +762,7 @@ func qualifiedRosterRaceFixture(t *testing.T, left, right *Repository, id compet
 	t.Helper()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	service, err := competios.NewService(left, byeRoundTripPorts{}, permissiveTeamAuthority{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{})
+	service, err := competios.NewService(left, byeRoundTripPorts{}, permissiveTeamAuthority{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -810,15 +826,15 @@ func qualifiedRosterRaceFixture(t *testing.T, left, right *Repository, id compet
 	qualification := competios.QualificationCommand{CommandID: "correct", RelationID: "new-relation", TargetCompetitionID: competition.ID, CreatorProgrammeRecordID: "creator-record", CreatorUserID: "creator", ChampionUserID: "replacement", Evidence: relation.Evidence, RuleVersion: "v1", ActorUserID: "organiser", AuthorityEvidenceID: "authority", SupersedesID: relation.ID, CorrectionReason: "verified correction"}
 	command := competios.QualifiedEventRosterCorrectionCommand{CommandID: qualification.CommandID, ExpectedCompetitionVersion: current.Version, Qualification: qualification, SupersededRosterID: old.ID, ReplacementRoster: replacement, EntryID: party.ID}
 	launchRepository := &gatedCompetitionRepository{Repository: right}
-	launcher := &recordingGameLauncher{}
-	launchService, err := competios.NewService(launchRepository, byeRoundTripPorts{}, permissiveTeamAuthority{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, launcher)
+	launcher := &recordingExecutionProvider{}
+	launchService, err := competios.NewService(launchRepository, byeRoundTripPorts{}, permissiveTeamAuthority{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, launcher)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return qualifiedRosterRaceScenario{
 		correction: command, launchRepository: launchRepository, launchService: launchService, launcher: launcher, competitionID: competition.ID,
-		contestID: contest.ID, assignments: []competios.SideAssignmentInput{{EntryID: party.ID, Side: "first"}, {EntryID: other.ID, Side: "second"}},
-		launchAt: now, correctionAt: startsAt.Add(-time.Second), originalRoster: old,
+		contestID: contest.ID,
+		launchAt:  now, correctionAt: startsAt.Add(-time.Second), originalRoster: old,
 	}
 }
 
@@ -835,7 +851,7 @@ func TestFirestoreEmulatorQualifiedRosterCorrectionAndStartBarriers(t *testing.T
 	}
 	launchResult := make(chan error, 1)
 	go func() {
-		_, err := scenario.launchService.LaunchContest(context.Background(), scenario.competitionID, "launch-stale-lineup", scenario.contestID, scenario.assignments, scenario.launchAt)
+		_, err := scenario.launchService.LaunchContest(context.Background(), scenario.competitionID, "launch-stale-lineup", scenario.contestID, scenario.launchAt)
 		launchResult <- err
 	}()
 	<-launchClaimed
@@ -857,7 +873,7 @@ func TestFirestoreEmulatorQualifiedRosterCorrectionAndStartBarriers(t *testing.T
 		t.Fatalf("correction winner state = %+v, %v", state, err)
 	}
 	competition, err := left.Get(context.Background(), scenario.correction.Qualification.TargetCompetitionID)
-	if err != nil || competition.Entries[0].Roster[1].UserID != "replacement" || competition.Stages[0].Contests[0].Lineups[0].Members[1].UserID != "replacement" || competition.Stages[0].Contests[0].GameBinding != nil || competition.Stages[0].Contests[0].PendingGameLaunch != nil {
+	if err != nil || competition.Entries[0].Roster[1].UserID != "replacement" || competition.Stages[0].Contests[0].Lineups[0].Members[1].UserID != "replacement" || competition.Stages[0].Contests[0].ExecutionBinding != nil || competition.Stages[0].Contests[0].PendingExecution != nil {
 		t.Fatalf("correction winner effective entry/lineup = %+v, %v", competition, err)
 	}
 	replay, err := left.CorrectQualifiedEventRoster(context.Background(), scenario.correction, scenario.correctionAt.Add(time.Second))
@@ -880,7 +896,7 @@ func TestFirestoreEmulatorQualifiedRosterCorrectionAndStartBarriers(t *testing.T
 	}()
 	// Both commands were formed from the same pre-launch version. Launch commits
 	// the authoritative game lineup before releasing the stale correction claim.
-	if _, err := launchFirst.launchService.LaunchContest(context.Background(), launchFirst.competitionID, "launch-first-command", launchFirst.contestID, launchFirst.assignments, launchFirst.launchAt); err != nil {
+	if _, err := launchFirst.launchService.LaunchContest(context.Background(), launchFirst.competitionID, "launch-first-command", launchFirst.contestID, launchFirst.launchAt); err != nil {
 		t.Fatal(err)
 	}
 	if calls := launchFirst.launcher.Calls(); calls != 1 {
@@ -904,7 +920,7 @@ func TestFirestoreEmulatorQualifiedRosterCorrectionAndStartBarriers(t *testing.T
 		t.Fatalf("fresh-version post-launch correction = %v", err)
 	}
 	contest := launched.Stages[0].Contests[0]
-	if contest.GameBinding == nil || len(contest.GameBinding.Assignments) != 2 || len(contest.GameBinding.Assignments[0].Lineup) != 2 || contest.GameBinding.Assignments[0].Lineup[1].UserID != "champion" {
-		t.Fatalf("launch winner binding = %+v", contest.GameBinding)
+	if contest.ExecutionBinding == nil || contest.ExecutionBinding.Request.Profile.ParticipantScheduled == nil || len(contest.ExecutionBinding.Request.Profile.ParticipantScheduled.Slots) != 2 || len(contest.ExecutionBinding.Request.Profile.ParticipantScheduled.Slots[0].Participants) != 2 || contest.ExecutionBinding.Request.Profile.ParticipantScheduled.Slots[0].Participants[1] != "champion" {
+		t.Fatalf("launch winner execution = %+v", contest.ExecutionBinding)
 	}
 }

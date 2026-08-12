@@ -63,8 +63,7 @@ type OrganiserRosterCorrectionPlan struct {
 }
 
 type OrganiserContestLaunchPlan struct {
-	ContestID   ContestID             `json:"contestID"`
-	Assignments []SideAssignmentInput `json:"assignments"`
+	ContestID ContestID `json:"contestID"`
 }
 
 // OrganiserOperationPlanRepository is a durable aggregate boundary. Update
@@ -130,26 +129,13 @@ func (p *OrganiserOperationPlan) Validate() error {
 	}
 	seenContests := make(map[ContestID]struct{}, len(p.ContestLaunches))
 	for _, launch := range p.ContestLaunches {
-		if !validOrganiserPlanRef(string(launch.ContestID), 128) || len(launch.Assignments) == 0 || len(launch.Assignments) > 256 {
+		if !validOrganiserPlanRef(string(launch.ContestID), 128) {
 			return ErrInvalidCommand
 		}
 		if _, duplicate := seenContests[launch.ContestID]; duplicate {
 			return ErrInvalidCommand
 		}
 		seenContests[launch.ContestID] = struct{}{}
-		entries, sides := make(map[EntryID]struct{}, len(launch.Assignments)), make(map[string]struct{}, len(launch.Assignments))
-		for _, assignment := range launch.Assignments {
-			if !validOrganiserPlanRef(string(assignment.EntryID), 128) || !validOrganiserPlanRef(assignment.Side, 128) {
-				return ErrInvalidCommand
-			}
-			if _, duplicate := entries[assignment.EntryID]; duplicate {
-				return ErrInvalidCommand
-			}
-			if _, duplicate := sides[assignment.Side]; duplicate {
-				return ErrInvalidCommand
-			}
-			entries[assignment.EntryID], sides[assignment.Side] = struct{}{}, struct{}{}
-		}
 	}
 	encoded, err := json.Marshal(p)
 	if err != nil || len(encoded) == 0 || len(encoded) > MaxOrganiserOperationPlanBytes {

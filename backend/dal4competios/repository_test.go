@@ -61,11 +61,26 @@ func (byeRoundTripPorts) CreateSchedulingRequest(context.Context, string, compet
 func (byeRoundTripPorts) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (byeRoundTripPorts) LaunchContest(context.Context, contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
-	return contract4competios.LaunchOutcome{GameInstanceID: "not-used"}, nil
+func (byeRoundTripPorts) IssueExecutionLaunchEnvelope(_ context.Context, request contract4competios.ExecutionRequest) (contract4competios.ExecutionLaunchEnvelope, error) {
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return contract4competios.ExecutionLaunchEnvelope{}, err
+	}
+	return contract4competios.ExecutionLaunchEnvelope{AccessToken: "not-used", Method: "POST", Resource: "/executions", ContentType: "application/json", RawBody: raw}, nil
 }
-func (byeRoundTripPorts) AdapterID() string { return "chess-raiders" }
-func (byeRoundTripPorts) GameID() string    { return "chess-raiders" }
+func (byeRoundTripPorts) LaunchRawExecution(_ context.Context, envelope contract4competios.ExecutionLaunchEnvelope) (contract4competios.ExecutionReceipt, error) {
+	var request contract4competios.ExecutionRequest
+	if err := json.Unmarshal(envelope.RawBody, &request); err != nil {
+		return contract4competios.ExecutionReceipt{}, err
+	}
+	return contract4competios.ExecutionReceipt{RequestID: request.ID, CommandID: request.CommandID, ProviderID: request.ProviderID, AdapterID: request.AdapterID, ProviderInstanceID: "not-used", Status: contract4competios.ReceiptAccepted}, nil
+}
+func (byeRoundTripPorts) ProviderID() contract4competios.ProviderID { return "chess-raiders" }
+func (byeRoundTripPorts) AdapterID() contract4competios.AdapterID   { return "chess-raiders" }
+func (byeRoundTripPorts) GameID() string                            { return "chess-raiders" }
+func (byeRoundTripPorts) CallbackResource(id contract4competios.ExecutionRequestID) contract4competios.CallbackResource {
+	return contract4competios.CallbackResource{Resource: "/callbacks/" + string(id)}
+}
 
 func TestRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckRepository(func() competios.Repository {
@@ -79,7 +94,7 @@ func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
 	ctx := context.Background()
 	repository := New(dalgo2memory.NewDB())
 	ports := byeRoundTripPorts{}
-	service, err := competios.NewService(repository, ports, nil, ports, ports, ports, ports, ports)
+	service, err := competios.NewService(repository, ports, nil, ports, ports, ports, ports)
 	if err != nil {
 		t.Fatal(err)
 	}

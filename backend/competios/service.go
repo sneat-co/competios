@@ -13,10 +13,9 @@ type Service struct {
 	enrollmentAuthorizer   EnrollmentAuthorizer
 	teamAuthority          TeamAuthority
 	adjudicationAuthorizer AdjudicationAuthorizer
-	resultAuthorizer       ResultAuthorizer
 	rulesets               RulesetValidator
 	scheduling             SchedulingPort
-	gameLauncher           GameLauncher
+	executionProvider      ExecutionProvider
 }
 
 func NewService(
@@ -24,20 +23,19 @@ func NewService(
 	enrollmentAuthorizer EnrollmentAuthorizer,
 	teamAuthority TeamAuthority,
 	adjudicationAuthorizer AdjudicationAuthorizer,
-	resultAuthorizer ResultAuthorizer,
 	rulesets RulesetValidator,
 	scheduling SchedulingPort,
-	gameLauncher GameLauncher,
+	executionProvider ExecutionProvider,
 ) (*Service, error) {
 	if repository == nil ||
 		enrollmentAuthorizer == nil ||
 		adjudicationAuthorizer == nil ||
-		resultAuthorizer == nil ||
 		rulesets == nil ||
 		scheduling == nil ||
-		gameLauncher == nil ||
-		gameLauncher.AdapterID() == "" ||
-		gameLauncher.GameID() == "" {
+		executionProvider == nil ||
+		executionProvider.ProviderID() == "" ||
+		executionProvider.AdapterID() == "" ||
+		executionProvider.GameID() == "" {
 		return nil, ErrPortNotConfigured
 	}
 	return &Service{
@@ -45,10 +43,9 @@ func NewService(
 		enrollmentAuthorizer:   enrollmentAuthorizer,
 		teamAuthority:          teamAuthority,
 		adjudicationAuthorizer: adjudicationAuthorizer,
-		resultAuthorizer:       resultAuthorizer,
 		rulesets:               rulesets,
 		scheduling:             scheduling,
-		gameLauncher:           gameLauncher,
+		executionProvider:      executionProvider,
 	}, nil
 }
 
@@ -430,18 +427,27 @@ func (s *Service) LockLineups(
 	return outcome, err
 }
 
-// acknowledgeContestStart atomically records an actual game start after the
-// integration adapter has authenticated the delivering game source. It remains
-// package-private so application callers cannot bypass ContestStartSinkAdapter.
-func (s *Service) acknowledgeContestStart(
-	ctx context.Context,
-	commandID string,
-	start contract4competios.ContestStart,
-) (StartContestOutcome, error) {
-	var outcome StartContestOutcome
-	_, err := s.repository.Update(ctx, CompetitionID(start.CompetitionID), func(competition *Competition) error {
+// acceptExecutionEvent is package-private so callers cannot bypass the
+// authenticated inbound adapter. That adapter validates raw bearer authority
+// and exact grant binding before this method is reachable.
+func (s *Service) acceptExecutionEvent(ctx context.Context, commandID string, event contract4competios.ExecutionEvent) (EventAcknowledgementOutcome, error) {
+	var outcome EventAcknowledgementOutcome
+	_, err := s.repository.Update(ctx, CompetitionID(event.CompetitionID), func(competition *Competition) error {
+		if event.Kind == contract4competios.LifecycleEventCompleted {
+			contest := findContestInStages(competition.Stages, ContestID(event.ContestID))
+			if contest == nil {
+				return ErrContestNotFound
+			}
+			result, resultErr := orderedResultFromExecutionEvent(competition, contest, event)
+			if resultErr != nil {
+				return resultErr
+			}
+			if resultErr = s.rulesets.ValidateResult(ctx, rulesetRef(*competition), *contest, cloneResult(result)); resultErr != nil {
+				return resultErr
+			}
+		}
 		var updateErr error
-		outcome, updateErr = competition.acknowledgeContestStart(commandID, start)
+		outcome, updateErr = competition.acceptExecutionEvent(commandID, event)
 		return updateErr
 	})
 	return outcome, err
@@ -452,7 +458,6 @@ func (s *Service) LaunchContest(
 	competitionID CompetitionID,
 	commandID string,
 	contestID ContestID,
-	sideAssignments []SideAssignmentInput,
 	now time.Time,
 ) (LaunchContestOutcome, error) {
 	current, err := s.repository.Get(ctx, competitionID)
@@ -463,15 +468,14 @@ func (s *Service) LaunchContest(
 	if contest == nil {
 		return LaunchContestOutcome{}, ErrContestNotFound
 	}
-	if current.GameID != s.gameLauncher.GameID() {
+	if current.GameID != s.executionProvider.GameID() {
 		return LaunchContestOutcome{}, ErrInvalidCommand
 	}
-	adapterID := s.gameLauncher.AdapterID()
-	request, err := buildLaunchRequest(*current, *contest, commandID, sideAssignments)
+	request, err := buildParticipantScheduledExecutionRequest(*current, *contest, commandID, s.executionProvider)
 	if err != nil {
 		return LaunchContestOutcome{}, err
 	}
-	payload := launchCommandPayload{AdapterID: adapterID, Request: request}
+	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
 	hash, processed, err := current.checkReservedCommand(commandID, "launch-contest", payload)
 	if err != nil {
 		return LaunchContestOutcome{}, err
@@ -493,19 +497,21 @@ func (s *Service) LaunchContest(
 	var completed bool
 	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var reserveErr error
-		reservedOutcome, completed, reserveErr = competition.reserveGameLaunch(
-			commandID,
-			adapterID,
-			request,
-			now,
-		)
+		reservedOutcome, completed, reserveErr = competition.reserveExecution(commandID, request, now)
 		return reserveErr
 	})
 	if err != nil || completed {
 		return reservedOutcome, err
 	}
 
-	launch, err := s.gameLauncher.LaunchContest(ctx, cloneLaunchRequest(request))
+	envelope, err := s.executionProvider.IssueExecutionLaunchEnvelope(ctx, cloneExecutionRequest(request))
+	if err != nil {
+		return LaunchContestOutcome{}, err
+	}
+	if contract4competios.ValidateExecutionLaunchEnvelope(envelope) != nil {
+		return LaunchContestOutcome{}, ErrInvalidCommand
+	}
+	receipt, err := s.executionProvider.LaunchRawExecution(ctx, contract4competios.CloneExecutionLaunchEnvelope(envelope))
 	if err != nil {
 		if errors.Is(err, contract4competios.ErrCommandConflict) {
 			return LaunchContestOutcome{}, ErrCommandConflict
@@ -515,13 +521,7 @@ func (s *Service) LaunchContest(
 	var outcome LaunchContestOutcome
 	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var bindErr error
-		outcome, bindErr = competition.bindGame(
-			commandID,
-			adapterID,
-			request,
-			launch,
-			now,
-		)
+		outcome, bindErr = competition.bindExecution(commandID, request, receipt, now)
 		return bindErr
 	})
 	return outcome, err
@@ -530,7 +530,7 @@ func (s *Service) LaunchContest(
 // LaunchContestAtVersion fences both the reserve and bind sides of a launch.
 // A pending launch is recoverable only when it is the exact reservation made
 // from expectedVersion and the target has not advanced since that reservation.
-func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID CompetitionID, commandID string, expectedVersion int64, contestID ContestID, sideAssignments []SideAssignmentInput, now time.Time) (LaunchContestOutcome, error) {
+func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID CompetitionID, commandID string, expectedVersion int64, contestID ContestID, now time.Time) (LaunchContestOutcome, error) {
 	if expectedVersion < 1 {
 		return LaunchContestOutcome{}, ErrCompetitionStaleVersion
 	}
@@ -542,11 +542,10 @@ func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID Comp
 	if contest == nil {
 		return LaunchContestOutcome{}, ErrContestNotFound
 	}
-	if current.GameID != s.gameLauncher.GameID() {
+	if current.GameID != s.executionProvider.GameID() {
 		return LaunchContestOutcome{}, ErrInvalidCommand
 	}
-	adapterID := s.gameLauncher.AdapterID()
-	request, err := buildLaunchRequest(*current, *contest, commandID, sideAssignments)
+	request, err := buildParticipantScheduledExecutionRequest(*current, *contest, commandID, s.executionProvider)
 	if err != nil {
 		return LaunchContestOutcome{}, err
 	}
@@ -554,13 +553,20 @@ func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID Comp
 	var completed bool
 	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var reserveErr error
-		reservedOutcome, completed, reserveErr = competition.reserveGameLaunchAtVersion(commandID, adapterID, request, expectedVersion, now)
+		reservedOutcome, completed, reserveErr = competition.reserveExecutionAtVersion(commandID, request, expectedVersion, now)
 		return reserveErr
 	})
 	if err != nil || completed {
 		return reservedOutcome, err
 	}
-	launch, err := s.gameLauncher.LaunchContest(ctx, cloneLaunchRequest(request))
+	envelope, err := s.executionProvider.IssueExecutionLaunchEnvelope(ctx, cloneExecutionRequest(request))
+	if err != nil {
+		return LaunchContestOutcome{}, err
+	}
+	if contract4competios.ValidateExecutionLaunchEnvelope(envelope) != nil {
+		return LaunchContestOutcome{}, ErrInvalidCommand
+	}
+	receipt, err := s.executionProvider.LaunchRawExecution(ctx, contract4competios.CloneExecutionLaunchEnvelope(envelope))
 	if err != nil {
 		if errors.Is(err, contract4competios.ErrCommandConflict) {
 			return LaunchContestOutcome{}, ErrCommandConflict
@@ -570,59 +576,59 @@ func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID Comp
 	var outcome LaunchContestOutcome
 	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var bindErr error
-		outcome, bindErr = competition.bindGameAtVersion(commandID, adapterID, request, expectedVersion, launch, now)
+		outcome, bindErr = competition.bindExecutionAtVersion(commandID, request, expectedVersion, receipt, now)
 		return bindErr
 	})
 	return outcome, err
 }
 
-func (s *Service) SubmitResult(
-	ctx context.Context,
-	competitionID CompetitionID,
-	commandID string,
-	result OrderedResult,
-	now time.Time,
-) (SubmitResultOutcome, error) {
+// LaunchProviderExecutedContest reserves and launches one automated execution
+// from its frozen provider facts. Human participant scheduling remains the
+// separate LaunchContest journey and cannot be smuggled into this profile.
+func (s *Service) LaunchProviderExecutedContest(ctx context.Context, competitionID CompetitionID, commandID string, contestID ContestID, input ProviderExecutedLaunchInput, now time.Time) (LaunchContestOutcome, error) {
 	current, err := s.repository.Get(ctx, competitionID)
 	if err != nil {
-		return SubmitResultOutcome{}, err
+		return LaunchContestOutcome{}, err
 	}
-	payload := canonicalSubmitResultCommandPayload(result)
-	if _, processed, err := current.checkCommand(commandID, "submit-result", payload); err != nil {
-		return SubmitResultOutcome{}, err
-	} else if processed != nil {
-		if result.SubmittedAtDefaulted &&
-			!result.SubmittedAt.Equal(processed.ProcessedAt) {
-			return SubmitResultOutcome{}, ErrCommandConflict
-		}
-		outcome, replayErr := replayOutcome[SubmitResultOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
-	}
-	contest := findContestInStages(current.Stages, result.ContestID)
+	contest := findContestInStages(current.Stages, contestID)
 	if contest == nil {
-		return SubmitResultOutcome{}, ErrContestNotFound
+		return LaunchContestOutcome{}, ErrContestNotFound
 	}
-	if err := s.resultAuthorizer.AuthorizeResult(
-		ctx,
-		*current,
-		*contest,
-		cloneResult(result),
-	); err != nil {
-		return SubmitResultOutcome{}, err
+	if current.GameID != s.executionProvider.GameID() {
+		return LaunchContestOutcome{}, ErrInvalidCommand
 	}
-	if err := s.rulesets.ValidateResult(
-		ctx,
-		rulesetRef(*current),
-		*contest,
-		cloneResult(result),
-	); err != nil {
-		return SubmitResultOutcome{}, err
+	request, err := buildProviderExecutedExecutionRequest(*current, *contest, commandID, input, s.executionProvider)
+	if err != nil {
+		return LaunchContestOutcome{}, err
 	}
-	var outcome SubmitResultOutcome
-	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+	var reserved LaunchContestOutcome
+	var completed bool
+	_, err = s.repository.Update(ctx, competitionID, func(c *Competition) error {
 		var updateErr error
-		outcome, updateErr = competition.submitResult(commandID, result, now)
+		reserved, completed, updateErr = c.reserveExecution(commandID, request, now)
+		return updateErr
+	})
+	if err != nil || completed {
+		return reserved, err
+	}
+	envelope, err := s.executionProvider.IssueExecutionLaunchEnvelope(ctx, cloneExecutionRequest(request))
+	if err != nil {
+		return LaunchContestOutcome{}, err
+	}
+	if contract4competios.ValidateExecutionLaunchEnvelope(envelope) != nil {
+		return LaunchContestOutcome{}, ErrInvalidCommand
+	}
+	receipt, err := s.executionProvider.LaunchRawExecution(ctx, contract4competios.CloneExecutionLaunchEnvelope(envelope))
+	if errors.Is(err, contract4competios.ErrCommandConflict) {
+		return LaunchContestOutcome{}, ErrCommandConflict
+	}
+	if err != nil {
+		return LaunchContestOutcome{}, err
+	}
+	var outcome LaunchContestOutcome
+	_, err = s.repository.Update(ctx, competitionID, func(c *Competition) error {
+		var updateErr error
+		outcome, updateErr = c.bindExecution(commandID, request, receipt, now)
 		return updateErr
 	})
 	return outcome, err
@@ -657,58 +663,52 @@ func cloneLineups(lineups []LineupSnapshot) []LineupSnapshot {
 
 func cloneResult(result OrderedResult) OrderedResult {
 	result.Placements = append([]Placement(nil), result.Placements...)
+	result.Evidence = cloneCompletionEvidence(result.Evidence)
 	return result
 }
 
-func buildLaunchRequest(
-	competition Competition,
-	contest Contest,
-	commandID string,
-	sideAssignments []SideAssignmentInput,
-) (contract4competios.LaunchRequest, error) {
-	if len(sideAssignments) != len(contest.Lineups) {
-		return contract4competios.LaunchRequest{}, ErrInvalidCommand
+func buildParticipantScheduledExecutionRequest(competition Competition, contest Contest, commandID string, provider ExecutionProvider) (contract4competios.ExecutionRequest, error) {
+	if provider == nil || contest.Scheduling.Status != SchedulingStatusConfirmed || len(contest.Lineups) != len(contest.Slots) {
+		return contract4competios.ExecutionRequest{}, ErrInvalidCommand
 	}
-	sides := make(map[EntryID]string, len(sideAssignments))
-	seenSides := make(map[string]struct{}, len(sideAssignments))
-	for _, assignment := range sideAssignments {
-		if assignment.EntryID == "" || assignment.Side == "" {
-			return contract4competios.LaunchRequest{}, ErrInvalidCommand
-		}
-		if _, duplicate := sides[assignment.EntryID]; duplicate {
-			return contract4competios.LaunchRequest{}, ErrInvalidCommand
-		}
-		if _, duplicate := seenSides[assignment.Side]; duplicate {
-			return contract4competios.LaunchRequest{}, ErrInvalidCommand
-		}
-		sides[assignment.EntryID] = assignment.Side
-		seenSides[assignment.Side] = struct{}{}
+	lineups := make(map[EntryID]LineupSnapshot, len(contest.Lineups))
+	for _, lineup := range contest.Lineups {
+		lineups[lineup.EntryID] = lineup
 	}
-	assignments := make([]contract4competios.SideAssignment, len(contest.Lineups))
-	for i, lineup := range contest.Lineups {
-		side, exists := sides[lineup.EntryID]
-		if !exists {
-			return contract4competios.LaunchRequest{}, ErrInvalidCommand
+	slots := make([]contract4competios.ParticipantScheduledSlot, len(contest.Slots))
+	for index, contestSlot := range contest.Slots {
+		lineup, ok := lineups[contestSlot.EntryID]
+		if !ok || len(lineup.Members) == 0 {
+			return contract4competios.ExecutionRequest{}, ErrInvalidCommand
 		}
-		members := make([]contract4competios.LineupMember, len(lineup.Members))
+		participants := make([]contract4competios.ParticipantID, len(lineup.Members))
 		for memberIndex, member := range lineup.Members {
-			members[memberIndex] = contract4competios.LineupMember{UserID: member.UserID}
+			participants[memberIndex] = contract4competios.ParticipantID(member.UserID)
 		}
-		assignments[i] = contract4competios.SideAssignment{
-			EntryID: contract4competios.EntryID(lineup.EntryID),
-			Side:    side,
-			Lineup:  members,
+		slots[index] = contract4competios.ParticipantScheduledSlot{Ordinal: uint16(index), EntryID: contract4competios.EntryID(contestSlot.EntryID), Participants: participants}
+	}
+	requestID := contract4competios.ExecutionRequestID("execution:" + string(competition.ID) + ":" + string(contest.ID) + ":" + commandID)
+	return contract4competios.NewExecutionRequest(contract4competios.ExecutionRequestPayload{
+		ID: requestID, ProviderID: provider.ProviderID(), AdapterID: provider.AdapterID(),
+		CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID),
+		CommandID: contract4competios.CommandID(commandID), GameID: contract4competios.GameID(competition.GameID), RulesetVersion: contract4competios.RulesetVersion(competition.RulesetVersion),
+		Profile:  contract4competios.ExecutionProfile{Kind: contract4competios.ExecutionProfileParticipantScheduled, ParticipantScheduled: &contract4competios.ParticipantScheduledProfile{StartsAt: contest.Scheduling.ConfirmedStartAt, Slots: slots}},
+		Callback: provider.CallbackResource(requestID),
+	})
+}
+
+func buildProviderExecutedExecutionRequest(competition Competition, contest Contest, commandID string, input ProviderExecutedLaunchInput, provider ExecutionProvider) (contract4competios.ExecutionRequest, error) {
+	if provider == nil || len(input.Slots) != 2 || len(contest.Slots) != 2 || len(contest.Lineups) != 0 || contest.Scheduling.Status != SchedulingStatusNotRequested {
+		return contract4competios.ExecutionRequest{}, ErrInvalidCommand
+	}
+	slots := append([]contract4competios.ExecutionSlot(nil), input.Slots...)
+	for index, slot := range slots {
+		if slot.Ordinal != uint16(index) || slot.EntryID != contract4competios.EntryID(contest.Slots[index].EntryID) {
+			return contract4competios.ExecutionRequest{}, ErrInvalidCommand
 		}
 	}
-	return contract4competios.LaunchRequest{
-		CompetitionID:  contract4competios.CompetitionID(competition.ID),
-		ContestID:      contract4competios.ContestID(contest.ID),
-		CommandID:      commandID,
-		GameID:         competition.GameID,
-		RulesetVersion: competition.RulesetVersion,
-		Assignments:    assignments,
-		StartsAt:       contest.Scheduling.ConfirmedStartAt,
-	}, nil
+	requestID := contract4competios.ExecutionRequestID("execution:" + string(competition.ID) + ":" + string(contest.ID) + ":" + commandID)
+	return contract4competios.NewExecutionRequest(contract4competios.ExecutionRequestPayload{ID: requestID, ProviderID: provider.ProviderID(), AdapterID: provider.AdapterID(), CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID), CommandID: contract4competios.CommandID(commandID), GameID: contract4competios.GameID(competition.GameID), RulesetVersion: contract4competios.RulesetVersion(competition.RulesetVersion), Callback: provider.CallbackResource(requestID), Profile: contract4competios.ExecutionProfile{Kind: contract4competios.ExecutionProfileProviderExecuted, ProviderExecuted: &contract4competios.ProviderExecutedProfile{Slots: slots, Configuration: input.Configuration, NotBefore: input.NotBefore, Deadline: input.Deadline}}})
 }
 
 func replayCreateCompetition(

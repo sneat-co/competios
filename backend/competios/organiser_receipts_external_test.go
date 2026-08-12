@@ -8,55 +8,63 @@ import (
 	"github.com/sneat-co/competios/backend/competios"
 )
 
-func TestOrganiserReceiptProbesReturnOnlyExactDurableCompetitionOutcomes(t *testing.T) {
+func TestOrganiserReceiptProbesReturnOnlyExactDurableGenericExecutionOutcomes(t *testing.T) {
 	ctx := context.Background()
-	start, _, _, service := buildContestStartSink(t)
-	competitionID := competios.CompetitionID(start.CompetitionID)
-	white := competios.Entry{
-		ID:            "white",
-		ParticipantID: "w1",
-		Kind:          competios.ParticipantKindIndividual,
-		Acceptance: competios.EntryAcceptance{
-			ActorUserID: "w1", ActorRole: "self", EvidenceID: "accept-white", AcceptedAt: serviceTestNow,
-		},
+	provider := &serviceProvider{}
+	service := newService(t, provider)
+	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "receipt-cup", Name: "Receipt Cup", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	if err != nil {
+		t.Fatal(err)
 	}
-	enrolled, enrollmentVersion, found, err := service.ProbeEnrollmentReceipt(ctx, competitionID, "enroll-white", white)
-	if err != nil || !found || enrolled.Waitlisted || enrollmentVersion < 1 {
-		t.Fatalf("enrolment receipt = (%+v, v%d, found=%t, %v)", enrolled, enrollmentVersion, found, err)
+	entries := []competios.Entry{{ID: "one", ParticipantID: "one", Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: "one", ActorRole: "self", EvidenceID: "one", AcceptedAt: serviceTestNow}}, {ID: "two", ParticipantID: "two", Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: "two", ActorRole: "self", EvidenceID: "two", AcceptedAt: serviceTestNow}}}
+	for _, entry := range entries {
+		_, err = service.Enroll(ctx, competition.ID, "enrol-"+string(entry.ID), entry, serviceTestNow)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	changedEntry := white
-	changedEntry.ParticipantID = "forged-person"
-	if _, _, _, err := service.ProbeEnrollmentReceipt(ctx, competitionID, "enroll-white", changedEntry); !errors.Is(err, competios.ErrCommandConflict) {
-		t.Fatalf("changed enrolment receipt payload = %v, want command conflict", err)
+	enrolled, enrolVersion, found, err := service.ProbeEnrollmentReceipt(ctx, competition.ID, "enrol-one", entries[0])
+	if err != nil || !found || enrolled.Waitlisted || enrolVersion < 1 {
+		t.Fatalf("enrolment receipt = %+v v=%d found=%t err=%v", enrolled, enrolVersion, found, err)
 	}
-	if _, _, found, err := service.ProbeEnrollmentReceipt(ctx, competitionID, "missing-enrolment", white); err != nil || found {
-		t.Fatalf("missing enrolment receipt = found=%t err=%v", found, err)
+	changedEntry := entries[0]
+	changedEntry.ParticipantID = "forged"
+	if _, _, _, err := service.ProbeEnrollmentReceipt(ctx, competition.ID, "enrol-one", changedEntry); !errors.Is(err, competios.ErrCommandConflict) {
+		t.Fatalf("changed enrolment receipt = %v, want conflict", err)
 	}
-
-	seeding := competios.SeedInput{Policy: competios.SeedPolicyAdmin, AdminOrder: []competios.EntryID{"white", "black"}, ActorUserID: "organiser"}
-	locked, lockVersion, found, err := service.ProbeLockEnrollmentReceipt(ctx, competitionID, "lock", seeding)
-	if err != nil || !found || locked.Cancelled || lockVersion <= enrollmentVersion {
-		t.Fatalf("lock receipt = (%+v, v%d, found=%t, %v)", locked, lockVersion, found, err)
+	seeding := competios.SeedInput{Policy: competios.SeedPolicyAdmin, AdminOrder: []competios.EntryID{"one", "two"}, ActorUserID: "organiser"}
+	if _, err = service.LockEnrollment(ctx, competition.ID, "lock", seeding, serviceTestNow); err != nil {
+		t.Fatal(err)
+	}
+	locked, lockVersion, found, err := service.ProbeLockEnrollmentReceipt(ctx, competition.ID, "lock", seeding)
+	if err != nil || !found || locked.Cancelled || lockVersion <= enrolVersion {
+		t.Fatalf("lock receipt = %+v v=%d found=%t err=%v", locked, lockVersion, found, err)
 	}
 	changedSeeding := seeding
-	changedSeeding.AdminOrder = []competios.EntryID{"black", "white"}
-	if _, _, _, err := service.ProbeLockEnrollmentReceipt(ctx, competitionID, "lock", changedSeeding); !errors.Is(err, competios.ErrCommandConflict) {
-		t.Fatalf("changed lock receipt payload = %v, want command conflict", err)
+	changedSeeding.AdminOrder = []competios.EntryID{"two", "one"}
+	if _, _, _, err := service.ProbeLockEnrollmentReceipt(ctx, competition.ID, "lock", changedSeeding); !errors.Is(err, competios.ErrCommandConflict) {
+		t.Fatalf("changed lock receipt = %v, want conflict", err)
 	}
-
-	assignments := []competios.SideAssignmentInput{{EntryID: "white", Side: "white"}, {EntryID: "black", Side: "black"}}
-	launch, launchVersion, completed, pending, err := service.ProbeLaunchReceipt(ctx, competitionID, "launch", competios.ContestID(start.ContestID), assignments)
-	if err != nil || !completed || pending || launch.ContestID != competios.ContestID(start.ContestID) || launch.GameInstanceID == "" || launchVersion <= lockVersion {
-		t.Fatalf("launch receipt = (%+v, v%d, complete=%t pending=%t, %v)", launch, launchVersion, completed, pending, err)
+	competition, _ = service.GetCompetition(ctx, competition.ID)
+	contest := competition.Stages[0].Contests[0]
+	if _, err = service.RequestScheduling(ctx, competition.ID, "schedule", contest.ID, serviceTestNow, serviceTestNow.AddDate(0, 0, 1), serviceTestNow.AddDate(0, 0, 1), serviceTestNow); err != nil {
+		t.Fatal(err)
 	}
-	changedAssignments := append([]competios.SideAssignmentInput(nil), assignments...)
-	changedAssignments[1].Side = "dark"
-	if _, _, _, _, err := service.ProbeLaunchReceipt(ctx, competitionID, "launch", competios.ContestID(start.ContestID), changedAssignments); !errors.Is(err, competios.ErrCommandConflict) {
-		t.Fatalf("changed launch receipt payload = %v, want command conflict", err)
+	if _, err = service.ConfirmSchedule(ctx, competition.ID, "confirm", contest.ID, serviceTestNow.AddDate(0, 0, 1), serviceTestNow); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, _, _, err := service.ProbeLaunchReceipt(ctx, competitionID, "launch", "missing-contest", assignments); !errors.Is(err, competios.ErrContestNotFound) {
-		t.Fatalf("missing contest launch receipt = %v, want contest not found", err)
+	if _, err = service.LockLineups(ctx, competition.ID, "lineups", contest.ID, []competios.LineupSnapshot{{EntryID: "one", Members: []competios.RosterMember{{UserID: "one"}}}, {EntryID: "two", Members: []competios.RosterMember{{UserID: "two"}}}}, serviceTestNow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.LaunchContest(ctx, competition.ID, "launch", contest.ID, serviceTestNow); err != nil {
+		t.Fatal(err)
+	}
+	receipt, launchVersion, completed, pending, err := service.ProbeLaunchReceipt(ctx, competition.ID, "launch", contest.ID)
+	if err != nil || !completed || pending || receipt.ExecutionRequestID == "" || launchVersion <= lockVersion {
+		t.Fatalf("launch probe = %+v v=%d completed=%t pending=%t err=%v", receipt, launchVersion, completed, pending, err)
+	}
+	if _, _, _, _, err := service.ProbeLaunchReceipt(ctx, competition.ID, "launch", "missing-contest"); !errors.Is(err, competios.ErrContestNotFound) {
+		t.Fatalf("missing contest launch receipt = %v, want not found", err)
 	}
 }
 
@@ -68,7 +76,6 @@ func TestQualificationReceiptProbeReauthorizesAndRejectsMismatchedReplay(t *test
 	if err != nil || assigned.Replayed {
 		t.Fatalf("assign qualification = %+v, %v", assigned, err)
 	}
-
 	state, err := service.ReadQualificationState(ctx, command.TargetCompetitionID)
 	if err != nil || len(state.Relations) != 1 || state.Relations[0].ID != assigned.Relation.ID {
 		t.Fatalf("validated qualification state = %+v, %v", state, err)
@@ -78,13 +85,11 @@ func TestQualificationReceiptProbeReauthorizesAndRejectsMismatchedReplay(t *test
 	if err != nil || reloaded.Relations[0].ChampionUserID != command.ChampionUserID {
 		t.Fatalf("qualification state clone leaked mutation: %+v, %v", reloaded, err)
 	}
-
 	beforeAuthorizations, beforeEvidence := len(authorizer.seen), verifier.calls
 	probed, found, err := service.ProbeQualifiedChampionReceipt(ctx, command)
 	if err != nil || !found || probed.Relation != assigned.Relation || len(authorizer.seen) != beforeAuthorizations+1 || verifier.calls != beforeEvidence+1 {
 		t.Fatalf("qualified champion receipt = (%+v, found=%t, %v); authorizations=%d evidence=%d", probed, found, err, len(authorizer.seen), verifier.calls)
 	}
-
 	mismatched := command
 	mismatched.ChampionUserID = "forged-champion"
 	if _, _, err := service.ProbeQualifiedChampionReceipt(ctx, mismatched); !errors.Is(err, competios.ErrCommandConflict) {

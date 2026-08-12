@@ -33,7 +33,7 @@ func (c *Competition) adjudicate(
 		contest.Status == ContestStatusVoided {
 		return AdjudicationOutcome{}, ErrInvalidAdjudication
 	}
-	if contest.PendingScheduling != nil || contest.PendingGameLaunch != nil {
+	if contest.PendingScheduling != nil || contest.PendingExecution != nil {
 		return AdjudicationOutcome{}, ErrExternalOperationPending
 	}
 	decision := Adjudication{
@@ -101,21 +101,22 @@ func (c *Competition) adjudicate(
 	case AdjudicationActionReplay:
 		if contest.Status != ContestStatusAwaitingTiebreak ||
 			contest.Scheduling.Status != SchedulingStatusConfirmed ||
-			contest.GameBinding == nil ||
+			contest.ExecutionBinding == nil ||
 			len(contest.Results) == 0 ||
 			!now.After(contest.Results[len(contest.Results)-1].SubmittedAt) {
 			return AdjudicationOutcome{}, ErrInvalidAdjudication
 		}
 		contest.Status = ContestStatusReady
 		contest.EffectiveResultID = ""
-		contest.GameBinding = nil
-		contest.PendingGameLaunch = nil
+		contest.ExecutionHistory = append(contest.ExecutionHistory, cloneExecutionBinding(*contest.ExecutionBinding))
+		contest.ExecutionBinding = nil
+		contest.PendingExecution = nil
 		contest.Revision++
 
 	case AdjudicationActionVoid:
 		contest.Status = ContestStatusVoided
 		contest.EffectiveResultID = ""
-		contest.PendingGameLaunch = nil
+		contest.PendingExecution = nil
 		contest.Revision++
 
 	default:

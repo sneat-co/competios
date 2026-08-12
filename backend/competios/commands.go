@@ -70,8 +70,8 @@ func (c *Competition) checkNoPendingCommand(commandID string) error {
 				contest.PendingScheduling.CommandID == commandID {
 				return ErrCommandConflict
 			}
-			if contest.PendingGameLaunch != nil &&
-				contest.PendingGameLaunch.CommandID == commandID {
+			if contest.PendingExecution != nil &&
+				contest.PendingExecution.CommandID == commandID {
 				return ErrCommandConflict
 			}
 		}
@@ -95,7 +95,7 @@ func (c *Competition) checkPendingCommand(
 				}
 				return ErrCommandConflict
 			}
-			if pending := contest.PendingGameLaunch; pending != nil &&
+			if pending := contest.PendingExecution; pending != nil &&
 				pending.CommandID == commandID {
 				if action == "launch-contest" &&
 					contest.ID == contestID &&

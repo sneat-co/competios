@@ -70,7 +70,7 @@ func newCoverageQualificationActionFixture(t *testing.T) *coverageQualificationA
 	ports := &coverageOrganiserPorts{}
 	competitionsRepository := memoryrepo.New()
 	qualifications := memoryrepo.NewAtomicQualificationRepository(competitionsRepository)
-	competitionService, err := competios.NewService(competitionsRepository, ports, ports, ports, ports, ports, ports, ports)
+	competitionService, err := competios.NewService(competitionsRepository, ports, ports, ports, ports, ports, ports)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,61 +5,11 @@ import (
 	"time"
 )
 
-type submitResultCommandPayload struct {
-	ID                 ResultID    `json:"id"`
-	ContestID          ContestID   `json:"contestID"`
-	RulesetVersion     string      `json:"rulesetVersion"`
-	GameAdapterID      string      `json:"gameAdapterID"`
-	GameInstanceID     string      `json:"gameInstanceID"`
-	SupersedesResultID ResultID    `json:"supersedesResultID,omitempty"`
-	Placements         []Placement `json:"placements"`
-	SubmittedAt        time.Time   `json:"submittedAt,omitempty"`
-}
-
-func canonicalSubmitResultCommandPayload(result OrderedResult) submitResultCommandPayload {
-	submittedAt := result.SubmittedAt
-	if result.SubmittedAtDefaulted {
-		submittedAt = time.Time{}
-	}
-	return submitResultCommandPayload{
-		ID:                 result.ID,
-		ContestID:          result.ContestID,
-		RulesetVersion:     result.RulesetVersion,
-		GameAdapterID:      result.GameAdapterID,
-		GameInstanceID:     result.GameInstanceID,
-		SupersedesResultID: result.SupersedesResultID,
-		Placements:         append([]Placement(nil), result.Placements...),
-		SubmittedAt:        submittedAt,
-	}
-}
-
-func (c *Competition) submitResult(
-	commandID string,
-	result OrderedResult,
-	now time.Time,
-) (SubmitResultOutcome, error) {
-	const action = "submit-result"
-	payload := canonicalSubmitResultCommandPayload(result)
-	hash, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return SubmitResultOutcome{}, err
-	}
-	if processed != nil {
-		if result.SubmittedAtDefaulted &&
-			!result.SubmittedAt.Equal(processed.ProcessedAt) {
-			return SubmitResultOutcome{}, ErrCommandConflict
-		}
-		outcome, err := replayOutcome[SubmitResultOutcome](processed)
-		outcome.Replayed = true
-		return outcome, err
-	}
-	if result.SubmitCommandID != "" ||
-		result.LaunchCommandID != "" ||
-		result.SubmittedAtDefaulted ||
-		result.Outcome.Replayed ||
-		result.Outcome.AwaitingTiebreak ||
-		len(result.Outcome.AdvancedEntryIDs) != 0 ||
-		result.Outcome.CompetitionEnded {
+// applyResult mutates the shared authoritative result/progression lifecycle.
+// The caller owns its enclosing durable event receipt: result progression has
+// no direct public command path and is reached only after ingress verification.
+func (c *Competition) applyResult(result OrderedResult, now time.Time) (SubmitResultOutcome, error) {
+	if result.Outcome.Replayed || result.Outcome.AwaitingTiebreak || len(result.Outcome.AdvancedEntryIDs) != 0 || result.Outcome.CompetitionEnded {
 		return SubmitResultOutcome{}, ErrInvalidResult
 	}
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
@@ -79,19 +29,7 @@ func (c *Competition) submitResult(
 		return SubmitResultOutcome{}, ErrContestNotStarted
 	}
 	if result.SubmittedAt.IsZero() {
-		result.SubmittedAt = now
-		result.SubmittedAtDefaulted = true
-	}
-	if result.SubmitCommandID != "" && result.SubmitCommandID != commandID {
 		return SubmitResultOutcome{}, ErrInvalidResult
-	}
-	result.SubmitCommandID = commandID
-	if contest.GameBinding != nil {
-		if result.LaunchCommandID != "" &&
-			result.LaunchCommandID != contest.GameBinding.LaunchCommandID {
-			return SubmitResultOutcome{}, ErrInvalidResult
-		}
-		result.LaunchCommandID = contest.GameBinding.LaunchCommandID
 	}
 	if err := c.validateResult(contest, result); err != nil {
 		return SubmitResultOutcome{}, err
@@ -106,9 +44,6 @@ func (c *Competition) submitResult(
 		outcome := SubmitResultOutcome{AwaitingTiebreak: true}
 		result.Outcome = outcome
 		contest.Results[len(contest.Results)-1] = result
-		if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-			return SubmitResultOutcome{}, err
-		}
 		return outcome, nil
 	}
 
@@ -118,9 +53,6 @@ func (c *Competition) submitResult(
 	}
 	result.Outcome = outcome
 	contest.Results = append(contest.Results, result)
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return SubmitResultOutcome{}, err
-	}
 	return outcome, nil
 }
 
@@ -160,11 +92,12 @@ func (c *Competition) validateResult(contest *Contest, result OrderedResult) err
 		result.RulesetVersion != c.RulesetVersion ||
 		result.SubmittedAt.IsZero() ||
 		result.SubmittedAt.Before(contest.StartedAt) ||
-		contest.GameBinding == nil ||
-		result.SubmitCommandID == "" ||
-		result.LaunchCommandID != contest.GameBinding.LaunchCommandID ||
-		result.GameAdapterID != contest.GameBinding.AdapterID ||
-		result.GameInstanceID != contest.GameBinding.GameInstanceID ||
+		contest.ExecutionBinding == nil ||
+		result.ExecutionRequestID != contest.ExecutionBinding.Request.ID ||
+		result.ProviderID != contest.ExecutionBinding.Receipt.ProviderID ||
+		result.AdapterID != contest.ExecutionBinding.Receipt.AdapterID ||
+		result.ProviderInstanceID != contest.ExecutionBinding.Receipt.ProviderInstanceID ||
+		result.ExecutionCommandID == "" || result.EventID == "" ||
 		len(result.Placements) != len(contest.Slots) ||
 		contest.AdvanceCount < 1 ||
 		contest.AdvanceCount > len(contest.Slots) {

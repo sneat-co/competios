@@ -38,14 +38,8 @@ func organiserOperationPlanFixture() *OrganiserOperationPlan {
 				AdjudicationID:       "adjudication-1",
 			},
 		}},
-		Seeding: &SeedInput{Policy: SeedPolicyAdmin, AdminOrder: []EntryID{"entry-1", "entry-2"}},
-		ContestLaunches: []OrganiserContestLaunchPlan{{
-			ContestID: "contest-1",
-			Assignments: []SideAssignmentInput{
-				{EntryID: "entry-1", Side: "side-a"},
-				{EntryID: "entry-2", Side: "side-b"},
-			},
-		}},
+		Seeding:         &SeedInput{Policy: SeedPolicyAdmin, AdminOrder: []EntryID{"entry-1", "entry-2"}},
+		ContestLaunches: []OrganiserContestLaunchPlan{{ContestID: "contest-1"}},
 	}
 }
 
@@ -64,10 +58,9 @@ func TestOrganiserOperationPlanValidationAndCloneProtectStagedDecision(t *testin
 	}
 	clone.Qualifications[0].Roster.EntryID = "replacement-entry"
 	clone.Seeding.AdminOrder[0] = "replacement-entry"
-	clone.ContestLaunches[0].Assignments[0].Side = "replacement-side"
 	if plan.Qualifications[0].Roster.EntryID != "entry-1" ||
 		plan.Seeding.AdminOrder[0] != "entry-1" ||
-		plan.ContestLaunches[0].Assignments[0].Side != "side-a" {
+		plan.ContestLaunches[0].ContestID != "contest-1" {
 		t.Fatalf("clone mutation aliased durable staged plan: %#v", plan)
 	}
 
@@ -147,20 +140,6 @@ func TestOrganiserOperationPlanRejectsAmbiguousOrUntrustedStagedOperations(t *te
 			name: "duplicate-contest-launch",
 			mutate: func(plan *OrganiserOperationPlan) {
 				plan.ContestLaunches = append(plan.ContestLaunches, plan.ContestLaunches[0])
-			},
-			want: ErrInvalidCommand,
-		},
-		{
-			name: "duplicate-entry-in-launch-assignment",
-			mutate: func(plan *OrganiserOperationPlan) {
-				plan.ContestLaunches[0].Assignments[1].EntryID = "entry-1"
-			},
-			want: ErrInvalidCommand,
-		},
-		{
-			name: "duplicate-side-in-launch-assignment",
-			mutate: func(plan *OrganiserOperationPlan) {
-				plan.ContestLaunches[0].Assignments[1].Side = "side-a"
 			},
 			want: ErrInvalidCommand,
 		},

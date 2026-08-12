@@ -26,14 +26,12 @@ func CheckOrganiserOperationPlanRepository(factory OrganiserOperationPlanReposit
 	}
 	plan.Qualifications[0].ChampionUserID = "mutated"
 	plan.Seeding.AdminOrder[0] = "mutated"
-	plan.ContestLaunches[0].Assignments[0].Side = "mutated"
 	stored, err := repository.GetOrganiserOperationPlan(ctx, "space", "edition")
 	if err != nil || !organiserPlanConformanceSentinels(stored) {
 		return []error{fmt.Errorf("create alias = %+v, %v", stored, err)}
 	}
 	stored.Qualifications[0].ChampionUserID = "mutated"
 	stored.Seeding.AdminOrder[0] = "mutated"
-	stored.ContestLaunches[0].Assignments[0].Side = "mutated"
 	again, err := repository.GetOrganiserOperationPlan(ctx, "space", "edition")
 	if err != nil || !organiserPlanConformanceSentinels(again) {
 		return []error{fmt.Errorf("read alias = %+v, %v", again, err)}
@@ -86,10 +84,10 @@ func organiserPlanConformanceValue() *competios.OrganiserOperationPlan {
 				Acceptance: competios.EntryAcceptance{ActorUserID: "organiser", ActorRole: "organiser", EvidenceID: "acceptance", AcceptedAt: now}, LockedAt: now},
 		}},
 		Seeding:         &competios.SeedInput{Policy: competios.SeedPolicyAdmin, AdminOrder: []competios.EntryID{"entry", "entry-two"}},
-		ContestLaunches: []competios.OrganiserContestLaunchPlan{{ContestID: "contest", Assignments: []competios.SideAssignmentInput{{EntryID: "entry", Side: "side-one"}, {EntryID: "entry-two", Side: "side-two"}}}},
+		ContestLaunches: []competios.OrganiserContestLaunchPlan{{ContestID: "contest"}},
 	}
 }
 
 func organiserPlanConformanceSentinels(value *competios.OrganiserOperationPlan) bool {
-	return value != nil && value.Qualifications[0].ChampionUserID == "champion" && value.Seeding.AdminOrder[0] == "entry" && value.ContestLaunches[0].Assignments[0].Side == "side-one"
+	return value != nil && value.Qualifications[0].ChampionUserID == "champion" && value.Seeding.AdminOrder[0] == "entry" && value.ContestLaunches[0].ContestID == "contest"
 }

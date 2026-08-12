@@ -410,8 +410,7 @@ func organiserBracketSelection() api4competiosapp.OrganiserOperationSelection {
 }
 
 func organiserLaunchSelection() api4competiosapp.OrganiserOperationSelection {
-	return sealOrganiserSelection(api4competiosapp.OrganiserOperationSelection{Key: "launch", Action: api4competios.OrganiserOperationLaunchContest, Label: "Launch scheduled contest", CompetitionID: "competition", CompetitionVersion: 7, ContestID: "contest",
-		Assignments: []competios.SideAssignmentInput{{EntryID: "assignment-sentinel", Side: "side-one"}}})
+	return sealOrganiserSelection(api4competiosapp.OrganiserOperationSelection{Key: "launch", Action: api4competios.OrganiserOperationLaunchContest, Label: "Launch scheduled contest", CompetitionID: "competition", CompetitionVersion: 7, ContestID: "contest"})
 }
 
 func mutateOrganiserSelection(value api4competiosapp.OrganiserOperationSelection) {
@@ -430,9 +429,6 @@ func mutateOrganiserSelection(value api4competiosapp.OrganiserOperationSelection
 	if value.Seeding != nil {
 		value.Seeding.AdminOrder[0] = "mutated"
 	}
-	if len(value.Assignments) != 0 {
-		value.Assignments[0].EntryID = "mutated"
-	}
 }
 
 func selectionSentinelIntact(value api4competiosapp.OrganiserOperationSelection) bool {
@@ -446,7 +442,7 @@ func selectionSentinelIntact(value api4competiosapp.OrganiserOperationSelection)
 	case api4competios.OrganiserOperationLockBracket:
 		return value.Seeding.AdminOrder[0] == "seed-sentinel"
 	case api4competios.OrganiserOperationLaunchContest:
-		return value.Assignments[0].EntryID == "assignment-sentinel"
+		return value.ContestID == "contest"
 	default:
 		return false
 	}

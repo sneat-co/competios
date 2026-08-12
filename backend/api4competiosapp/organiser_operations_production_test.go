@@ -2,6 +2,7 @@ package api4competiosapp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -137,7 +138,7 @@ func newCoverageOrganiserFixture(t *testing.T) *coverageOrganiserFixture {
 	ports := &coverageOrganiserPorts{}
 	repository := memoryrepo.New()
 	qualifications := newCoverageQualificationRepository(competitionID)
-	competitionService, err := competios.NewService(repository, ports, ports, ports, ports, ports, ports, ports)
+	competitionService, err := competios.NewService(repository, ports, ports, ports, ports, ports, ports)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,17 +322,29 @@ func (*coverageOrganiserPorts) CreateSchedulingRequest(context.Context, string, 
 func (*coverageOrganiserPorts) AuthorizeScheduleConfirmation(context.Context, string, competios.CompetitionID, competios.Contest, time.Time) error {
 	return nil
 }
-func (p *coverageOrganiserPorts) LaunchContest(_ context.Context, request contract4competios.LaunchRequest) (contract4competios.LaunchOutcome, error) {
+func (p *coverageOrganiserPorts) IssueExecutionLaunchEnvelope(_ context.Context, request contract4competios.ExecutionRequest) (contract4competios.ExecutionLaunchEnvelope, error) {
+	raw, err := json.Marshal(request)
+	return contract4competios.ExecutionLaunchEnvelope{AccessToken: "token", Method: "POST", Resource: "/execution", ContentType: "application/json", RawBody: raw}, err
+}
+func (p *coverageOrganiserPorts) LaunchRawExecution(_ context.Context, envelope contract4competios.ExecutionLaunchEnvelope) (contract4competios.ExecutionReceipt, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.failNextLaunch {
 		p.failNextLaunch = false
-		return contract4competios.LaunchOutcome{}, errors.New("injected launcher interruption")
+		return contract4competios.ExecutionReceipt{}, errors.New("injected launcher interruption")
 	}
-	return contract4competios.LaunchOutcome{GameInstanceID: "game-" + request.CommandID}, nil
+	var request contract4competios.ExecutionRequest
+	if err := json.Unmarshal(envelope.RawBody, &request); err != nil {
+		return contract4competios.ExecutionReceipt{}, err
+	}
+	return contract4competios.ExecutionReceipt{RequestID: request.ID, CommandID: request.CommandID, ProviderID: request.ProviderID, AdapterID: request.AdapterID, ProviderInstanceID: "instance", Status: contract4competios.ReceiptAccepted}, nil
 }
-func (*coverageOrganiserPorts) AdapterID() string { return "generic-adapter" }
-func (*coverageOrganiserPorts) GameID() string    { return "generic-game" }
+func (*coverageOrganiserPorts) ProviderID() contract4competios.ProviderID { return "provider" }
+func (*coverageOrganiserPorts) AdapterID() contract4competios.AdapterID   { return "generic-adapter" }
+func (*coverageOrganiserPorts) GameID() string                            { return "generic-game" }
+func (*coverageOrganiserPorts) CallbackResource(contract4competios.ExecutionRequestID) contract4competios.CallbackResource {
+	return contract4competios.CallbackResource{Resource: "/callback"}
+}
 func (*coverageOrganiserPorts) ReserveQualificationAuthority(_ context.Context, authorization competios.QualificationAuthorization) (competios.QualificationAuthorityReservation, error) {
 	return competios.QualificationAuthorityReservation{ID: "grant-" + authorization.Command.CommandID, CommandID: authorization.Command.CommandID, TargetCompetitionID: authorization.Command.TargetCompetitionID, ActorUserID: authorization.Command.ActorUserID}, nil
 }

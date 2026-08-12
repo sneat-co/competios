@@ -234,30 +234,36 @@ type AdjudicationInput struct {
 }
 
 type Contest struct {
-	ID                ContestID                         `json:"id"`
-	StageIndex        int                               `json:"stageIndex"`
-	Index             int                               `json:"index"`
-	Slots             []Slot                            `json:"slots"`
-	AdvanceCount      int                               `json:"advanceCount"`
-	Destinations      []QualificationDestination        `json:"destinations,omitempty"`
-	Status            ContestStatus                     `json:"status"`
-	Results           []OrderedResult                   `json:"results,omitempty"`
-	EffectiveResultID ResultID                          `json:"effectiveResultID,omitempty"`
-	Revision          int64                             `json:"revision"`
-	Scheduling        SchedulingDetails                 `json:"scheduling"`
-	Lineups           []LineupSnapshot                  `json:"lineups,omitempty"`
-	Adjudications     []Adjudication                    `json:"adjudications,omitempty"`
-	StartAttestations []ContestStartAttestation         `json:"startAttestations,omitempty"`
-	ContestStartID    contract4competios.ContestStartID `json:"contestStartID,omitempty"`
-	StartedAt         time.Time                         `json:"startedAt,omitempty"`
-	GameBinding       *GameBinding                      `json:"gameBinding,omitempty"`
-	PendingGameLaunch *PendingGameLaunch                `json:"pendingGameLaunch,omitempty"`
-	PendingScheduling *PendingSchedulingRequest         `json:"pendingScheduling,omitempty"`
+	ID                ContestID                   `json:"id"`
+	StageIndex        int                         `json:"stageIndex"`
+	Index             int                         `json:"index"`
+	Slots             []Slot                      `json:"slots"`
+	AdvanceCount      int                         `json:"advanceCount"`
+	Destinations      []QualificationDestination  `json:"destinations,omitempty"`
+	Status            ContestStatus               `json:"status"`
+	Results           []OrderedResult             `json:"results,omitempty"`
+	EffectiveResultID ResultID                    `json:"effectiveResultID,omitempty"`
+	Revision          int64                       `json:"revision"`
+	Scheduling        SchedulingDetails           `json:"scheduling"`
+	Lineups           []LineupSnapshot            `json:"lineups,omitempty"`
+	Adjudications     []Adjudication              `json:"adjudications,omitempty"`
+	ExecutionEvents   []ExecutionEventAttestation `json:"executionEvents,omitempty"`
+	StartedAt         time.Time                   `json:"startedAt,omitempty"`
+	ExecutionBinding  *ExecutionBinding           `json:"executionBinding,omitempty"`
+	// ExecutionHistory retains superseded bindings after an adjudicated replay.
+	// Each event and result can therefore be revalidated against the immutable
+	// request/receipt that originally authorized it.
+	ExecutionHistory  []ExecutionBinding        `json:"executionHistory,omitempty"`
+	PendingExecution  *PendingExecution         `json:"pendingExecution,omitempty"`
+	PendingScheduling *PendingSchedulingRequest `json:"pendingScheduling,omitempty"`
 }
 
-type ContestStartAttestation struct {
-	CommandID string                          `json:"commandID"`
-	Start     contract4competios.ContestStart `json:"start"`
+// ExecutionEventAttestation retains the accepted provider lifecycle fact.
+// Its profile-specific evidence remains in the generic external contract; the
+// competition aggregate never reinterprets game mechanics.
+type ExecutionEventAttestation struct {
+	CommandID string                            `json:"commandID"`
+	Event     contract4competios.ExecutionEvent `json:"event"`
 }
 
 type PendingSchedulingRequest struct {
@@ -268,21 +274,34 @@ type PendingSchedulingRequest struct {
 	RequestedAt              time.Time        `json:"requestedAt"`
 }
 
-type PendingGameLaunch struct {
-	CommandID                string                           `json:"commandID"`
-	AdapterID                string                           `json:"adapterID"`
-	PayloadHash              string                           `json:"payloadHash"`
-	Request                  contract4competios.LaunchRequest `json:"request"`
-	ReservedAggregateVersion int64                            `json:"reservedAggregateVersion"`
-	RequestedAt              time.Time                        `json:"requestedAt"`
+// PendingExecution is the reserve side of the durable execution handoff.
+// It stores the complete immutable request, never a game-specific side map.
+type PendingExecution struct {
+	CommandID                string                              `json:"commandID"`
+	AdapterID                contract4competios.AdapterID        `json:"adapterID"`
+	PayloadHash              string                              `json:"payloadHash"`
+	Request                  contract4competios.ExecutionRequest `json:"request"`
+	ReservedAggregateVersion int64                               `json:"reservedAggregateVersion"`
+	RequestedAt              time.Time                           `json:"requestedAt"`
 }
 
-type GameBinding struct {
-	AdapterID       string                              `json:"adapterID"`
-	GameInstanceID  string                              `json:"gameInstanceID"`
-	LaunchCommandID string                              `json:"launchCommandID"`
-	Assignments     []contract4competios.SideAssignment `json:"assignments"`
-	LaunchedAt      time.Time                           `json:"launchedAt"`
+// ExecutionBinding is the accepted provider receipt together with the exact
+// frozen request it acknowledges. Provider IDs, artifact facts and profiles
+// are generic contract values rather than Chess concepts.
+type ExecutionBinding struct {
+	Request contract4competios.ExecutionRequest `json:"request"`
+	Receipt contract4competios.ExecutionReceipt `json:"receipt"`
+	BoundAt time.Time                           `json:"boundAt"`
+}
+
+// ProviderExecutedLaunchInput contains the immutable participant-version and
+// runtime facts selected by an authorised provider workflow. It deliberately
+// has no human lineup, source repository, runner, or game-mechanic fields.
+type ProviderExecutedLaunchInput struct {
+	Slots         []contract4competios.ExecutionSlot       `json:"slots"`
+	Configuration contract4competios.ProviderConfiguration `json:"configuration"`
+	NotBefore     time.Time                                `json:"notBefore,omitempty"`
+	Deadline      time.Time                                `json:"deadline,omitempty"`
 }
 
 type Stage struct {
@@ -307,18 +326,20 @@ type Placement struct {
 }
 
 type OrderedResult struct {
-	ID                   ResultID            `json:"id"`
-	ContestID            ContestID           `json:"contestID"`
-	RulesetVersion       string              `json:"rulesetVersion"`
-	GameAdapterID        string              `json:"gameAdapterID"`
-	GameInstanceID       string              `json:"gameInstanceID"`
-	LaunchCommandID      string              `json:"launchCommandID"`
-	SubmitCommandID      string              `json:"submitCommandID"`
-	SupersedesResultID   ResultID            `json:"supersedesResultID,omitempty"`
-	Placements           []Placement         `json:"placements"`
-	SubmittedAt          time.Time           `json:"submittedAt"`
-	SubmittedAtDefaulted bool                `json:"submittedAtDefaulted,omitempty"`
-	Outcome              SubmitResultOutcome `json:"outcome"`
+	ID                 ResultID                              `json:"id"`
+	ContestID          ContestID                             `json:"contestID"`
+	RulesetVersion     string                                `json:"rulesetVersion"`
+	ExecutionRequestID contract4competios.ExecutionRequestID `json:"executionRequestID"`
+	ProviderID         contract4competios.ProviderID         `json:"providerID"`
+	AdapterID          contract4competios.AdapterID          `json:"adapterID"`
+	ProviderInstanceID contract4competios.ProviderInstanceID `json:"providerInstanceID"`
+	ExecutionCommandID contract4competios.CommandID          `json:"executionCommandID"`
+	EventID            contract4competios.EventID            `json:"eventID"`
+	Evidence           contract4competios.CompletionEvidence `json:"evidence"`
+	SupersedesResultID ResultID                              `json:"supersedesResultID,omitempty"`
+	Placements         []Placement                           `json:"placements"`
+	SubmittedAt        time.Time                             `json:"submittedAt"`
+	Outcome            SubmitResultOutcome                   `json:"outcome"`
 }
 
 type ProcessedCommand struct {
@@ -484,11 +505,19 @@ type StartContestOutcome struct {
 	StartedAt time.Time
 }
 
+// EventAcknowledgementOutcome is the durable domain receipt behind the
+// external contract acknowledgement. The external event ID is the business
+// idempotency key; same ID with another canonical body fails closed.
+type EventAcknowledgementOutcome struct {
+	Replayed  bool
+	ContestID ContestID
+}
+
 type LaunchContestOutcome struct {
-	Replayed       bool
-	ContestID      ContestID
-	AdapterID      string
-	GameInstanceID string
+	Replayed           bool
+	ContestID          ContestID
+	ExecutionRequestID contract4competios.ExecutionRequestID
+	ProviderInstanceID contract4competios.ProviderInstanceID
 }
 
 type AdjudicationOutcome struct {

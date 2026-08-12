@@ -331,7 +331,7 @@ func TestCompetitionCreationReceiptBoundsEveryPersistedIdentifier(t *testing.T) 
 
 func newProtectedCompetitionCreationService(t *testing.T, repository *memoryrepo.Repository, authority competios.CompetitionCreationAuthority, now time.Time) *competios.CompetitionCreationService {
 	t.Helper()
-	base, err := competios.NewService(repository, &fakeEnrollmentAuthorizer{}, nil, &fakeAdjudicationAuthorizer{}, &fakeResultAuthorizer{}, &fakeRulesets{}, &fakeScheduling{}, &fakeGameLauncher{})
+	base, err := competios.NewService(repository, &fakeEnrollmentAuthorizer{}, nil, &fakeAdjudicationAuthorizer{}, &fakeRulesets{}, &fakeScheduling{}, &fakeExecutionProvider{})
 	if err != nil {
 		t.Fatal(err)
 	}

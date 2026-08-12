@@ -848,10 +848,9 @@ func TestDraftApplicationReconstructsSnapshotlessM1SubmitCompetitionAtVersionOne
 		&fakeEnrollmentAuthorizer{},
 		&fakeTeamAuthority{},
 		&fakeAdjudicationAuthorizer{},
-		&fakeResultAuthorizer{},
 		&fakeRulesets{},
 		&fakeScheduling{},
-		&fakeGameLauncher{},
+		&fakeExecutionProvider{},
 	)
 	if err != nil {
 		t.Fatal(err)
