@@ -436,23 +436,49 @@ deep link opens the same web surface without leaking trusted context.
 
 ## Open Questions
 
-- **Which production integration configuration binds Competios to the Sneat Go
-  host?** `production.New` correctly fails closed until it receives the real
-  database, Space/role/association/edition, game, qualification, bootstrap,
-  rate-policy, deployment and platform-cryptographic-root ports. The approved
-  `SNEAT_PLATFORM_CRYPTO_KEY` is one 32-byte root; Competios derives separate,
-  versioned cursor and identity keys and never reuses an integration
-  credential. No published Competios host adapter/configuration bundle or
-  existing Sneat Go consumer supplies the remaining bindings. Decide the
-  authoritative Sneat Go composition mapping and production values. Until
-  then, Sneat Go must not register a fake `/v0/api4competios` route that cannot
-  serve the product.
+- **Resolved (founder, 2026-08-12): the production integration configuration
+  binding Competios to the Sneat Go host.** The authoritative mapping is
+  recorded in
+  [the host-binding research](../../research/competios-host-binding-2026-08-12.md);
+  `/v0/api4competios` is already mounted correctly through the standard
+  module-extension pattern, so no route work remains. The founder approved all
+  five proposal decisions:
+  1. reuse the existing `integration4spaces`/`sneat-core-modules` adapters for
+     every Space, role, association, edition and bootstrap port rather than
+     writing new host-side adapters — these need configuration values only;
+  2. ship the first production cut with `Associations` returning "not
+     official" (empty configuration) rather than blocking on a Core Linkage
+     edge, accepting no "official" badge at launch;
+  3. implement the launch and event grant issuer/verifier pairs as in-process
+     asymmetric-key signing for Season 1 — Chess and Competios share one Cloud
+     Run container — deferring any cross-service OAuth/JWKS design, while
+     keeping Decision 0007's purpose separation and never reusing
+     `SNEAT_PLATFORM_CRYPTO_KEY` or another integration credential;
+  4. correct the Firestore deploy target to `sneat-eur3-1` and deploy the
+     qualification-outbox composite index only there
+     (`sneat-co/sneat-firebase#7`, merged 2026-08-12; the index itself landed
+     in that repository's #6);
+  5. ship `AppCheckMode` disabled with `ClientAppCheckConfigured` false unless
+     the competios.com Cloudflare Worker's `FIREBASE_APP_CHECK_SITE_KEY` is
+     confirmed published — the pair fails closed when mismatched, so it is set
+     once against the live Worker state.
 
-- **Resolved (founder, 2026-08-12):** the production Firebase project for the
-  qualification-outbox composite index is `sneat-eur3-1`. Correct the legacy
-  deployment script's `sneat-euTODO1` placeholder and any `sneat-eu` reference
-  to `sneat-eur3-1` as part of the deployment task; deploy the index to no
-  other project.
+  The remaining work is implementation, not decision: the four grant
+  issuer/verifier implementations, the enrolment, adjudication, ruleset and
+  qualification authorizer ports, and registering the outbox sweep and
+  qualification cron with `cronsweep` (`environment.go` currently discards the
+  `*production.Application`, and `Now` is unset). Sneat Go still must not
+  register a `/v0/api4competios` route that cannot serve the product, so the
+  composition stays fail-closed until those land.
+
+- **Which trusted-server agreement should `scheduling4togd.Authority` enforce
+  for a participant-scheduled competition?** No implementation exists anywhere
+  in the fleet, and the interface deliberately refuses browser identity and
+  browser claims. This does not block the Bots Cup: `validateExecutionRequest`
+  requires `SchedulingStatusNotRequested` for every provider-executed contest,
+  so an automated Cup never enters the scheduling path. It blocks only the
+  participant-scheduled profile, where CRCC's human matches need Competios to
+  ask ToGethered whether a time was genuinely agreed.
 
 CRCC dates, initial role assignments, channel-verification policy and
 proactive-notification cadence remain in the owning Chess CRCC Feature beside
