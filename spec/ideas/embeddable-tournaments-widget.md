@@ -89,6 +89,54 @@ Format engines stay behind one pairing-engine seam (the PlayHex
 `TournamentEngineInterface` pattern) so each format is an addition, not a
 rewrite, and every format serves online, offline and hybrid events alike.
 
+### Game configuration descriptors (founder direction, 2026-08-12)
+
+Today the contract keeps game configuration deliberately opaque: a game
+publishes named rulesets and closed format templates
+(`contract4competios.CapabilitiesProjection`; `FormatParameters` is a single
+bounded `rounds` field), and no mechanism lets a game declare its own
+configurable parameters. That is sufficient while Competios never needs to
+understand a game's config, but an embeddable any-game creation form must
+render game config it has never seen. Each game therefore publishes a
+versioned **configuration descriptor** the widget renders generically and
+Competios validates fail-closed. Founder-set requirements:
+
+- **Typed parameters with linked/conditional parameters** — a parameter is
+  meaningful only while a condition over sibling parameters holds;
+- **Groups** — parameters reference named groups rendered as group boxes,
+  and every display string (group titles, parameter labels) is a locale map,
+  never a bare string:
+
+```yaml
+groups:
+  beacon:
+    title: { en: Beacon }
+  agility:
+    title: { en: Agility }
+parameters:
+  beacon_enabled:
+    type: boolean
+    group: beacon
+  beacon_activity:
+    type: float
+    group: beacon
+    if: beacon_enabled == true
+  king_speed:
+    type: float
+    group: agility
+```
+
+Design constraints: the compact descriptor is the authoring and rendering
+format and compiles to JSON Schema (`if`/`then` plus `dependentSchemas`) for
+validation, so the two layers cannot drift; the condition language is
+deliberately bounded — comparisons and boolean combinators over sibling
+parameters only, never arbitrary expressions — because descriptors arrive
+from third-party games and are evaluated in both the widget and Competios's
+fail-closed validation; a false condition means both *hidden in the form* and
+*must be absent in the submitted config*, one semantic, never two; and
+descriptors version alongside rulesets, so a locked competition pins the
+exact descriptor version its config was validated against.
+
 ## Alternatives Considered
 
 - **API-only, no widget:** loses because most game sites will not rebuild the
@@ -159,6 +207,13 @@ results and printed pairings on the same tournament record.
 - How much of the PlayHex-style creation UX (pre-filled defaults, progressive
   disclosure, tri-state auto-start) belongs in the organiser widget versus a
   Competios-hosted organiser console?
+- Which layer owns the game configuration descriptor — a
+  `GameConfigDescriptor` published beside `GameCapability` in the
+  `ext-competios` contract (so every consumer shares one validation), or a
+  widget-only artifact? The contract placement is the working assumption.
+- May a conditional branch carry its own defaults and bounds (a parameter
+  whose default or range depends on a sibling's value), or is the first
+  slice limited to visibility/validity conditions only?
 
 ---
 *This document follows the https://specscore.md/idea-specification*
