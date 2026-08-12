@@ -10,9 +10,13 @@ import (
 
 const maxExecutionEventBodyBytes = 64 * 1024
 
-// ExecutionEventIngress is the only public callback entrypoint. It verifies
-// the opaque bearer token against the exact raw HTTP body and configured route
-// before any aggregate read or mutation. Callers cannot construct a
+func executionEventBodyWithinLimit(rawBody []byte) bool {
+	return len(rawBody) > 0 && len(rawBody) <= maxExecutionEventBodyBytes
+}
+
+// ExecutionEventIngress is the sole token-verification and mutation entrypoint.
+// It verifies the opaque bearer token against the exact raw HTTP body and
+// configured route before any aggregate read or mutation. Callers cannot construct a
 // VerifiedOperationGrant and reach the domain service directly.
 type ExecutionEventIngress struct {
 	service  *Service
@@ -44,7 +48,7 @@ func NewExecutionEventIngress(service *Service, verifier contract4competios.Oper
 // wrong configured route, foreign token, or self-asserted/mismatched claim is
 // rejected before the service can inspect or mutate contest state.
 func (i *ExecutionEventIngress) SubmitJSON(ctx context.Context, token contract4competios.EncodedAccessToken, method, resource, contentType string, rawBody []byte) (contract4competios.EventAcknowledgement, error) {
-	if i == nil || i.service == nil || i.verifier == nil || token == "" || method != i.route.Method || resource != i.route.Resource || contentType != i.route.ContentType || len(rawBody) == 0 || len(rawBody) > maxExecutionEventBodyBytes {
+	if i == nil || i.service == nil || i.verifier == nil || token == "" || method != i.route.Method || resource != i.route.Resource || contentType != i.route.ContentType || !executionEventBodyWithinLimit(rawBody) {
 		return contract4competios.EventAcknowledgement{}, contract4competios.ErrInvalidGrant
 	}
 	grant, err := i.verifier.VerifyOperationGrant(ctx, token)

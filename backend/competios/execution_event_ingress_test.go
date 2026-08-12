@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -14,19 +15,24 @@ import (
 const testEventContentType = "application/json"
 
 type ingressVerifier struct {
-	grant contract4competios.VerifiedOperationGrant
-	err   error
-	calls int
+	grant     contract4competios.VerifiedOperationGrant
+	err       error
+	wantToken contract4competios.EncodedAccessToken
+	calls     int
 }
 
 type ingressRepository struct {
-	mu    sync.Mutex
-	value *Competition
+	mu      sync.Mutex
+	value   *Competition
+	creates int
+	gets    int
+	updates int
 }
 
 func (r *ingressRepository) Create(_ context.Context, value *Competition) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.creates++
 	if r.value != nil {
 		return ErrCompetitionAlreadyExists
 	}
@@ -40,6 +46,7 @@ func (r *ingressRepository) Create(_ context.Context, value *Competition) error 
 func (r *ingressRepository) Get(_ context.Context, id CompetitionID) (*Competition, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.gets++
 	if r.value == nil || r.value.ID != id {
 		return nil, ErrCompetitionNotFound
 	}
@@ -49,6 +56,7 @@ func (r *ingressRepository) Get(_ context.Context, id CompetitionID) (*Competiti
 func (r *ingressRepository) Update(_ context.Context, id CompetitionID, update func(*Competition) error) (*Competition, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.updates++
 	if r.value == nil || r.value.ID != id {
 		return nil, ErrCompetitionNotFound
 	}
@@ -66,12 +74,26 @@ func (r *ingressRepository) Update(_ context.Context, id CompetitionID, update f
 	return CloneCompetition(candidate)
 }
 
-func (v *ingressVerifier) VerifyOperationGrant(context.Context, contract4competios.EncodedAccessToken) (contract4competios.VerifiedOperationGrant, error) {
+func (v *ingressVerifier) VerifyOperationGrant(_ context.Context, token contract4competios.EncodedAccessToken) (contract4competios.VerifiedOperationGrant, error) {
 	v.calls++
 	if v.err != nil {
 		return contract4competios.VerifiedOperationGrant{}, v.err
 	}
+	if v.wantToken != "" && token != v.wantToken {
+		return contract4competios.VerifiedOperationGrant{}, contract4competios.ErrInvalidGrant
+	}
 	return v.grant, nil
+}
+
+func (r *ingressRepository) snapshot(t *testing.T) (*Competition, int, int, int) {
+	t.Helper()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	value, err := CloneCompetition(r.value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value, r.creates, r.gets, r.updates
 }
 
 type ingressEnrollment struct{}
@@ -240,6 +262,120 @@ func TestExecutionEventIngressAuthenticatesRawTransportBeforeMutation(t *testing
 func TestNewExecutionEventIngressRequiresCompleteTrustedConfiguration(t *testing.T) {
 	if ingress, err := NewExecutionEventIngress(nil, nil, ExecutionEventRoutePolicy{}); !errors.Is(err, ErrPortNotConfigured) || ingress != nil {
 		t.Fatalf("unconfigured ingress = %+v, %v", ingress, err)
+	}
+}
+
+func TestExecutionEventEnvelopeReceiverForwardsOnlyExactOpaqueTransport(t *testing.T) {
+	ctx := context.Background()
+	repository := &ingressRepository{}
+	service, err := NewService(repository, ingressEnrollment{}, nil, ingressAdjudication{}, ingressRulesets{}, ingressScheduling{}, testExecutionProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	enrollEntries(t, competition, 2)
+	lockWithAdminOrder(t, competition)
+	contest := &competition.Stages[0].Contests[0]
+	request := prepareContestForLaunch(t, competition, contest)
+	if _, err = competition.bindExecution("launch-"+string(contest.ID), request, ExecutionReceiptForTest(request, "envelope-instance"), testNow); err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.Create(ctx, competition); err != nil {
+		t.Fatal(err)
+	}
+	event := mustExecutionEvent(t, executionStartedPayload(competition, contest, "envelope-started", testNow))
+	body, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier := &ingressVerifier{grant: eventGrantForTest(event, body), wantToken: "exact-token"}
+	ingress, err := NewExecutionEventIngress(service, verifier, ExecutionEventRoutePolicy{
+		Issuer: "game", Subject: "game-service", Audience: "competios", TokenType: contract4competios.GrantTokenTypeAccessJWT,
+		ContentType: testEventContentType, Method: "POST", Resource: "/execution/events",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := NewExecutionEventEnvelopeReceiver(ingress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := contract4competios.ExecutionEventEnvelope{
+		AccessToken: "exact-token", Method: "POST", Resource: "/execution/events",
+		ContentType: testEventContentType, RawBody: append([]byte(nil), body...),
+	}
+
+	for name, candidate := range map[string]contract4competios.ExecutionEventEnvelope{
+		"empty token":        {Method: valid.Method, Resource: valid.Resource, ContentType: valid.ContentType, RawBody: valid.RawBody},
+		"invalid method":     {AccessToken: valid.AccessToken, Method: "POST\n", Resource: valid.Resource, ContentType: valid.ContentType, RawBody: valid.RawBody},
+		"invalid resource":   {AccessToken: valid.AccessToken, Method: valid.Method, Resource: "/execution/events\nother", ContentType: valid.ContentType, RawBody: valid.RawBody},
+		"invalid media type": {AccessToken: valid.AccessToken, Method: valid.Method, Resource: valid.Resource, ContentType: "application/json\r", RawBody: valid.RawBody},
+		"empty body":         {AccessToken: valid.AccessToken, Method: valid.Method, Resource: valid.Resource, ContentType: valid.ContentType},
+		"oversized body":     {AccessToken: valid.AccessToken, Method: valid.Method, Resource: valid.Resource, ContentType: valid.ContentType, RawBody: make([]byte, maxExecutionEventBodyBytes+1)},
+	} {
+		t.Run("shape "+name, func(t *testing.T) {
+			before, creates, gets, updates := repository.snapshot(t)
+			verifyCalls := verifier.calls
+			if _, callErr := receiver.SubmitExecutionEventEnvelope(ctx, candidate); !errors.Is(callErr, contract4competios.ErrInvalidGrant) {
+				t.Fatalf("invalid envelope = %v", callErr)
+			}
+			after, afterCreates, afterGets, afterUpdates := repository.snapshot(t)
+			if verifier.calls != verifyCalls || afterCreates != creates || afterGets != gets || afterUpdates != updates || !reflect.DeepEqual(after, before) {
+				t.Fatalf("shape rejection crossed auth/domain boundary: verifier=%d/%d repository=%d,%d,%d/%d,%d,%d", verifier.calls, verifyCalls, afterCreates, afterGets, afterUpdates, creates, gets, updates)
+			}
+		})
+	}
+
+	for name, mutate := range map[string]func(*contract4competios.ExecutionEventEnvelope){
+		"token":        func(value *contract4competios.ExecutionEventEnvelope) { value.AccessToken += "-changed" },
+		"method":       func(value *contract4competios.ExecutionEventEnvelope) { value.Method = "PUT" },
+		"resource":     func(value *contract4competios.ExecutionEventEnvelope) { value.Resource += "/changed" },
+		"content type": func(value *contract4competios.ExecutionEventEnvelope) { value.ContentType = "application/problem+json" },
+		"raw body":     func(value *contract4competios.ExecutionEventEnvelope) { value.RawBody = append(value.RawBody, ' ') },
+	} {
+		t.Run("bound "+name, func(t *testing.T) {
+			candidate := contract4competios.CloneExecutionEventEnvelope(valid)
+			mutate(&candidate)
+			before, creates, gets, updates := repository.snapshot(t)
+			if _, callErr := receiver.SubmitExecutionEventEnvelope(ctx, candidate); !errors.Is(callErr, contract4competios.ErrInvalidGrant) {
+				t.Fatalf("mutated envelope = %v", callErr)
+			}
+			after, afterCreates, afterGets, afterUpdates := repository.snapshot(t)
+			if afterCreates != creates || afterGets != gets || afterUpdates != updates || !reflect.DeepEqual(after, before) {
+				t.Fatalf("bound transport rejection mutated state: repository=%d,%d,%d/%d,%d,%d", afterCreates, afterGets, afterUpdates, creates, gets, updates)
+			}
+		})
+	}
+
+	before, _, _, beforeUpdates := repository.snapshot(t)
+	acknowledgement, err := receiver.SubmitExecutionEventEnvelope(ctx, valid)
+	if err != nil || acknowledgement.Status != contract4competios.EventAcknowledgementAccepted {
+		t.Fatalf("accepted envelope = %+v, %v", acknowledgement, err)
+	}
+	valid.RawBody[0] = ' '
+	after, _, _, afterUpdates := repository.snapshot(t)
+	if afterUpdates != beforeUpdates+1 || after.Version != before.Version+1 || after.Stages[0].Contests[0].Status != ContestStatusStarted || len(after.Stages[0].Contests[0].ExecutionEvents) != 1 {
+		t.Fatalf("accepted envelope state = %+v; updates=%d/%d", after, afterUpdates, beforeUpdates)
+	}
+
+	valid.RawBody = body
+	acknowledgement, err = receiver.SubmitExecutionEventEnvelope(ctx, valid)
+	if err != nil || acknowledgement.Status != contract4competios.EventAcknowledgementReplayed {
+		t.Fatalf("replayed envelope = %+v, %v", acknowledgement, err)
+	}
+	replayed, _, _, _ := repository.snapshot(t)
+	if replayed.Version != after.Version || len(replayed.Stages[0].Contests[0].ExecutionEvents) != 1 {
+		t.Fatalf("replay changed durable state: %+v", replayed.Stages[0].Contests[0])
+	}
+}
+
+func TestExecutionEventEnvelopeReceiverRequiresIngress(t *testing.T) {
+	if receiver, err := NewExecutionEventEnvelopeReceiver(nil); !errors.Is(err, ErrPortNotConfigured) || receiver != nil {
+		t.Fatalf("nil ingress receiver = %+v, %v", receiver, err)
+	}
+	var receiver *ExecutionEventEnvelopeReceiver
+	if _, err := receiver.SubmitExecutionEventEnvelope(context.Background(), contract4competios.ExecutionEventEnvelope{}); !errors.Is(err, contract4competios.ErrInvalidGrant) {
+		t.Fatalf("nil receiver = %v", err)
 	}
 }
 
