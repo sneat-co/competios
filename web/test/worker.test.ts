@@ -153,6 +153,21 @@ describe("origin-neutral Competios public root mount", () => {
     expect(await head.text()).toBe("");
   });
 
+  it("canonicalises network-path-looking paths on the request origin", async () => {
+    const get = await handleRequest(new Request("https://competios.com//evil.example/?source=verify&source=partner"), testEnv({ requests: [] }));
+    const head = await handleRequest(new Request("https://competios.com/\\evil.example/?source=verify", { method: "HEAD" }), testEnv({ requests: [] }));
+    const encodedBackslash = await handleRequest(new Request("https://competios.com/%5Cevil.example/?source=verify"), testEnv({ requests: [] }));
+
+    expect(get.status).toBe(308);
+    expect(get.headers.get("location")).toBe("https://competios.com//evil.example?source=verify&source=partner");
+    expect(get.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(head.status).toBe(308);
+    expect(head.headers.get("location")).toBe("https://competios.com//evil.example?source=verify");
+    expect(await head.text()).toBe("");
+    expect(encodedBackslash.status).toBe(308);
+    expect(encodedBackslash.headers.get("location")).toBe("https://competios.com/%5Cevil.example?source=verify");
+  });
+
   it("orders the backend-verified, explicitly ranked CRCC series before a lookalike", async () => {
     const response = await handleRequest(new Request("https://competios.com/"), testEnv());
     const page = await response.text();

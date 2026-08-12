@@ -344,7 +344,9 @@ function canonicalRedirect(url: URL, path: string): Response {
 }
 
 function pathCanonicalRedirect(url: URL, path: string): Response {
-  const location = new URL(`${path}${url.search}`, url.origin);
+  const location = new URL(url.origin);
+  location.pathname = path;
+  location.search = url.search;
   return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, location: location.toString(), "cache-control": "public, max-age=300" } });
 }
 
