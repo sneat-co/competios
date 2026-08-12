@@ -141,7 +141,17 @@ matching. Rejected; use shared identity or OIDC federation.
 
 ## Observed Consequences
 
-None observed yet.
+- **Founder amendment, 2026-08-13 (Season 1 MVP):** both services run inside
+  one Sneat Go instance and both sides are platform-owned, so Season 1
+  implements the issuer/verifier pairs behind the unchanged contract
+  interfaces using per-direction shared secrets (HMAC) instead of asymmetric
+  key pairs, with no OAuth token endpoint and no JWKS distribution. Claim
+  sets, mutually exclusive purposes, five-minute lifetimes, payload digests
+  and token-ID replay refusal are unchanged, so the later upgrade to
+  asymmetric per-direction keys with JWKS is a signer swap, not a redesign.
+  That upgrade becomes mandatory before any third-party game integration or
+  service split. Design:
+  [execution grant design](../research/execution-grant-design-2026-08-12.md).
 
 ## Affected Features
 
