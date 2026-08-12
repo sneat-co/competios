@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: Draft
+status: Approved
 ---
 # Plan: Chess Raiders Bots Cup platform
 
-**Status:** Draft
+**Status:** Approved
 **Source:** none
 **Date:** 2026-08-11
 **Owner:** alex
