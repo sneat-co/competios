@@ -192,6 +192,26 @@ func TestExecutionEventIngressAuthenticatesRawTransportBeforeMutation(t *testing
 	if err != nil || ack.Status != contract4competios.EventAcknowledgementReplayed {
 		t.Fatalf("replay ingress = %+v, %v", ack, err)
 	}
+	conflictPayload := executionStartedPayload(competition, contest, "conflicting-command", testNow.Add(time.Second))
+	conflictPayload.ID = event.ID
+	conflict := mustExecutionEvent(t, conflictPayload)
+	conflictBody, err := json.Marshal(conflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier.grant = eventGrantForTest(conflict, conflictBody)
+	if _, err = ingress.SubmitJSON(ctx, "valid-conflict", "POST", "/execution/events", testEventContentType, conflictBody); !errors.Is(err, contract4competios.ErrCommandConflict) {
+		t.Fatalf("event identity conflict = %v", err)
+	}
+	secondStart := mustExecutionEvent(t, executionStartedPayload(competition, contest, "second-start", testNow.Add(time.Second)))
+	secondStartBody, err := json.Marshal(secondStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier.grant = eventGrantForTest(secondStart, secondStartBody)
+	if _, err = ingress.SubmitJSON(ctx, "valid-second-start", "POST", "/execution/events", testEventContentType, secondStartBody); !errors.Is(err, ErrContestNotReady) {
+		t.Fatalf("second started event = %v", err)
+	}
 	completed := mustExecutionEvent(t, executionCompletedPayloadForTest(competition, contest, "completed-ingress", testNow.Add(time.Minute)))
 	completedBody, err := json.Marshal(completed)
 	if err != nil {
@@ -214,6 +234,12 @@ func TestExecutionEventIngressAuthenticatesRawTransportBeforeMutation(t *testing
 	ack, err = ingress.SubmitJSON(ctx, "valid-completed", "POST", "/execution/events", testEventContentType, completedBody)
 	if err != nil || ack.Status != contract4competios.EventAcknowledgementReplayed {
 		t.Fatalf("completed replay = %+v, %v", ack, err)
+	}
+}
+
+func TestNewExecutionEventIngressRequiresCompleteTrustedConfiguration(t *testing.T) {
+	if ingress, err := NewExecutionEventIngress(nil, nil, ExecutionEventRoutePolicy{}); !errors.Is(err, ErrPortNotConfigured) || ingress != nil {
+		t.Fatalf("unconfigured ingress = %+v, %v", ingress, err)
 	}
 }
 

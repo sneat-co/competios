@@ -89,7 +89,7 @@ func orderedResultFromExecutionEvent(c *Competition, contest *Contest, event con
 		ProviderInstanceID: event.ProviderInstanceID,
 		ExecutionCommandID: event.CommandID,
 		EventID:            event.ID,
-		Evidence:           event.Result.Evidence,
+		Evidence:           cloneCompletionEvidence(event.Result.Evidence),
 		Placements:         placements,
 		SubmittedAt:        event.OccurredAt,
 	}, nil
