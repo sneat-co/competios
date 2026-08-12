@@ -137,16 +137,35 @@ describe("origin-neutral Competios public root mount", () => {
     expect(observation.requests).toHaveLength(0);
   });
 
-  it("canonicalises and serves body-free HEAD responses for the static games catalogue", async () => {
-    const redirect = await handleRequest(new Request("https://preview.example/games/?ref=season-1"), testEnv({ requests: [] }));
+  it("canonicalises static game routes without changing their complete query string", async () => {
+    const redirect = await handleRequest(new Request("https://preview.example/games/?source=verify&source=partner&label=Chess%20Raiders%2FBots"), testEnv({ requests: [] }));
+    const headRedirect = await handleRequest(new Request("https://preview.example/games/?source=verify", { method: "HEAD" }), testEnv({ requests: [] }));
     const head = await handleRequest(new Request("https://competios.com/games", { method: "HEAD" }), { ASSETS: testEnv().ASSETS });
 
     expect(redirect.status).toBe(308);
-    expect(redirect.headers.get("location")).toBe("https://preview.example/games?ref=season-1");
+    expect(redirect.headers.get("location")).toBe("https://preview.example/games?source=verify&source=partner&label=Chess%20Raiders%2FBots");
+    expect(headRedirect.status).toBe(308);
+    expect(headRedirect.headers.get("location")).toBe("https://preview.example/games?source=verify");
+    expect(await headRedirect.text()).toBe("");
     expect(head.status).toBe(200);
     expect(head.headers.get("content-type")).toContain("text/html");
     expect(head.headers.get("cache-control")).toContain("s-maxage=300");
     expect(await head.text()).toBe("");
+  });
+
+  it("canonicalises network-path-looking paths on the request origin", async () => {
+    const get = await handleRequest(new Request("https://competios.com//evil.example/?source=verify&source=partner"), testEnv({ requests: [] }));
+    const head = await handleRequest(new Request("https://competios.com/\\evil.example/?source=verify", { method: "HEAD" }), testEnv({ requests: [] }));
+    const encodedBackslash = await handleRequest(new Request("https://competios.com/%5Cevil.example/?source=verify"), testEnv({ requests: [] }));
+
+    expect(get.status).toBe(308);
+    expect(get.headers.get("location")).toBe("https://competios.com//evil.example?source=verify&source=partner");
+    expect(get.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(head.status).toBe(308);
+    expect(head.headers.get("location")).toBe("https://competios.com//evil.example?source=verify");
+    expect(await head.text()).toBe("");
+    expect(encodedBackslash.status).toBe(308);
+    expect(encodedBackslash.headers.get("location")).toBe("https://competios.com/%5Cevil.example?source=verify");
   });
 
   it("orders the backend-verified, explicitly ranked CRCC series before a lookalike", async () => {
@@ -264,10 +283,10 @@ describe("origin-neutral Competios public root mount", () => {
     expect(response.headers.get("location")).toBe(`https://competios.com/competitions/${competitionSlug}?action=player-qualifier&ref=season-1`);
   });
 
-  it("normalises a trailing slash without changing the incoming origin", async () => {
-    const response = await handleRequest(new Request(`https://preview.example/series/${seriesSlug}/`), testEnv());
+  it("normalises trailing slashes without changing the incoming origin or query", async () => {
+    const response = await handleRequest(new Request(`https://preview.example/series/${seriesSlug}/?ref=first&ref=second&next=%2Fbracket`), testEnv());
     expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe(`https://preview.example/series/${seriesSlug}`);
+    expect(response.headers.get("location")).toBe(`https://preview.example/series/${seriesSlug}?ref=first&ref=second&next=%2Fbracket`);
   });
 
   it("redirects the www custom domain to the HTTPS apex without losing route context", async () => {
