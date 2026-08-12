@@ -248,6 +248,7 @@ describe("origin-neutral Competios public root mount", () => {
     const absent = await handleRequest(new Request("https://competios.com/"), { ASSETS: testEnv().ASSETS });
     const empty = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ revision: "empty-r1", series: [], competitions: [] }) }));
     const malformed = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ series: [], competitions: [] }) }));
+    const missing = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ error: { code: "not_found" } }, { status: 404 }) }));
     const absentPage = await absent.text();
     expect(absent.status).toBe(200);
     expect(absent.headers.get("cache-control")).toContain("s-maxage=300");
@@ -259,6 +260,8 @@ describe("origin-neutral Competios public root mount", () => {
     expect(await empty.text()).toContain("Make every match matter");
     expect(malformed.status).toBe(200);
     expect(await malformed.text()).toContain("Cup pages and entry details are being prepared");
+    expect(missing.status).toBe(200);
+    expect(await missing.text()).toContain("Make every match matter");
   });
 
   it("keeps non-root public projections unavailable when the service binding is absent", async () => {

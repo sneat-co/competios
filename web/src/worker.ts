@@ -409,7 +409,10 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise
       return canonicalRedirect(url, `/competitions/${encodeURIComponent(canonicalSlug)}`);
     }
   } catch (error) {
-    if (error instanceof PublicNotFoundError) return notFound(env, head);
+    if (error instanceof PublicNotFoundError) {
+      if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
+      return notFound(env, head);
+    }
     if (error instanceof PublicProjectionUnavailableError) {
       if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
       return unavailable(env, head);
