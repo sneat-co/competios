@@ -39,7 +39,10 @@ authoritative, redacted public projection.
 **Id:** task-1
 **Verifies:** automated-competitions#ac:truthful-public-projections
 **Depends-On:** —
-**Status:** in_progress
+**Status:** complete
+**Implemented-by:** 32bfddf (codex/competios-games-catalogue)
+**Note:** Static catalogue is implemented and verified; it remains intentionally separate from the future provider registry.
+**Evidence:** web/test/worker.test.ts, pnpm test, pnpm build, pnpm dry-run, pnpm startup, wb check . --profile ci
 **Note:** Implementing static page, navigation, truthful provider readiness and route coverage.
 **Note:** Static catalogue implementation is assigned to the Competios Worker.
 
