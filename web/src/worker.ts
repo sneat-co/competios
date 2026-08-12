@@ -343,6 +343,11 @@ function canonicalRedirect(url: URL, path: string): Response {
   return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, location: location.toString(), "cache-control": "public, max-age=300" } });
 }
 
+function pathCanonicalRedirect(url: URL, path: string): Response {
+  const location = new URL(`${path}${url.search}`, url.origin);
+  return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, location: location.toString(), "cache-control": "public, max-age=300" } });
+}
+
 function clientConfiguration(env: WorkerEnv): ClientConfiguration {
   const result: { productName: string; firebase?: NonNullable<ClientConfiguration["firebase"]>; appCheck?: NonNullable<ClientConfiguration["appCheck"]> } = { productName: productName(env) };
   if (!env.FIREBASE_WEB_CONFIG) return result;
@@ -526,7 +531,7 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
   }
   if (path.startsWith("/api/")) return proxyApi(request, env, url);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { ...SECURITY_HEADERS, allow: "GET, HEAD", "cache-control": "no-store" } });
-  if (path.length > 1 && path.endsWith("/")) return canonicalRedirect(url, path.slice(0, -1));
+  if (path.length > 1 && path.endsWith("/")) return pathCanonicalRedirect(url, path.slice(0, -1));
   return handlePublic(request, env, url);
 }
 
