@@ -157,7 +157,7 @@ func (c *Competition) requestIndividualEntry(
 		}
 	}
 	if c.Status != CompetitionStatusEnrolling ||
-		c.ParticipantKind != ParticipantKindIndividual ||
+		c.ParticipantKind != ParticipantKindPerson ||
 		c.EnrollmentPolicy != EnrollmentPolicyOpen {
 		return IndividualEntryMutationOutcome{}, ErrCompetitionNotEnrolling
 	}
@@ -178,7 +178,7 @@ func (c *Competition) requestIndividualEntry(
 	entry := Entry{
 		ID:            command.EntryID,
 		ParticipantID: command.ParticipantID,
-		Kind:          ParticipantKindIndividual,
+		Kind:          ParticipantKindPerson,
 		Acceptance: EntryAcceptance{
 			ActorUserID: command.ActorUserID,
 			ActorRole:   "self",
@@ -603,7 +603,7 @@ func (c *Competition) buildManagedLifecycleEventIndex() (
 		state ManagedEntryState,
 		overrideWithAcceptance bool,
 	) error {
-		if entry.Kind != ParticipantKindIndividual {
+		if entry.Kind != ParticipantKindPerson {
 			return nil
 		}
 		event, found, err := managedLifecycleEventFromReceipt(
@@ -717,7 +717,7 @@ func managedLifecycleEventFromReceipt(
 		audit.AuthorityEvidenceID =
 			event.entry.Acceptance.EvidenceID
 	}
-	if event.entry.Kind != ParticipantKindIndividual ||
+	if event.entry.Kind != ParticipantKindPerson ||
 		audit.ActorUserID == "" ||
 		audit.AuthorityEvidenceID == "" {
 		return managedLifecycleEvent{}, false, ErrInvalidCompetition
@@ -1501,7 +1501,7 @@ func (c *Competition) storedEntryByID(entryID EntryID) *Entry {
 func validEntryLifecycleSnapshot(snapshot EntryLifecycleSnapshot) bool {
 	if snapshot.EntryID == "" ||
 		snapshot.ParticipantID == "" ||
-		snapshot.Kind != ParticipantKindIndividual ||
+		snapshot.Kind != ParticipantKindPerson ||
 		len(snapshot.History) == 0 {
 		return false
 	}

@@ -502,7 +502,9 @@ func validateDraftContent(content DraftContent) error {
 		}
 		return ErrInvalidDraft
 	}
-	if content.ParticipantKind != ParticipantKindIndividual && content.ParticipantKind != ParticipantKindTeam {
+	if content.ParticipantKind != ParticipantKindPerson &&
+		content.ParticipantKind != ParticipantKindTeam &&
+		content.ParticipantKind != ParticipantKindProviderEntity {
 		return ErrInvalidDraft
 	}
 	if content.Visibility != VisibilityPublic && content.Visibility != VisibilityUnlisted {

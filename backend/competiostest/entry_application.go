@@ -52,7 +52,7 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 			OwnerSpaceID:     "organiser-space",
 			GameID:           "chess-raiders",
 			RulesetVersion:   "v1",
-			ParticipantKind:  competios.ParticipantKindIndividual,
+			ParticipantKind:  competios.ParticipantKindPerson,
 			Visibility:       competios.VisibilityPublic,
 			EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 			Format: competios.Format{

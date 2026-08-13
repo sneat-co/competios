@@ -324,7 +324,7 @@ func (c *Competition) findEntry(entryID EntryID) *Entry {
 
 func lineupMembersAreEligible(entry Entry, members []RosterMember) bool {
 	eligible := make(map[string]struct{})
-	if entry.Kind == ParticipantKindIndividual {
+	if entry.Kind == ParticipantKindPerson {
 		eligible[string(entry.ParticipantID)] = struct{}{}
 	} else {
 		for _, member := range entry.Roster {

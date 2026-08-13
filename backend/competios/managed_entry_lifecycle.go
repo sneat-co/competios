@@ -262,7 +262,7 @@ func (c *Competition) requestManagedEntry(
 		SelectedMembers: cloneRosterMembers(command.SelectedMembers),
 	}
 	state := ManagedEntryStateAwaitingTeamAcceptance
-	if command.Kind == ParticipantKindIndividual {
+	if command.Kind == ParticipantKindPerson {
 		if command.ActorRole != "self" || command.AcceptedAt.IsZero() ||
 			!command.AcceptedAt.Equal(now) ||
 			len(command.AcceptedRoster) != 0 {
@@ -271,7 +271,7 @@ func (c *Competition) requestManagedEntry(
 		entry := Entry{
 			ID:            command.EntryID,
 			ParticipantID: command.ParticipantID,
-			Kind:          ParticipantKindIndividual,
+			Kind:          ParticipantKindPerson,
 			Acceptance: EntryAcceptance{
 				ActorUserID: command.ActorUserID,
 				ActorRole:   command.ActorRole,
@@ -361,7 +361,7 @@ func (c *Competition) acceptManagedEntry(
 		command.AcceptedAt.After(now) {
 		return ManagedEntryMutationOutcome{}, ErrEntryTransitionNotAllowed
 	}
-	if command.Kind == ParticipantKindIndividual {
+	if command.Kind == ParticipantKindPerson {
 		if previous.Origin != ManagedEntryOriginInvitation ||
 			previous.State != ManagedEntryStateInvited ||
 			command.ActorRole != "self" || len(command.AcceptedRoster) != 0 ||
@@ -732,7 +732,7 @@ func (c *Competition) validateManagedCommand(
 		!validManagedOpaqueString(command.InvitationCommandID, false) ||
 		command.ExpectedAggregateVersion < 0 || now.IsZero() ||
 		now.Before(c.CreatedAt) ||
-		(command.Kind != ParticipantKindIndividual && command.Kind != ParticipantKindTeam) ||
+		(command.Kind != ParticipantKindPerson && command.Kind != ParticipantKindTeam) ||
 		command.Kind != c.ParticipantKind ||
 		len(command.SelectedMembers) > maxManagedSelectedMembers ||
 		(command.Kind == ParticipantKindTeam &&
@@ -747,7 +747,7 @@ func (c *Competition) validateManagedCommand(
 	) {
 		return ErrInvalidCommand
 	}
-	if command.Kind == ParticipantKindIndividual && len(command.SelectedMembers) != 0 {
+	if command.Kind == ParticipantKindPerson && len(command.SelectedMembers) != 0 {
 		return ErrInvalidCommand
 	}
 	return nil
@@ -795,17 +795,17 @@ func managedAuthorityDecisionAndScope(
 		managedEntryActionRevoke:
 		return EnrollmentAuthorityOrganiser, string(ownerSpaceID), ownerSpaceID != ""
 	case managedEntryActionRequest:
-		if kind == ParticipantKindIndividual {
+		if kind == ParticipantKindPerson {
 			return EnrollmentAuthorityIndividualSelf, string(participantID), participantID != ""
 		}
 		return EnrollmentAuthorityTeamProposal, string(participantID), participantID != ""
 	case managedEntryActionAccept:
-		if kind == ParticipantKindIndividual {
+		if kind == ParticipantKindPerson {
 			return EnrollmentAuthorityIndividualSelf, string(participantID), participantID != ""
 		}
 		return EnrollmentAuthorityTeamAcceptance, string(participantID), participantID != ""
 	case managedEntryActionWithdraw:
-		if kind == ParticipantKindIndividual {
+		if kind == ParticipantKindPerson {
 			return EnrollmentAuthorityIndividualSelf, string(participantID), participantID != ""
 		}
 		return EnrollmentAuthorityTeamManager, string(participantID), participantID != ""
@@ -1041,7 +1041,7 @@ func (c *Competition) validateManagedAcceptedEntry(
 		!validCanonicalRosterMembers(entry.Roster) {
 		return ErrInvalidEntry
 	}
-	if entry.Kind == ParticipantKindIndividual {
+	if entry.Kind == ParticipantKindPerson {
 		if len(entry.Roster) != 0 {
 			return ErrInvalidEntry
 		}
@@ -1366,7 +1366,7 @@ func validManagedMutationReceiptShape(
 	if !validManagedOpaqueString(commandID, true) ||
 		!validManagedOpaqueString(string(attempt.EntryID), true) ||
 		!validManagedOpaqueString(string(attempt.ParticipantID), true) ||
-		(attempt.Kind != ParticipantKindIndividual &&
+		(attempt.Kind != ParticipantKindPerson &&
 			attempt.Kind != ParticipantKindTeam) ||
 		!validManagedEntryState(attempt.State) ||
 		attempt.Transition.CommandID != commandID ||
@@ -1845,7 +1845,7 @@ func managedCommandMatchesOutcome(
 			attempt.Origin == ManagedEntryOriginInvitation &&
 			attempt.InvitationCommandID == command.CommandID &&
 			attempt.AcceptedEntry == nil &&
-			((attempt.Kind == ParticipantKindIndividual &&
+			((attempt.Kind == ParticipantKindPerson &&
 				attempt.State == ManagedEntryStateInvited) ||
 				(attempt.Kind == ParticipantKindTeam &&
 					attempt.State == ManagedEntryStateAwaitingTeamAcceptance))
@@ -1853,7 +1853,7 @@ func managedCommandMatchesOutcome(
 		return command.Origin == ManagedEntryOriginRequest &&
 			command.InvitationCommandID == "" &&
 			attempt.Origin == ManagedEntryOriginRequest &&
-			((attempt.Kind == ParticipantKindIndividual &&
+			((attempt.Kind == ParticipantKindPerson &&
 				attempt.AcceptedEntry != nil) ||
 				(attempt.Kind == ParticipantKindTeam && attempt.AcceptedEntry == nil))
 	case managedEntryActionAccept:
@@ -2073,7 +2073,7 @@ func validManagedEntryAttemptShape(c *Competition, attempt ManagedEntryAttempt) 
 		(attempt.Kind == ParticipantKindTeam &&
 			len(attempt.SelectedMembers) > c.RosterPolicy.MaxTeamMembers) ||
 		!validCanonicalRosterMembers(attempt.SelectedMembers) ||
-		(attempt.Kind == ParticipantKindIndividual && len(attempt.SelectedMembers) != 0) {
+		(attempt.Kind == ParticipantKindPerson && len(attempt.SelectedMembers) != 0) {
 		return false
 	}
 	if attempt.Origin == ManagedEntryOriginInvitation {
@@ -2201,7 +2201,7 @@ func (c *Competition) validManagedAcceptanceBinding(
 		if !exists ||
 			(processed.Action != managedEntryActionAccept &&
 				(processed.Action != managedEntryActionRequest ||
-					attempt.Kind != ParticipantKindIndividual)) {
+					attempt.Kind != ParticipantKindPerson)) {
 			continue
 		}
 		notBefore := c.CreatedAt
@@ -2318,7 +2318,7 @@ func (c *Competition) validManagedAttemptAction(
 			attempt.InvitationCommandID == commandID && attempt.AcceptedEntry == nil &&
 			(last.FromState == "" || last.FromState == ManagedEntryStateRejected ||
 				last.FromState == ManagedEntryStateWithdrawn) &&
-			((attempt.Kind == ParticipantKindIndividual && last.ToState == ManagedEntryStateInvited) ||
+			((attempt.Kind == ParticipantKindPerson && last.ToState == ManagedEntryStateInvited) ||
 				(attempt.Kind == ParticipantKindTeam && last.ToState == ManagedEntryStateAwaitingTeamAcceptance)) &&
 			outcome.PromotedAttempt == nil && outcome.PromotedEntry == nil
 	case managedEntryActionRequest:
@@ -2338,7 +2338,7 @@ func (c *Competition) validManagedAttemptAction(
 		if attempt.AcceptedEntry == nil || outcome.PromotedAttempt != nil || outcome.PromotedEntry != nil {
 			return false
 		}
-		if attempt.Kind == ParticipantKindIndividual {
+		if attempt.Kind == ParticipantKindPerson {
 			return attempt.Origin == ManagedEntryOriginInvitation &&
 				last.FromState == ManagedEntryStateInvited && last.ActorRole == "self" &&
 				(last.ToState == ManagedEntryStateEnrolled || last.ToState == ManagedEntryStateWaitlisted)

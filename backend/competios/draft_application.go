@@ -1110,10 +1110,16 @@ func draftStateToContract(state DraftState) contract4competios.DraftState {
 }
 
 func participantKindToContract(kind ParticipantKind) contract4competios.ParticipantKind {
-	if kind == ParticipantKindTeam {
+	switch kind {
+	case ParticipantKindTeam:
 		return contract4competios.ParticipantTeam
+	case ParticipantKindPerson:
+		return contract4competios.ParticipantIndividual
+	default:
+		// provider-entity does not have a current contract mapping;
+		// return individual as the closest safe fallback
+		return contract4competios.ParticipantIndividual
 	}
-	return contract4competios.ParticipantIndividual
 }
 
 func visibilityToContract(visibility Visibility) contract4competios.Visibility {

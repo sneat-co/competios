@@ -38,8 +38,9 @@ func validateCompetitionInput(input NewCompetitionInput) error {
 		input.CreatedAt.IsZero() {
 		return ErrInvalidCompetition
 	}
-	if input.ParticipantKind != ParticipantKindIndividual &&
-		input.ParticipantKind != ParticipantKindTeam {
+	if input.ParticipantKind != ParticipantKindPerson &&
+		input.ParticipantKind != ParticipantKindTeam &&
+		input.ParticipantKind != ParticipantKindProviderEntity {
 		return ErrInvalidCompetition
 	}
 	if input.Visibility != VisibilityPublic && input.Visibility != VisibilityUnlisted {
@@ -375,7 +376,7 @@ func (c *Competition) validateEntry(entry Entry) error {
 		}
 		rosterIDs[member.UserID] = struct{}{}
 	}
-	if entry.Kind == ParticipantKindIndividual {
+	if entry.Kind == ParticipantKindPerson {
 		if len(entry.Roster) != 0 {
 			return ErrInvalidEntry
 		}

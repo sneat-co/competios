@@ -138,7 +138,7 @@ func (s *ManagedEnrollmentApplicationService) GetEntry(
 	}
 	switch request.Purpose {
 	case contract4competios.ProjectionPurposeParticipant:
-		if attempt.Kind != ParticipantKindIndividual {
+		if attempt.Kind != ParticipantKindPerson {
 			return contract4competios.EntryProjection{}, contract4competios.ErrNotFound
 		}
 		identity, resolveErr := s.individual.resolveIdentity(ctx, request.Caller)
@@ -188,7 +188,7 @@ func (s *ManagedEnrollmentApplicationService) RequestEntry(
 	if err != nil || current.Visibility != VisibilityPublic {
 		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
 	}
-	if kind == ParticipantKindIndividual &&
+	if kind == ParticipantKindPerson &&
 		current.EnrollmentPolicy == EnrollmentPolicyOpen {
 		attempts, snapshotErr := current.managedEntryAttemptsSnapshot()
 		if snapshotErr != nil {
@@ -219,7 +219,7 @@ func (s *ManagedEnrollmentApplicationService) RequestEntry(
 	reservationRequest := managedAuthorityReservationRequest(
 		command.EntryCommandBase,
 	)
-	if kind == ParticipantKindIndividual {
+	if kind == ParticipantKindPerson {
 		reserved, reserveErr := s.reserveIndividual(
 			ctx,
 			command.Caller,
@@ -250,7 +250,7 @@ func (s *ManagedEnrollmentApplicationService) RequestEntry(
 			contract4competios.ErrInvalidTransition
 	}
 	now := s.now()
-	if kind == ParticipantKindIndividual {
+	if kind == ParticipantKindPerson {
 		internal.AcceptedAt = now
 	}
 	if !current.validManagedAuthorityReservation(
@@ -287,7 +287,7 @@ func (s *ManagedEnrollmentApplicationService) RequestEntry(
 			}
 			mutationCommand := internal
 			mutationNow := s.now()
-			if kind == ParticipantKindIndividual {
+			if kind == ParticipantKindPerson {
 				mutationCommand.AcceptedAt = mutationNow
 			}
 			var updateErr error
@@ -438,7 +438,7 @@ func (s *ManagedEnrollmentApplicationService) AcceptEntry(
 		command.EntryCommandBase,
 	)
 	purpose := contract4competios.ProjectionPurposeParticipant
-	if attempt.Kind == ParticipantKindIndividual {
+	if attempt.Kind == ParticipantKindPerson {
 		reserved, reserveErr := s.reserveIndividual(
 			ctx,
 			command.Caller,
@@ -475,7 +475,7 @@ func (s *ManagedEnrollmentApplicationService) AcceptEntry(
 			mapManagedEnrollmentError(snapshotErr)
 	}
 	now := s.now()
-	if attempt.Kind == ParticipantKindIndividual {
+	if attempt.Kind == ParticipantKindPerson {
 		internal.AcceptedAt = now
 	}
 	if !current.validManagedAuthorityReservation(
@@ -505,7 +505,7 @@ func (s *ManagedEnrollmentApplicationService) AcceptEntry(
 		func(competition *Competition) error {
 			mutationCommand := internal
 			mutationNow := s.now()
-			if attempt.Kind == ParticipantKindIndividual {
+			if attempt.Kind == ParticipantKindPerson {
 				mutationCommand.AcceptedAt = mutationNow
 			}
 			var updateErr error
@@ -738,7 +738,7 @@ func (s *ManagedEnrollmentApplicationService) WithdrawEntry(
 		command.EntryCommandBase,
 	)
 	purpose := contract4competios.ProjectionPurposeParticipant
-	if attempt.Kind == ParticipantKindIndividual {
+	if attempt.Kind == ParticipantKindPerson {
 		reserved, reserveErr := s.reserveIndividual(
 			ctx,
 			command.Caller,
@@ -847,7 +847,7 @@ func managedParticipantReference(
 			return "", "", nil, contract4competios.ErrInvalidTransition
 		}
 		return ParticipantID(participant.UserID),
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			nil,
 			nil
 	case contract4competios.ParticipantTeam:

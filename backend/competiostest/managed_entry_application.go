@@ -347,7 +347,7 @@ func managedTeam(team string, selected ...string) contract4competios.Participant
 }
 
 func (h *managedEnrollmentHarness) individualApprovalAndInvitation() {
-	approval := h.competition("managed-individual-approval", competios.ParticipantKindIndividual, competios.EnrollmentPolicyApprovalRequired)
+	approval := h.competition("managed-individual-approval", competios.ParticipantKindPerson, competios.EnrollmentPolicyApprovalRequired)
 	if approval == nil {
 		return
 	}
@@ -391,7 +391,7 @@ func (h *managedEnrollmentHarness) individualApprovalAndInvitation() {
 	h.authority.mu.Unlock()
 	h.validateStored(approval.ID)
 
-	invites := h.competition("managed-individual-invites", competios.ParticipantKindIndividual, competios.EnrollmentPolicyApprovalRequired)
+	invites := h.competition("managed-individual-invites", competios.ParticipantKindPerson, competios.EnrollmentPolicyApprovalRequired)
 	if invites == nil {
 		return
 	}
@@ -667,7 +667,7 @@ func (h *managedEnrollmentHarness) waitlistAndImmutableRoster() {
 }
 
 func (h *managedEnrollmentHarness) organiserContention() {
-	competition := h.competition("managed-organiser-contention", competios.ParticipantKindIndividual, competios.EnrollmentPolicyApprovalRequired)
+	competition := h.competition("managed-organiser-contention", competios.ParticipantKindPerson, competios.EnrollmentPolicyApprovalRequired)
 	if competition == nil {
 		return
 	}
