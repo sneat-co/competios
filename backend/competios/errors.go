@@ -58,4 +58,12 @@ var (
 	// ErrExecutionPolicyRequired is returned when lockEnrollment is called
 	// without an execution policy having been set on the competition.
 	ErrExecutionPolicyRequired = errors.New("competios: execution policy must be set before lock")
+
+	// ErrExecutionPolicyMismatch is returned when a lifecycle operation that
+	// belongs to one execution profile is attempted on a competition frozen
+	// under the opposite profile. It makes cross-profile state impossible to
+	// produce at the service layer, not just rejected at validation time.
+	// Examples: calling RequestScheduling on a provider-executed competition or
+	// calling LaunchProviderExecutedContest on a participant-scheduled one.
+	ErrExecutionPolicyMismatch = errors.New("competios: operation is not permitted for this competition's execution policy")
 )

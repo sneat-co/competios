@@ -84,6 +84,29 @@ type ExecutionPolicy struct {
 	ProviderExecuted     *ProviderExecutedPolicy     `json:"providerExecuted,omitempty"`
 }
 
+// requireParticipantScheduled returns ErrExecutionPolicyMismatch when the
+// frozen policy is not participant-scheduled. Lifecycle operations that belong
+// exclusively to the human-negotiated path (scheduling, lineup lock, etc.) call
+// this at the top of the service method so cross-profile state is impossible
+// to produce rather than merely rejected during aggregate validation.
+func requireParticipantScheduled(policy ExecutionPolicy) error {
+	if policy.Kind != ExecutionPolicyKindParticipantScheduled {
+		return ErrExecutionPolicyMismatch
+	}
+	return nil
+}
+
+// requireProviderExecuted returns ErrExecutionPolicyMismatch when the frozen
+// policy is not provider-executed. The unattended launch path calls this so a
+// participant-scheduled competition can never reach provider-executed launch
+// logic and vice versa.
+func requireProviderExecuted(policy ExecutionPolicy) error {
+	if policy.Kind != ExecutionPolicyKindProviderExecuted {
+		return ErrExecutionPolicyMismatch
+	}
+	return nil
+}
+
 // ValidateExecutionPolicy returns ErrInvalidExecutionPolicy when the policy
 // is malformed. Callers use this before accepting an ExecutionPolicy at
 // creation time and before freeze.
