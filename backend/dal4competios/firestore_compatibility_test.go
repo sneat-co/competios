@@ -314,6 +314,13 @@ func TestFirestoreEmulatorRepositoryConformance(t *testing.T) {
 	) {
 		t.Error(violation)
 	}
+	for _, violation := range competiostest.CheckExecutionPolicyIsolation(
+		func() competios.Repository {
+			return New(dalgo2firestore.NewDatabase("competios-firestore-emulator", newClient()))
+		},
+	) {
+		t.Error(violation)
+	}
 	for _, violation := range competiostest.CheckMultiDraftRepository(func(hook func(string) error) competios.DraftRepository {
 		return NewWithDraftFailureHook(dalgo2firestore.NewDatabase("competios-firestore-emulator", newClient()), hook)
 	}) {

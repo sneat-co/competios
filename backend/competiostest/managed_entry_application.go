@@ -313,7 +313,9 @@ func (h *managedEnrollmentHarness) competition(id string, kind competios.Partici
 	}
 	competition, err := competios.NewCompetitionFromDraftSubmission(competios.NewCompetitionInput{
 		ID: competios.CompetitionID(id), Name: "Managed enrolment " + id, OwnerSpaceID: "organiser-space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: kind, Visibility: competios.VisibilityPublic, EnrollmentPolicy: policy,
-		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: rosterPolicy, CreatedAt: testTime,
+		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: rosterPolicy,
+		ExecutionPolicy: competios.ExecutionPolicy{Kind: competios.ExecutionPolicyKindParticipantScheduled, ParticipantScheduled: &competios.ParticipantScheduledPolicy{}},
+		CreatedAt:       testTime,
 	}, "submit-"+id)
 	if err != nil {
 		h.add("construct %s: %v", id, err)

@@ -149,6 +149,16 @@ func TestManagedEnrollmentApplicationConformance(t *testing.T) {
 	}
 }
 
+func TestExecutionPolicyIsolationConformance(t *testing.T) {
+	for _, violation := range competiostest.CheckExecutionPolicyIsolation(
+		func() competios.Repository {
+			return New(dalgo2memory.NewDB())
+		},
+	) {
+		t.Error(violation)
+	}
+}
+
 func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
 	ctx := context.Background()
 	injected := errors.New("physical write must not run")
@@ -2452,7 +2462,11 @@ func testCompetition(t *testing.T) *competios.Competition {
 			KnockoutRounds: 2,
 		},
 		RosterPolicy: competios.RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 8},
-		CreatedAt:    time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC),
+		ExecutionPolicy: competios.ExecutionPolicy{
+			Kind:                 competios.ExecutionPolicyKindParticipantScheduled,
+			ParticipantScheduled: &competios.ParticipantScheduledPolicy{},
+		},
+		CreatedAt: time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC),
 	})
 	if err != nil {
 		t.Fatal(err)

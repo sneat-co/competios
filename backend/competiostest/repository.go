@@ -242,6 +242,10 @@ func contractCompetition() *competios.Competition {
 			Kind:           competios.FormatKindFixedKnockout,
 			KnockoutRounds: 1,
 		},
+		ExecutionPolicy: competios.ExecutionPolicy{
+			Kind:                 competios.ExecutionPolicyKindParticipantScheduled,
+			ParticipantScheduled: &competios.ParticipantScheduledPolicy{},
+		},
 		CreatedAt: testTime,
 	})
 	if err != nil {

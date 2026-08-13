@@ -101,6 +101,16 @@ func TestManagedEnrollmentApplicationConformance(t *testing.T) {
 	}
 }
 
+func TestExecutionPolicyIsolationConformance(t *testing.T) {
+	for _, violation := range competiostest.CheckExecutionPolicyIsolation(
+		func() competios.Repository {
+			return New()
+		},
+	) {
+		t.Error(violation)
+	}
+}
+
 func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *testing.T) {
 	ctx := context.Background()
 	repository := New()
