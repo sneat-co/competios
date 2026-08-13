@@ -90,6 +90,11 @@ type CompetitionPresentation struct {
 	Entrants      []Entrant
 	Fixtures      []Fixture
 	Champion      string
+	// Format is the competition's FormatKind string, e.g. "round-robin".
+	Format string
+	// Standings is the live round-robin points table. Non-nil for round-robin
+	// competitions; nil for knockout competitions.
+	Standings []StandingRow
 }
 
 type Dates struct {
@@ -105,6 +110,19 @@ type Fixture struct {
 	Round, Position                  int
 	ParticipantDisplayNames          []string
 	BattleTarget                     *NavigationTarget
+	// ScheduledAt is the organiser-confirmed start time. Nil when not yet scheduled.
+	ScheduledAt *time.Time
+}
+
+// StandingRow is one entry's row in a round-robin standings table.
+type StandingRow struct {
+	EntryID string
+	Rank    int
+	Points  int
+	Wins    int
+	Draws   int
+	Losses  int
+	Played  int
 }
 type NavigationTarget struct{ Kind, SeriesSlug, EditionSlug, CompetitionSlug, BattleReference, DocumentVersion string }
 type Action struct {
@@ -794,7 +812,7 @@ func mapEditionSummary(value EditionSummary) api4competios.PublicEditionSummaryD
 	return api4competios.PublicEditionSummaryDTO{Slug: value.Slug, CompetitionSlug: value.CompetitionSlug, Title: value.Title, Revision: value.Revision, Status: value.Status, Dates: mapDates(value.Dates), Capacity: mapCapacity(value.Capacity), Champion: value.Champion}
 }
 func mapCompetition(value CompetitionPresentation) api4competios.PublicCompetitionDTO {
-	return api4competios.PublicCompetitionDTO{Slug: value.Slug, Title: value.Title, Revision: value.Revision, Status: value.Status, Dates: mapDates(value.Dates), Capacity: mapCapacity(value.Capacity), SeriesSlug: value.SeriesSlug, LegacyAliases: append([]string(nil), value.LegacyAliases...), Entrants: mapEntrants(value.Entrants), Fixtures: mapFixtures(value.Fixtures), Champion: value.Champion}
+	return api4competios.PublicCompetitionDTO{Slug: value.Slug, Title: value.Title, Revision: value.Revision, Status: value.Status, Dates: mapDates(value.Dates), Capacity: mapCapacity(value.Capacity), SeriesSlug: value.SeriesSlug, LegacyAliases: append([]string(nil), value.LegacyAliases...), Entrants: mapEntrants(value.Entrants), Fixtures: mapFixtures(value.Fixtures), Champion: value.Champion, Format: value.Format, Standings: mapStandings(value.Standings)}
 }
 func mapDates(value Dates) api4competios.PublicDatesDTO {
 	if value.NotAnnounced || value.StartsAt.IsZero() {
@@ -826,13 +844,24 @@ func mapQualifiers(values []Qualifier) []api4competios.PublicQualifierDTO {
 func mapFixtures(values []Fixture) []api4competios.PublicFixtureDTO {
 	result := make([]api4competios.PublicFixtureDTO, 0, len(values))
 	for _, value := range values {
-		item := api4competios.PublicFixtureDTO{Label: value.Label, Round: value.Round, Position: value.Position, Status: value.Status, ParticipantDisplayNames: append([]string(nil), value.ParticipantDisplayNames...), WinnerDisplayName: value.WinnerDisplayName}
+		item := api4competios.PublicFixtureDTO{Label: value.Label, Round: value.Round, Position: value.Position, Status: value.Status, ParticipantDisplayNames: append([]string(nil), value.ParticipantDisplayNames...), WinnerDisplayName: value.WinnerDisplayName, ScheduledAt: value.ScheduledAt}
 		if value.BattleTarget != nil {
 			if target, ok := mapTarget(*value.BattleTarget); ok {
 				item.BattleTarget = &target
 			}
 		}
 		result = append(result, item)
+	}
+	return result
+}
+
+func mapStandings(values []StandingRow) []api4competios.PublicStandingRowDTO {
+	if values == nil {
+		return nil
+	}
+	result := make([]api4competios.PublicStandingRowDTO, 0, len(values))
+	for _, v := range values {
+		result = append(result, api4competios.PublicStandingRowDTO{EntryID: v.EntryID, Rank: v.Rank, Points: v.Points, Wins: v.Wins, Draws: v.Draws, Losses: v.Losses, Played: v.Played})
 	}
 	return result
 }

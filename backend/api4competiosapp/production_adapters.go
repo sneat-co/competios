@@ -524,7 +524,17 @@ func (p *RepositoryPublicPresentation) competitionPresentation(ctx context.Conte
 		return CompetitionPresentation{}, series.ErrInvalidSeries
 	}
 	summary := editionSummaryFrom(edition, competition, route.config.Slug)
-	return CompetitionPresentation{Slug: route.config.Slug, Title: competition.Name, Revision: summary.Revision, Status: summary.Status, Dates: summary.Dates, Capacity: summary.Capacity, SeriesSlug: route.seriesSlug, LegacyAliases: append([]string(nil), route.config.LegacyAliases...)}, nil
+	presentation := CompetitionPresentation{Slug: route.config.Slug, Title: competition.Name, Revision: summary.Revision, Status: summary.Status, Dates: summary.Dates, Capacity: summary.Capacity, SeriesSlug: route.seriesSlug, LegacyAliases: append([]string(nil), route.config.LegacyAliases...), Format: string(competition.Format.Kind)}
+	if competition.Format.Kind == competios.FormatKindRoundRobin {
+		if standings, err := competition.ComputeRoundRobinStandings(); err == nil {
+			rows := make([]StandingRow, 0, len(standings.Rows))
+			for _, row := range standings.Rows {
+				rows = append(rows, StandingRow{EntryID: string(row.EntryID), Rank: row.Rank, Points: row.Points, Wins: row.Wins, Draws: row.Draws, Losses: row.Losses, Played: row.Played})
+			}
+			presentation.Standings = rows
+		}
+	}
+	return presentation, nil
 }
 
 func configuredEdition(config SeriesPresentationConfig, slug string) bool {
