@@ -61,6 +61,7 @@ func (c *Competition) Validate() error {
 		Format:                   c.Format,
 		RosterPolicy:             c.RosterPolicy,
 		PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
+		ExecutionPolicy:          c.ExecutionPolicy,
 		CreatedAt:                c.CreatedAt,
 	}); err != nil {
 		return ErrInvalidCompetition
@@ -74,6 +75,16 @@ func (c *Competition) Validate() error {
 		!c.validateWaitlistOrder() ||
 		!c.validateWithdrawals() {
 		return ErrInvalidCompetition
+	}
+
+	// Post-freeze: the execution policy must be a fully-valid, frozen selection.
+	// Pre-freeze (enrolling): an empty policy is permitted — it will be checked
+	// at lock time by lockEnrollment.
+	frozen := c.Status != CompetitionStatusEnrolling
+	if frozen {
+		if err := ValidateExecutionPolicy(c.ExecutionPolicy); err != nil {
+			return ErrInvalidCompetition
+		}
 	}
 
 	stagesRequired := false
@@ -599,6 +610,47 @@ func registerProviderInstanceOwner(
 	return true
 }
 
+// validateContestExecutionPolicy enforces that a contest's actual state matches
+// the competition's frozen execution-policy selection. The check is only applied
+// after the policy is frozen (status != enrolling); during enrolment both paths
+// are still unreachable because no contests exist yet.
+func (c *Competition) validateContestExecutionPolicy(contest *Contest) bool {
+	switch c.ExecutionPolicy.Kind {
+	case ExecutionPolicyKindParticipantScheduled:
+		// A participant-scheduled contest may have scheduling state,
+		// confirmed start and lineups, but must never carry a provider-executed
+		// execution binding.
+		for _, binding := range contest.executionBindings() {
+			if binding.Request.Profile.Kind == contract4competios.ExecutionProfileProviderExecuted {
+				return false
+			}
+		}
+		if contest.PendingExecution != nil &&
+			contest.PendingExecution.Request.Profile.Kind == contract4competios.ExecutionProfileProviderExecuted {
+			return false
+		}
+	case ExecutionPolicyKindProviderExecuted:
+		// A provider-executed contest must never carry a scheduling request
+		// identifier, a confirmed human start, or lineup snapshots.
+		if contest.Scheduling.Status != SchedulingStatusNotRequested ||
+			contest.Scheduling.RequestID != "" ||
+			len(contest.Lineups) != 0 ||
+			contest.PendingScheduling != nil {
+			return false
+		}
+		for _, binding := range contest.executionBindings() {
+			if binding.Request.Profile.Kind != contract4competios.ExecutionProfileProviderExecuted {
+				return false
+			}
+		}
+		if contest.PendingExecution != nil &&
+			contest.PendingExecution.Request.Profile.Kind != contract4competios.ExecutionProfileProviderExecuted {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Competition) validateContest(
 	contest *Contest,
 	entries map[EntryID]Entry,
@@ -611,6 +663,10 @@ func (c *Competition) validateContest(
 		!validateAdjudications(c, contest, adjudicationIDs) ||
 		!c.validateExecutionEvents(contest, executionEventIDs) ||
 		!c.validateResults(contest, resultIDs) {
+		return false
+	}
+	// After freeze the execution policy drives which contest state is legal.
+	if c.Status != CompetitionStatusEnrolling && !c.validateContestExecutionPolicy(contest) {
 		return false
 	}
 	resolved := contestSlotsResolved(contest)
@@ -1389,18 +1445,35 @@ func validateProcessedOutcome(
 			Format:                   c.Format,
 			RosterPolicy:             c.RosterPolicy,
 			PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
+			ExecutionPolicy:          c.ExecutionPolicy,
 			CreatedAt:                c.CreatedAt,
 		}
 		processed, exists := c.ProcessedCommands[commandID]
 		hash, err := commandPayloadHash("create-competition", input)
-		// The original public create command permits an omitted withdrawal policy
-		// and normalizes it in NewCompetition. Accept that canonical pre-default
-		// payload too; both forms describe the same immutable competition.
+		// The create-competition command may omit PostLockWithdrawalPolicy
+		// (normalized in NewCompetition) and/or ExecutionPolicy (optional at
+		// creation, selected before freeze). Its recorded payload hash is over
+		// the input as sent, so validate the current aggregate against all four
+		// as-sent forms. This is optional-at-creation normalization, not
+		// legacy-data compatibility (the cutover is greenfield, no pre-policy
+		// records exist):
+		//   1. Input without PostLockWithdrawalPolicy.
+		//   2. Input without ExecutionPolicy.
+		//   3. Both omitted.
 		inputBeforeDefault := input
 		inputBeforeDefault.PostLockWithdrawalPolicy = ""
 		beforeDefaultHash, beforeDefaultErr := commandPayloadHash("create-competition", inputBeforeDefault)
-		return exists && err == nil && (processed.PayloadHash == hash ||
-			(beforeDefaultErr == nil && processed.PayloadHash == beforeDefaultHash)) &&
+		inputNoPolicy := input
+		inputNoPolicy.ExecutionPolicy = ExecutionPolicy{}
+		noPolicyHash, noPolicyErr := commandPayloadHash("create-competition", inputNoPolicy)
+		inputNoPolicyNoDefault := inputNoPolicy
+		inputNoPolicyNoDefault.PostLockWithdrawalPolicy = ""
+		noPolicyNoDefaultHash, noPolicyNoDefaultErr := commandPayloadHash("create-competition", inputNoPolicyNoDefault)
+		hashMatches := err == nil && processed.PayloadHash == hash ||
+			(beforeDefaultErr == nil && processed.PayloadHash == beforeDefaultHash) ||
+			(noPolicyErr == nil && processed.PayloadHash == noPolicyHash) ||
+			(noPolicyNoDefaultErr == nil && processed.PayloadHash == noPolicyNoDefaultHash)
+		return exists && hashMatches &&
 			processed.PreviousAggregateVersion == 0 && processed.AggregateVersion == 1 &&
 			processed.ProcessedAt.Equal(c.CreatedAt) &&
 			decodeOutcome(raw, &outcome, "Replayed", "CompetitionID") && !outcome.Replayed && outcome.CompetitionID == c.ID

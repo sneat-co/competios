@@ -13,6 +13,33 @@ var testNow = time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
 
 func newTestCompetition(t *testing.T, kind ParticipantKind, format Format) *Competition {
 	t.Helper()
+	return newTestCompetitionWithPolicy(t, kind, format, defaultTestParticipantScheduledPolicy())
+}
+
+// defaultTestParticipantScheduledPolicy returns a participant-scheduled policy
+// suitable for most unit tests. Tests that exercise the provider-executed path
+// must call newTestCompetitionWithPolicy directly.
+func defaultTestParticipantScheduledPolicy() ExecutionPolicy {
+	return ExecutionPolicy{
+		Kind:                 ExecutionPolicyKindParticipantScheduled,
+		ParticipantScheduled: &ParticipantScheduledPolicy{},
+	}
+}
+
+// defaultTestProviderExecutedPolicy returns a provider-executed policy with a
+// run window centred on testNow. Used by provider-executed fixture helpers.
+func defaultTestProviderExecutedPolicy() ExecutionPolicy {
+	return ExecutionPolicy{
+		Kind: ExecutionPolicyKindProviderExecuted,
+		ProviderExecuted: &ProviderExecutedPolicy{
+			RunWindowStart: testNow.Add(-2 * time.Hour),
+			RunWindowEnd:   testNow.Add(24 * time.Hour),
+		},
+	}
+}
+
+func newTestCompetitionWithPolicy(t *testing.T, kind ParticipantKind, format Format, policy ExecutionPolicy) *Competition {
+	t.Helper()
 	rosterPolicy := RosterPolicy{}
 	if kind == ParticipantKindTeam {
 		rosterPolicy = RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 8}
@@ -28,6 +55,7 @@ func newTestCompetition(t *testing.T, kind ParticipantKind, format Format) *Comp
 		EnrollmentPolicy: EnrollmentPolicyApprovalRequired,
 		Format:           format,
 		RosterPolicy:     rosterPolicy,
+		ExecutionPolicy:  policy,
 		CreatedAt:        testNow,
 	})
 	if err != nil {

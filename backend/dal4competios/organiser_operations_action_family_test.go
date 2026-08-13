@@ -246,7 +246,9 @@ func newOrganiserActionFixture(t *testing.T, handles api4competiosapp.OrganiserO
 	if _, _, err := competitionService.CreateCompetition(ctx, "create-competition", competios.NewCompetitionInput{
 		ID: competitionID, Name: "Generic competition", OwnerSpaceID: competios.SpaceID(spaceID), GameID: ports.GameID(), RulesetVersion: "rules-v1",
 		ParticipantKind: competios.ParticipantKindTeam, Visibility: competios.VisibilityUnlisted, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
-		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2}, CreatedAt: now,
+		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2},
+		ExecutionPolicy: competios.ExecutionPolicy{Kind: competios.ExecutionPolicyKindParticipantScheduled, ParticipantScheduled: &competios.ParticipantScheduledPolicy{}},
+		CreatedAt:       now,
 	}); err != nil {
 		t.Fatal(err)
 	}

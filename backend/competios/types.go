@@ -447,30 +447,36 @@ type ManagedEntryAttempt struct {
 }
 
 type Competition struct {
-	ID                       CompetitionID               `json:"id"`
-	Name                     string                      `json:"name"`
-	OwnerSpaceID             SpaceID                     `json:"ownerSpaceID"`
-	LeagueSpaceID            SpaceID                     `json:"leagueSpaceID,omitempty"`
-	GameID                   string                      `json:"gameID"`
-	RulesetVersion           string                      `json:"rulesetVersion"`
-	ParticipantKind          ParticipantKind             `json:"participantKind"`
-	Visibility               Visibility                  `json:"visibility"`
-	EnrollmentPolicy         EnrollmentPolicy            `json:"enrollmentPolicy"`
-	Format                   Format                      `json:"format"`
-	RosterPolicy             RosterPolicy                `json:"rosterPolicy"`
-	PostLockWithdrawalPolicy PostLockWithdrawalPolicy    `json:"postLockWithdrawalPolicy"`
-	Status                   CompetitionStatus           `json:"status"`
-	Entries                  []Entry                     `json:"entries,omitempty"`
-	Waitlist                 []Entry                     `json:"waitlist,omitempty"`
-	Withdrawals              []WithdrawalRecord          `json:"withdrawals,omitempty"`
-	Stages                   []Stage                     `json:"stages,omitempty"`
-	ProcessedCommands        map[string]ProcessedCommand `json:"processedCommands,omitempty"`
-	Seeding                  *SeedingSnapshot            `json:"seeding,omitempty"`
-	Version                  int64                       `json:"version"`
-	CreatedAt                time.Time                   `json:"createdAt"`
-	LockedAt                 time.Time                   `json:"lockedAt,omitempty"`
-	CompletedAt              time.Time                   `json:"completedAt,omitempty"`
-	CancelledAt              time.Time                   `json:"cancelledAt,omitempty"`
+	ID                       CompetitionID            `json:"id"`
+	Name                     string                   `json:"name"`
+	OwnerSpaceID             SpaceID                  `json:"ownerSpaceID"`
+	LeagueSpaceID            SpaceID                  `json:"leagueSpaceID,omitempty"`
+	GameID                   string                   `json:"gameID"`
+	RulesetVersion           string                   `json:"rulesetVersion"`
+	ParticipantKind          ParticipantKind          `json:"participantKind"`
+	Visibility               Visibility               `json:"visibility"`
+	EnrollmentPolicy         EnrollmentPolicy         `json:"enrollmentPolicy"`
+	Format                   Format                   `json:"format"`
+	RosterPolicy             RosterPolicy             `json:"rosterPolicy"`
+	PostLockWithdrawalPolicy PostLockWithdrawalPolicy `json:"postLockWithdrawalPolicy"`
+	// ExecutionPolicy is the closed discriminated union selecting either
+	// participant-scheduled or provider-executed execution for every contest in
+	// this competition. It must be set before enrolment lock and is immutable
+	// afterwards; Validate enforces post-freeze immutability.
+	// A zero-value (empty Kind) is only valid before lock.
+	ExecutionPolicy   ExecutionPolicy             `json:"executionPolicy"`
+	Status            CompetitionStatus           `json:"status"`
+	Entries           []Entry                     `json:"entries,omitempty"`
+	Waitlist          []Entry                     `json:"waitlist,omitempty"`
+	Withdrawals       []WithdrawalRecord          `json:"withdrawals,omitempty"`
+	Stages            []Stage                     `json:"stages,omitempty"`
+	ProcessedCommands map[string]ProcessedCommand `json:"processedCommands,omitempty"`
+	Seeding           *SeedingSnapshot            `json:"seeding,omitempty"`
+	Version           int64                       `json:"version"`
+	CreatedAt         time.Time                   `json:"createdAt"`
+	LockedAt          time.Time                   `json:"lockedAt,omitempty"`
+	CompletedAt       time.Time                   `json:"completedAt,omitempty"`
+	CancelledAt       time.Time                   `json:"cancelledAt,omitempty"`
 }
 
 // ByeAdvances derives immutable bye evidence from the frozen placement
@@ -501,7 +507,12 @@ type NewCompetitionInput struct {
 	Format                   Format
 	RosterPolicy             RosterPolicy
 	PostLockWithdrawalPolicy PostLockWithdrawalPolicy
-	CreatedAt                time.Time
+	// ExecutionPolicy selects the execution mode for this competition. When
+	// provided at creation time it is recorded on the aggregate and frozen at
+	// lock. An empty Kind is allowed at creation (deferred selection); the
+	// competition will not pass lockEnrollment without a valid policy.
+	ExecutionPolicy ExecutionPolicy
+	CreatedAt       time.Time
 }
 
 type SubmitResultOutcome struct {

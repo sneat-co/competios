@@ -107,7 +107,7 @@ func newBattleCompetition(t *testing.T, repository *memoryrepo.Repository, now t
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, competition, err := service.CreateCompetition(context.Background(), "create", competios.NewCompetitionInput{ID: "competition-private-id", Name: "Season One", OwnerSpaceID: "space-private-id", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindTeam, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: rounds}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2}, CreatedAt: now})
+	_, competition, err := service.CreateCompetition(context.Background(), "create", competios.NewCompetitionInput{ID: "competition-private-id", Name: "Season One", OwnerSpaceID: "space-private-id", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindTeam, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: rounds}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2}, ExecutionPolicy: competios.ExecutionPolicy{Kind: competios.ExecutionPolicyKindParticipantScheduled, ParticipantScheduled: &competios.ParticipantScheduledPolicy{}}, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func newUnlockedBattleCompetition(t *testing.T, repository *memoryrepo.Repositor
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, competition, err := service.CreateCompetition(context.Background(), "create", competios.NewCompetitionInput{ID: "competition-private-id", Name: "Season One", OwnerSpaceID: "space-private-id", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindTeam, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2}, CreatedAt: now})
+	_, competition, err := service.CreateCompetition(context.Background(), "create", competios.NewCompetitionInput{ID: "competition-private-id", Name: "Season One", OwnerSpaceID: "space-private-id", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindTeam, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2}, ExecutionPolicy: competios.ExecutionPolicy{Kind: competios.ExecutionPolicyKindParticipantScheduled, ParticipantScheduled: &competios.ParticipantScheduledPolicy{}}, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}

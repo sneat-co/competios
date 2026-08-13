@@ -8,9 +8,10 @@ import (
 )
 
 // TestReleasedCompetitionPositionalLiteralCompiles protects the exported
-// aggregate shape used before M4b. Managed enrolment is reconstructed from the
-// existing immutable ProcessedCommands receipts, so this milestone must not add
-// a field and break downstream positional composite literals.
+// aggregate shape. The execution-policy union was added between
+// PostLockWithdrawalPolicy and Status in the automated-execution-policy
+// milestone; update the literal here whenever a new top-level field is
+// appended so downstream positional callers remain source-compatible.
 func TestReleasedCompetitionPositionalLiteralCompiles(t *testing.T) {
 	// Fixed-knockout callers may use positional literals for the released
 	// descriptor and slot shapes. Bye evidence is exposed through an additive
@@ -41,6 +42,8 @@ func TestReleasedCompetitionPositionalLiteralCompiles(t *testing.T) {
 		competios.Format{},
 		competios.RosterPolicy{},
 		competios.PostLockWithdrawalPolicyForfeit,
+		// ExecutionPolicy was added by the automated-execution-policy milestone.
+		competios.ExecutionPolicy{},
 		competios.CompetitionStatusEnrolling,
 		[]competios.Entry(nil),
 		[]competios.Entry(nil),

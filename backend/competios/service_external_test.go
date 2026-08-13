@@ -15,6 +15,25 @@ import (
 
 var serviceTestNow = time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
 
+// serviceTestParticipantScheduledPolicy is the execution policy used by service
+// tests that exercise the human-scheduling path (scheduling port, lineups,
+// confirmed start time). It must be set on a competition before LockEnrollment.
+var serviceTestParticipantScheduledPolicy = competios.ExecutionPolicy{
+	Kind:                 competios.ExecutionPolicyKindParticipantScheduled,
+	ParticipantScheduled: &competios.ParticipantScheduledPolicy{},
+}
+
+// serviceTestProviderExecutedPolicy is the execution policy used by service
+// tests that exercise the automated provider-executed path. The run window is
+// wide enough to cover all serviceTestNow-relative times in the tests.
+var serviceTestProviderExecutedPolicy = competios.ExecutionPolicy{
+	Kind: competios.ExecutionPolicyKindProviderExecuted,
+	ProviderExecuted: &competios.ProviderExecutedPolicy{
+		RunWindowStart: serviceTestNow.Add(-time.Hour),
+		RunWindowEnd:   serviceTestNow.Add(48 * time.Hour),
+	},
+}
+
 type serviceEnrollment struct{}
 
 func (serviceEnrollment) AuthorizeEnrollment(context.Context, competios.Competition, competios.Entry) error {
@@ -148,7 +167,7 @@ func TestCreatorsScheduledContestLaunchUsesOpaqueGameIssuedTransport(t *testing.
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "cup", Name: "Creators Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "cup", Name: "Creators Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, ExecutionPolicy: serviceTestParticipantScheduledPolicy, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +220,7 @@ func TestLaunchEnvelopeFailureLeavesRecoverableReservation(t *testing.T) {
 	ctx := context.Background()
 	provider := &serviceProvider{err: contract4competios.ErrCommandConflict}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create-recoverable", competios.NewCompetitionInput{ID: "recoverable", Name: "Recoverable", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create-recoverable", competios.NewCompetitionInput{ID: "recoverable", Name: "Recoverable", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, ExecutionPolicy: serviceTestParticipantScheduledPolicy, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +283,7 @@ func TestProviderExecutedContestLaunchFreezesTwoArtifactFacts(t *testing.T) {
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create-bots", competios.NewCompetitionInput{ID: "bots", Name: "Bots Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create-bots", competios.NewCompetitionInput{ID: "bots", Name: "Bots Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, ExecutionPolicy: serviceTestProviderExecutedPolicy, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +413,7 @@ func TestServiceWithdrawAndSchedulingDeadline(t *testing.T) {
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create-deadline", competios.NewCompetitionInput{ID: "deadline", Name: "Deadline", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create-deadline", competios.NewCompetitionInput{ID: "deadline", Name: "Deadline", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, ExecutionPolicy: serviceTestParticipantScheduledPolicy, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
