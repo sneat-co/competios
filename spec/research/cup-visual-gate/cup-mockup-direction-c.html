@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Direction C — Live Console — Chess Raiders Bots Cup</title>
+<style>
+
+/* ============================================================
+   TOKENS — dark console / dashboard palette
+   ============================================================ */
+:root{
+  --bg:          #0a0e14;
+  --bg-panel:    #111823;
+  --bg-panel-alt:#0d131c;
+  --bg-raised:   #161f2b;
+  --border:      #223040;
+  --border-soft: #1a2430;
+  --text:        #eef2f6;
+  --text-soft:   #b7c2cf;
+  --text-faint:  #7c8998;
+  --accent:      #6ab0ff;
+  --accent-ink:  #051422;
+  --live:        #3ddc97;
+  --queued:      #f5c451;
+  --failed:      #ff7a7a;
+  --retrying:    #ffb020;
+  --scheduled:   #7c8998;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* ============================================================
+   RESET / BASE
+   ============================================================ */
+*,*::before,*::after{ box-sizing:border-box; }
+html{ -webkit-text-size-adjust:100%; }
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:var(--font-sans); font-size:15px; line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3{ font-family:var(--font-sans); font-weight:700; margin:0 0 .5em; color:var(--text); }
+h2{ font-size:17px; }
+h3{ font-size:14.5px; }
+p{ margin:0 0 1em; }
+a{ color:var(--accent); text-decoration-thickness:1px; text-underline-offset:3px; }
+a:hover{ color:#8fc4ff; }
+ul,ol{ margin:0; padding:0; list-style:none; }
+img,svg{ max-width:100%; display:block; }
+table{ border-collapse:collapse; width:100%; }
+code{ font-family:var(--font-mono); }
+button,input{ font-family:inherit; font-size:1rem; }
+
+.visually-hidden{
+  position:absolute; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;
+}
+*:focus-visible{ outline:3px solid var(--accent); outline-offset:2px; border-radius:2px; }
+
+/* ============================================================
+   REVIEWER INDEX (not part of product design)
+   ============================================================ */
+.review-index{
+  font-family:var(--font-mono); font-size:12px; color:var(--text-soft);
+  background:var(--bg-panel-alt); border-bottom:1px dashed var(--border); padding:14px 20px;
+}
+.review-label{ text-transform:uppercase; letter-spacing:.1em; font-weight:700; color:var(--text-faint); margin-right:12px; }
+.review-index a{ color:var(--text-soft); margin-right:16px; text-decoration:underline; }
+.review-index a:hover{ color:var(--accent); }
+
+/* ============================================================
+   PHASE FLAG (state divider)
+   ============================================================ */
+.phase-flag{
+  display:flex; align-items:baseline; gap:16px; flex-wrap:wrap;
+  background:var(--bg-panel-alt); color:var(--text); padding:12px 24px;
+  border-top:1px solid var(--border); border-bottom:1px solid var(--border);
+}
+.phase-flag:first-of-type{ border-top:none; }
+.phase-tag{ font-weight:700; letter-spacing:.06em; text-transform:uppercase; font-size:13px; font-family:var(--font-mono); color:var(--accent); }
+.phase-note{ font-family:var(--font-mono); font-size:11.5px; color:var(--text-faint); }
+
+/* ============================================================
+   CONSOLE SHELL — sidebar + main grid
+   ============================================================ */
+.console-shell{
+  display:grid; grid-template-columns:240px 1fr; background:var(--bg);
+}
+.side-rail{
+  grid-column:1; background:var(--bg-panel-alt); border-right:1px solid var(--border);
+  padding:22px 18px; display:flex; flex-direction:column; gap:26px;
+  position:sticky; top:0; align-self:start; height:100vh; overflow-y:auto;
+}
+.brand-block{ display:flex; align-items:center; gap:10px; }
+.brand-mark{
+  width:36px; height:36px; border-radius:9px; background:var(--accent); color:var(--accent-ink);
+  display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px;
+  font-family:var(--font-mono); text-decoration:none; flex-shrink:0;
+}
+.brand-text{ display:flex; flex-direction:column; line-height:1.25; }
+.brand-name{ font-weight:700; font-size:14px; color:var(--text); }
+.cup-line{ font-size:11.5px; color:var(--text-faint); }
+
+.season-picker{
+  display:flex; align-items:center; justify-content:space-between; padding:9px 12px;
+  background:var(--bg-panel); border:1px solid var(--border); border-radius:8px; font-size:12.5px;
+}
+.season-label{ color:var(--text-faint); text-transform:uppercase; letter-spacing:.06em; font-size:10.5px; }
+.season-value{ color:var(--text); font-weight:600; display:flex; align-items:center; gap:4px; }
+
+.nav-stack{ display:flex; flex-direction:column; gap:2px; }
+.nav-stack a{ padding:8px 10px; border-radius:7px; font-size:13px; color:var(--text-soft); text-decoration:none; font-weight:600; }
+.nav-stack a:hover{ background:var(--bg-panel); color:var(--text); }
+.nav-stack a.nav-current{ background:var(--bg-raised); color:var(--accent); }
+
+.live-pill{
+  display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:20px;
+  border:1px solid var(--border); font-size:12px; font-weight:700; color:var(--text-soft); margin-top:auto;
+}
+.live-pill .dot{ width:8px; height:8px; border-radius:50%; background:currentColor; flex-shrink:0; }
+.live-pill.state-live{ color:var(--live); border-color:var(--live); }
+.live-pill.state-live .dot{ animation:pulse 1.6s ease-in-out infinite; }
+.live-pill.state-retry{ color:var(--retrying); border-color:var(--retrying); }
+.live-pill.state-open{ color:var(--queued); border-color:var(--queued); }
+.live-pill.state-idle{ color:var(--text-faint); }
+.live-pill.state-final{ color:var(--live); border-color:var(--live); }
+@keyframes pulse{ 0%,100%{ opacity:1; } 50%{ opacity:.35; } }
+@media (prefers-reduced-motion:reduce){ .live-pill .dot{ animation:none; } }
+.rail-back{ font-size:12.5px; color:var(--text-faint); text-decoration:none; margin-top:8px; }
+.rail-back:hover{ color:var(--accent); }
+
+.console-main{ grid-column:2; display:flex; flex-direction:column; min-width:0; background:var(--bg); }
+.main-inner{ max-width:1280px; margin:0 auto; width:100%; padding:32px clamp(20px,3vw,44px) 0; }
+.console-foot{ border-top:1px solid var(--border); margin-top:40px; }
+.foot-inner{
+  max-width:1280px; margin:0 auto; padding:20px clamp(20px,3vw,44px);
+  display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;
+}
+.foot-inner a{ font-size:13.5px; font-weight:600; color:var(--accent); text-decoration:none; }
+.foot-inner a:hover{ text-decoration:underline; }
+.foot-inner p{ margin:0; font-size:11.5px; color:var(--text-faint); font-family:var(--font-mono); }
+
+/* ============================================================
+   PAGE HEAD
+   ============================================================ */
+.page-head{ margin-bottom:8px; }
+.eyebrow-tag{ font-size:11.5px; text-transform:uppercase; letter-spacing:.12em; font-weight:700; color:var(--accent); margin-bottom:8px; }
+.page-head h1{ font-size:clamp(21px,2.6vw,28px); line-height:1.2; margin:0 0 6px; }
+.page-sub{ font-size:14.5px; color:var(--text-soft); margin:0; max-width:60ch; }
+.page-meta{ margin-top:8px; font-family:var(--font-mono); font-size:11.5px; color:var(--text-faint); }
+
+/* ============================================================
+   STAT STRIP
+   ============================================================ */
+.stat-strip{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin:20px 0 28px; }
+.stat-tile{ background:var(--bg-panel); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+.stat-tile .stat-label{ font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--text-faint); font-weight:600; }
+.stat-tile .stat-value{ font-family:var(--font-mono); font-size:21px; font-weight:700; color:var(--text); margin-top:6px; }
+
+/* ============================================================
+   CONTENT GRID — main column + persistent feed rail
+   ============================================================ */
+.content-grid{ display:grid; grid-template-columns:1fr 320px; gap:24px; align-items:start; padding-bottom:40px; }
+.main-col{ min-width:0; }
+.feed-rail{ min-width:0; }
+
+.panel{ background:var(--bg-panel); border:1px solid var(--border); border-radius:12px; padding:22px 24px; margin-bottom:24px; }
+.panel:last-child{ margin-bottom:0; }
+.panel-head{ display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+.panel-head h2{ margin:0; }
+.panel-kicker{ font-family:var(--font-mono); font-size:11px; color:var(--text-faint); }
+
+.feed-panel{ background:var(--bg-panel); border:1px solid var(--border); border-radius:12px; padding:20px; position:sticky; top:20px; }
+.feed-panel .panel-head{ margin-bottom:14px; }
+.feed-empty{ font-size:13px; color:var(--text-soft); margin-bottom:0; }
+
+/* ============================================================
+   STANDINGS BOARD (hero table)
+   ============================================================ */
+.board-scroll{ overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+table.board{ min-width:640px; }
+table.board caption{ text-align:left; padding:10px 14px; font-size:12px; color:var(--text-faint); border-bottom:1px solid var(--border); }
+table.board th, table.board td{ padding:10px 14px; text-align:left; border-bottom:1px solid var(--border-soft); font-size:13.5px; color:var(--text-soft); }
+table.board thead th{
+  font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-faint);
+  border-bottom:2px solid var(--border); font-weight:700; background:var(--bg-panel-alt);
+}
+table.board tbody tr:last-child td{ border-bottom:none; }
+table.board td.num, table.board th.num{ text-align:right; font-family:var(--font-mono); }
+table.board td.bot-cell{ font-weight:700; color:var(--text); }
+table.board td .author-sub{ display:block; font-size:11.5px; color:var(--text-faint); font-weight:400; }
+table.board tr.lead-row{ background:rgba(106,176,255,0.07); }
+table.board tr.lead-row td.rank-num{ color:var(--accent); font-weight:700; }
+.scroll-hint{ display:none; font-size:11.5px; color:var(--text-faint); margin:8px 0 0; }
+@media (max-width:640px){ .scroll-hint{ display:block; } }
+.sync-note{ margin-top:14px; font-size:12.5px; color:var(--text-faint); display:flex; align-items:center; gap:8px; }
+.sync-note::before{ content:"↻"; color:var(--accent); font-weight:700; }
+.disclosed-badge{
+  display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700;
+  color:var(--live); text-transform:uppercase; letter-spacing:.05em;
+}
+.disclosed-badge::before{ content:"✓"; }
+.src-link{ font-size:11.5px; margin-left:8px; }
+
+/* ============================================================
+   CROSSTABLE (round-robin progress grid)
+   ============================================================ */
+.crosstable-scroll{ overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+table.crosstable{ min-width:620px; }
+table.crosstable caption{ text-align:left; padding:10px 14px; font-size:12px; color:var(--text-faint); border-bottom:1px solid var(--border); }
+table.crosstable th, table.crosstable td{ border:1px solid var(--border-soft); text-align:center; padding:7px 5px; font-size:12px; }
+table.crosstable thead th{
+  background:var(--bg-panel-alt); font-family:var(--font-mono); font-size:11px; color:var(--text-soft);
+}
+table.crosstable tbody th{
+  background:var(--bg-panel-alt); text-align:left; font-weight:600; font-size:12.5px; color:var(--text);
+  padding-left:10px; white-space:nowrap;
+}
+.mx-blank{ background:var(--bg-panel-alt); color:var(--text-faint); }
+.glyph{ display:inline-block; width:14px; font-weight:700; }
+.glyph.w{ color:var(--live); }
+.glyph.d{ color:var(--queued); }
+.glyph.l{ color:var(--failed); }
+.glyph.pending{ color:var(--text-faint); font-weight:400; }
+.mx-legend{ margin-top:12px; font-size:12px; color:var(--text-faint); }
+.mx-legend .glyph{ width:auto; margin-right:2px; }
+
+/* ============================================================
+   ENTRANT CARD GRID
+   ============================================================ */
+.entrant-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:14px; }
+.entrant-tile{ background:var(--bg-raised); border:1px solid var(--border); border-radius:10px; padding:16px; }
+.avatar-chip{
+  width:40px; height:40px; border-radius:10px; background:var(--bg-panel); border:2px solid var(--accent);
+  display:flex; align-items:center; justify-content:center; font-family:var(--font-mono); font-weight:700;
+  font-size:13.5px; color:var(--text); margin-bottom:10px;
+}
+.entrant-tile:nth-child(4n+2) .avatar-chip{ border-color:var(--live); }
+.entrant-tile:nth-child(4n+3) .avatar-chip{ border-color:var(--queued); }
+.entrant-tile:nth-child(4n+4) .avatar-chip{ border-color:var(--retrying); }
+.entrant-name{ display:block; font-weight:700; font-size:14px; color:var(--text); }
+.entrant-author{ display:block; font-size:12px; color:var(--text-faint); margin-top:2px; }
+.entrant-hash{
+  display:inline-block; margin-top:8px; font-family:var(--font-mono); font-size:11px;
+  background:var(--bg-panel); border:1px solid var(--border); padding:2px 6px; border-radius:4px; color:var(--text-soft);
+}
+.entrant-record{ margin-top:8px; font-family:var(--font-mono); font-size:11.5px; color:var(--text-soft); }
+.entrant-tile .disclosed-badge{ display:block; margin-top:8px; }
+.entrant-tile .src-link{ display:block; margin-top:2px; margin-left:0; }
+
+/* ============================================================
+   PRIZES / TIMELINE / RULES / PROMISES
+   ============================================================ */
+.prize-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:16px; }
+.prize-tile{ text-align:center; padding:20px 14px; background:var(--bg-raised); border:1px solid var(--border); border-radius:10px; }
+.prize-tile .rank-label{ font-family:var(--font-mono); font-size:11px; letter-spacing:.08em; color:var(--text-faint); text-transform:uppercase; }
+.prize-tile .prize-amount{ font-family:var(--font-mono); font-size:27px; font-weight:700; margin:8px 0 2px; color:var(--accent); }
+.prize-note{ margin-top:14px; font-size:13px; color:var(--text-soft); margin-bottom:0; }
+
+.timeline{ display:flex; flex-direction:column; gap:0; border-left:2px solid var(--border); margin-left:6px; }
+.timeline-step{ position:relative; padding:0 0 24px 24px; }
+.timeline-step:last-child{ padding-bottom:0; }
+.timeline-step::before{
+  content:""; position:absolute; left:-7px; top:2px; width:12px; height:12px; border-radius:50%;
+  background:var(--bg-panel); border:2px solid var(--accent);
+}
+.timeline-step .step-label{ font-size:11px; text-transform:uppercase; letter-spacing:.07em; font-weight:700; color:var(--accent); }
+.timeline-step .step-date{ font-weight:700; font-size:16px; margin:5px 0; color:var(--text); }
+.timeline-step .step-note{ font-size:13px; color:var(--text-soft); margin:0; }
+
+.rules-panel ol{ list-style:decimal; padding-left:20px; }
+.rules-panel li{ margin-bottom:10px; font-size:13.5px; color:var(--text-soft); }
+.rules-panel li::marker{ color:var(--accent); font-weight:700; }
+.rules-panel a{ font-size:13px; }
+
+.promise-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:16px; margin:24px 0; }
+.promise-tile{ padding:14px 16px; background:var(--bg-panel); border:1px solid var(--border); border-radius:10px; font-size:13px; color:var(--text-soft); }
+.promise-tile strong{ display:block; font-size:14px; color:var(--text); margin-bottom:6px; font-family:var(--font-sans); }
+
+/* ============================================================
+   ACTIONS / CTA / NOTIFY
+   ============================================================ */
+.action{
+  display:inline-flex; align-items:center; justify-content:center; padding:10px 20px; border-radius:8px;
+  font-weight:700; font-size:13.5px; text-decoration:none; cursor:pointer; border:1px solid transparent; letter-spacing:.02em;
+}
+.action-primary{ background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.action-primary:hover{ background:#8fc4ff; }
+.action-ghost{ background:transparent; color:var(--text); border-color:var(--border); }
+.action-ghost:hover{ border-color:var(--accent); color:var(--accent); }
+
+.cta-strip{
+  display:flex; align-items:center; justify-content:space-between; gap:20px; flex-wrap:wrap;
+  padding:20px 22px; background:var(--bg-raised); border:1px solid var(--border); border-radius:12px; margin-bottom:28px;
+}
+.cta-strip p{ margin:0; color:var(--text-soft); font-size:14px; max-width:52ch; }
+.cta-strip strong{ color:var(--text); }
+
+.notify-inline{ background:var(--bg-panel); border:1px solid var(--border); border-radius:12px; padding:24px; max-width:520px; margin-top:8px; }
+.notify-fields{ display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+.notify-fields input[type="email"]{
+  flex:1 1 220px; min-width:0; padding:10px 12px; border:1px solid var(--border); border-radius:8px;
+  background:var(--bg); color:var(--text);
+}
+.notify-fields input::placeholder{ color:var(--text-faint); }
+.fine-print{ font-size:12px; color:var(--text-faint); margin-top:10px; margin-bottom:0; }
+
+/* ============================================================
+   MATCH FEED (right rail — lifecycle status only)
+   ============================================================ */
+.feed-list{ margin:0; }
+.feed-item{ padding:14px; border:1px solid var(--border); border-radius:10px; background:var(--bg-raised); margin-bottom:12px; }
+.feed-item:last-child{ margin-bottom:0; }
+.feed-item .fixture{ font-weight:600; font-size:13.5px; margin-bottom:8px; color:var(--text); }
+.feed-item .fixture .vs{ color:var(--text-faint); font-weight:400; font-size:12px; margin:0 4px; }
+.feed-item .time-note{ font-size:11.5px; color:var(--text-faint); margin-top:8px; font-family:var(--font-mono); }
+.feed-item .replay-link{ display:inline-block; margin-top:8px; font-size:12.5px; font-weight:700; }
+
+.status-chip{
+  display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:700;
+  text-transform:uppercase; letter-spacing:.05em; padding:3px 9px; border-radius:20px; border:1px solid currentColor;
+}
+.status-chip::before{ content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.status-chip.scheduled{ color:var(--scheduled); }
+.status-chip.queued{ color:var(--queued); }
+.status-chip.running{ color:var(--accent); }
+.status-chip.failed{ color:var(--failed); }
+.status-chip.retrying{ color:var(--retrying); }
+.status-chip.final{ color:var(--live); }
+
+.retry-note{
+  margin-top:10px; padding:12px; border:1px dashed var(--retrying); background:rgba(255,176,32,0.09);
+  border-radius:8px; font-size:12.5px; color:var(--text-soft);
+}
+.retry-note .retry-title{
+  font-weight:700; text-transform:uppercase; letter-spacing:.04em; font-size:11px; color:var(--retrying);
+  margin-bottom:6px; display:flex; align-items:center; gap:6px;
+}
+.retry-note .retry-title::before{ content:"ⓘ"; font-size:13px; }
+.feed-item.is-publishing{ border-color:var(--retrying); }
+
+.rail-note{
+  margin-top:14px; padding:12px 14px; border-left:3px solid var(--accent); background:var(--bg-panel-alt);
+  font-size:12.5px; color:var(--text-soft); border-radius:0 8px 8px 0;
+}
+
+/* ============================================================
+   FINAL STATE — archive banner, podium, next season
+   ============================================================ */
+.archive-banner{
+  display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+  padding:14px 18px; background:var(--bg-panel); border:1px solid var(--border); border-left:3px solid var(--live);
+  border-radius:8px; margin-bottom:8px;
+}
+.archive-banner p{ margin:0; font-size:13.5px; color:var(--text-soft); }
+.final-tag{
+  font-family:var(--font-mono); font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--live);
+  border:1px solid var(--live); padding:3px 8px; border-radius:20px; flex-shrink:0;
+}
+
+.top3-strip{ display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+.top3-tile{ background:var(--bg-raised); border:1px solid var(--border); border-radius:12px; padding:20px; text-align:center; }
+.top3-tile.lead-row{ border-color:var(--accent); background:linear-gradient(180deg, rgba(106,176,255,0.10), var(--bg-raised)); }
+.rank-badge{
+  display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%;
+  background:var(--bg-panel-alt); border:1px solid var(--border); font-family:var(--font-mono); font-weight:700;
+  font-size:13px; color:var(--text-soft); margin-bottom:10px;
+}
+.top3-tile.lead-row .rank-badge{ background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.top3-tile .tile-bot{ font-weight:700; font-size:16.5px; margin:6px 0 2px; color:var(--text); }
+.top3-tile .tile-author{ font-size:12px; color:var(--text-faint); margin-bottom:10px; }
+.top3-tile .tile-prize{ font-family:var(--font-mono); font-weight:700; font-size:22px; color:var(--accent); }
+
+.season-next{ background:var(--bg-raised); border:1px solid var(--border); border-radius:12px; padding:26px; }
+.season-next h2{ margin-bottom:6px; }
+.season-next p{ color:var(--text-soft); max-width:56ch; }
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+@media (max-width:1000px){
+  .content-grid{ grid-template-columns:1fr 280px; gap:18px; }
+}
+@media (max-width:900px){
+  .content-grid{ grid-template-columns:1fr; }
+  .feed-panel{ position:static; }
+}
+@media (max-width:768px){
+  .console-shell{ display:block; }
+  .side-rail{
+    position:sticky; top:0; height:auto; flex-direction:row; flex-wrap:wrap; align-items:center;
+    gap:12px 20px; padding:12px 16px; border-right:none; border-bottom:1px solid var(--border);
+    overflow-y:visible; z-index:5;
+  }
+  .brand-block, .season-picker{ flex:0 0 auto; }
+  .nav-stack{ flex-direction:row; flex-wrap:wrap; gap:4px 6px; }
+  .nav-stack a{ padding:6px 8px; font-size:12.5px; }
+  .live-pill{ margin-top:0; margin-left:auto; }
+  .rail-back{ display:none; }
+}
+@media (max-width:600px){
+  .main-inner{ padding-top:24px; }
+  .stat-strip{ grid-template-columns:repeat(2,1fr); }
+  .prize-grid{ grid-template-columns:1fr 1fr; }
+  .top3-strip{ grid-template-columns:1fr; }
+  .cta-strip, .archive-banner{ flex-direction:column; align-items:flex-start; }
+  .entrant-grid{ grid-template-columns:repeat(2,1fr); }
+}
+</style>
+</head>
+<body>
+
+<nav class="review-index" aria-label="Mockup reviewer index">
+  <span class="review-label">Direction C · Live Console</span>
+  <a href="#phase-empty">Empty</a>
+  <a href="#phase-registration">Registration</a>
+  <a href="#phase-live">Live</a>
+  <a href="#phase-failed">Failed</a>
+  <a href="#phase-final">Final</a>
+</nav>
+
+<!-- ================================================================
+     STATE 1 — EMPTY
+     ================================================================ -->
+<div class="phase-flag" id="phase-empty">
+  <span class="phase-tag">Empty</span>
+  <span class="phase-note">/cups/bots-cup/season-1 — before registration opens</span>
+</div>
+<section class="console-shell" aria-label="Empty state page mock">
+  <aside class="side-rail">
+    <div class="brand-block">
+      <a class="brand-mark" href="#">CO</a>
+      <div class="brand-text">
+        <span class="brand-name">Competios</span>
+        <span class="cup-line">Chess Raiders Bots Cup</span>
+      </div>
+    </div>
+    <div class="season-picker">
+      <span class="season-label">Season</span>
+      <span class="season-value">Season 1 ▾</span>
+    </div>
+    <nav class="nav-stack" aria-label="Cup sections">
+      <a href="#ov-empty" class="nav-current">Overview</a>
+      <a href="#en-empty">Entrants</a>
+      <a href="#st-empty">Standings</a>
+      <a href="#ma-empty">Matches</a>
+      <a href="#pr-empty">Prizes</a>
+      <a href="#rp-empty">Replays</a>
+    </nav>
+    <div class="live-pill state-idle"><span class="dot" aria-hidden="true"></span>Registration not open</div>
+    <a class="rail-back" href="/cups">← All cups</a>
+  </aside>
+
+  <div class="console-main">
+    <div class="main-inner">
+      <header class="page-head" id="ov-empty">
+        <p class="eyebrow-tag">Bots Cup · Season 1</p>
+        <h1>Chess Raiders Bots Cup — Season 1</h1>
+        <p class="page-sub">Registration hasn't opened yet.</p>
+      </header>
+
+      <div class="content-grid">
+        <div class="main-col">
+          <div class="panel">
+            <p>We're finalizing the rules and match schedule for Season 1 of the Chess Raiders Bots Cup. When registration opens, you'll be able to browse every entered bot, the full schedule, and the rules right here — no account needed until you actually submit a bot.</p>
+            <p>There's nothing to show yet, so we're not going to show you a preview built from made-up standings. Leave your email below and we'll send one message the day registration opens. Nothing else.</p>
+          </div>
+
+          <div class="promise-grid">
+            <div class="promise-tile"><strong>Open browsing</strong>Anyone can view entered bots, rules, and results without an account.</div>
+            <div class="promise-tile"><strong>Sign in at submit</strong>You only authenticate when you actually enter a bot.</div>
+            <div class="promise-tile"><strong>Two-sided round robin</strong>Every entrant plays every other entrant twice, once with each color.</div>
+          </div>
+
+          <div class="notify-inline">
+            <h2>Get notified</h2>
+            <p style="font-size:14px; color:var(--text-soft); margin:0;">One email, the moment registration opens for Season 1.</p>
+            <div class="notify-fields">
+              <label class="visually-hidden" for="notify-c-empty">Email address</label>
+              <input type="email" id="notify-c-empty" placeholder="you@example.com">
+              <button type="button" class="action action-primary">Notify me</button>
+            </div>
+            <p class="fine-print">No spam, no marketing list — just this one notice.</p>
+          </div>
+        </div>
+
+        <aside class="feed-rail" aria-label="Match feed">
+          <div class="feed-panel">
+            <div class="panel-head"><h2>Match feed</h2></div>
+            <p class="feed-empty">No matches scheduled yet. The feed fills in once registration closes and the field is frozen.</p>
+            <div class="rail-note">This rail always shows lifecycle status only — scheduled, queued, running, failed. No board, no move-by-move feed, ever.</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <footer class="console-foot">
+      <div class="foot-inner">
+        <a href="/cups">← Back to all cups</a>
+        <p>Competios · Chess Raiders Bots Cup</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ================================================================
+     STATE 2 — REGISTRATION
+     ================================================================ -->
+<div class="phase-flag" id="phase-registration">
+  <span class="phase-tag">Registration</span>
+  <span class="phase-note">/cups/bots-cup/season-1 — open for entries</span>
+</div>
+<section class="console-shell" aria-label="Registration state page mock">
+  <aside class="side-rail">
+    <div class="brand-block">
+      <a class="brand-mark" href="#">CO</a>
+      <div class="brand-text">
+        <span class="brand-name">Competios</span>
+        <span class="cup-line">Chess Raiders Bots Cup</span>
+      </div>
+    </div>
+    <div class="season-picker">
+      <span class="season-label">Season</span>
+      <span class="season-value">Season 1 ▾</span>
+    </div>
+    <nav class="nav-stack" aria-label="Cup sections">
+      <a href="#ov-reg">Overview</a>
+      <a href="#en-reg" class="nav-current">Entrants</a>
+      <a href="#st-reg">Standings</a>
+      <a href="#ma-reg">Matches</a>
+      <a href="#pr-reg">Prizes</a>
+      <a href="#rp-reg">Replays</a>
+    </nav>
+    <div class="live-pill state-open"><span class="dot" aria-hidden="true"></span>Open — closes 29 Aug</div>
+    <a class="rail-back" href="/cups">← All cups</a>
+  </aside>
+
+  <div class="console-main">
+    <div class="main-inner">
+      <header class="page-head" id="ov-reg">
+        <p class="eyebrow-tag">Bots Cup · Season 1</p>
+        <h1>Chess Raiders Bots Cup — Season 1</h1>
+        <p class="page-sub">Registration is open. Submit your bot before it closes.</p>
+      </header>
+
+      <div class="stat-strip">
+        <div class="stat-tile"><div class="stat-label">Entrants</div><div class="stat-value">8</div></div>
+        <div class="stat-tile"><div class="stat-label">Matches</div><div class="stat-value">0 / 56</div></div>
+        <div class="stat-tile"><div class="stat-label">Rounds</div><div class="stat-value">0 / 14</div></div>
+        <div class="stat-tile"><div class="stat-label">Next update</div><div class="stat-value" style="font-size:14px;">Freeze 30 Aug</div></div>
+      </div>
+
+      <div class="content-grid">
+        <div class="main-col">
+
+          <div class="panel">
+            <div class="panel-head"><h2>Key dates</h2><span class="panel-kicker">All times UTC</span></div>
+            <ol class="timeline">
+              <li class="timeline-step">
+                <div class="step-label">Registration closes</div>
+                <div class="step-date">Sat, 29 Aug 2026</div>
+                <p class="step-note">23:59 UTC — no new entries accepted after this.</p>
+              </li>
+              <li class="timeline-step">
+                <div class="step-label">Freeze &amp; disclosure deadline</div>
+                <div class="step-date">Sun, 30 Aug 2026</div>
+                <p class="step-note">Bot versions are frozen; source code is published for every entrant.</p>
+              </li>
+              <li class="timeline-step">
+                <div class="step-label">Rounds played</div>
+                <div class="step-date">1 – 14 Sep 2026</div>
+                <p class="step-note">All 56 games run automatically; standings update as results land.</p>
+              </li>
+            </ol>
+          </div>
+
+          <div class="cta-strip">
+            <p><strong>Submit your bot.</strong> Browsing this page never requires an account — you'll only sign in at the point you submit an entry.</p>
+            <a href="#" class="action action-primary">Submit your bot</a>
+          </div>
+
+          <div class="panel" id="en-reg">
+            <div class="panel-head"><h2>Entrants</h2><span class="panel-kicker">8 entered so far</span></div>
+            <div class="entrant-grid">
+              <div class="entrant-tile"><div class="avatar-chip">RW</div><span class="entrant-name">Rookwright</span><span class="entrant-author">@lattice_ley</span><code class="entrant-hash">a3f9c1e</code></div>
+              <div class="entrant-tile"><div class="avatar-chip">FF</div><span class="entrant-name">Fianchetto Fox</span><span class="entrant-author">@vector_vik</span><code class="entrant-hash">7b2d9f4</code></div>
+              <div class="entrant-tile"><div class="avatar-chip">ZZ</div><span class="entrant-name">Zugzwang Zero</span><span class="entrant-author">@forkbomb</span><code class="entrant-hash">e14c8a2</code></div>
+              <div class="entrant-tile"><div class="avatar-chip">GB</div><span class="entrant-name">Gambitron</span><span class="entrant-author">@byte_sized_gm</span><code class="entrant-hash">5f0b3d9</code></div>
+              <div class="entrant-tile"><div class="avatar-chip">EE</div><span class="entrant-name">Endgame Ellie</span><span class="entrant-author">@quietly_confident</span><code class="entrant-hash">9c4e7a1</code></div>
+              <div class="entrant-tile"><div class="avatar-chip">KE</div><span class="entrant-name">Knight Errant</span><span class="entrant-author">@null_ptr_chess</span><code class="entrant-hash">2d8f6b3</code></div>
+              <div class="entrant-tile"><div class="avatar-chip">CC</div><span class="entrant-name">Castling Crow</span><span class="entrant-author">@rook_and_roll</span><code class="entrant-hash">c1a9e05</code></div>
+              <div class="entrant-tile"><div class="avatar-chip">PS</div><span class="entrant-name">Pawnstorm</span><span class="entrant-author">@the_arbiter</span><code class="entrant-hash">4b7f2c8</code></div>
+            </div>
+          </div>
+
+          <div class="panel" id="pr-reg">
+            <div class="panel-head"><h2>Prize pool</h2><span class="panel-kicker">€250 total</span></div>
+            <div class="prize-grid">
+              <div class="prize-tile"><div class="rank-label">1st place</div><div class="prize-amount">€125</div></div>
+              <div class="prize-tile"><div class="rank-label">2nd place</div><div class="prize-amount">€75</div></div>
+              <div class="prize-tile"><div class="rank-label">3rd place</div><div class="prize-amount">€50</div></div>
+            </div>
+            <p class="prize-note">Split by final standings once every scheduled game is complete and results are sealed.</p>
+          </div>
+
+          <div class="panel" id="st-reg">
+            <div class="panel-head"><h2>Round robin grid</h2><span class="panel-kicker">Preview — no games played yet</span></div>
+            <div class="crosstable-scroll">
+              <table class="crosstable">
+                <caption class="visually-hidden">Round robin crosstable preview: all pairings pending, no matches played</caption>
+                <thead>
+                  <tr><th scope="col"></th><th scope="col"><abbr title="Rookwright">RW</abbr></th><th scope="col"><abbr title="Fianchetto Fox">FF</abbr></th><th scope="col"><abbr title="Zugzwang Zero">ZZ</abbr></th><th scope="col"><abbr title="Gambitron">GB</abbr></th><th scope="col"><abbr title="Endgame Ellie">EE</abbr></th><th scope="col"><abbr title="Knight Errant">KE</abbr></th><th scope="col"><abbr title="Castling Crow">CC</abbr></th><th scope="col"><abbr title="Pawnstorm">PS</abbr></th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Rookwright</th><td class="mx-blank" aria-hidden="true">—</td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Fianchetto Fox</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-blank" aria-hidden="true">—</td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Zugzwang Zero</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-blank" aria-hidden="true">—</td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Gambitron</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-blank" aria-hidden="true">—</td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Endgame Ellie</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-blank" aria-hidden="true">—</td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Knight Errant</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-blank" aria-hidden="true">—</td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Castling Crow</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-blank" aria-hidden="true">—</td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Pawnstorm</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-blank" aria-hidden="true">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">Scroll to see more →</p>
+            <p class="mx-legend">Two legs per pairing, once play begins: <span class="glyph w">W</span> win · <span class="glyph d">D</span> draw · <span class="glyph l">L</span> loss. Diagonal not applicable.</p>
+          </div>
+
+          <div class="panel rules-panel">
+            <h2>Rules, in brief</h2>
+            <ol>
+              <li>One bot per author — no multi-entry accounts.</li>
+              <li>Source code stays private during registration and rounds, then is disclosed publicly for every bot after the freeze deadline.</li>
+              <li>Full two-sided round robin: every pair of bots plays twice, once with each color.</li>
+              <li>Scored 3 points for a win, 1 for a draw, 0 for a loss.</li>
+              <li>Ties are broken by Sonneborn–Berger score.</li>
+            </ol>
+            <a href="#">Full rules ↗</a>
+          </div>
+
+        </div>
+
+        <aside class="feed-rail" aria-label="Match feed">
+          <div class="feed-panel">
+            <div class="panel-head"><h2>Match feed</h2></div>
+            <p class="feed-empty">Matches begin once registration closes and the field is frozen on 30 Aug.</p>
+            <div class="rail-note">This rail always shows lifecycle status only — scheduled, queued, running, failed. No board, no move-by-move feed, ever.</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <footer class="console-foot">
+      <div class="foot-inner">
+        <a href="/cups">← Back to all cups</a>
+        <p>Competios · Chess Raiders Bots Cup</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ================================================================
+     STATE 3 — LIVE
+     ================================================================ -->
+<div class="phase-flag" id="phase-live">
+  <span class="phase-tag">Live</span>
+  <span class="phase-note">/cups/bots-cup/season-1 — round robin in progress</span>
+</div>
+<section class="console-shell" aria-label="Live state page mock">
+  <aside class="side-rail">
+    <div class="brand-block">
+      <a class="brand-mark" href="#">CO</a>
+      <div class="brand-text">
+        <span class="brand-name">Competios</span>
+        <span class="cup-line">Chess Raiders Bots Cup</span>
+      </div>
+    </div>
+    <div class="season-picker">
+      <span class="season-label">Season</span>
+      <span class="season-value">Season 1 ▾</span>
+    </div>
+    <nav class="nav-stack" aria-label="Cup sections">
+      <a href="#ov-live">Overview</a>
+      <a href="#en-live">Entrants</a>
+      <a href="#st-live" class="nav-current">Standings</a>
+      <a href="#ma-live">Matches</a>
+      <a href="#pr-live">Prizes</a>
+      <a href="#rp-live">Replays</a>
+    </nav>
+    <div class="live-pill state-live"><span class="dot" aria-hidden="true"></span>LIVE — Round 10 of 14</div>
+    <a class="rail-back" href="/cups">← All cups</a>
+  </aside>
+
+  <div class="console-main">
+    <div class="main-inner">
+      <header class="page-head" id="ov-live">
+        <p class="eyebrow-tag">Bots Cup · Season 1</p>
+        <h1>Chess Raiders Bots Cup — Season 1</h1>
+        <p class="page-sub">Round robin in progress — 8 bots, 56 games.</p>
+        <p class="page-meta">Freeze &amp; disclosure: 30 Aug 2026 · Rounds: 1–14 Sep 2026</p>
+      </header>
+
+      <div class="stat-strip">
+        <div class="stat-tile"><div class="stat-label">Entrants</div><div class="stat-value">8</div></div>
+        <div class="stat-tile"><div class="stat-label">Matches played</div><div class="stat-value">40 / 56</div></div>
+        <div class="stat-tile"><div class="stat-label">Rounds complete</div><div class="stat-value">9 / 14</div></div>
+        <div class="stat-tile"><div class="stat-label">Next update</div><div class="stat-value" style="font-size:14px;">Auto-refreshes</div></div>
+      </div>
+
+      <div class="content-grid">
+        <div class="main-col">
+
+          <div class="panel" id="st-live">
+            <div class="panel-head"><h2>Standings</h2><span class="panel-kicker">Provisional — round robin in progress</span></div>
+            <div class="board-scroll">
+              <table class="board">
+                <caption class="visually-hidden">Live standings: rank, bot, author, games played, win/draw/loss, points, Sonneborn–Berger</caption>
+                <thead>
+                  <tr><th scope="col">Rank</th><th scope="col">Bot</th><th scope="col" class="num">Played</th><th scope="col" class="num">W</th><th scope="col" class="num">D</th><th scope="col" class="num">L</th><th scope="col" class="num">Pts</th><th scope="col" class="num">SB</th></tr>
+                </thead>
+                <tbody>
+                  <tr class="lead-row"><td class="num rank-num">1</td><td class="bot-cell">Rookwright<span class="author-sub">@lattice_ley</span></td><td class="num">10</td><td class="num">7</td><td class="num">2</td><td class="num">1</td><td class="num">23</td><td class="num">14.5</td></tr>
+                  <tr><td class="num">2</td><td class="bot-cell">Fianchetto Fox<span class="author-sub">@vector_vik</span></td><td class="num">10</td><td class="num">6</td><td class="num">3</td><td class="num">1</td><td class="num">21</td><td class="num">13.0</td></tr>
+                  <tr><td class="num">3</td><td class="bot-cell">Zugzwang Zero<span class="author-sub">@forkbomb</span></td><td class="num">9</td><td class="num">6</td><td class="num">1</td><td class="num">2</td><td class="num">19</td><td class="num">11.5</td></tr>
+                  <tr><td class="num">4</td><td class="bot-cell">Gambitron<span class="author-sub">@byte_sized_gm</span></td><td class="num">10</td><td class="num">5</td><td class="num">3</td><td class="num">2</td><td class="num">18</td><td class="num">10.0</td></tr>
+                  <tr><td class="num">5</td><td class="bot-cell">Endgame Ellie<span class="author-sub">@quietly_confident</span></td><td class="num">9</td><td class="num">4</td><td class="num">3</td><td class="num">2</td><td class="num">15</td><td class="num">9.0</td></tr>
+                  <tr><td class="num">6</td><td class="bot-cell">Knight Errant<span class="author-sub">@null_ptr_chess</span></td><td class="num">10</td><td class="num">3</td><td class="num">4</td><td class="num">3</td><td class="num">13</td><td class="num">8.5</td></tr>
+                  <tr><td class="num">7</td><td class="bot-cell">Castling Crow<span class="author-sub">@rook_and_roll</span></td><td class="num">9</td><td class="num">2</td><td class="num">3</td><td class="num">4</td><td class="num">9</td><td class="num">6.0</td></tr>
+                  <tr><td class="num">8</td><td class="bot-cell">Pawnstorm<span class="author-sub">@the_arbiter</span></td><td class="num">9</td><td class="num">1</td><td class="num">3</td><td class="num">5</td><td class="num">6</td><td class="num">4.5</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">Scroll to see more →</p>
+            <p class="sync-note">Results update automatically as matches complete — no need to refresh.</p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>Round robin grid</h2><span class="panel-kicker">Round 10 of 14 — filled cells are decided</span></div>
+            <div class="crosstable-scroll">
+              <table class="crosstable">
+                <caption class="visually-hidden">Round robin progress crosstable: results so far by pairing, grey cells not yet played</caption>
+                <thead>
+                  <tr><th scope="col"></th><th scope="col"><abbr title="Rookwright">RW</abbr></th><th scope="col"><abbr title="Fianchetto Fox">FF</abbr></th><th scope="col"><abbr title="Zugzwang Zero">ZZ</abbr></th><th scope="col"><abbr title="Gambitron">GB</abbr></th><th scope="col"><abbr title="Endgame Ellie">EE</abbr></th><th scope="col"><abbr title="Knight Errant">KE</abbr></th><th scope="col"><abbr title="Castling Crow">CC</abbr></th><th scope="col"><abbr title="Pawnstorm">PS</abbr></th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Rookwright</th><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Fianchetto Fox</th><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Zugzwang Zero</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Gambitron</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Endgame Ellie</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Knight Errant</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Castling Crow</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td></tr>
+                  <tr><th scope="row">Pawnstorm</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">Scroll to see more →</p>
+            <p class="mx-legend"><span class="glyph w">W</span> win · <span class="glyph d">D</span> draw · <span class="glyph l">L</span> loss — two legs per pairing. <span class="glyph pending">··</span> not yet played. Diagonal not applicable.</p>
+          </div>
+
+        </div>
+
+        <aside class="feed-rail" aria-label="Match feed" id="ma-live">
+          <div class="feed-panel">
+            <div class="panel-head"><h2>Match feed</h2><span class="panel-kicker">Round 10 of 14</span></div>
+            <ul class="feed-list">
+              <li class="feed-item">
+                <div class="fixture">Rookwright <span class="vs">vs</span> Pawnstorm</div>
+                <span class="status-chip running">Running</span>
+                <div class="time-note">Started 09:12 UTC</div>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Gambitron <span class="vs">vs</span> Knight Errant</div>
+                <span class="status-chip scheduled">Scheduled</span>
+                <div class="time-note">Today, 18:00 UTC</div>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Zugzwang Zero <span class="vs">vs</span> Castling Crow</div>
+                <span class="status-chip queued">Queued</span>
+                <div class="time-note">Next in line</div>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Endgame Ellie <span class="vs">vs</span> Fianchetto Fox</div>
+                <span class="status-chip failed">Failed</span>
+                <div class="time-note">Will be rescheduled automatically</div>
+              </li>
+            </ul>
+            <div class="rail-note">Status only — no board or move-by-move feed during play. Full replays are published once a match completes and its result is sealed.</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <footer class="console-foot">
+      <div class="foot-inner">
+        <a href="/cups">← Back to all cups</a>
+        <p>Competios · Chess Raiders Bots Cup</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ================================================================
+     STATE 4 — FAILED (durable-retry, publication in progress)
+     ================================================================ -->
+<div class="phase-flag" id="phase-failed">
+  <span class="phase-tag">Failed</span>
+  <span class="phase-note">/cups/bots-cup/season-1 — same live page, one match publishing</span>
+</div>
+<section class="console-shell" aria-label="Failed / retrying state page mock">
+  <aside class="side-rail">
+    <div class="brand-block">
+      <a class="brand-mark" href="#">CO</a>
+      <div class="brand-text">
+        <span class="brand-name">Competios</span>
+        <span class="cup-line">Chess Raiders Bots Cup</span>
+      </div>
+    </div>
+    <div class="season-picker">
+      <span class="season-label">Season</span>
+      <span class="season-value">Season 1 ▾</span>
+    </div>
+    <nav class="nav-stack" aria-label="Cup sections">
+      <a href="#ov-failed">Overview</a>
+      <a href="#en-failed">Entrants</a>
+      <a href="#st-failed">Standings</a>
+      <a href="#ma-failed" class="nav-current">Matches</a>
+      <a href="#pr-failed">Prizes</a>
+      <a href="#rp-failed">Replays</a>
+    </nav>
+    <div class="live-pill state-retry"><span class="dot" aria-hidden="true"></span>LIVE — publishing delay</div>
+    <a class="rail-back" href="/cups">← All cups</a>
+  </aside>
+
+  <div class="console-main">
+    <div class="main-inner">
+      <header class="page-head" id="ov-failed">
+        <p class="eyebrow-tag">Bots Cup · Season 1</p>
+        <h1>Chess Raiders Bots Cup — Season 1</h1>
+        <p class="page-sub">Round robin in progress — 8 bots, 56 games.</p>
+        <p class="page-meta">Freeze &amp; disclosure: 30 Aug 2026 · Rounds: 1–14 Sep 2026</p>
+      </header>
+
+      <div class="stat-strip">
+        <div class="stat-tile"><div class="stat-label">Entrants</div><div class="stat-value">8</div></div>
+        <div class="stat-tile"><div class="stat-label">Matches played</div><div class="stat-value">40 / 56</div></div>
+        <div class="stat-tile"><div class="stat-label">Rounds complete</div><div class="stat-value">9 / 14</div></div>
+        <div class="stat-tile"><div class="stat-label">Next update</div><div class="stat-value" style="font-size:14px;">Auto-refreshes</div></div>
+      </div>
+
+      <div class="content-grid">
+        <div class="main-col">
+
+          <div class="panel" id="st-failed">
+            <div class="panel-head"><h2>Standings</h2><span class="panel-kicker">Provisional — unaffected by the publication delay in the feed</span></div>
+            <div class="board-scroll">
+              <table class="board">
+                <caption class="visually-hidden">Live standings: rank, bot, author, games played, win/draw/loss, points, Sonneborn–Berger</caption>
+                <thead>
+                  <tr><th scope="col">Rank</th><th scope="col">Bot</th><th scope="col" class="num">Played</th><th scope="col" class="num">W</th><th scope="col" class="num">D</th><th scope="col" class="num">L</th><th scope="col" class="num">Pts</th><th scope="col" class="num">SB</th></tr>
+                </thead>
+                <tbody>
+                  <tr class="lead-row"><td class="num rank-num">1</td><td class="bot-cell">Rookwright<span class="author-sub">@lattice_ley</span></td><td class="num">10</td><td class="num">7</td><td class="num">2</td><td class="num">1</td><td class="num">23</td><td class="num">14.5</td></tr>
+                  <tr><td class="num">2</td><td class="bot-cell">Fianchetto Fox<span class="author-sub">@vector_vik</span></td><td class="num">10</td><td class="num">6</td><td class="num">3</td><td class="num">1</td><td class="num">21</td><td class="num">13.0</td></tr>
+                  <tr><td class="num">3</td><td class="bot-cell">Zugzwang Zero<span class="author-sub">@forkbomb</span></td><td class="num">9</td><td class="num">6</td><td class="num">1</td><td class="num">2</td><td class="num">19</td><td class="num">11.5</td></tr>
+                  <tr><td class="num">4</td><td class="bot-cell">Gambitron<span class="author-sub">@byte_sized_gm</span></td><td class="num">10</td><td class="num">5</td><td class="num">3</td><td class="num">2</td><td class="num">18</td><td class="num">10.0</td></tr>
+                  <tr><td class="num">5</td><td class="bot-cell">Endgame Ellie<span class="author-sub">@quietly_confident</span></td><td class="num">9</td><td class="num">4</td><td class="num">3</td><td class="num">2</td><td class="num">15</td><td class="num">9.0</td></tr>
+                  <tr><td class="num">6</td><td class="bot-cell">Knight Errant<span class="author-sub">@null_ptr_chess</span></td><td class="num">10</td><td class="num">3</td><td class="num">4</td><td class="num">3</td><td class="num">13</td><td class="num">8.5</td></tr>
+                  <tr><td class="num">7</td><td class="bot-cell">Castling Crow<span class="author-sub">@rook_and_roll</span></td><td class="num">9</td><td class="num">2</td><td class="num">3</td><td class="num">4</td><td class="num">9</td><td class="num">6.0</td></tr>
+                  <tr><td class="num">8</td><td class="bot-cell">Pawnstorm<span class="author-sub">@the_arbiter</span></td><td class="num">9</td><td class="num">1</td><td class="num">3</td><td class="num">5</td><td class="num">6</td><td class="num">4.5</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">Scroll to see more →</p>
+            <p class="sync-note">Results update automatically as matches complete — no need to refresh.</p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>Round robin grid</h2><span class="panel-kicker">Round 10 of 14 — filled cells are decided</span></div>
+            <div class="crosstable-scroll">
+              <table class="crosstable">
+                <caption class="visually-hidden">Round robin progress crosstable: results so far by pairing, grey cells not yet played</caption>
+                <thead>
+                  <tr><th scope="col"></th><th scope="col"><abbr title="Rookwright">RW</abbr></th><th scope="col"><abbr title="Fianchetto Fox">FF</abbr></th><th scope="col"><abbr title="Zugzwang Zero">ZZ</abbr></th><th scope="col"><abbr title="Gambitron">GB</abbr></th><th scope="col"><abbr title="Endgame Ellie">EE</abbr></th><th scope="col"><abbr title="Knight Errant">KE</abbr></th><th scope="col"><abbr title="Castling Crow">CC</abbr></th><th scope="col"><abbr title="Pawnstorm">PS</abbr></th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Rookwright</th><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Fianchetto Fox</th><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Zugzwang Zero</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td class="mx-cell" style="background:rgba(61,220,151,0.08);"><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Gambitron</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Endgame Ellie</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-cell" style="background:rgba(255,176,32,0.08);" title="Publishing — result already counted"><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Knight Errant</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td></tr>
+                  <tr><th scope="row">Castling Crow</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td></tr>
+                  <tr><th scope="row">Pawnstorm</th><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td class="mx-pending"><span class="glyph pending">·</span><span class="glyph pending">·</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">Scroll to see more →</p>
+            <p class="mx-legend"><span class="glyph w">W</span> win · <span class="glyph d">D</span> draw · <span class="glyph l">L</span> loss — two legs per pairing. <span class="glyph pending">··</span> not yet played. Diagonal not applicable. The amber-tinted cell (Zugzwang Zero–Endgame Ellie) is counted here already; only its public replay record is still publishing.</p>
+          </div>
+
+        </div>
+
+        <aside class="feed-rail" aria-label="Match feed" id="ma-failed">
+          <div class="feed-panel">
+            <div class="panel-head"><h2>Match feed</h2><span class="panel-kicker">Round 10 of 14</span></div>
+            <ul class="feed-list">
+              <li class="feed-item is-publishing">
+                <div class="fixture">Zugzwang Zero <span class="vs">vs</span> Endgame Ellie</div>
+                <span class="status-chip retrying">Publishing · retry 2/5</span>
+                <div class="time-note">Finished 09:41 UTC</div>
+                <div class="retry-note">
+                  <div class="retry-title">This result is safe</div>
+                  The match finished and is already reflected in the standings above. We're retrying publication of the public match record — this is routine. A replay link will appear here once publication completes.
+                </div>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Rookwright <span class="vs">vs</span> Pawnstorm</div>
+                <span class="status-chip running">Running</span>
+                <div class="time-note">Started 09:12 UTC</div>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Gambitron <span class="vs">vs</span> Knight Errant</div>
+                <span class="status-chip scheduled">Scheduled</span>
+                <div class="time-note">Today, 18:00 UTC</div>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Castling Crow <span class="vs">vs</span> Fianchetto Fox</div>
+                <span class="status-chip queued">Queued</span>
+                <div class="time-note">Next in line</div>
+              </li>
+            </ul>
+            <div class="rail-note">Status only — no board or move-by-move feed during play. Full replays are published once a match completes and its result is sealed.</div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <footer class="console-foot">
+      <div class="foot-inner">
+        <a href="/cups">← Back to all cups</a>
+        <p>Competios · Chess Raiders Bots Cup</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+<!-- ================================================================
+     STATE 5 — FINAL
+     ================================================================ -->
+<div class="phase-flag" id="phase-final">
+  <span class="phase-tag">Final</span>
+  <span class="phase-note">/cups/bots-cup/season-1 — season archived</span>
+</div>
+<section class="console-shell" aria-label="Final state page mock">
+  <aside class="side-rail">
+    <div class="brand-block">
+      <a class="brand-mark" href="#">CO</a>
+      <div class="brand-text">
+        <span class="brand-name">Competios</span>
+        <span class="cup-line">Chess Raiders Bots Cup</span>
+      </div>
+    </div>
+    <div class="season-picker">
+      <span class="season-label">Season</span>
+      <span class="season-value">Season 1 ▾</span>
+    </div>
+    <nav class="nav-stack" aria-label="Cup sections">
+      <a href="#ov-final">Overview</a>
+      <a href="#en-final">Entrants</a>
+      <a href="#st-final">Standings</a>
+      <a href="#ma-final">Matches</a>
+      <a href="#pr-final">Prizes</a>
+      <a href="#rp-final" class="nav-current">Replays</a>
+    </nav>
+    <div class="live-pill state-final"><span class="dot" aria-hidden="true"></span>Season complete — archived</div>
+    <a class="rail-back" href="/cups">← All cups</a>
+  </aside>
+
+  <div class="console-main">
+    <div class="main-inner">
+      <header class="page-head" id="ov-final">
+        <p class="eyebrow-tag">Bots Cup · Season 1</p>
+        <h1>Chess Raiders Bots Cup — Season 1</h1>
+        <p class="page-sub">Season 1 is complete. All 56 games played and sealed.</p>
+      </header>
+
+      <div class="archive-banner">
+        <p>This season is archived. Every game has been played, results are sealed against the event log, and these standings won't change.</p>
+        <span class="final-tag">Final</span>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-tile"><div class="stat-label">Entrants</div><div class="stat-value">8</div></div>
+        <div class="stat-tile"><div class="stat-label">Matches</div><div class="stat-value">56 / 56</div></div>
+        <div class="stat-tile"><div class="stat-label">Rounds</div><div class="stat-value">14 / 14</div></div>
+        <div class="stat-tile"><div class="stat-label">Next update</div><div class="stat-value" style="font-size:14px;">Sealed — n/a</div></div>
+      </div>
+
+      <div class="content-grid">
+        <div class="main-col">
+
+          <div class="panel" id="st-final">
+            <div class="panel-head"><h2>Standings</h2><span class="panel-kicker">14 games each · sealed</span></div>
+            <div class="board-scroll">
+              <table class="board">
+                <caption class="visually-hidden">Final standings with source-disclosure links</caption>
+                <thead>
+                  <tr><th scope="col">Rank</th><th scope="col">Bot</th><th scope="col" class="num">W</th><th scope="col" class="num">D</th><th scope="col" class="num">L</th><th scope="col" class="num">Pts</th><th scope="col" class="num">SB</th><th scope="col">Source</th></tr>
+                </thead>
+                <tbody>
+                  <tr class="lead-row"><td class="num rank-num">1</td><td class="bot-cell">Rookwright<span class="author-sub">@lattice_ley</span></td><td class="num">9</td><td class="num">3</td><td class="num">2</td><td class="num">30</td><td class="num">19.5</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/lattice-ley/rookwright ↗</a></td></tr>
+                  <tr><td class="num">2</td><td class="bot-cell">Fianchetto Fox<span class="author-sub">@vector_vik</span></td><td class="num">8</td><td class="num">4</td><td class="num">2</td><td class="num">28</td><td class="num">18.0</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/vector-vik/fianchetto-fox ↗</a></td></tr>
+                  <tr><td class="num">3</td><td class="bot-cell">Zugzwang Zero<span class="author-sub">@forkbomb</span></td><td class="num">8</td><td class="num">2</td><td class="num">4</td><td class="num">26</td><td class="num">16.5</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/forkbomb/zugzwang-zero ↗</a></td></tr>
+                  <tr><td class="num">4</td><td class="bot-cell">Gambitron<span class="author-sub">@byte_sized_gm</span></td><td class="num">6</td><td class="num">4</td><td class="num">4</td><td class="num">22</td><td class="num">13.0</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/byte-sized-gm/gambitron ↗</a></td></tr>
+                  <tr><td class="num">5</td><td class="bot-cell">Endgame Ellie<span class="author-sub">@quietly_confident</span></td><td class="num">5</td><td class="num">4</td><td class="num">5</td><td class="num">19</td><td class="num">11.0</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/quietly-confident/endgame-ellie ↗</a></td></tr>
+                  <tr><td class="num">6</td><td class="bot-cell">Knight Errant<span class="author-sub">@null_ptr_chess</span></td><td class="num">4</td><td class="num">2</td><td class="num">8</td><td class="num">14</td><td class="num">8.0</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/null-ptr-chess/knight-errant ↗</a></td></tr>
+                  <tr><td class="num">7</td><td class="bot-cell">Castling Crow<span class="author-sub">@rook_and_roll</span></td><td class="num">3</td><td class="num">1</td><td class="num">10</td><td class="num">10</td><td class="num">5.5</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/rook-and-roll/castling-crow ↗</a></td></tr>
+                  <tr><td class="num">8</td><td class="bot-cell">Pawnstorm<span class="author-sub">@the_arbiter</span></td><td class="num">2</td><td class="num">2</td><td class="num">10</td><td class="num">8</td><td class="num">4.0</td><td><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/the-arbiter/pawnstorm ↗</a></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">Scroll to see more →</p>
+          </div>
+
+          <div class="panel" id="pr-final">
+            <div class="panel-head"><h2>Podium</h2><span class="panel-kicker">€250 total prize pool</span></div>
+            <div class="top3-strip">
+              <div class="top3-tile lead-row">
+                <div class="rank-badge">1</div>
+                <div class="tile-bot">Rookwright</div>
+                <div class="tile-author">@lattice_ley</div>
+                <div class="tile-prize">€125</div>
+              </div>
+              <div class="top3-tile">
+                <div class="rank-badge">2</div>
+                <div class="tile-bot">Fianchetto Fox</div>
+                <div class="tile-author">@vector_vik</div>
+                <div class="tile-prize">€75</div>
+              </div>
+              <div class="top3-tile">
+                <div class="rank-badge">3</div>
+                <div class="tile-bot">Zugzwang Zero</div>
+                <div class="tile-author">@forkbomb</div>
+                <div class="tile-prize">€50</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>Round robin grid</h2><span class="panel-kicker">Complete — 56 of 56 games</span></div>
+            <div class="crosstable-scroll">
+              <table class="crosstable">
+                <caption class="visually-hidden">Final round robin crosstable: complete results by pairing</caption>
+                <thead>
+                  <tr><th scope="col"></th><th scope="col"><abbr title="Rookwright">RW</abbr></th><th scope="col"><abbr title="Fianchetto Fox">FF</abbr></th><th scope="col"><abbr title="Zugzwang Zero">ZZ</abbr></th><th scope="col"><abbr title="Gambitron">GB</abbr></th><th scope="col"><abbr title="Endgame Ellie">EE</abbr></th><th scope="col"><abbr title="Knight Errant">KE</abbr></th><th scope="col"><abbr title="Castling Crow">CC</abbr></th><th scope="col"><abbr title="Pawnstorm">PS</abbr></th></tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row">Rookwright</th><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Fianchetto Fox</th><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Zugzwang Zero</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Gambitron</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Endgame Ellie</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td><td><span class="glyph w">W</span><span class="glyph w">W</span></td></tr>
+                  <tr><th scope="row">Knight Errant</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td><td><span class="glyph w">W</span><span class="glyph l">L</span></td></tr>
+                  <tr><th scope="row">Castling Crow</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td><td><span class="glyph w">W</span><span class="glyph d">D</span></td></tr>
+                  <tr><th scope="row">Pawnstorm</th><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph l">L</span></td><td><span class="glyph l">L</span><span class="glyph w">W</span></td><td><span class="glyph l">L</span><span class="glyph d">D</span></td><td class="mx-blank" aria-hidden="true">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="scroll-hint">Scroll to see more →</p>
+            <p class="mx-legend"><span class="glyph w">W</span> win · <span class="glyph d">D</span> draw · <span class="glyph l">L</span> loss — two legs per pairing, sealed against the event log. Diagonal not applicable.</p>
+          </div>
+
+          <div class="panel" id="en-final">
+            <div class="panel-head"><h2>Entrants</h2><span class="panel-kicker">Final record · source disclosed</span></div>
+            <div class="entrant-grid">
+              <div class="entrant-tile"><div class="avatar-chip">RW</div><span class="entrant-name">Rookwright</span><span class="entrant-author">@lattice_ley</span><div class="entrant-record">9W 3D 2L · 30 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/lattice-ley/rookwright ↗</a></div>
+              <div class="entrant-tile"><div class="avatar-chip">FF</div><span class="entrant-name">Fianchetto Fox</span><span class="entrant-author">@vector_vik</span><div class="entrant-record">8W 4D 2L · 28 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/vector-vik/fianchetto-fox ↗</a></div>
+              <div class="entrant-tile"><div class="avatar-chip">ZZ</div><span class="entrant-name">Zugzwang Zero</span><span class="entrant-author">@forkbomb</span><div class="entrant-record">8W 2D 4L · 26 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/forkbomb/zugzwang-zero ↗</a></div>
+              <div class="entrant-tile"><div class="avatar-chip">GB</div><span class="entrant-name">Gambitron</span><span class="entrant-author">@byte_sized_gm</span><div class="entrant-record">6W 4D 4L · 22 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/byte-sized-gm/gambitron ↗</a></div>
+              <div class="entrant-tile"><div class="avatar-chip">EE</div><span class="entrant-name">Endgame Ellie</span><span class="entrant-author">@quietly_confident</span><div class="entrant-record">5W 4D 5L · 19 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/quietly-confident/endgame-ellie ↗</a></div>
+              <div class="entrant-tile"><div class="avatar-chip">KE</div><span class="entrant-name">Knight Errant</span><span class="entrant-author">@null_ptr_chess</span><div class="entrant-record">4W 2D 8L · 14 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/null-ptr-chess/knight-errant ↗</a></div>
+              <div class="entrant-tile"><div class="avatar-chip">CC</div><span class="entrant-name">Castling Crow</span><span class="entrant-author">@rook_and_roll</span><div class="entrant-record">3W 1D 10L · 10 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/rook-and-roll/castling-crow ↗</a></div>
+              <div class="entrant-tile"><div class="avatar-chip">PS</div><span class="entrant-name">Pawnstorm</span><span class="entrant-author">@the_arbiter</span><div class="entrant-record">2W 2D 10L · 8 pts</div><span class="disclosed-badge">Disclosed</span><a class="src-link" href="#">github.com/the-arbiter/pawnstorm ↗</a></div>
+            </div>
+          </div>
+
+          <div class="season-next">
+            <h2>Season 2 — planning underway</h2>
+            <p>Dates and rules for the next season haven't been set. Leave your email and we'll tell you the moment registration opens. In the meantime, human players are competing in the <a href="/cups/creators-cup">Creators Cup ↗</a>.</p>
+            <div class="notify-fields">
+              <label class="visually-hidden" for="notify-c-final">Email address</label>
+              <input type="email" id="notify-c-final" placeholder="you@example.com">
+              <button type="button" class="action action-primary">Notify me</button>
+            </div>
+          </div>
+
+        </div>
+
+        <aside class="feed-rail" aria-label="Replays" id="rp-final">
+          <div class="feed-panel">
+            <div class="panel-head"><h2>Replays</h2><span class="panel-kicker">Terminal — sealed event log</span></div>
+            <ul class="feed-list">
+              <li class="feed-item">
+                <div class="fixture">Round 14 — Rookwright <span class="vs">vs</span> Fianchetto Fox</div>
+                <span class="status-chip final">Sealed</span>
+                <a class="replay-link" href="#">Replay ↗</a>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Round 14 — Zugzwang Zero <span class="vs">vs</span> Gambitron</div>
+                <span class="status-chip final">Sealed</span>
+                <a class="replay-link" href="#">Replay ↗</a>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Round 13 — Rookwright <span class="vs">vs</span> Zugzwang Zero</div>
+                <span class="status-chip final">Sealed</span>
+                <a class="replay-link" href="#">Replay ↗</a>
+              </li>
+              <li class="feed-item">
+                <div class="fixture">Round 1 — Rookwright <span class="vs">vs</span> Pawnstorm</div>
+                <span class="status-chip final">Sealed</span>
+                <a class="replay-link" href="#">Replay ↗</a>
+              </li>
+            </ul>
+            <div class="rail-note">Every replay is regenerated deterministically from the sealed event log — byte-for-byte reproducible, not a recording. <a href="#">View all 56 matches ↗</a></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <footer class="console-foot">
+      <div class="foot-inner">
+        <a href="/cups">← Back to all cups</a>
+        <p>Competios · Chess Raiders Bots Cup · Season 1 archived</p>
+      </div>
+    </footer>
+  </div>
+</section>
+
+</body>
+</html>
