@@ -15,3 +15,9 @@ Open in a browser; narrow to ~375px for the mobile screenshots.
 
 The founder's screenshot selection of exact reference states remains open;
 these files are the candidates that gate feeds on.
+
+## Open Questions
+
+- The founder's screenshot-selection of exact reference states (empty,
+  registration, live, failed, final) across the A landing / C drill-down
+  surfaces remains open; these candidates gate the feeds until it is made.
