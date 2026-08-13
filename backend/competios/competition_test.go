@@ -37,7 +37,7 @@ func TestValidateCompetitionID(t *testing.T) {
 }
 
 func TestCompetitionValidate(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
@@ -76,7 +76,7 @@ func TestCompetitionValidate(t *testing.T) {
 }
 
 func TestCompetitionValidateAcceptsEveryPersistedLifecycleState(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
@@ -205,7 +205,7 @@ func TestCompetitionValidateAcceptsEveryPersistedLifecycleState(t *testing.T) {
 }
 
 func TestCompetitionValidateAcceptsPostLockWithdrawal(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
@@ -218,7 +218,7 @@ func TestCompetitionValidateAcceptsPostLockWithdrawal(t *testing.T) {
 }
 
 func TestCompetitionValidateRejectsMalformedAggregateFields(t *testing.T) {
-	locked := newTestCompetition(t, ParticipantKindIndividual, Format{
+	locked := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 2,
 	})
@@ -261,7 +261,7 @@ func TestCompetitionValidateRejectsMalformedAggregateFields(t *testing.T) {
 	}
 
 	t.Run("malformed waitlist entry", func(t *testing.T) {
-		competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+		competition := newTestCompetition(t, ParticipantKindPerson, Format{
 			Kind:           FormatKindFixedKnockout,
 			KnockoutRounds: 1,
 		})
@@ -369,7 +369,7 @@ func TestEnrollRejectsDuplicateRosterMemberAcrossTeams(t *testing.T) {
 }
 
 func TestWaitlistWithdrawalPromotesNextEntryAndReplayReturnsSameOutcome(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
@@ -449,7 +449,7 @@ func TestWaitlistWithdrawalPromotesNextEntryAndReplayReturnsSameOutcome(t *testi
 }
 
 func TestReserveSchedulingRejectsCommandIDAcrossContests(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 2,
 	})
@@ -533,7 +533,7 @@ func TestReserveSchedulingRejectsCommandIDAcrossContests(t *testing.T) {
 }
 
 func TestWaitlistedEntryCanWithdrawWithoutChangingActiveEntries(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
@@ -569,12 +569,12 @@ func TestWaitlistedEntryCanWithdrawWithoutChangingActiveEntries(t *testing.T) {
 }
 
 func TestPersistedTimestampValidationUsesInstantEquality(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
 	offsetTime := testNow.In(time.FixedZone("UTC+05:30", 5*60*60+30*60))
-	entry := testEntry(1, ParticipantKindIndividual)
+	entry := testEntry(1, ParticipantKindPerson)
 	if _, err := competition.enroll("offset-enroll", entry, offsetTime); err != nil {
 		t.Fatal(err)
 	}
@@ -595,14 +595,14 @@ func TestPersistedTimestampValidationUsesInstantEquality(t *testing.T) {
 }
 
 func TestCommandIDConflictFailsClosed(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
-	if _, err := competition.enroll("same-command", testEntry(1, ParticipantKindIndividual), testNow); err != nil {
+	if _, err := competition.enroll("same-command", testEntry(1, ParticipantKindPerson), testNow); err != nil {
 		t.Fatalf("first Enroll() error = %v", err)
 	}
-	if _, err := competition.enroll("same-command", testEntry(2, ParticipantKindIndividual), testNow); !errors.Is(err, ErrCommandConflict) {
+	if _, err := competition.enroll("same-command", testEntry(2, ParticipantKindPerson), testNow); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("conflicting Enroll() error = %v, want ErrCommandConflict", err)
 	}
 	if len(competition.Entries) != 1 {
@@ -611,7 +611,7 @@ func TestCommandIDConflictFailsClosed(t *testing.T) {
 }
 
 func TestUnderfilledLockCancelsIdempotently(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 2,
 	})

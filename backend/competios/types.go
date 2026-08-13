@@ -27,8 +27,9 @@ const (
 type ParticipantKind string
 
 const (
-	ParticipantKindIndividual ParticipantKind = "individual"
-	ParticipantKindTeam       ParticipantKind = "team"
+	ParticipantKindPerson         ParticipantKind = "person"
+	ParticipantKindTeam           ParticipantKind = "team"
+	ParticipantKindProviderEntity ParticipantKind = "provider-entity"
 )
 
 type Visibility string
@@ -115,6 +116,46 @@ type EntryAcceptance struct {
 	AcceptedAt  time.Time `json:"acceptedAt"`
 }
 
+// VersionSelectionEntry is one append-only record of a pre-deadline version
+// choice for a provider-entity entry. The full history is retained so every
+// selection is auditable after the freeze.
+type VersionSelectionEntry struct {
+	CommandID  string               `json:"commandID"`
+	VersionID  ParticipantVersionID `json:"versionID"`
+	SelectedAt time.Time            `json:"selectedAt"`
+}
+
+// DisclosureStatus is the bounded state for source-disclosure verification.
+// Only provider-entity entries carry this field; it is always omitted for
+// person and team entries.
+type DisclosureStatus string
+
+const (
+	DisclosureStatusPending              DisclosureStatus = "pending"
+	DisclosureStatusVerified             DisclosureStatus = "verified"
+	DisclosureStatusFailed               DisclosureStatus = "failed"
+	DisclosureStatusWaivedByAdjudication DisclosureStatus = "waived-by-adjudication"
+)
+
+// FrozenEntrySnapshot is the immutable snapshot fixed atomically by the
+// deadline-freeze command. It stores the public presentation facts and
+// eligibility evidence actually judged so that later profile, team,
+// repository or ownership changes cannot rewrite history.
+type FrozenEntrySnapshot struct {
+	EntryID         EntryID              `json:"entryID"`
+	ParticipantID   ParticipantID        `json:"participantID"`
+	Kind            ParticipantKind      `json:"kind"`
+	FrozenVersionID ParticipantVersionID `json:"frozenVersionID,omitempty"`
+	// ArtifactDigest is the Chess-retained artifact digest bound to FrozenVersionID.
+	// Only present for provider-entity entries.
+	ArtifactDigest string `json:"artifactDigest,omitempty"`
+	// ProviderReceipt is the opaque game-issued validate-and-retain receipt.
+	// Only present for provider-entity entries.
+	ProviderReceipt  string           `json:"providerReceipt,omitempty"`
+	DisclosureStatus DisclosureStatus `json:"disclosureStatus,omitempty"`
+	FrozenAt         time.Time        `json:"frozenAt"`
+}
+
 type Entry struct {
 	ID            EntryID         `json:"id"`
 	ParticipantID ParticipantID   `json:"participantID"`
@@ -123,6 +164,12 @@ type Entry struct {
 	Acceptance    EntryAcceptance `json:"acceptance"`
 	SeedRank      int             `json:"seedRank,omitempty"`
 	WithdrawnAt   time.Time       `json:"withdrawnAt,omitempty"`
+	// VersionSelections is the append-only pre-deadline selection history.
+	// Non-nil only for provider-entity entries.
+	VersionSelections []VersionSelectionEntry `json:"versionSelections,omitempty"`
+	// FrozenSnapshot is set atomically by the freeze command and is immutable
+	// afterward. Non-nil only for provider-entity entries after freeze.
+	FrozenSnapshot *FrozenEntrySnapshot `json:"frozenSnapshot,omitempty"`
 }
 
 type PostLockWithdrawalPolicy string

@@ -349,7 +349,7 @@ func competitionCreationCaller() contract4competios.CallerContext {
 func protectedCompetitionInput() competios.NewCompetitionInput {
 	return competios.NewCompetitionInput{
 		ID: "protected-competition", Name: "Protected Competition", OwnerSpaceID: "owner-space", GameID: "generic-game", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: serviceTestNow,
 	}
 }

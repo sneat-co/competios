@@ -123,7 +123,7 @@ func coverageCompetitionEntry(id string, participant string, at time.Time) compe
 	return competios.Entry{
 		ID:            competios.EntryID(id),
 		ParticipantID: competios.ParticipantID(participant),
-		Kind:          competios.ParticipantKindIndividual,
+		Kind:          competios.ParticipantKindPerson,
 		Acceptance: competios.EntryAcceptance{
 			ActorUserID: "organiser", ActorRole: "organiser", EvidenceID: "acceptance-" + id, AcceptedAt: at,
 		},
@@ -148,7 +148,7 @@ func newCoverageOrganiserFixture(t *testing.T) *coverageOrganiserFixture {
 	}
 	if _, _, err := competitionService.CreateCompetition(ctx, "create-competition", competios.NewCompetitionInput{
 		ID: competitionID, Name: "Generic competition", OwnerSpaceID: competios.SpaceID(spaceID), GameID: ports.GameID(), RulesetVersion: "rules-v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityUnlisted, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityUnlisted, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: now,
 	}); err != nil {
 		t.Fatal(err)

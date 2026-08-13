@@ -706,7 +706,7 @@ func TestManagedEnrollmentReservesAuthorityBeforeRepositoryMutation(t *testing.T
 	t.Run("organiser invitation", func(t *testing.T) {
 		repository, competition := newManagedCompetition(
 			t,
-			competios.ParticipantKindIndividual,
+			competios.ParticipantKindPerson,
 			competios.VisibilityUnlisted,
 			competios.EnrollmentPolicyInviteOnly,
 		)
@@ -1211,7 +1211,7 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 ) {
 	repository, competition := newManagedCompetition(
 		t,
-		competios.ParticipantKindIndividual,
+		competios.ParticipantKindPerson,
 		competios.VisibilityPublic,
 		competios.EnrollmentPolicyApprovalRequired,
 	)
@@ -1344,7 +1344,7 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *testing.T) {
 	repository, competition := newManagedCompetition(
 		t,
-		competios.ParticipantKindIndividual,
+		competios.ParticipantKindPerson,
 		competios.VisibilityUnlisted,
 		competios.EnrollmentPolicyApprovalRequired,
 	)
@@ -1433,7 +1433,7 @@ func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *te
 func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
 	repository, competition := newManagedCompetition(
 		t,
-		competios.ParticipantKindIndividual,
+		competios.ParticipantKindPerson,
 		competios.VisibilityPublic,
 		competios.EnrollmentPolicyOpen,
 	)
@@ -1632,7 +1632,7 @@ func TestManagedDelayedAcceptanceReplayUsesHistoricalAttempt(t *testing.T) {
 func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.T) {
 	repository, competition := newManagedCompetition(
 		t,
-		competios.ParticipantKindIndividual,
+		competios.ParticipantKindPerson,
 		competios.VisibilityPublic,
 		competios.EnrollmentPolicyApprovalRequired,
 	)
@@ -1759,7 +1759,7 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
 	repository, competition := newManagedCompetition(
 		t,
-		competios.ParticipantKindIndividual,
+		competios.ParticipantKindPerson,
 		competios.VisibilityPublic,
 		competios.EnrollmentPolicyInviteOnly,
 	)

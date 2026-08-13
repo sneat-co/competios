@@ -8,7 +8,7 @@ import (
 )
 
 func TestPostLockWithdrawalRequiresAuditedForfeit(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -42,7 +42,7 @@ func TestPostLockWithdrawalRequiresAuditedForfeit(t *testing.T) {
 }
 
 func TestReplayRetainsHistoricExecutionBindingAndAcceptsNewExecution(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -97,7 +97,7 @@ func TestReplayRetainsHistoricExecutionBindingAndAcceptsNewExecution(t *testing.
 }
 
 func TestAdjudicationRejectsStaleRevisionAndReplaysReceipt(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -119,7 +119,7 @@ func TestAdjudicationRejectsStaleRevisionAndReplaysReceipt(t *testing.T) {
 }
 
 func TestThreeParticipantForfeitUsesAuditedOrderedPlacements(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindPreferans9})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindPreferans9})
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -140,7 +140,7 @@ func TestThreeParticipantForfeitUsesAuditedOrderedPlacements(t *testing.T) {
 }
 
 func TestSecondPostLockWithdrawalCannotStrandContest(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -160,7 +160,7 @@ func TestSecondPostLockWithdrawalCannotStrandContest(t *testing.T) {
 }
 
 func TestSchedulingConfirmationCannotBypassPostLockWithdrawal(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -184,7 +184,7 @@ func TestSchedulingConfirmationCannotBypassPostLockWithdrawal(t *testing.T) {
 }
 
 func TestConfirmAdjudicationSetsDeadlineMissedSchedule(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -203,7 +203,7 @@ func TestConfirmAdjudicationSetsDeadlineMissedSchedule(t *testing.T) {
 }
 
 func TestExecutionEventIDCannotBeReusedAfterReplay(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]

@@ -30,7 +30,7 @@ func TestByeCapableKnockoutLocksDeterministicAuditableByes(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%d-of-%d", test.entrants, 1<<test.rounds), func(t *testing.T) {
 			capacity := 1 << test.rounds
-			competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(test.rounds))
+			competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(test.rounds))
 			enrollEntries(t, competition, test.entrants)
 			lockWithAdminOrder(t, competition)
 
@@ -66,7 +66,7 @@ func TestByeCapableKnockoutLocksDeterministicAuditableByes(t *testing.T) {
 }
 
 func TestByeCapableKnockoutAdvancesWithoutFakeFirstRoundContest(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(4))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
 
@@ -91,7 +91,7 @@ func TestByeCapableKnockoutAdvancesWithoutFakeFirstRoundContest(t *testing.T) {
 }
 
 func TestByeAdvanceWithdrawalUsesOrdinaryDownstreamForfeitAdjudication(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(4))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
 	byeEntry := competition.ByeAdvances()[0].EntryID
@@ -126,7 +126,7 @@ func TestByeAdvanceWithdrawalUsesOrdinaryDownstreamForfeitAdjudication(t *testin
 }
 
 func TestByeWithdrawalCannotBeResurrectedWhenUpstreamOpponentAdvances(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(4))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
 
@@ -157,13 +157,13 @@ func TestByeWithdrawalCannotBeResurrectedWhenUpstreamOpponentAdvances(t *testing
 }
 
 func TestByeCapableKnockoutRejectsMalformedByeEvidenceAndRetainsLegacyExactRule(t *testing.T) {
-	legacy := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 4})
+	legacy := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 4})
 	enrollEntries(t, legacy, 9)
 	if outcome, err := legacy.lockEnrollment("legacy-lock", SeedInput{Policy: SeedPolicyAdmin, AdminOrder: entryIDs(legacy.Entries), ActorUserID: "organiser"}, testNow); err != nil || !outcome.Cancelled {
 		t.Fatalf("legacy undersubscribed lock = %+v, %v; want unchanged exact-capacity cancellation", outcome, err)
 	}
 
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(4))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
 	for name, mutate := range map[string]func(*Competition){
@@ -192,7 +192,7 @@ func TestByeCapableKnockoutRejectsMalformedByeEvidenceAndRetainsLegacyExactRule(
 }
 
 func TestByeCapableLockIsReplaySafeAndPostLockWithdrawalUsesOnlyActualContests(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(4))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	input := SeedInput{Policy: SeedPolicyAdmin, AdminOrder: entryIDs(competition.Entries), ActorUserID: "organiser"}
 	first, err := competition.lockEnrollment("lock", input, testNow)
@@ -228,13 +228,13 @@ func TestByeCapableLockIsReplaySafeAndPostLockWithdrawalUsesOnlyActualContests(t
 }
 
 func TestByeCapableAllowsHalfOfConfiguredCapacityAndWaitlistsAtCapacity(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(3))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(3))
 	enrollEntries(t, competition, 3)
 	if outcome, err := competition.lockEnrollment("too-few", SeedInput{Policy: SeedPolicyAdmin, AdminOrder: entryIDs(competition.Entries), ActorUserID: "organiser"}, testNow); err != nil || !outcome.Cancelled {
 		t.Fatalf("lower-half lock = %+v, %v", outcome, err)
 	}
 
-	half := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(3))
+	half := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(3))
 	enrollEntries(t, half, 4)
 	if outcome, err := half.lockEnrollment("exact-half", SeedInput{Policy: SeedPolicyAdmin, AdminOrder: entryIDs(half.Entries), ActorUserID: "organiser"}, testNow); err != nil || outcome.Cancelled {
 		t.Fatalf("exact-half lock = %+v, %v", outcome, err)
@@ -243,7 +243,7 @@ func TestByeCapableAllowsHalfOfConfiguredCapacityAndWaitlistsAtCapacity(t *testi
 		t.Fatalf("exact-half bye advances = %d, want 4", got)
 	}
 
-	full := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(3))
+	full := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(3))
 	enrollEntries(t, full, 9)
 	if got := len(full.Entries); got != 8 || len(full.Waitlist) != 1 {
 		t.Fatalf("capacity waitlist = entries %d, waitlist %d", len(full.Entries), len(full.Waitlist))
@@ -251,7 +251,7 @@ func TestByeCapableAllowsHalfOfConfiguredCapacityAndWaitlistsAtCapacity(t *testi
 }
 
 func TestLegacyFixedKnockoutDecodesWithoutByeSnapshot(t *testing.T) {
-	legacy := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
+	legacy := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, legacy, 4)
 	lockWithAdminOrder(t, legacy)
 	encoded, err := json.Marshal(legacy)

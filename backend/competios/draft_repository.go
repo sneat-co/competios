@@ -623,7 +623,7 @@ func validateCompetitionOutcomeSnapshot(snapshot *CompetitionOutcomeSnapshot, ou
 		snapshot.OwnerSpaceID == "" || snapshot.AggregateVersion < 1 ||
 		snapshot.State != CompetitionStatusEnrolling || snapshot.Title == "" ||
 		snapshot.GameID != chessRaidersGameID || validateDraftRulesetVersion(snapshot.RulesetVersion) != nil ||
-		(snapshot.ParticipantKind != ParticipantKindIndividual && snapshot.ParticipantKind != ParticipantKindTeam) ||
+		(snapshot.ParticipantKind != ParticipantKindPerson && snapshot.ParticipantKind != ParticipantKindTeam && snapshot.ParticipantKind != ParticipantKindProviderEntity) ||
 		(snapshot.Visibility != VisibilityPublic && snapshot.Visibility != VisibilityUnlisted) ||
 		(snapshot.EnrollmentPolicy != EnrollmentPolicyOpen && snapshot.EnrollmentPolicy != EnrollmentPolicyApprovalRequired && snapshot.EnrollmentPolicy != EnrollmentPolicyInviteOnly) ||
 		snapshot.EnrolledCount != 0 || snapshot.WaitlistedCount != 0 {

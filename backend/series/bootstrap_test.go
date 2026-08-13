@@ -419,7 +419,7 @@ func bootstrapConfig(commandID string) series.ReferenceBootstrapConfig {
 		Edition:     series.EditionSpec{ID: "season-2026", Slug: "season-2026", Name: "Season 2026"},
 		Competition: series.TargetCompetitionSpec{Input: competios.NewCompetitionInput{
 			ID: "reference-competition", Name: "Reference Competition", OwnerSpaceID: "series-space", GameID: "example-game", RulesetVersion: "v1",
-			ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
+			ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 			Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC),
 		}},
 	}

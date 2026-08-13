@@ -148,11 +148,11 @@ func TestCreatorsScheduledContestLaunchUsesOpaqueGameIssuedTransport(t *testing.
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "cup", Name: "Creators Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "cup", Name: "Creators Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range []competios.Entry{{ID: "one", ParticipantID: "user-one", Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: "user-one", ActorRole: "self", EvidenceID: "one", AcceptedAt: serviceTestNow}}, {ID: "two", ParticipantID: "user-two", Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: "user-two", ActorRole: "self", EvidenceID: "two", AcceptedAt: serviceTestNow}}} {
+	for _, entry := range []competios.Entry{{ID: "one", ParticipantID: "user-one", Kind: competios.ParticipantKindPerson, Acceptance: competios.EntryAcceptance{ActorUserID: "user-one", ActorRole: "self", EvidenceID: "one", AcceptedAt: serviceTestNow}}, {ID: "two", ParticipantID: "user-two", Kind: competios.ParticipantKindPerson, Acceptance: competios.EntryAcceptance{ActorUserID: "user-two", ActorRole: "self", EvidenceID: "two", AcceptedAt: serviceTestNow}}} {
 		if _, err = service.Enroll(ctx, competition.ID, "enrol-"+string(entry.ID), entry, serviceTestNow); err != nil {
 			t.Fatal(err)
 		}
@@ -201,12 +201,12 @@ func TestLaunchEnvelopeFailureLeavesRecoverableReservation(t *testing.T) {
 	ctx := context.Background()
 	provider := &serviceProvider{err: contract4competios.ErrCommandConflict}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create-recoverable", competios.NewCompetitionInput{ID: "recoverable", Name: "Recoverable", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create-recoverable", competios.NewCompetitionInput{ID: "recoverable", Name: "Recoverable", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []competios.EntryID{"one", "two"} {
-		if _, err = service.Enroll(ctx, competition.ID, "enrol-"+string(id), competios.Entry{ID: id, ParticipantID: competios.ParticipantID(id), Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: string(id), ActorRole: "self", EvidenceID: string(id), AcceptedAt: serviceTestNow}}, serviceTestNow); err != nil {
+		if _, err = service.Enroll(ctx, competition.ID, "enrol-"+string(id), competios.Entry{ID: id, ParticipantID: competios.ParticipantID(id), Kind: competios.ParticipantKindPerson, Acceptance: competios.EntryAcceptance{ActorUserID: string(id), ActorRole: "self", EvidenceID: string(id), AcceptedAt: serviceTestNow}}, serviceTestNow); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -264,12 +264,12 @@ func TestProviderExecutedContestLaunchFreezesTwoArtifactFacts(t *testing.T) {
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create-bots", competios.NewCompetitionInput{ID: "bots", Name: "Bots Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create-bots", competios.NewCompetitionInput{ID: "bots", Name: "Bots Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []competios.EntryID{"one", "two"} {
-		if _, err = service.Enroll(ctx, competition.ID, "enrol-bot-"+string(id), competios.Entry{ID: id, ParticipantID: competios.ParticipantID(id), Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: string(id), ActorRole: "self", EvidenceID: string(id), AcceptedAt: serviceTestNow}}, serviceTestNow); err != nil {
+		if _, err = service.Enroll(ctx, competition.ID, "enrol-bot-"+string(id), competios.Entry{ID: id, ParticipantID: competios.ParticipantID(id), Kind: competios.ParticipantKindPerson, Acceptance: competios.EntryAcceptance{ActorUserID: string(id), ActorRole: "self", EvidenceID: string(id), AcceptedAt: serviceTestNow}}, serviceTestNow); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -394,12 +394,12 @@ func TestServiceWithdrawAndSchedulingDeadline(t *testing.T) {
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create-deadline", competios.NewCompetitionInput{ID: "deadline", Name: "Deadline", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create-deadline", competios.NewCompetitionInput{ID: "deadline", Name: "Deadline", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []competios.EntryID{"one", "two"} {
-		if _, err = service.Enroll(ctx, competition.ID, "enrol-"+string(id), competios.Entry{ID: id, ParticipantID: competios.ParticipantID(id), Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: string(id), ActorRole: "self", EvidenceID: string(id), AcceptedAt: serviceTestNow}}, serviceTestNow); err != nil {
+		if _, err = service.Enroll(ctx, competition.ID, "enrol-"+string(id), competios.Entry{ID: id, ParticipantID: competios.ParticipantID(id), Kind: competios.ParticipantKindPerson, Acceptance: competios.EntryAcceptance{ActorUserID: string(id), ActorRole: "self", EvidenceID: string(id), AcceptedAt: serviceTestNow}}, serviceTestNow); err != nil {
 			t.Fatal(err)
 		}
 	}

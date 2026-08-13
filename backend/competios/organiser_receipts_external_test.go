@@ -12,11 +12,11 @@ func TestOrganiserReceiptProbesReturnOnlyExactDurableGenericExecutionOutcomes(t 
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "receipt-cup", Name: "Receipt Cup", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "receipt-cup", Name: "Receipt Cup", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries := []competios.Entry{{ID: "one", ParticipantID: "one", Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: "one", ActorRole: "self", EvidenceID: "one", AcceptedAt: serviceTestNow}}, {ID: "two", ParticipantID: "two", Kind: competios.ParticipantKindIndividual, Acceptance: competios.EntryAcceptance{ActorUserID: "two", ActorRole: "self", EvidenceID: "two", AcceptedAt: serviceTestNow}}}
+	entries := []competios.Entry{{ID: "one", ParticipantID: "one", Kind: competios.ParticipantKindPerson, Acceptance: competios.EntryAcceptance{ActorUserID: "one", ActorRole: "self", EvidenceID: "one", AcceptedAt: serviceTestNow}}, {ID: "two", ParticipantID: "two", Kind: competios.ParticipantKindPerson, Acceptance: competios.EntryAcceptance{ActorUserID: "two", ActorRole: "self", EvidenceID: "two", AcceptedAt: serviceTestNow}}}
 	for _, entry := range entries {
 		_, err = service.Enroll(ctx, competition.ID, "enrol-"+string(entry.ID), entry, serviceTestNow)
 		if err != nil {

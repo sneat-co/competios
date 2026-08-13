@@ -235,7 +235,7 @@ func contractCompetition() *competios.Competition {
 		OwnerSpaceID:     "space-1",
 		GameID:           "contract-game",
 		RulesetVersion:   "v1",
-		ParticipantKind:  competios.ParticipantKindIndividual,
+		ParticipantKind:  competios.ParticipantKindPerson,
 		Visibility:       competios.VisibilityUnlisted,
 		EnrollmentPolicy: competios.EnrollmentPolicyInviteOnly,
 		Format: competios.Format{

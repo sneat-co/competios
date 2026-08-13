@@ -6,7 +6,7 @@ import (
 )
 
 func TestCurrentEntryBracketPositionFollowsRealByeProgression(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(4))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
 	bye := competition.ByeAdvances()[0]
@@ -53,7 +53,7 @@ func TestCurrentEntryBracketPositionFollowsRealByeProgression(t *testing.T) {
 }
 
 func TestCurrentEntryBracketPositionDistinguishesFinalWinnerAndLoser(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, byeCapableFormat(1))
+	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(1))
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	final := &competition.Stages[0].Contests[0]
@@ -71,7 +71,7 @@ func TestCurrentEntryBracketPositionDistinguishesFinalWinnerAndLoser(t *testing.
 }
 
 func TestCurrentEntryBracketPositionProjectsRealVoidForEveryAffectedEntry(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})

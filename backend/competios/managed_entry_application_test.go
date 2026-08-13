@@ -334,7 +334,7 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 	attempt := ManagedEntryAttempt{
 		EntryID:             "entry",
 		ParticipantID:       "user",
-		Kind:                ParticipantKindIndividual,
+		Kind:                ParticipantKindPerson,
 		Origin:              ManagedEntryOriginInvitation,
 		InvitationCommandID: "invite",
 		State:               ManagedEntryStateInvited,

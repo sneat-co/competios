@@ -581,7 +581,7 @@ func mutateDraftOutcomeSnapshot(snapshot *competios.DraftOutcomeSnapshot) {
 	snapshot.GameID = "caller-mutated-game"
 	snapshot.RulesetVersion = "caller-mutated-ruleset"
 	snapshot.Content.Title = "caller-mutated-title"
-	snapshot.Content.ParticipantKind = competios.ParticipantKindIndividual
+	snapshot.Content.ParticipantKind = competios.ParticipantKindPerson
 	snapshot.Content.Visibility = competios.VisibilityUnlisted
 	snapshot.Content.EnrollmentPolicy = competios.EnrollmentPolicyOpen
 	snapshot.Content.Format.Kind = competios.FormatKindPreferans9
@@ -609,7 +609,7 @@ func mutateCompetitionOutcomeSnapshot(snapshot *competios.CompetitionOutcomeSnap
 	snapshot.Title = "caller-mutated-title"
 	snapshot.GameID = "caller-mutated-game"
 	snapshot.RulesetVersion = "caller-mutated-ruleset"
-	snapshot.ParticipantKind = competios.ParticipantKindIndividual
+	snapshot.ParticipantKind = competios.ParticipantKindPerson
 	snapshot.Visibility = competios.VisibilityUnlisted
 	snapshot.EnrollmentPolicy = competios.EnrollmentPolicyOpen
 	snapshot.Format.Kind = competios.FormatKindPreferans9

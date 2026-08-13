@@ -297,7 +297,7 @@ func (c *Competition) validateStoredEntry(entry Entry) bool {
 		}
 		rosterMembers[member.UserID] = struct{}{}
 	}
-	if entry.Kind == ParticipantKindIndividual {
+	if entry.Kind == ParticipantKindPerson {
 		return len(entry.Roster) == 0
 	}
 	return len(entry.Roster) >= c.RosterPolicy.MinTeamMembers &&

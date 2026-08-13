@@ -17,7 +17,7 @@ func CheckRulesetValidator(factory RulesetValidatorFactory) []error {
 	ruleset := competios.RulesetRef{
 		GameID:          "chess-raiders",
 		RulesetVersion:  "v1",
-		ParticipantKind: competios.ParticipantKindIndividual,
+		ParticipantKind: competios.ParticipantKindPerson,
 	}
 	contest := competios.Contest{
 		ID: "contest-1",
@@ -47,7 +47,7 @@ func CheckRulesetValidator(factory RulesetValidatorFactory) []error {
 	if err := validator.ValidateEntry(ctx, ruleset, competios.Entry{
 		ID:            "white",
 		ParticipantID: "w1",
-		Kind:          competios.ParticipantKindIndividual,
+		Kind:          competios.ParticipantKindPerson,
 	}); err != nil {
 		violations = append(violations, fmt.Errorf("valid entry: %w", err))
 	}

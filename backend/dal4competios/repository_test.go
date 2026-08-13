@@ -101,7 +101,7 @@ func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
 	createdAt := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
 	_, competition, err := service.CreateCompetition(ctx, "create-bye-roundtrip", competios.NewCompetitionInput{
 		ID: "bye-roundtrip", Name: "Bye round-trip", OwnerSpaceID: "space-1", GameID: "chess-raiders", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 		Format: competios.Format{Kind: competios.FormatKindByeCapableKnockoutV1, KnockoutRounds: 4}, CreatedAt: createdAt,
 	})
 	if err != nil {
@@ -112,7 +112,7 @@ func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
 		entryID := competios.EntryID(fmt.Sprintf("bye-entry-%d", index+1))
 		order[index] = entryID
 		if _, err := service.Enroll(ctx, competition.ID, fmt.Sprintf("enrol-bye-%d", index+1), competios.Entry{
-			ID: entryID, ParticipantID: competios.ParticipantID(fmt.Sprintf("bye-participant-%d", index+1)), Kind: competios.ParticipantKindIndividual,
+			ID: entryID, ParticipantID: competios.ParticipantID(fmt.Sprintf("bye-participant-%d", index+1)), Kind: competios.ParticipantKindPerson,
 			Acceptance: competios.EntryAcceptance{ActorUserID: fmt.Sprintf("user-%d", index+1), ActorRole: "self", EvidenceID: fmt.Sprintf("evidence-%d", index+1), AcceptedAt: createdAt},
 		}, createdAt.Add(time.Duration(index)*time.Minute)); err != nil {
 			t.Fatal(err)
@@ -167,7 +167,7 @@ func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
 			OwnerSpaceID:     "owner-space",
 			GameID:           "chess-raiders",
 			RulesetVersion:   "v1",
-			ParticipantKind:  competios.ParticipantKindIndividual,
+			ParticipantKind:  competios.ParticipantKindPerson,
 			Visibility:       competios.VisibilityPublic,
 			EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 			Format: competios.Format{
@@ -217,7 +217,7 @@ func TestIndividualEnrollmentReplaySurvivesArmedPhysicalWriteFailure(t *testing.
 			OwnerSpaceID:     "owner-space",
 			GameID:           "chess-raiders",
 			RulesetVersion:   "v1",
-			ParticipantKind:  competios.ParticipantKindIndividual,
+			ParticipantKind:  competios.ParticipantKindPerson,
 			Visibility:       competios.VisibilityPublic,
 			EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 			Format: competios.Format{

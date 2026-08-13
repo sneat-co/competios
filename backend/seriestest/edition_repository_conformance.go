@@ -163,7 +163,7 @@ func conformanceTargetCreation(root string, competitionID competios.CompetitionI
 	}
 	competition, _ := competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
 		ID: competitionID, Name: "Competition", OwnerSpaceID: "series-space", GameID: "game", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic,
 		EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2},
 		CreatedAt: now,
 	}, string(provenance.StageCommandID))

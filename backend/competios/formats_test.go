@@ -88,7 +88,7 @@ func TestPreferans9BuildsThreeSemifinalsAndThreePlayerFinal(t *testing.T) {
 func TestRankedSeedingIsAuditableAndDeterministic(t *testing.T) {
 	entries := make([]Entry, 8)
 	for i := range entries {
-		entries[i] = testEntry(i+1, ParticipantKindIndividual)
+		entries[i] = testEntry(i+1, ParticipantKindPerson)
 	}
 	got, err := seedEntries(entries, SeedInput{
 		Policy:            SeedPolicyRanked,
