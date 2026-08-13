@@ -1,23 +1,27 @@
 import type { PublicFixture, PublicNavigationTarget } from "../contracts";
 
-/**
- * Renders the fixtures / match list for a competition, grouped by round.
- *
- * Offline competitions are participant-scheduled: the organiser sets a
- * scheduled time before the contest launches. The backend currently does NOT
- * expose `scheduledAt` on PublicFixtureDTO / PublicFixture — that is a backend
- * follow-up item. When it lands, add `scheduledAt?: string` to PublicFixture
- * in contracts.ts and display it here.
- *
- * Backend follow-up: add `scheduledAt?: string` (ISO-8601) to PublicFixture
- * and PublicFixtureDTO so the worker can show organiser-set contest times.
- */
-
 function navigationHref(target: PublicNavigationTarget): string | undefined {
   if (target.kind === "battle") {
     return `/competitions/${encodeURIComponent(target.competitionSlug)}?action=battle&ref=${encodeURIComponent(target.battleReference)}`;
   }
   return undefined;
+}
+
+function scheduledAtMarkup(scheduledAt: string | undefined, escapeHtml: (v: string) => string): string {
+  if (!scheduledAt) return "";
+  // Render as a human-friendly local date/time. Intl.DateTimeFormat is available
+  // in the Worker runtime (V8). Fall back to the raw ISO string if parsing fails.
+  try {
+    const date = new Date(scheduledAt);
+    if (!Number.isFinite(date.getTime())) return "";
+    const formatted = new Intl.DateTimeFormat("en", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date);
+    return `<time class="scheduled-at" datetime="${escapeHtml(scheduledAt)}">${escapeHtml(formatted)}</time>`;
+  } catch {
+    return `<time class="scheduled-at" datetime="${escapeHtml(scheduledAt)}">${escapeHtml(scheduledAt)}</time>`;
+  }
 }
 
 function fixtureItemMarkup(fixture: PublicFixture, escapeHtml: (v: string) => string): string {
@@ -30,12 +34,12 @@ function fixtureItemMarkup(fixture: PublicFixture, escapeHtml: (v: string) => st
   const battleMarkup = battle
     ? `<a href="${escapeHtml(battle)}">Open battle</a>`
     : "";
-  // scheduledAt would go here once the backend exposes it (backend follow-up)
+  const timeMarkup = scheduledAtMarkup(fixture.scheduledAt, escapeHtml);
   return `<li class="fixture">
   <span class="status">${escapeHtml(fixture.status)}</span>
   <strong>${escapeHtml(fixture.label)}</strong>
   <span>${escapeHtml(participants)}</span>
-  ${winnerMarkup}${battleMarkup}
+  ${timeMarkup}${winnerMarkup}${battleMarkup}
 </li>`;
 }
 
