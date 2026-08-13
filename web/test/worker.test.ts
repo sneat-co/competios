@@ -594,4 +594,134 @@ describe("origin-neutral Competios public root mount", () => {
     const page = await response.text();
     expect(page).toContain(`rel="canonical" href="https://competios.com/competitions/${competitionSlug}"`);
   });
+
+  // --- scheduledAt on fixtures ---
+
+  it("shows scheduledAt as a time element when the fixture has a scheduled time", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "in-progress",
+      fixtures: [
+        { label: "Match 1", round: 1, position: 1, status: "pending", participantDisplayNames: ["Alice", "Bob"], scheduledAt: "2026-09-10T14:00:00Z" },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    // A <time> element with the ISO value as datetime attribute must appear.
+    expect(page).toContain('datetime="2026-09-10T14:00:00Z"');
+    expect(page).toContain("class=\"scheduled-at\"");
+    // The fixture is still rendered with its label and participants.
+    expect(page).toContain("Match 1");
+    expect(page).toContain("Alice vs Bob");
+  });
+
+  it("omits the time element when the fixture has no scheduledAt", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "in-progress",
+      fixtures: [
+        { label: "Match 1", round: 1, position: 1, status: "pending", participantDisplayNames: ["Alice", "Bob"] },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).not.toContain("scheduled-at");
+    expect(page).not.toContain("<time");
+    // fixture still renders
+    expect(page).toContain("Match 1");
+    expect(page).toContain("Alice vs Bob");
+  });
+
+  // --- server-authoritative standings ---
+
+  it("renders server-authoritative standings from competition.standings when format is round-robin", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "in-progress",
+      format: "round-robin",
+      standings: [
+        { entryID: "Alice", rank: 1, points: 6, wins: 2, draws: 0, losses: 0, played: 2 },
+        { entryID: "Charlie", rank: 2, points: 3, wins: 1, draws: 0, losses: 1, played: 2 },
+        { entryID: "Bob", rank: 3, points: 0, wins: 0, draws: 0, losses: 2, played: 2 },
+      ],
+      fixtures: [
+        { label: "Match 1", round: 1, position: 1, status: "completed", participantDisplayNames: ["Alice", "Bob"], winnerDisplayName: "Alice" },
+        { label: "Match 2", round: 1, position: 2, status: "completed", participantDisplayNames: ["Alice", "Charlie"], winnerDisplayName: "Alice" },
+        { label: "Match 3", round: 2, position: 1, status: "completed", participantDisplayNames: ["Charlie", "Bob"], winnerDisplayName: "Charlie" },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    // server-authoritative label present
+    expect(page).toContain("Server-authoritative standings");
+    // Standings table with all three participants
+    expect(page).toContain("Alice");
+    expect(page).toContain("Charlie");
+    expect(page).toContain("Bob");
+    // Points from server (6, 3, 0)
+    expect(page).toContain(">6<");
+    // Format label present
+    expect(page).toContain("Round-robin");
+  });
+
+  it("falls back to derived standings when format is not round-robin and no server standings", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "in-progress",
+      // no format, no standings
+      fixtures: [
+        { label: "Match 1", round: 1, position: 1, status: "completed", participantDisplayNames: ["Alice", "Bob"], winnerDisplayName: "Alice" },
+        { label: "Match 2", round: 1, position: 2, status: "completed", participantDisplayNames: ["Charlie", "Bob"], winnerDisplayName: "Charlie" },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).toContain("Points table");
+    expect(page).toContain("Tie-break");
+    // does NOT show server-authoritative label
+    expect(page).not.toContain("Server-authoritative standings");
+    // Format label absent when format not set
+    expect(page).not.toContain("Round-robin");
+  });
+
+  // --- format label ---
+
+  it("shows knockout format label when competition.format is knockout", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "in-progress",
+      format: "knockout",
+      fixtures: [
+        { label: "Semi 1", round: 1, position: 1, status: "pending", participantDisplayNames: ["Alice", "Bob"] },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).toContain("Knockout (bracket)");
+  });
+
+  it("omits format label when competition.format is absent", async () => {
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv(),
+    );
+    const page = await response.text();
+    // No format label in overview when absent
+    expect(page).not.toContain("class=\"format\"");
+  });
 });

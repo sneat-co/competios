@@ -290,9 +290,12 @@ function competitionPage(env: WorkerEnv, competition: PublicCompetitionProjectio
   const overview = competitionOverviewMarkup(competition, escapeHtml, seriesLink);
   const entrantsBody = competitionEntrantsMarkup(competition.entrants, escapeHtml);
   const fixturesBody = competitionFixturesMarkup(competition.fixtures, escapeHtml);
-  const standingsBody = competitionStandingsMarkup(competition.fixtures, escapeHtml);
+  const standingsBody = competitionStandingsMarkup(competition.fixtures, escapeHtml, competition.format, competition.standings);
+  const standingsMeta = competition.format === "round-robin" && competition.standings && competition.standings.length > 0
+    ? "Server-authoritative standings."
+    : "Derived from completed fixtures. Tie-break: head-to-head → wins → name.";
   const standingsSection = standingsBody
-    ? `<section aria-label="Standings"><h2>Standings</h2><p class="meta">Derived from completed fixtures. Tie-break: head-to-head → wins → name.</p>${standingsBody}</section>`
+    ? `<section aria-label="Standings"><h2>Standings</h2><p class="meta">${standingsMeta}</p>${standingsBody}</section>`
     : "";
   const championBody = competitionChampionMarkup(competition.champion, competition.status, escapeHtml);
   return document(

@@ -1,27 +1,24 @@
-import type { PublicFixture } from "../contracts";
+import type { PublicFixture, PublicStandingRow } from "../contracts";
 
 /**
- * Derives a points table from completed fixtures and renders a standings
- * section. This is applicable to round-robin competitions.
+ * Renders a standings table for a round-robin competition.
  *
- * Backend follow-up: add a `format` field (e.g. `"knockout" | "round-robin"`)
- * to PublicCompetitionProjection so the worker can show this section only for
- * round-robin competitions and label the bracket section accordingly.
- * Also add a `standings` projection field so the server computes the authoritative
- * tie-break order (h2h → wins → id) rather than deriving it in the worker.
+ * When the server provides authoritative `standings` (and `format === "round-robin"`),
+ * those rows are rendered directly — rank and tie-break order come from the backend.
  *
- * In the absence of a `format` field we derive standings from fixtures when
- * there are completed fixtures. If there are no completed fixtures we omit the
- * section to avoid a confusing empty table.
+ * When server standings are absent (e.g. format not set, or format is knockout),
+ * standings are derived from completed fixtures as a fallback. This fallback path
+ * is kept for backward compatibility and for competitions that do not yet expose
+ * the server projection. If there are no completed fixtures the section is omitted.
  *
- * Tie-break order used here (mirrors backend ComputeRoundRobinStandings):
+ * Derived tie-break order (mirrors backend ComputeRoundRobinStandings):
  *   1. Points (win=3, draw=1, loss=0)
  *   2. Head-to-head record against tied opponents
  *   3. Total wins
  *   4. Participant display name (stable, deterministic)
  */
 
-type StandingsRow = {
+type DerivedRow = {
   name: string;
   played: number;
   wins: number;
@@ -30,15 +27,15 @@ type StandingsRow = {
   points: number;
 };
 
-function buildStandings(fixtures: readonly PublicFixture[]): StandingsRow[] {
+function buildDerivedStandings(fixtures: readonly PublicFixture[]): DerivedRow[] {
   const completedWithTwoParticipants = fixtures.filter(
     (f) => f.status === "completed" && f.participantDisplayNames && f.participantDisplayNames.length === 2,
   );
   if (completedWithTwoParticipants.length === 0) return [];
 
-  const rows = new Map<string, StandingsRow>();
+  const rows = new Map<string, DerivedRow>();
 
-  function ensureRow(name: string): StandingsRow {
+  function ensureRow(name: string): DerivedRow {
     if (!rows.has(name)) rows.set(name, { name, played: 0, wins: 0, draws: 0, losses: 0, points: 0 });
     return rows.get(name)!;
   }
@@ -97,27 +94,44 @@ function buildStandings(fixtures: readonly PublicFixture[]): StandingsRow[] {
   return sorted;
 }
 
-export function competitionStandingsMarkup(
-  fixtures: readonly PublicFixture[] | undefined,
+function tableFromRows(
+  rows: ReadonlyArray<{ rank: number; name: string; played: number; wins: number; draws: number; losses: number; points: number }>,
+  caption: string,
   escapeHtml: (v: string) => string,
 ): string {
-  if (!fixtures || fixtures.length === 0) return "";
-
-  const rows = buildStandings(fixtures);
-  if (rows.length === 0) return "";
-
   const tableRows = rows
     .map(
-      (row, i) =>
-        `<tr><td>${i + 1}</td><td>${escapeHtml(row.name)}</td><td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td><td><strong>${row.points}</strong></td></tr>`,
+      (row) =>
+        `<tr><td>${row.rank}</td><td>${escapeHtml(row.name)}</td><td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td><td><strong>${row.points}</strong></td></tr>`,
     )
     .join("");
-
   return `<div class="standings-table" role="region" aria-label="Standings">
   <table>
-    <caption>Points table · Tie-break: head-to-head → wins → name</caption>
+    <caption>${escapeHtml(caption)}</caption>
     <thead><tr><th scope="col">#</th><th scope="col">Participant</th><th scope="col">P</th><th scope="col">W</th><th scope="col">D</th><th scope="col">L</th><th scope="col">Pts</th></tr></thead>
     <tbody>${tableRows}</tbody>
   </table>
 </div>`;
+}
+
+export function competitionStandingsMarkup(
+  fixtures: readonly PublicFixture[] | undefined,
+  escapeHtml: (v: string) => string,
+  format?: string,
+  standings?: readonly PublicStandingRow[],
+): string {
+  // Server-authoritative path: use projection standings when format is round-robin and standings present.
+  if (format === "round-robin" && standings && standings.length > 0) {
+    const rows = [...standings]
+      .sort((a, b) => a.rank - b.rank)
+      .map((s) => ({ rank: s.rank, name: s.entryID, played: s.played, wins: s.wins, draws: s.draws, losses: s.losses, points: s.points }));
+    return tableFromRows(rows, "Points table · Server-authoritative standings", escapeHtml);
+  }
+
+  // Derived fallback: derive standings from completed fixtures.
+  if (!fixtures || fixtures.length === 0) return "";
+  const derived = buildDerivedStandings(fixtures);
+  if (derived.length === 0) return "";
+  const rows = derived.map((row, i) => ({ rank: i + 1, name: row.name, played: row.played, wins: row.wins, draws: row.draws, losses: row.losses, points: row.points }));
+  return tableFromRows(rows, "Points table · Tie-break: head-to-head → wins → name", escapeHtml);
 }

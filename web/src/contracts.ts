@@ -88,6 +88,18 @@ export type PublicFixture = Readonly<{
   participantDisplayNames?: readonly string[];
   winnerDisplayName?: string;
   battleTarget?: Extract<PublicNavigationTarget, { kind: "battle" }>;
+  /** ISO-8601 timestamp; absent when the organiser has not set a scheduled time. */
+  scheduledAt?: string;
+}>;
+
+export type PublicStandingRow = Readonly<{
+  entryID: string;
+  rank: number;
+  points: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  played: number;
 }>;
 
 export type PublicEditionProjection = Readonly<{
@@ -140,6 +152,10 @@ export type PublicCompetitionProjection = Readonly<{
   entrants?: readonly PublicEntrant[];
   fixtures?: readonly PublicFixture[];
   champion?: string;
+  /** Competition format; "round-robin" or "knockout" (or a custom string). Absent when not set by the organiser. */
+  format?: string;
+  /** Server-authoritative standings; present when the backend has computed them (typically for round-robin). */
+  standings?: readonly PublicStandingRow[];
 }>;
 
 export type PublicCatalogueProjection = Readonly<{

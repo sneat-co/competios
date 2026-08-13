@@ -24,9 +24,16 @@ export function capacityMarkup(value: PublicCapacity): string {
   return `${value.confirmed} confirmed · ${value.minimum} minimum · ${value.target} target · ${value.maximum} maximum`;
 }
 
+export function formatLabel(format: string | undefined): string {
+  if (!format) return "";
+  if (format === "round-robin") return "Round-robin";
+  if (format === "knockout") return "Knockout (bracket)";
+  return format;
+}
+
 export function competitionOverviewMarkup(competition: PublicCompetitionProjection, escapeHtml: (v: string) => string, seriesLink: string): string {
   const statusMarkup = `<p><span class="status">${escapeHtml(statusLabel(competition.status))}</span></p>`;
-  // Note: format field is not present in PublicCompetitionProjection (backend follow-up).
-  // We omit a format line and render sections that work for both knockout and round-robin.
-  return `${statusMarkup}${seriesLink}<p>${escapeHtml(datesMarkup(competition.dates))}</p><p>${escapeHtml(capacityMarkup(competition.capacity))}</p>`;
+  const fmtLabel = formatLabel(competition.format);
+  const formatMarkup = fmtLabel ? `<p class="format">${escapeHtml(fmtLabel)}</p>` : "";
+  return `${statusMarkup}${formatMarkup}${seriesLink}<p>${escapeHtml(datesMarkup(competition.dates))}</p><p>${escapeHtml(capacityMarkup(competition.capacity))}</p>`;
 }
