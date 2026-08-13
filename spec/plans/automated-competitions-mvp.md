@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: Draft
+status: Approved
 ---
 # Plan: Competios automated competitions MVP
 
-**Status:** Draft
+**Status:** Approved
 **Source Feature:** automated-competitions
 **Date:** 2026-08-11
 **Owner:** alex
