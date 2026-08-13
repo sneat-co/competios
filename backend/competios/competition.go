@@ -23,6 +23,7 @@ func NewCompetition(input NewCompetitionInput) (*Competition, error) {
 		Format:                   input.Format,
 		RosterPolicy:             input.RosterPolicy,
 		PostLockWithdrawalPolicy: input.PostLockWithdrawalPolicy,
+		ExecutionPolicy:          input.ExecutionPolicy,
 		Status:                   CompetitionStatusEnrolling,
 		ProcessedCommands:        make(map[string]ProcessedCommand),
 		CreatedAt:                input.CreatedAt,
@@ -64,6 +65,13 @@ func validateCompetitionInput(input NewCompetitionInput) error {
 	}
 	if input.PostLockWithdrawalPolicy != PostLockWithdrawalPolicyForfeit {
 		return ErrInvalidCompetition
+	}
+	// Validate the execution policy only when it has been explicitly set.
+	// An empty Kind is permitted at creation time; it is validated at lock.
+	if input.ExecutionPolicy.Kind != "" {
+		if err := ValidateExecutionPolicy(input.ExecutionPolicy); err != nil {
+			return ErrInvalidCompetition
+		}
 	}
 	return nil
 }
@@ -296,6 +304,13 @@ func (c *Competition) lockEnrollment(
 	if c.Status != CompetitionStatusEnrolling {
 		return LockEnrollmentOutcome{}, ErrCompetitionNotEnrolling
 	}
+	// The execution policy must be explicitly selected before terms freeze.
+	// An empty policy kind signals that no profile was chosen; this is a
+	// hard stop because the aggregate would otherwise freeze without any
+	// defined execution model, making every contest unlaunchable.
+	if err := ValidateExecutionPolicy(c.ExecutionPolicy); err != nil {
+		return LockEnrollmentOutcome{}, ErrExecutionPolicyRequired
+	}
 	minimumEntries, err := c.Format.MinimumEntriesToLock()
 	if err != nil {
 		return LockEnrollmentOutcome{}, err
@@ -408,4 +423,21 @@ func entryIndex(entries []Entry, entryID EntryID) int {
 func cloneEntry(entry Entry) Entry {
 	entry.Roster = append([]RosterMember(nil), entry.Roster...)
 	return entry
+}
+
+// SetExecutionPolicy assigns the closed execution-policy union to an enrolling
+// competition. It validates the policy before applying it and refuses to
+// mutate a frozen competition (any status other than enrolling).
+//
+// Callers: application service before lockEnrollment; draft-submission wiring
+// when the draft carries a profile selection.
+func (c *Competition) SetExecutionPolicy(policy ExecutionPolicy) error {
+	if c.Status != CompetitionStatusEnrolling {
+		return ErrExecutionPolicyImmutable
+	}
+	if err := ValidateExecutionPolicy(policy); err != nil {
+		return err
+	}
+	c.ExecutionPolicy = policy
+	return nil
 }

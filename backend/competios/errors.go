@@ -43,3 +43,19 @@ var (
 	ErrEntryTransitionNotAllowed    = errors.New("competios: entry transition is not allowed")
 	ErrEnrollmentInvitationRequired = errors.New("competios: enrolment requires an invitation")
 )
+
+var (
+	// ErrInvalidExecutionPolicy is returned when an execution policy is absent,
+	// structurally malformed, or does not satisfy its kind-specific invariants
+	// (e.g. a run window with start >= end, or a missing payload pointer).
+	ErrInvalidExecutionPolicy = errors.New("competios: invalid execution policy")
+
+	// ErrExecutionPolicyImmutable is returned when a caller attempts to change
+	// the execution policy after enrolment has been locked. The policy is frozen
+	// atomically with the competition terms and is never writable afterwards.
+	ErrExecutionPolicyImmutable = errors.New("competios: execution policy is immutable after lock")
+
+	// ErrExecutionPolicyRequired is returned when lockEnrollment is called
+	// without an execution policy having been set on the competition.
+	ErrExecutionPolicyRequired = errors.New("competios: execution policy must be set before lock")
+)
