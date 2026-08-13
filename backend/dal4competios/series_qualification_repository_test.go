@@ -766,7 +766,7 @@ func qualifiedRosterRaceFixture(t *testing.T, left, right *Repository, id compet
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, competition, err := service.CreateCompetition(ctx, "create-"+string(id), competios.NewCompetitionInput{ID: id, Name: "Community Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindTeam, Visibility: competios.VisibilityUnlisted, EnrollmentPolicy: competios.EnrollmentPolicyInviteOnly, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 4}, CreatedAt: now})
+	_, competition, err := service.CreateCompetition(ctx, "create-"+string(id), competios.NewCompetitionInput{ID: id, Name: "Community Cup", OwnerSpaceID: "space", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindTeam, Visibility: competios.VisibilityUnlisted, EnrollmentPolicy: competios.EnrollmentPolicyInviteOnly, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, RosterPolicy: competios.RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 4}, ExecutionPolicy: competios.ExecutionPolicy{Kind: competios.ExecutionPolicyKindParticipantScheduled, ParticipantScheduled: &competios.ParticipantScheduledPolicy{}}, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}
