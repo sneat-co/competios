@@ -427,27 +427,45 @@ func (p *RepositoryPublicPresentation) materializeConfiguredEditions(ctx context
 	if config.CurrentEditionSlug != "" {
 		id, err := p.editions.ResolveEditionIDBySlug(ctx, spaceID, config.CurrentEditionSlug)
 		if err != nil {
-			return nil, nil, normalizeEditionNotFound(err)
+			// A configured current edition whose document is not yet written
+			// degrades to an empty "not yet open" shell — the series projection
+			// (description, rules) still renders. Only a genuine infrastructure
+			// error (not ErrEditionNotFound) propagates.
+			if !errors.Is(err, series.ErrEditionNotFound) {
+				return nil, nil, err
+			}
+		} else {
+			edition, err := p.editions.GetEdition(ctx, spaceID, id)
+			if err != nil {
+				if !errors.Is(err, series.ErrEditionNotFound) {
+					return nil, nil, err
+				}
+			} else {
+				presented, err := p.editionPresentation(ctx, config, edition)
+				if err != nil {
+					return nil, nil, err
+				}
+				current = &presented
+			}
 		}
-		edition, err := p.editions.GetEdition(ctx, spaceID, id)
-		if err != nil {
-			return nil, nil, normalizeEditionNotFound(err)
-		}
-		presented, err := p.editionPresentation(ctx, config, edition)
-		if err != nil {
-			return nil, nil, err
-		}
-		current = &presented
 	}
 	history := make([]EditionSummary, 0, len(config.HistoryEditionSlugs))
 	for _, slug := range config.HistoryEditionSlugs {
 		id, err := p.editions.ResolveEditionIDBySlug(ctx, spaceID, slug)
 		if err != nil {
-			return nil, nil, normalizeEditionNotFound(err)
+			// A history edition not yet provisioned is skipped rather than
+			// treated as a series-level failure.
+			if !errors.Is(err, series.ErrEditionNotFound) {
+				return nil, nil, err
+			}
+			continue
 		}
 		edition, err := p.editions.GetEdition(ctx, spaceID, id)
 		if err != nil {
-			return nil, nil, normalizeEditionNotFound(err)
+			if !errors.Is(err, series.ErrEditionNotFound) {
+				return nil, nil, err
+			}
+			continue
 		}
 		presented, err := p.editionPresentation(ctx, config, edition)
 		if err != nil {

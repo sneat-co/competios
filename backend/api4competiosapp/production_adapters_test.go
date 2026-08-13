@@ -191,6 +191,204 @@ func TestRepositoryPublicPresentationRejectsAmbiguousOrMutableRoutes(t *testing.
 	}
 }
 
+// TestMaterializeConfiguredEditions_MissingEditionDegradesGracefully proves:
+//
+//	(a) series aggregate present + configured currentEditionSlug but NO edition
+//	    document → catalogue and series projections return the configured shell
+//	    (description + rules) with nil/absent current edition and no error.
+//	(b) a genuinely missing series still yields ErrSeriesNotFound.
+//	(c) once an edition IS present behaviour is unchanged (regression guard).
+//
+// The parallel competition path (competitionPresentation) is also exercised:
+// the competition endpoint may 404 when the edition is absent, but the series
+// and catalogue must still return HTTP 200.
+func TestMaterializeConfiguredEditions_MissingEditionDegradesGracefully(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
+
+	// ── shared infrastructure ──────────────────────────────────────────────
+	newService := func(spaces *seriestest.Spaces) *series.Service {
+		svc, err := series.NewService(
+			seriesmemory.NewRepository(), spaces,
+			&seriestest.Authority{Denied: map[string]map[series.Capability]error{}},
+			&seriestest.Associations{Official: map[series.SpaceID]bool{"space": true}},
+			&seriestest.Editions{Capacity: 2},
+			func() time.Time { return now },
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return svc
+	}
+
+	// Presentation config shared across sub-tests.
+	seriesCfg := SeriesPresentationConfig{
+		Slug:               "crcc",
+		Description:        "Club Racing Championship Circuit",
+		Rules:              []string{"No contact racing"},
+		CurrentEditionSlug: "season-1",
+		Competitions:       []CompetitionPresentationConfig{{Slug: "crcc-cup", EditionSlug: "season-1"}},
+	}
+
+	// ─────────────────────────────────────────────────────────────────────
+	// (a) Series present, configured currentEditionSlug, but edition doc absent.
+	// ─────────────────────────────────────────────────────────────────────
+	t.Run("configured_edition_missing_returns_shell", func(t *testing.T) {
+		spaces := &seriestest.Spaces{Public: map[series.SpaceID]bool{"space": true}}
+		svc := newService(spaces)
+		if _, err := svc.Create(ctx, series.CallerContext{SubjectID: "organiser"},
+			series.CreateSeriesCommand{CommandID: "create", SpaceID: "space", Slug: "crcc", Name: "CRCC", Visibility: series.VisibilityPublic, ConfirmedCapacity: 4}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Edition store is empty — no edition document written.
+		emptyStore := adapterEditionStore{
+			editions: map[series.EditionID]series.Edition{},
+			slugs:    map[string]series.EditionID{},
+		}
+
+		presentation, err := NewRepositoryPublicPresentation(RepositoryPublicPresentationConfig{
+			SeriesService: svc, Editions: emptyStore, Competitions: memoryrepo.New(),
+			Series: []SeriesPresentationConfig{seriesCfg},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// SeriesPresentation must succeed and carry description/rules but no
+		// current edition.
+		seriesView, err := presentation.SeriesPresentation(ctx, "crcc")
+		if err != nil {
+			t.Fatalf("SeriesPresentation() unexpected error: %v", err)
+		}
+		if seriesView.Description != "Club Racing Championship Circuit" {
+			t.Errorf("SeriesPresentation() description = %q, want non-empty shell", seriesView.Description)
+		}
+		if seriesView.CurrentEdition != nil {
+			t.Errorf("SeriesPresentation() CurrentEdition = %+v, want nil for missing edition", seriesView.CurrentEdition)
+		}
+
+		// PublicCatalogue must include the series entry without error.
+		resolver, err := NewProductionEditionSlugResolver(emptyStore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		app, err := New(Config{
+			Service:   svc,
+			Editions:  resolver,
+			Public:    presentation,
+			Now:       func() time.Time { return now },
+			CursorKey: []byte("test-cursor-key-32-bytes-padding!"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalogue, err := app.PublicCatalogue(ctx)
+		if err != nil {
+			t.Fatalf("PublicCatalogue() unexpected error: %v", err)
+		}
+		if len(catalogue.Series) != 1 || catalogue.Series[0].Slug != "crcc" {
+			t.Errorf("PublicCatalogue() series = %+v, want [crcc]", catalogue.Series)
+		}
+
+		publicSeries, err := app.PublicSeries(ctx, "crcc")
+		if err != nil {
+			t.Fatalf("PublicSeries() unexpected error: %v", err)
+		}
+		if publicSeries.CurrentEdition != nil {
+			t.Errorf("PublicSeries() CurrentEdition = %+v, want nil", publicSeries.CurrentEdition)
+		}
+
+		// CompetitionPresentation for the not-yet-provisioned competition may
+		// return a not-found — but that must not infect the series/catalogue.
+		_, compErr := presentation.CompetitionPresentation(ctx, "crcc-cup")
+		if compErr == nil {
+			t.Log("CompetitionPresentation() returned nil error for missing edition (also acceptable)")
+		}
+		// Re-confirm series is still accessible after competition lookup.
+		if _, err := presentation.SeriesPresentation(ctx, "crcc"); err != nil {
+			t.Errorf("SeriesPresentation() after competition lookup: %v", err)
+		}
+	})
+
+	// ─────────────────────────────────────────────────────────────────────
+	// (b) Genuinely missing series → ErrSeriesNotFound.
+	// ─────────────────────────────────────────────────────────────────────
+	t.Run("missing_series_still_not_found", func(t *testing.T) {
+		spaces := &seriestest.Spaces{Public: map[series.SpaceID]bool{}}
+		svc := newService(spaces)
+		// Series "crcc" is NOT created in the repository.
+		emptyStore := adapterEditionStore{
+			editions: map[series.EditionID]series.Edition{},
+			slugs:    map[string]series.EditionID{},
+		}
+		presentation, err := NewRepositoryPublicPresentation(RepositoryPublicPresentationConfig{
+			SeriesService: svc, Editions: emptyStore, Competitions: memoryrepo.New(),
+			Series: []SeriesPresentationConfig{seriesCfg},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := presentation.SeriesPresentation(ctx, "crcc"); !errors.Is(err, series.ErrSeriesNotFound) {
+			t.Errorf("missing series error = %v, want ErrSeriesNotFound", err)
+		}
+	})
+
+	// ─────────────────────────────────────────────────────────────────────
+	// (c) Edition IS present → full presentation unchanged (regression guard).
+	// ─────────────────────────────────────────────────────────────────────
+	t.Run("edition_present_unchanged", func(t *testing.T) {
+		spaces := &seriestest.Spaces{Public: map[series.SpaceID]bool{"space": true}}
+		svc := newService(spaces)
+		if _, err := svc.Create(ctx, series.CallerContext{SubjectID: "organiser"},
+			series.CreateSeriesCommand{CommandID: "create", SpaceID: "space", Slug: "crcc", Name: "CRCC", Visibility: series.VisibilityPublic, ConfirmedCapacity: 4}); err != nil {
+			t.Fatal(err)
+		}
+		competition, err := competios.NewCompetition(competios.NewCompetitionInput{
+			ID: "crcc-cup-id", Name: "CRCC Cup", OwnerSpaceID: "space",
+			GameID: "generic-game", RulesetVersion: "v1",
+			ParticipantKind:  competios.ParticipantKindPerson,
+			Visibility:       competios.VisibilityPublic,
+			EnrollmentPolicy: competios.EnrollmentPolicyOpen,
+			Format:           competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2},
+			CreatedAt:        now,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		competitions := memoryrepo.New()
+		if err = competitions.Create(ctx, competition); err != nil {
+			t.Fatal(err)
+		}
+		edition := adapterEdition(now, "space", "edition-crcc", "season-1", "Season 1", competition.ID)
+		store := adapterEditionStore{
+			editions: map[series.EditionID]series.Edition{edition.ID: edition},
+			slugs:    map[string]series.EditionID{edition.Slug: edition.ID},
+		}
+		presentation, err := NewRepositoryPublicPresentation(RepositoryPublicPresentationConfig{
+			SeriesService: svc, Editions: store, Competitions: competitions,
+			Series: []SeriesPresentationConfig{seriesCfg},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seriesView, err := presentation.SeriesPresentation(ctx, "crcc")
+		if err != nil {
+			t.Fatalf("SeriesPresentation() = %v", err)
+		}
+		if seriesView.CurrentEdition == nil || seriesView.CurrentEdition.Title != "Season 1" {
+			t.Errorf("SeriesPresentation() CurrentEdition = %+v, want Season 1", seriesView.CurrentEdition)
+		}
+		competitionView, err := presentation.CompetitionPresentation(ctx, "crcc-cup")
+		if err != nil {
+			t.Fatalf("CompetitionPresentation() = %v", err)
+		}
+		if competitionView.Title != "CRCC Cup" {
+			t.Errorf("CompetitionPresentation() title = %q, want CRCC Cup", competitionView.Title)
+		}
+	})
+}
+
 func adapterEdition(now time.Time, spaceID series.SpaceID, id series.EditionID, slug, name string, competitionID competios.CompetitionID) series.Edition {
 	created := adapterProvenance("edition-root-"+string(id), series.BootstrapStageEdition)
 	target := adapterProvenance("competition-root-"+string(id), series.BootstrapStageCompetition)
