@@ -103,23 +103,3 @@ func ValidateExecutionPolicy(p ExecutionPolicy) error {
 		return ErrInvalidExecutionPolicy
 	}
 }
-
-// executionPoliciesEqual returns true when both policies have the same kind
-// and equivalent payload. Used by Validate to verify post-freeze immutability.
-func executionPoliciesEqual(a, b ExecutionPolicy) bool {
-	if a.Kind != b.Kind {
-		return false
-	}
-	switch a.Kind {
-	case ExecutionPolicyKindParticipantScheduled:
-		return a.ParticipantScheduled != nil && b.ParticipantScheduled != nil
-	case ExecutionPolicyKindProviderExecuted:
-		if a.ProviderExecuted == nil || b.ProviderExecuted == nil {
-			return false
-		}
-		return a.ProviderExecuted.RunWindowStart.Equal(b.ProviderExecuted.RunWindowStart) &&
-			a.ProviderExecuted.RunWindowEnd.Equal(b.ProviderExecuted.RunWindowEnd)
-	default:
-		return false
-	}
-}
