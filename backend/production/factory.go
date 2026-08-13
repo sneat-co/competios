@@ -176,7 +176,11 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Editions: editionResolver, Public: public, Operations: operations, Now: config.Now, CursorKey: cursorKey})
+	offline, err := api4competiosapp.NewOfflineTournamentPort(api4competiosapp.OfflineTournamentPortConfig{Authority: config.OrganiserAuthority, Editions: repository})
+	if err != nil {
+		return nil, err
+	}
+	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Competitions: competitionService, Editions: editionResolver, Public: public, Operations: operations, Offline: offline, Now: config.Now, CursorKey: cursorKey})
 	if err != nil {
 		return nil, err
 	}

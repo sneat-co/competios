@@ -325,6 +325,31 @@ type Application interface {
 	// raw provenance, internal IDs, or a result payload.
 	OrganiserOperation(context.Context, Principal, string, string, OrganiserOperationCommand) (OrganiserOperationDTO, error)
 	OrganiserOperationsWorkspace(context.Context, Principal, string, string) (OrganiserOperationsWorkspaceDTO, error)
+
+	// --- Offline-tournament organiser pilot routes ---
+
+	// EnrollOrganiserEntry lets the organiser add a display-name person entry
+	// with no account. The entrant has no Competios principal; the organiser's
+	// authenticated identity is the sole authority.
+	EnrollOrganiserEntry(context.Context, Principal, string, string, EnrollOrganiserEntryCommand) (OfflineMutationDTO, error)
+
+	// RequestMatchSchedule opens a scheduling window for one contest so the
+	// organiser (acting as the scheduling authority) can then confirm a start
+	// time. This creates an immediate self-owned scheduling request.
+	RequestMatchSchedule(context.Context, Principal, string, string, RequestMatchScheduleCommand) (OfflineMutationDTO, error)
+
+	// ConfirmMatchSchedule records the organiser-chosen fixed start time for a
+	// contest whose scheduling request is in the "negotiating" state.
+	ConfirmMatchSchedule(context.Context, Principal, string, string, ConfirmMatchScheduleCommand) (OfflineMutationDTO, error)
+
+	// RecordOrganiserResult enters the organiser-authored result for one
+	// completed contest. The organiser is the sole authority; no execution
+	// binding or provider receipt is required.
+	RecordOrganiserResult(context.Context, Principal, string, string, RecordOrganiserResultCommand) (OfflineMutationDTO, error)
+
+	// AdjudicateContest applies a void / replay / forfeit correction to a
+	// previously recorded contest result.
+	AdjudicateContest(context.Context, Principal, string, string, AdjudicateContestCommand) (OfflineMutationDTO, error)
 }
 
 // OrganiserOperationsReadiness is optional so focused transport fakes do not
@@ -864,6 +889,114 @@ func serveProtected(c Config, w http.ResponseWriter, r *http.Request, p []string
 			return
 		}
 		writePrivateJSON(w, http.StatusOK, value)
+	case protectedRouteOfflineEnrollEntry:
+		if r.URL.RawQuery != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		var body enrollOrganiserEntryBody
+		if !decodeBody(w, r, &body) {
+			return
+		}
+		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validID(body.EntryID) || !validText(body.DisplayName, 120, true) || body.ExpectedVersion < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		command := EnrollOrganiserEntryCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), EntryID: body.EntryID, DisplayName: body.DisplayName}
+		value, err := c.Application.EnrollOrganiserEntry(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
+		if err != nil {
+			writeApplicationError(w, err, true)
+			return
+		}
+		writePrivateJSON(w, http.StatusAccepted, value)
+	case protectedRouteOfflineRequestSchedule:
+		if r.URL.RawQuery != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		var body requestMatchScheduleBody
+		if !decodeBody(w, r, &body) {
+			return
+		}
+		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || body.WindowStartsAt == "" || body.WindowEndsAt == "" || body.DeadlineAt == "" || body.ExpectedVersion < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		command := RequestMatchScheduleCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ContestID: body.ContestID, WindowStartsAt: body.WindowStartsAt, WindowEndsAt: body.WindowEndsAt, DeadlineAt: body.DeadlineAt}
+		value, err := c.Application.RequestMatchSchedule(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
+		if err != nil {
+			writeApplicationError(w, err, true)
+			return
+		}
+		writePrivateJSON(w, http.StatusAccepted, value)
+	case protectedRouteOfflineConfirmSchedule:
+		if r.URL.RawQuery != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		var body confirmMatchScheduleBody
+		if !decodeBody(w, r, &body) {
+			return
+		}
+		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || body.StartsAt == "" || body.ExpectedVersion < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		command := ConfirmMatchScheduleCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ContestID: body.ContestID, StartsAt: body.StartsAt}
+		value, err := c.Application.ConfirmMatchSchedule(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
+		if err != nil {
+			writeApplicationError(w, err, true)
+			return
+		}
+		writePrivateJSON(w, http.StatusAccepted, value)
+	case protectedRouteOfflineRecordResult:
+		if r.URL.RawQuery != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		var body recordOrganiserResultBody
+		if !decodeBody(w, r, &body) {
+			return
+		}
+		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || !validID(body.ResultID) || len(body.Placements) < 1 || body.ExpectedVersion < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		placements := make([]PlacementInput, len(body.Placements))
+		for i, p := range body.Placements {
+			placements[i] = PlacementInput(p)
+		}
+		command := RecordOrganiserResultCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ResultID: body.ResultID, ContestID: body.ContestID, Placements: placements}
+		value, err := c.Application.RecordOrganiserResult(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
+		if err != nil {
+			writeApplicationError(w, err, true)
+			return
+		}
+		writePrivateJSON(w, http.StatusAccepted, value)
+	case protectedRouteOfflineAdjudicate:
+		if r.URL.RawQuery != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		var body adjudicateContestBody
+		if !decodeBody(w, r, &body) {
+			return
+		}
+		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || !validID(body.AdjudicationID) || !validAdjudicationAction(body.Action) || body.Reason == "" || body.ExpectedRevision < 1 || body.ExpectedVersion < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		placements := make([]PlacementInput, len(body.Placements))
+		for i, p := range body.Placements {
+			placements[i] = PlacementInput(p)
+		}
+		command := AdjudicateContestCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), AdjudicationID: body.AdjudicationID, ContestID: body.ContestID, Action: body.Action, Reason: body.Reason, ExpectedRevision: body.ExpectedRevision, ForfeitedEntryID: body.ForfeitedEntryID, Placements: placements}
+		value, err := c.Application.AdjudicateContest(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
+		if err != nil {
+			writeApplicationError(w, err, true)
+			return
+		}
+		writePrivateJSON(w, http.StatusAccepted, value)
 	default:
 		writeError(w, http.StatusNotFound, "not_found")
 	}
@@ -884,6 +1017,12 @@ const (
 	protectedRouteCommitment
 	protectedRouteOrganiserOperationsWorkspace
 	protectedRouteOrganiserOperation
+	// Offline organiser pilot routes.
+	protectedRouteOfflineEnrollEntry
+	protectedRouteOfflineRequestSchedule
+	protectedRouteOfflineConfirmSchedule
+	protectedRouteOfflineRecordResult
+	protectedRouteOfflineAdjudicate
 )
 
 type protectedRoute struct {
@@ -893,6 +1032,7 @@ type protectedRoute struct {
 	creatorID    string
 	editionSlug  string
 	action       string
+	contestID    string // offline pilot: per-contest operations
 }
 
 func classifyProtectedRoute(method string, p []string) (protectedRoute, bool) {
@@ -907,6 +1047,27 @@ func classifyProtectedRoute(method string, p []string) (protectedRoute, bool) {
 	if len(p) == 6 && method == http.MethodPost && p[2] == "editions" && validSlug(p[3]) && p[4] == "organiser-operations" && validOrganiserOperationAction(p[5]) {
 		base.kind, base.rateLimitKey, base.editionSlug, base.action = protectedRouteOrganiserOperation, "organiser-operations."+p[5], p[3], p[5]
 		return base, true
+	}
+	// Offline organiser pilot routes: /v1/series/{slug}/editions/{editionSlug}/offline/...
+	if len(p) >= 5 && method == http.MethodPost && p[2] == "editions" && validSlug(p[3]) && p[4] == "offline" {
+		base.editionSlug = p[3]
+		switch {
+		case len(p) == 6 && p[5] == "entries":
+			base.kind, base.rateLimitKey = protectedRouteOfflineEnrollEntry, "offline.enroll"
+			return base, true
+		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "request-schedule":
+			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineRequestSchedule, "offline.request-schedule", p[6]
+			return base, true
+		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "confirm-schedule":
+			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineConfirmSchedule, "offline.confirm-schedule", p[6]
+			return base, true
+		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "result":
+			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineRecordResult, "offline.result", p[6]
+			return base, true
+		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "adjudication":
+			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineAdjudicate, "offline.adjudicate", p[6]
+			return base, true
+		}
 	}
 	if p[2] != "creator-applications" {
 		return protectedRoute{}, false
@@ -1061,6 +1222,119 @@ type organiserOperationBody struct {
 	SelectionHandle string `json:"selectionHandle"`
 }
 
+// OfflineMutationDTO is the response for offline organiser mutation routes.
+// It carries the new competition aggregate version so callers can chain
+// subsequent requests with a valid expectedVersion.
+type OfflineMutationDTO struct {
+	CompetitionVersion int64 `json:"competitionVersion"`
+	Replayed           bool  `json:"replayed"`
+}
+
+// EnrollOrganiserEntryCommand enrolls a display-name person entry on behalf of
+// the organiser. The entrant has no Competios account and no Sneat principal.
+// EntryID is a caller-supplied stable opaque identifier for idempotency.
+type EnrollOrganiserEntryCommand struct {
+	IdempotencyKey string
+	EntryID        string
+	DisplayName    string
+}
+
+// RequestMatchScheduleCommand opens a scheduling window for one contest. For
+// the offline pilot the organiser IS the scheduling authority, so the window
+// can be a tight interval around the intended fixed time. ContestID is the
+// string identifier of the contest within the competition.
+type RequestMatchScheduleCommand struct {
+	IdempotencyKey string
+	ContestID      string
+	WindowStartsAt string // RFC3339
+	WindowEndsAt   string // RFC3339
+	DeadlineAt     string // RFC3339
+}
+
+// ConfirmMatchScheduleCommand records the organiser-chosen start time for a
+// contest in the "negotiating" scheduling state.
+type ConfirmMatchScheduleCommand struct {
+	IdempotencyKey string
+	ContestID      string
+	StartsAt       string // RFC3339
+}
+
+// PlacementInput is one entry's placement in an organiser-recorded result.
+type PlacementInput struct {
+	EntryID string `json:"entryID"`
+	Rank    int    `json:"rank"`
+	Status  string `json:"status"` // "finished" | "forfeited" | "did-not-finish" | "disqualified"
+}
+
+// RecordOrganiserResultCommand carries the organiser-authored result for one
+// contest. All placed entries must appear in Placements.
+type RecordOrganiserResultCommand struct {
+	IdempotencyKey string
+	ResultID       string
+	ContestID      string
+	Placements     []PlacementInput
+}
+
+// AdjudicateContestCommand applies an administrative correction to a contest.
+// Action is one of "void", "replay", "forfeit". ForfeitedEntryID is required
+// for "forfeit" and must be omitted for other actions.
+type AdjudicateContestCommand struct {
+	IdempotencyKey   string
+	AdjudicationID   string
+	ContestID        string
+	Action           string
+	Reason           string
+	ExpectedRevision int64
+	ForfeitedEntryID string           // for "forfeit" only
+	Placements       []PlacementInput // for "replay" only
+}
+
+// --- offline organiser HTTP request bodies ---
+
+type enrollOrganiserEntryBody struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	EntryID         string `json:"entryID"`
+	DisplayName     string `json:"displayName"`
+}
+
+type requestMatchScheduleBody struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	ContestID       string `json:"contestID"`
+	WindowStartsAt  string `json:"windowStartsAt"`
+	WindowEndsAt    string `json:"windowEndsAt"`
+	DeadlineAt      string `json:"deadlineAt"`
+}
+
+type confirmMatchScheduleBody struct {
+	ExpectedVersion int64  `json:"expectedVersion"`
+	ContestID       string `json:"contestID"`
+	StartsAt        string `json:"startsAt"`
+}
+
+type placementBody struct {
+	EntryID string `json:"entryID"`
+	Rank    int    `json:"rank"`
+	Status  string `json:"status"`
+}
+
+type recordOrganiserResultBody struct {
+	ExpectedVersion int64           `json:"expectedVersion"`
+	ResultID        string          `json:"resultID"`
+	ContestID       string          `json:"contestID"`
+	Placements      []placementBody `json:"placements"`
+}
+
+type adjudicateContestBody struct {
+	ExpectedVersion  int64           `json:"expectedVersion"`
+	AdjudicationID   string          `json:"adjudicationID"`
+	ContestID        string          `json:"contestID"`
+	Action           string          `json:"action"`
+	Reason           string          `json:"reason"`
+	ExpectedRevision int64           `json:"expectedRevision"`
+	ForfeitedEntryID string          `json:"forfeitedEntryID,omitempty"`
+	Placements       []placementBody `json:"placements,omitempty"`
+}
+
 func validSubmit(b submitBody) bool {
 	return validSlug(b.EditionSlug) && validText(b.DisplayName, 80, true) && validText(b.Platform, 80, true) && validHTTPSURL(b.ChannelURL, 500) && validText(b.CoarseRegion, 80, false) && validText(b.Category, 80, false) && validText(b.Contact, 320, true) && validText(b.Motivation, 2000, true) && validText(b.QualifierPlan, 2000, true) && b.ApplicationNoticeAccepted && validID(b.ApplicationNoticeVersion) && validInitialMetrics(b.InitialMetrics)
 }
@@ -1154,6 +1428,14 @@ func validKeyHeader(value string) bool       { return keyPattern.MatchString(val
 func validCommitmentAction(v string) bool {
 	switch v {
 	case "invite", "accept", "decline", "confirm", "revoke", "correct":
+		return true
+	}
+	return false
+}
+
+func validAdjudicationAction(v string) bool {
+	switch v {
+	case "void", "replay", "forfeit":
 		return true
 	}
 	return false
@@ -1255,6 +1537,10 @@ func writePrivateJSON(w http.ResponseWriter, status int, value any) {
 			w.Header().Set("Idempotency-Replayed", "true")
 		}
 	case OrganiserOperationDTO:
+		if m.Replayed {
+			w.Header().Set("Idempotency-Replayed", "true")
+		}
+	case OfflineMutationDTO:
 		if m.Replayed {
 			w.Header().Set("Idempotency-Replayed", "true")
 		}
