@@ -59,6 +59,10 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 				Kind:           competios.FormatKindFixedKnockout,
 				KnockoutRounds: 1,
 			},
+			ExecutionPolicy: competios.ExecutionPolicy{
+				Kind:                 competios.ExecutionPolicyKindParticipantScheduled,
+				ParticipantScheduled: &competios.ParticipantScheduledPolicy{},
+			},
 			CreatedAt: testTime,
 		},
 		"individual-enrollment-submit",
