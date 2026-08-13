@@ -1450,12 +1450,16 @@ func validateProcessedOutcome(
 		}
 		processed, exists := c.ProcessedCommands[commandID]
 		hash, err := commandPayloadHash("create-competition", input)
-		// Accept the following pre-default/pre-policy payload forms so that
-		// aggregates created before ExecutionPolicy was introduced, or created
-		// with an omitted withdrawal policy, still pass validation:
-		//   1. Input without PostLockWithdrawalPolicy (legacy default normalization).
-		//   2. Input without ExecutionPolicy (greenfield records before this field).
-		//   3. Both omissions combined.
+		// The create-competition command may omit PostLockWithdrawalPolicy
+		// (normalized in NewCompetition) and/or ExecutionPolicy (optional at
+		// creation, selected before freeze). Its recorded payload hash is over
+		// the input as sent, so validate the current aggregate against all four
+		// as-sent forms. This is optional-at-creation normalization, not
+		// legacy-data compatibility (the cutover is greenfield, no pre-policy
+		// records exist):
+		//   1. Input without PostLockWithdrawalPolicy.
+		//   2. Input without ExecutionPolicy.
+		//   3. Both omitted.
 		inputBeforeDefault := input
 		inputBeforeDefault.PostLockWithdrawalPolicy = ""
 		beforeDefaultHash, beforeDefaultErr := commandPayloadHash("create-competition", inputBeforeDefault)
