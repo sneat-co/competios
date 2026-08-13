@@ -43,3 +43,14 @@ The design and the decisions behind it are in
   the pricing prose are the design's proposal.
 - **Nav shows a single `EN` chip**, not the eight-locale switcher; the locale
   set is settled in the design document.
+
+## Open Questions
+
+1. The founder's screenshot selection of exact reference states — the gate these
+   files feed — remains open.
+2. Hero copy: the promise sentence and sub-line are the design's proposal, not
+   approved wording.
+3. Whether `/one-night/` and `/seasons/` keep these slugs or move to the
+   more-searched `/events/` and `/leagues/`. Accepted "for now".
+4. Mobile (375px) rendering is unverified in a browser; the breakpoints are
+   written but unconfirmed.
