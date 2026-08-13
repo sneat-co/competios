@@ -133,7 +133,7 @@ func TestExecutionEventIngressAuthenticatesRawTransportBeforeMutation(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -272,7 +272,7 @@ func TestExecutionEventEnvelopeReceiverForwardsOnlyExactOpaqueTransport(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -404,7 +404,7 @@ func eventGrantForTest(event contract4competios.ExecutionEvent, raw []byte) cont
 }
 
 func TestPersistedExecutionEventSequenceRejectsTampering(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]

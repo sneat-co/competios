@@ -92,7 +92,7 @@ func TestRepositoryPublicPresentationDerivesPublicMutableFacts(t *testing.T) {
 	if _, err = service.Create(ctx, series.CallerContext{SubjectID: "organiser"}, series.CreateSeriesCommand{CommandID: "create", SpaceID: "space", Slug: "series-one", Name: "Series title", Visibility: series.VisibilityPublic, ConfirmedCapacity: 4}); err != nil {
 		t.Fatal(err)
 	}
-	competition, err := competios.NewCompetition(competios.NewCompetitionInput{ID: "cup-one", Name: "Repository competition title", OwnerSpaceID: "space", GameID: "generic-game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now})
+	competition, err := competios.NewCompetition(competios.NewCompetitionInput{ID: "cup-one", Name: "Repository competition title", OwnerSpaceID: "space", GameID: "generic-game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -236,7 +236,7 @@ func productionCardConfig(t *testing.T, now *time.Time, authority *productionAut
 	if err := series.ValidatePersistedEdition(editions.edition); err != nil {
 		t.Fatalf("fixture edition: %v", err)
 	}
-	competition, err := competios.NewCompetition(competios.NewCompetitionInput{ID: "competition-private-id", Name: "Season One", OwnerSpaceID: competios.SpaceID(aggregate.SpaceID), GameID: "game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindByeCapableKnockoutV1, KnockoutRounds: 3}, CreatedAt: *now})
+	competition, err := competios.NewCompetition(competios.NewCompetitionInput{ID: "competition-private-id", Name: "Season One", OwnerSpaceID: competios.SpaceID(aggregate.SpaceID), GameID: "game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindByeCapableKnockoutV1, KnockoutRounds: 3}, CreatedAt: *now})
 	if err != nil {
 		t.Fatal(err)
 	}

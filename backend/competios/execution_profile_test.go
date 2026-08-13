@@ -19,7 +19,7 @@ type providerExecutionFixture struct {
 
 func newProviderExecutionFixture(t *testing.T) providerExecutionFixture {
 	t.Helper()
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -109,7 +109,7 @@ func TestProviderExecutedCompletionPreservesProfileEvidence(t *testing.T) {
 func TestExecutionTerminalFailuresAndEventConflicts(t *testing.T) {
 	newScheduledBinding := func(t *testing.T) (*Competition, *Contest) {
 		t.Helper()
-		competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+		competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 		enrollEntries(t, competition, 2)
 		lockWithAdminOrder(t, competition)
 		contest := &competition.Stages[0].Contests[0]
@@ -243,7 +243,7 @@ func TestExecutionReservationRetriesAndProfileValidationFailClosed(t *testing.T)
 	})
 
 	t.Run("pending request rejects malformed receipt stale version and digest drift", func(t *testing.T) {
-		competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+		competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 		enrollEntries(t, competition, 2)
 		lockWithAdminOrder(t, competition)
 		contest := &competition.Stages[0].Contests[0]
@@ -282,7 +282,7 @@ func TestExecutionReservationRetriesAndProfileValidationFailClosed(t *testing.T)
 	})
 
 	t.Run("aggregate state and profile mismatch reject before binding", func(t *testing.T) {
-		competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+		competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 		enrollEntries(t, competition, 2)
 		lockWithAdminOrder(t, competition)
 		contest := &competition.Stages[0].Contests[0]
@@ -307,7 +307,7 @@ func TestExecutionReservationRetriesAndProfileValidationFailClosed(t *testing.T)
 	})
 
 	t.Run("ordered slots are exact immutable profile truth", func(t *testing.T) {
-		competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+		competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 		enrollEntries(t, competition, 2)
 		lockWithAdminOrder(t, competition)
 		contest := &competition.Stages[0].Contests[0]
@@ -341,7 +341,7 @@ func TestExecutionReservationRetriesAndProfileValidationFailClosed(t *testing.T)
 }
 
 func TestExecutionEventRejectsInvalidCommandAndMissingResult(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	if _, err := competition.acceptExecutionEvent("", contract4competios.ExecutionEvent{}); !errors.Is(err, ErrInvalidCommand) {
 		t.Fatalf("empty event command = %v", err)
 	}

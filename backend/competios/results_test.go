@@ -8,7 +8,7 @@ import (
 )
 
 func TestCompletedExecutionEventRejectsBeforeStart(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -49,7 +49,7 @@ func TestExecutionEventsProgressKnockoutAndFinishCompetition(t *testing.T) {
 }
 
 func TestExecutionEventTiebreakAndReplayAreIdempotent(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -89,7 +89,7 @@ func TestExecutionEventTiebreakAndReplayAreIdempotent(t *testing.T) {
 }
 
 func TestCompletedEventCannotPartiallyProgressInvalidResult(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -103,7 +103,7 @@ func TestCompletedEventCannotPartiallyProgressInvalidResult(t *testing.T) {
 }
 
 func TestPreferans9ExecutionEventsProgressOneFromEachThreeParticipantContest(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindPreferans9})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindPreferans9})
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
 	if len(competition.Stages) < 2 || len(competition.Stages[0].Contests) != 3 {
@@ -125,7 +125,7 @@ func TestPreferans9ExecutionEventsProgressOneFromEachThreeParticipantContest(t *
 }
 
 func TestCompletedExecutionEventCopiesInputAndReplaysOriginalSemanticOutcome(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]
@@ -149,9 +149,9 @@ func TestCompletedExecutionEventCopiesInputAndReplaysOriginalSemanticOutcome(t *
 }
 
 func TestGenericExecutionContestCanAdvanceMultipleQualifiers(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	competition.Status = CompetitionStatusLocked
-	competition.Entries = []Entry{{ID: "a", ParticipantID: "a", Kind: ParticipantKindIndividual}, {ID: "b", ParticipantID: "b", Kind: ParticipantKindIndividual}, {ID: "c", ParticipantID: "c", Kind: ParticipantKindIndividual}, {ID: "d", ParticipantID: "d", Kind: ParticipantKindIndividual}}
+	competition.Entries = []Entry{{ID: "a", ParticipantID: "a", Kind: ParticipantKindPerson}, {ID: "b", ParticipantID: "b", Kind: ParticipantKindPerson}, {ID: "c", ParticipantID: "c", Kind: ParticipantKindPerson}, {ID: "d", ParticipantID: "d", Kind: ParticipantKindPerson}}
 	competition.Stages = []Stage{{Index: 0, Contests: []Contest{{ID: "source", StageIndex: 0, Slots: []Slot{{EntryID: "a"}, {EntryID: "b"}, {EntryID: "c"}, {EntryID: "d"}}, AdvanceCount: 2, Status: ContestStatusReady, Scheduling: SchedulingDetails{Status: SchedulingStatusNotRequested}, Destinations: []QualificationDestination{{QualifierIndex: 0, DestinationContestID: "final", SlotIndex: 0}, {QualifierIndex: 1, DestinationContestID: "final", SlotIndex: 1}}}}}, {Index: 1, Contests: []Contest{{ID: "final", StageIndex: 1, Slots: []Slot{{Source: &QualificationSource{ContestID: "source", QualifierIndex: 0}}, {Source: &QualificationSource{ContestID: "source", QualifierIndex: 1}}}, AdvanceCount: 1, Status: ContestStatusPending, Scheduling: SchedulingDetails{Status: SchedulingStatusNotRequested}}}}}
 	source := &competition.Stages[0].Contests[0]
 	prepareContestForPlay(t, competition, source)
@@ -166,7 +166,7 @@ func TestGenericExecutionContestCanAdvanceMultipleQualifiers(t *testing.T) {
 }
 
 func TestProgressionRejectsEntryReconvergingIntoSameContest(t *testing.T) {
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2, AllowQualifierFanout: true})
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2, AllowQualifierFanout: true})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
 	target := &competition.Stages[1].Contests[0]

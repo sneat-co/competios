@@ -1079,7 +1079,7 @@ func dalEditionTargetCreationNamed(t *testing.T, root string, competitionID comp
 	binding := series.EditionCompetitionBinding{CompetitionID: competitionID, Provenance: request.Provenance, Authority: request.AuthorityReservation}
 	input := competios.NewCompetitionInput{
 		ID: competitionID, Name: name, OwnerSpaceID: "series-space", GameID: "generic-game", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic,
 		EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
 	}
 	competition, err := competios.NewCompetitionGenesisCandidate(input, string(request.Provenance.StageCommandID))
@@ -1129,7 +1129,7 @@ func dalProtectedCompetitionNamed(t *testing.T, name string, now time.Time) (*co
 	t.Helper()
 	input := competios.NewCompetitionInput{
 		ID: "protected-competition", Name: name, OwnerSpaceID: "series-space",
-		GameID: "generic-game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual,
+		GameID: "generic-game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson,
 		Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
 	}

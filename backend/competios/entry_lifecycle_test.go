@@ -11,7 +11,7 @@ import (
 
 func newOpenIndividualCompetition(t *testing.T) *Competition {
 	t.Helper()
-	competition := newTestCompetition(t, ParticipantKindIndividual, Format{
+	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
 	})
@@ -467,7 +467,7 @@ func TestLegacyEnrollmentCannotReassignWithdrawnM4aEntryID(t *testing.T) {
 		Entry{
 			ID:            first.Entry.EntryID,
 			ParticipantID: "different-participant",
-			Kind:          ParticipantKindIndividual,
+			Kind:          ParticipantKindPerson,
 			Acceptance: EntryAcceptance{
 				ActorUserID: "different-user",
 				ActorRole:   "self",
@@ -495,7 +495,7 @@ func TestM4aHistoryRejectsLegacyCommandGraftedFromAnotherEntry(t *testing.T) {
 		return Entry{
 			ID:            EntryID(id),
 			ParticipantID: ParticipantID(participant),
-			Kind:          ParticipantKindIndividual,
+			Kind:          ParticipantKindPerson,
 			Acceptance: EntryAcceptance{
 				ActorUserID: user,
 				ActorRole:   "self",
@@ -693,7 +693,7 @@ func TestEntryLifecycleSnapshotReconcilesLegacyTransitionsAfterM4a(t *testing.T)
 		Entry{
 			ID:            first.Entry.EntryID,
 			ParticipantID: first.Entry.ParticipantID,
-			Kind:          ParticipantKindIndividual,
+			Kind:          ParticipantKindPerson,
 			Acceptance: EntryAcceptance{
 				ActorUserID: "user-1",
 				ActorRole:   "self",

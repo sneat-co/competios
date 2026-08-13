@@ -244,7 +244,7 @@ func prepareContestForLaunch(
 			t.Fatalf("entry %q not found for contest %s", slot.EntryID, contest.ID)
 		}
 		members := entry.Roster
-		if entry.Kind == ParticipantKindIndividual {
+		if entry.Kind == ParticipantKindPerson {
 			members = []RosterMember{{UserID: string(entry.ParticipantID)}}
 		}
 		lineups[i] = LineupSnapshot{

@@ -695,7 +695,7 @@ func TestValidateCompetitionMatchesSubmittedDraftRejectsIndependentTampering(t *
 
 func TestCoreDraftPatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
 	draft, principal, now := draftTestFixture(t)
-	participantKind := ParticipantKindIndividual
+	participantKind := ParticipantKindPerson
 	format := Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 3}
 	roster := RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 8}
 	seeding := DraftSeedingPolicy("manual")

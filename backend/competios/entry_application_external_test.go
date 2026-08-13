@@ -102,7 +102,7 @@ func newIndividualEnrollmentApplication(
 			OwnerSpaceID:     "organiser-space",
 			GameID:           "chess-raiders",
 			RulesetVersion:   "v1",
-			ParticipantKind:  competios.ParticipantKindIndividual,
+			ParticipantKind:  competios.ParticipantKindPerson,
 			Visibility:       visibility,
 			EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 			Format: competios.Format{

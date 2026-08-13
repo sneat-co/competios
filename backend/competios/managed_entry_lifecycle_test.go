@@ -53,7 +53,7 @@ func managedCommand(
 	case actorRole == "organiser":
 		decision = EnrollmentAuthorityOrganiser
 		scopeID = string(competition.OwnerSpaceID)
-	case kind == ParticipantKindIndividual:
+	case kind == ParticipantKindPerson:
 		decision = EnrollmentAuthorityIndividualSelf
 	case strings.Contains(commandID, "accept"):
 		decision = EnrollmentAuthorityTeamAcceptance
@@ -114,7 +114,7 @@ func requestManagedIndividual(
 		"managed-request-"+suffix,
 		EntryID("managed-entry-"+suffix),
 		ParticipantID("managed-participant-"+suffix),
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		ManagedEntryOriginRequest,
 		nil,
 		"user-"+suffix,
@@ -131,10 +131,10 @@ func requestManagedIndividual(
 
 func TestManagedEntryTransitionsForInvitationApprovalAndTeamAcceptance(t *testing.T) {
 	t.Run("individual invitation accepts directly even when approval is required", func(t *testing.T) {
-		competition := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyApprovalRequired)
+		competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyApprovalRequired)
 		invite := managedCommand(
 			competition, "invite-individual", "entry-a", "player-a",
-			ParticipantKindIndividual, ManagedEntryOriginInvitation, nil,
+			ParticipantKindPerson, ManagedEntryOriginInvitation, nil,
 			"organiser", "organiser", "organiser-evidence",
 		)
 		invited, err := competition.inviteManagedEntry(invite, testNow.Add(time.Minute))
@@ -156,10 +156,10 @@ func TestManagedEntryTransitionsForInvitationApprovalAndTeamAcceptance(t *testin
 	})
 
 	t.Run("approval required individual self-accepts before organiser decision", func(t *testing.T) {
-		competition := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyApprovalRequired)
+		competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyApprovalRequired)
 		request := managedCommand(
 			competition, "request-approval", "entry-b", "player-b",
-			ParticipantKindIndividual, ManagedEntryOriginRequest, nil,
+			ParticipantKindPerson, ManagedEntryOriginRequest, nil,
 			"player-b", "self", "self-evidence",
 		)
 		request.AcceptedAt = testNow.Add(time.Minute)
@@ -272,7 +272,7 @@ func TestManagedAuthorityReservationFailsClosed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			competition := newManagedCompetition(
 				t,
-				ParticipantKindIndividual,
+				ParticipantKindPerson,
 				EnrollmentPolicyInviteOnly,
 			)
 			command := managedCommand(
@@ -280,7 +280,7 @@ func TestManagedAuthorityReservationFailsClosed(t *testing.T) {
 				"invite-reservation",
 				"entry-reservation",
 				"participant-reservation",
-				ParticipantKindIndividual,
+				ParticipantKindPerson,
 				ManagedEntryOriginInvitation,
 				nil,
 				"organiser",
@@ -309,10 +309,10 @@ func TestManagedAuthorityReservationFailsClosed(t *testing.T) {
 }
 
 func TestManagedEntryRejectRevokeAndInviteOnlyFailClosed(t *testing.T) {
-	competition := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyApprovalRequired)
+	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyApprovalRequired)
 	request := managedCommand(
 		competition, "request-reject", "entry-reject", "player-reject",
-		ParticipantKindIndividual, ManagedEntryOriginRequest, nil,
+		ParticipantKindPerson, ManagedEntryOriginRequest, nil,
 		"player-reject", "self", "self-evidence",
 	)
 	request.AcceptedAt = testNow.Add(time.Minute)
@@ -337,7 +337,7 @@ func TestManagedEntryRejectRevokeAndInviteOnlyFailClosed(t *testing.T) {
 
 	invitation := managedCommand(
 		competition, "invite-revoke", "entry-invite", "player-invite",
-		ParticipantKindIndividual, ManagedEntryOriginInvitation, nil,
+		ParticipantKindPerson, ManagedEntryOriginInvitation, nil,
 		"organiser", "organiser", "organiser-evidence",
 	)
 	invited, err := competition.inviteManagedEntry(invitation, testNow.Add(4*time.Minute))
@@ -360,10 +360,10 @@ func TestManagedEntryRejectRevokeAndInviteOnlyFailClosed(t *testing.T) {
 	}
 	assertCompetitionValid(t, competition)
 
-	inviteOnly := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyInviteOnly)
+	inviteOnly := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyInviteOnly)
 	direct := managedCommand(
 		inviteOnly, "direct-invite-only", "entry-direct", "player-direct",
-		ParticipantKindIndividual, ManagedEntryOriginRequest, nil,
+		ParticipantKindPerson, ManagedEntryOriginRequest, nil,
 		"player-direct", "self", "self-evidence",
 	)
 	direct.AcceptedAt = testNow.Add(time.Minute)
@@ -373,7 +373,7 @@ func TestManagedEntryRejectRevokeAndInviteOnlyFailClosed(t *testing.T) {
 }
 
 func TestManagedEntryWaitlistPromotionReapplicationAndReplay(t *testing.T) {
-	competition := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyOpen)
+	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyOpen)
 	first := requestManagedIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestManagedIndividual(t, competition, 2, testNow.Add(2*time.Minute))
 	third := requestManagedIndividual(t, competition, 3, testNow.Add(3*time.Minute))
@@ -416,7 +416,7 @@ func TestManagedEntryWaitlistPromotionReapplicationAndReplay(t *testing.T) {
 		t.Fatalf("conflicting replay = %v", err)
 	}
 	stale := managedCommand(
-		competition, "stale", "entry-stale", "player-stale", ParticipantKindIndividual,
+		competition, "stale", "entry-stale", "player-stale", ParticipantKindPerson,
 		ManagedEntryOriginRequest, nil, "player-stale", "self", "evidence",
 	)
 	stale.ExpectedAggregateVersion = 0
@@ -427,7 +427,7 @@ func TestManagedEntryWaitlistPromotionReapplicationAndReplay(t *testing.T) {
 
 	reapply := managedCommand(
 		competition, "reapply-first", first.Attempt.EntryID, first.Attempt.ParticipantID,
-		ParticipantKindIndividual, ManagedEntryOriginRequest, nil,
+		ParticipantKindPerson, ManagedEntryOriginRequest, nil,
 		"user-1", "self", "reapply-evidence",
 	)
 	reapply.AcceptedAt = testNow.Add(7 * time.Minute)
@@ -443,11 +443,11 @@ func TestManagedEntryWaitlistPromotionReapplicationAndReplay(t *testing.T) {
 func TestManagedLedgerRemainsValidAfterLegacyPostLockWithdrawal(t *testing.T) {
 	competition := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyOpen,
 	)
 	requestManagedIndividual(t, competition, 1, testNow.Add(time.Minute))
-	legacyEntry := testEntry(2, ParticipantKindIndividual)
+	legacyEntry := testEntry(2, ParticipantKindPerson)
 	if _, err := competition.enroll(
 		"enroll-legacy",
 		legacyEntry,
@@ -473,7 +473,7 @@ func TestManagedLedgerRemainsValidAfterLegacyPostLockWithdrawal(t *testing.T) {
 
 func TestManagedPostLockWithdrawalUsesSharedForfeitLifecycle(t *testing.T) {
 	for _, kind := range []ParticipantKind{
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		ParticipantKindTeam,
 	} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -484,7 +484,7 @@ func TestManagedPostLockWithdrawalUsesSharedForfeitLifecycle(t *testing.T) {
 			)
 			accepted := make([]ManagedEntryMutationOutcome, 0, 2)
 			for index := 1; index <= 2; index++ {
-				if kind == ParticipantKindIndividual {
+				if kind == ParticipantKindPerson {
 					accepted = append(
 						accepted,
 						requestManagedIndividual(
@@ -608,7 +608,7 @@ func TestManagedPostLockWithdrawalUsesSharedForfeitLifecycle(t *testing.T) {
 					competition,
 				)
 			}
-			if kind == ParticipantKindIndividual {
+			if kind == ParticipantKindPerson {
 				snapshot, snapshotErr := competition.
 					EntryLifecycleSnapshot(
 						accepted[0].Attempt.EntryID,
@@ -705,7 +705,7 @@ func TestManagedPostLockExceptionIsLimitedToWithdrawal(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			competition := newManagedCompetition(
 				t,
-				ParticipantKindIndividual,
+				ParticipantKindPerson,
 				EnrollmentPolicyApprovalRequired,
 			)
 			competition.Status = CompetitionStatusLocked
@@ -714,7 +714,7 @@ func TestManagedPostLockExceptionIsLimitedToWithdrawal(t *testing.T) {
 				"post-lock-"+testCase.name,
 				"entry",
 				"participant",
-				ParticipantKindIndividual,
+				ParticipantKindPerson,
 				ManagedEntryOriginInvitation,
 				nil,
 				"organiser",
@@ -751,7 +751,7 @@ func TestManagedActiveCompetitionWithdrawalUsesSharedForfeitLifecycle(
 ) {
 	competition := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyOpen,
 	)
 	first := requestManagedIndividual(
@@ -931,7 +931,7 @@ func TestManagedEntryPendingAcceptedWithdrawalPreservesAcceptanceSnapshot(
 ) {
 	competition := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyApprovalRequired,
 	)
 	requested := requestManagedIndividual(
@@ -970,7 +970,7 @@ func TestManagedEntryPendingAcceptedWithdrawalPreservesAcceptanceSnapshot(
 		"reapply-after-pending-withdrawal",
 		requested.Attempt.EntryID,
 		requested.Attempt.ParticipantID,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		ManagedEntryOriginRequest,
 		nil,
 		"user-1",
@@ -996,7 +996,7 @@ func TestManagedEntryPendingAcceptedWithdrawalPreservesAcceptanceSnapshot(
 }
 
 func TestManagedEntryReplayPreservesOriginalWaitlistPositionAndTrustedSnapshot(t *testing.T) {
-	competition := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyOpen)
+	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyOpen)
 	requestManagedIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestManagedIndividual(t, competition, 2, testNow.Add(2*time.Minute))
 	third := requestManagedIndividual(t, competition, 3, testNow.Add(3*time.Minute))
@@ -1035,9 +1035,9 @@ func TestManagedEntryReplayPreservesOriginalWaitlistPositionAndTrustedSnapshot(t
 }
 
 func TestManagedEntryRejectReapplicationAndTeamRosterValidation(t *testing.T) {
-	competition := newManagedCompetition(t, ParticipantKindIndividual, EnrollmentPolicyApprovalRequired)
+	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyApprovalRequired)
 	request := managedCommand(
-		competition, "request-one", "entry-one", "player-one", ParticipantKindIndividual,
+		competition, "request-one", "entry-one", "player-one", ParticipantKindPerson,
 		ManagedEntryOriginRequest, nil, "player-one", "self", "evidence-one",
 	)
 	request.AcceptedAt = testNow.Add(time.Minute)
@@ -1053,7 +1053,7 @@ func TestManagedEntryRejectReapplicationAndTeamRosterValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	reapply := managedCommand(
-		competition, "request-two", "entry-one", "player-one", ParticipantKindIndividual,
+		competition, "request-two", "entry-one", "player-one", ParticipantKindPerson,
 		ManagedEntryOriginRequest, nil, "player-one", "self", "evidence-two",
 	)
 	reapply.AcceptedAt = testNow.Add(3 * time.Minute)
@@ -1262,7 +1262,7 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 func TestManagedLedgerRejectsCrossCompetitionReceiptGraft(t *testing.T) {
 	source := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyInviteOnly,
 	)
 	invite := managedCommand(
@@ -1270,7 +1270,7 @@ func TestManagedLedgerRejectsCrossCompetitionReceiptGraft(t *testing.T) {
 		"invite-source",
 		"source-entry",
 		"source-player",
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		ManagedEntryOriginInvitation,
 		nil,
 		"organiser",
@@ -1287,7 +1287,7 @@ func TestManagedLedgerRejectsCrossCompetitionReceiptGraft(t *testing.T) {
 
 	target := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyInviteOnly,
 	)
 	target.ID = "cup-2"
@@ -1341,7 +1341,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 			commandID,
 			"historical-entry",
 			"historical-user",
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			ManagedEntryOriginRequest,
 			nil,
 			"historical-user",
@@ -1360,7 +1360,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 	t.Run("approve", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			EnrollmentPolicyApprovalRequired,
 		)
 		requested := requestIndividual(t, competition, "request-approve-a")
@@ -1406,7 +1406,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 	t.Run("reject", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			EnrollmentPolicyApprovalRequired,
 		)
 		requested := requestIndividual(t, competition, "request-reject-a")
@@ -1438,7 +1438,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 	t.Run("revoke", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			EnrollmentPolicyInviteOnly,
 		)
 		invite := managedCommand(
@@ -1446,7 +1446,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 			"invite-revoke-a",
 			"historical-entry",
 			"historical-user",
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			ManagedEntryOriginInvitation,
 			nil,
 			"organiser",
@@ -1505,7 +1505,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 	t.Run("withdraw", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			EnrollmentPolicyInviteOnly,
 		)
 		invite := managedCommand(
@@ -1513,7 +1513,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 			"invite-withdraw-a",
 			"historical-entry",
 			"historical-user",
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			ManagedEntryOriginInvitation,
 			nil,
 			"organiser",
@@ -1800,7 +1800,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 	t.Run("attempt count", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			EnrollmentPolicyApprovalRequired,
 		)
 		for index := range maxManagedEntryAttempts {
@@ -1815,7 +1815,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 				Attempt: managedEntryAttemptReceipt{
 					EntryID:       EntryID(fmt.Sprintf("entry-%03d", index)),
 					ParticipantID: ParticipantID(fmt.Sprintf("participant-%03d", index)),
-					Kind:          ParticipantKindIndividual,
+					Kind:          ParticipantKindPerson,
 					State:         ManagedEntryStateInvited,
 					Transition: ManagedEntryTransition{
 						CommandID:           commandID,
@@ -1897,7 +1897,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 			"attempt-overflow",
 			"overflow-entry",
 			"overflow-participant",
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			ManagedEntryOriginInvitation,
 			nil,
 			"organiser",
@@ -1917,7 +1917,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 	t.Run("history", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
-			ParticipantKindIndividual,
+			ParticipantKindPerson,
 			EnrollmentPolicyInviteOnly,
 		)
 		var latest ManagedEntryAttempt
@@ -1927,7 +1927,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 				fmt.Sprintf("invite-%02d", cycle),
 				"bounded-entry",
 				"bounded-participant",
-				ParticipantKindIndividual,
+				ParticipantKindPerson,
 				ManagedEntryOriginInvitation,
 				nil,
 				"organiser",
@@ -2026,7 +2026,7 @@ func TestManagedReceiptBudgetBoundaries(t *testing.T) {
 func TestManagedAggregateBudgetFailureRollsBackEntryCollections(t *testing.T) {
 	competition := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyOpen,
 	)
 	raw, err := json.Marshal(competition)
@@ -2048,7 +2048,7 @@ func TestManagedAggregateBudgetFailureRollsBackEntryCollections(t *testing.T) {
 		"aggregate-overflow",
 		"aggregate-entry",
 		"aggregate-participant",
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		ManagedEntryOriginRequest,
 		nil,
 		"aggregate-user",
@@ -2074,7 +2074,7 @@ func TestManagedAggregateBudgetFailureRollsBackEntryCollections(t *testing.T) {
 func TestManagedPostLockBudgetFailureRollsBackWholeMutation(t *testing.T) {
 	competition := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyOpen,
 	)
 	first := requestManagedIndividual(
@@ -2134,7 +2134,7 @@ func TestManagedPostLockBudgetFailureRollsBackWholeMutation(t *testing.T) {
 func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
 	competition := newManagedCompetition(
 		t,
-		ParticipantKindIndividual,
+		ParticipantKindPerson,
 		EnrollmentPolicyOpen,
 	)
 	m4a := requestIndividual(
@@ -2197,7 +2197,7 @@ func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
 				Attempt: managedEntryAttemptReceipt{
 					EntryID:       entryID,
 					ParticipantID: participantID,
-					Kind:          ParticipantKindIndividual,
+					Kind:          ParticipantKindPerson,
 					State:         toState,
 					Transition: ManagedEntryTransition{
 						CommandID:           commandID,

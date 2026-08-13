@@ -26,7 +26,7 @@ func TestProtectedCompetitionReceiptIsStoredByValueAndBindsLoadedOwner(t *testin
 	repository := NewWithCompetitionCreationClock(func() time.Time { return now })
 	competition, err := competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
 		ID: "protected-competition", Name: "Protected Competition", OwnerSpaceID: "owner-space",
-		GameID: "generic-game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindIndividual,
+		GameID: "generic-game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson,
 		Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 		Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
 	}, "create-command")
@@ -886,7 +886,7 @@ func TestLegacySourceLessDraftCompetitionFailsClosed(t *testing.T) {
 		OwnerSpaceID:     "legacy-space",
 		GameID:           "legacy-game",
 		RulesetVersion:   "v1",
-		ParticipantKind:  competios.ParticipantKindIndividual,
+		ParticipantKind:  competios.ParticipantKindPerson,
 		Visibility:       competios.VisibilityUnlisted,
 		EnrollmentPolicy: competios.EnrollmentPolicyInviteOnly,
 		Format: competios.Format{

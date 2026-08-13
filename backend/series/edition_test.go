@@ -73,7 +73,7 @@ func TestEditionServiceConvergesAndBindsTargetOnce(t *testing.T) {
 	}
 	unbound, _ := competios.NewCompetition(competios.NewCompetitionInput{
 		ID: "unbound", Name: "Unbound", OwnerSpaceID: "series-space", GameID: "game", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic,
 		EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
 	})
 	projection, err = service.ProjectCompetition(context.Background(), unbound)
@@ -338,7 +338,7 @@ func editionTargetCreation(root string, competitionID competios.CompetitionID, n
 	}
 	input := competios.NewCompetitionInput{
 		ID: competitionID, Name: "Competition", OwnerSpaceID: "series-space", GameID: "game", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic,
 		EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
 	}
 	competition, _ := competios.NewCompetitionGenesisCandidate(input, string(request.Provenance.StageCommandID))

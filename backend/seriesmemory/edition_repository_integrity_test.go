@@ -98,7 +98,7 @@ func seededEditionRepository(t *testing.T) (*EditionRepository, competios.Compet
 	}
 	competition, err := competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
 		ID: binding.CompetitionID, Name: "Competition", OwnerSpaceID: "series-space", GameID: "game", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindIndividual, Visibility: competios.VisibilityPublic,
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic,
 		EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
 	}, string(targetProvenance.StageCommandID))
 	if err != nil {
