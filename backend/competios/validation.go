@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sneat-co/ext-competios/backend/contract4competios"
@@ -177,6 +178,14 @@ func (c *Competition) hasActivatedContest() bool {
 		}
 	}
 	return false
+}
+
+// isOrganiserResultID returns true when the result was recorded via the
+// organiser offline path (recordOrganiserResult). The organiser path stores
+// results with the "organiser:" prefix in the result ID to distinguish them
+// from provider-execution results, which require ExecutionBinding fields.
+func isOrganiserResultID(id ResultID) bool {
+	return strings.HasPrefix(string(id), "organiser:")
 }
 
 func (c *Competition) validateWaitlistOrder() bool {
@@ -768,6 +777,14 @@ func (c *Competition) validateContest(
 			return false
 		}
 		if result := resultWithID(contest.Results, contest.EffectiveResultID); result != nil {
+			if isOrganiserResultID(contest.EffectiveResultID) {
+				// Organiser-recorded result: no ExecutionBinding is present.
+				// The contest must have been recorded without a provider launch.
+				return len(contest.Results) > 0 &&
+					contest.EffectiveResultID == contest.Results[len(contest.Results)-1].ID &&
+					contest.ExecutionBinding == nil &&
+					!tieCrossesCutoff(orderedPlacements(result.Placements), contest.AdvanceCount)
+			}
 			return len(contest.Results) > 0 &&
 				contest.EffectiveResultID == contest.Results[len(contest.Results)-1].ID &&
 				contest.ExecutionBinding != nil &&
@@ -1042,17 +1059,27 @@ func (c *Competition) validateResults(contest *Contest, resultIDs map[ResultID]s
 	)
 	for index, result := range contest.Results {
 		if result.ID == "" || result.ContestID != contest.ID ||
-			result.RulesetVersion != c.RulesetVersion || result.ExecutionRequestID == "" ||
-			result.ProviderID == "" || result.AdapterID == "" || result.ProviderInstanceID == "" ||
-			result.ExecutionCommandID == "" || result.EventID == "" ||
 			result.SubmittedAt.IsZero() ||
 			len(result.Placements) != len(contest.Slots) {
 			return false
 		}
-		if !c.validateResultExecutionReceipt(contest, result) ||
-			!c.validateResultEventReceipt(result) ||
-			!c.validateStoredResultOutcome(contest, result) {
-			return false
+		if isOrganiserResultID(result.ID) {
+			// Organiser-recorded results carry no provider execution fields.
+			// Only validate placements and outcome; skip execution receipt checks.
+			if !c.validateStoredResultOutcome(contest, result) {
+				return false
+			}
+		} else {
+			if result.RulesetVersion != c.RulesetVersion || result.ExecutionRequestID == "" ||
+				result.ProviderID == "" || result.AdapterID == "" || result.ProviderInstanceID == "" ||
+				result.ExecutionCommandID == "" || result.EventID == "" {
+				return false
+			}
+			if !c.validateResultExecutionReceipt(contest, result) ||
+				!c.validateResultEventReceipt(result) ||
+				!c.validateStoredResultOutcome(contest, result) {
+				return false
+			}
 		}
 		if (!replayed || !result.SubmittedAt.Before(latestReplayAt)) &&
 			result.SubmittedAt.Before(contest.StartedAt) {
@@ -1418,7 +1445,8 @@ func validCommandAction(action string) bool {
 		"lock-enrollment",
 		"request-scheduling", "confirm-schedule", "mark-scheduling-deadline-missed",
 		"lock-lineups", executionEventAction, "launch-contest",
-		"adjudicate-contest", qualifiedEventRosterCorrectionAction:
+		"adjudicate-contest", qualifiedEventRosterCorrectionAction,
+		"record-organiser-result":
 		return true
 	default:
 		return false
@@ -1563,6 +1591,11 @@ func validateProcessedOutcome(
 			!outcome.Replayed &&
 			findContestInStages(c.Stages, outcome.ContestID) != nil &&
 			outcome.ExecutionRequestID != "" && outcome.ProviderInstanceID != ""
+	case "record-organiser-result":
+		var outcome OrganiserResultOutcome
+		return decodeOutcome(raw, &outcome, "Replayed", "AdvancedEntryIDs", "CompetitionEnded") && !outcome.Replayed &&
+			validUniqueEntryIDs(c, outcome.AdvancedEntryIDs...) &&
+			(!outcome.CompetitionEnded || c.Status == CompetitionStatusCompleted)
 	case "adjudicate-contest":
 		var outcome AdjudicationOutcome
 		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "Action", "ContestStatus", "AdvancedEntryIDs", "CompetitionEnded") && !outcome.Replayed &&

@@ -118,6 +118,26 @@ func (f *fakeApplication) OrganiserOperationsWorkspace(_ context.Context, _ Prin
 	f.calls = append(f.calls, "organiser-operations.workspace")
 	return OrganiserOperationsWorkspaceDTO{CompetitionVersion: 8, Options: []OrganiserOperationOptionDTO{{Action: string(OrganiserOperationQualifyChampion), Label: "Assign verified Community Champion", SelectionHandle: "ops1.abcdefghijklmnop"}}}, f.protectedErr
 }
+func (f *fakeApplication) EnrollOrganiserEntry(_ context.Context, _ Principal, _ string, _ string, command EnrollOrganiserEntryCommand) (OfflineMutationDTO, error) {
+	f.calls = append(f.calls, "offline.enroll:"+command.EntryID)
+	return OfflineMutationDTO{CompetitionVersion: 5}, f.protectedErr
+}
+func (f *fakeApplication) RequestMatchSchedule(_ context.Context, _ Principal, _ string, _ string, command RequestMatchScheduleCommand) (OfflineMutationDTO, error) {
+	f.calls = append(f.calls, "offline.request-schedule:"+command.ContestID)
+	return OfflineMutationDTO{CompetitionVersion: 6}, f.protectedErr
+}
+func (f *fakeApplication) ConfirmMatchSchedule(_ context.Context, _ Principal, _ string, _ string, command ConfirmMatchScheduleCommand) (OfflineMutationDTO, error) {
+	f.calls = append(f.calls, "offline.confirm-schedule:"+command.ContestID)
+	return OfflineMutationDTO{CompetitionVersion: 7}, f.protectedErr
+}
+func (f *fakeApplication) RecordOrganiserResult(_ context.Context, _ Principal, _ string, _ string, command RecordOrganiserResultCommand) (OfflineMutationDTO, error) {
+	f.calls = append(f.calls, "offline.result:"+command.ContestID)
+	return OfflineMutationDTO{CompetitionVersion: 8}, f.protectedErr
+}
+func (f *fakeApplication) AdjudicateContest(_ context.Context, _ Principal, _ string, _ string, command AdjudicateContestCommand) (OfflineMutationDTO, error) {
+	f.calls = append(f.calls, "offline.adjudicate:"+command.ContestID)
+	return OfflineMutationDTO{CompetitionVersion: 9}, f.protectedErr
+}
 
 type productionReadyApplication struct{ *fakeApplication }
 
@@ -632,6 +652,164 @@ func TestBoundsRoutingAndProductionConfiguration(t *testing.T) {
 	}
 	if len(app.calls) != 0 {
 		t.Fatalf("invalid input reached app: %v", app.calls)
+	}
+}
+
+func TestOfflineOrganiserRoutesAreProtectedAndBounded(t *testing.T) {
+	app, _, _, _, limiter, handler := fixture()
+	contestID := "contest-abc1"
+
+	// --- EnrollOrganiserEntry happy path ---
+	enrollBody := `{"expectedVersion":0,"entryID":"entry-abc1","displayName":"Alice"}`
+	r := protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/entries", enrollBody)
+	r.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("enroll status=%d body=%s", w.Code, w.Body.String())
+	}
+	if got := limiter.requests[len(limiter.requests)-1].Route; got != "offline.enroll" {
+		t.Fatalf("enroll rate route=%q", got)
+	}
+
+	// EnrollOrganiserEntry bad inputs: missing Idempotency-Key, invalid entryID, empty displayName
+	for _, bad := range []struct{ body, key string }{
+		{`{"expectedVersion":0,"entryID":"entry-abc1","displayName":"Alice"}`, ""},
+		{`{"expectedVersion":0,"entryID":"","displayName":"Alice"}`, "offline-key-12345678"},
+		{`{"expectedVersion":0,"entryID":"entry-abc1","displayName":""}`, "offline-key-12345678"},
+	} {
+		before := len(app.calls)
+		r2 := protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/entries", bad.body)
+		if bad.key != "" {
+			r2.Header.Set("Idempotency-Key", bad.key)
+		}
+		w2 := httptest.NewRecorder()
+		handler.ServeHTTP(w2, r2)
+		if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+			t.Fatalf("enroll bad: body=%s key=%q status=%d calls=%v", bad.body, bad.key, w2.Code, app.calls)
+		}
+	}
+
+	// --- RequestMatchSchedule happy path ---
+	reqSched := `{"contestID":"` + contestID + `","windowStartsAt":"2026-09-01T09:00:00Z","windowEndsAt":"2026-09-01T11:00:00Z","deadlineAt":"2026-09-01T10:00:00Z","expectedVersion":0}`
+	r = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/request-schedule", reqSched)
+	r.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("request-schedule status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// RequestMatchSchedule bad: contest ID mismatch
+	badSched := `{"contestID":"wrong-id1","windowStartsAt":"2026-09-01T09:00:00Z","windowEndsAt":"2026-09-01T11:00:00Z","deadlineAt":"2026-09-01T10:00:00Z","expectedVersion":0}`
+	before := len(app.calls)
+	r2 := protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/request-schedule", badSched)
+	r2.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w2 := httptest.NewRecorder()
+	handler.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+		t.Fatalf("request-schedule mismatch: status=%d calls=%v", w2.Code, app.calls)
+	}
+
+	// --- ConfirmMatchSchedule happy path ---
+	confSched := `{"contestID":"` + contestID + `","startsAt":"2026-09-01T10:00:00Z","expectedVersion":0}`
+	r = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/confirm-schedule", confSched)
+	r.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("confirm-schedule status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// ConfirmMatchSchedule bad: missing startsAt
+	before = len(app.calls)
+	badConf := `{"contestID":"` + contestID + `","startsAt":"","expectedVersion":0}`
+	r2 = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/confirm-schedule", badConf)
+	r2.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w2 = httptest.NewRecorder()
+	handler.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+		t.Fatalf("confirm-schedule bad startsAt: status=%d calls=%v", w2.Code, app.calls)
+	}
+
+	// --- RecordOrganiserResult happy path ---
+	resultBody := `{"contestID":"` + contestID + `","resultID":"result-abc1","placements":[{"entryID":"entry-abc1","rank":1,"status":"winner"},{"entryID":"entry-abc2","rank":2,"status":"loser"}],"expectedVersion":0}`
+	r = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/result", resultBody)
+	r.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("record-result status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// RecordOrganiserResult bad: empty resultID
+	before = len(app.calls)
+	badResult := `{"contestID":"` + contestID + `","resultID":"","placements":[{"entryID":"entry-abc1","rank":1,"status":"winner"}],"expectedVersion":0}`
+	r2 = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/result", badResult)
+	r2.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w2 = httptest.NewRecorder()
+	handler.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+		t.Fatalf("record-result bad resultID: status=%d calls=%v", w2.Code, app.calls)
+	}
+
+	// RecordOrganiserResult bad: no placements
+	before = len(app.calls)
+	noPlace := `{"contestID":"` + contestID + `","resultID":"result-abc1","placements":[],"expectedVersion":0}`
+	r2 = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/result", noPlace)
+	r2.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w2 = httptest.NewRecorder()
+	handler.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+		t.Fatalf("record-result empty placements: status=%d calls=%v", w2.Code, app.calls)
+	}
+
+	// --- AdjudicateContest: test validAdjudicationAction with void/replay/forfeit ---
+	for _, action := range []string{"void", "replay", "forfeit"} {
+		adjBody := `{"contestID":"` + contestID + `","adjudicationID":"adj-abc1","action":"` + action + `","reason":"test reason","expectedRevision":1,"expectedVersion":0}`
+		r = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/adjudication", adjBody)
+		r.Header.Set("Idempotency-Key", "offline-key-12345678")
+		w = httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusAccepted {
+			t.Fatalf("adjudicate action=%s status=%d body=%s", action, w.Code, w.Body.String())
+		}
+		if got := limiter.requests[len(limiter.requests)-1].Route; got != "offline.adjudicate" {
+			t.Fatalf("adjudicate rate route=%q", got)
+		}
+	}
+
+	// AdjudicateContest bad: invalid action (exercises false branch of validAdjudicationAction)
+	before = len(app.calls)
+	badAdj := `{"contestID":"` + contestID + `","adjudicationID":"adj-abc1","action":"delete","reason":"test reason","expectedRevision":1,"expectedVersion":0}`
+	r2 = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/adjudication", badAdj)
+	r2.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w2 = httptest.NewRecorder()
+	handler.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+		t.Fatalf("adjudicate bad action: status=%d calls=%v", w2.Code, app.calls)
+	}
+
+	// AdjudicateContest bad: missing reason
+	before = len(app.calls)
+	noReason := `{"contestID":"` + contestID + `","adjudicationID":"adj-abc1","action":"void","reason":"","expectedRevision":1,"expectedVersion":0}`
+	r2 = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/adjudication", noReason)
+	r2.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w2 = httptest.NewRecorder()
+	handler.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+		t.Fatalf("adjudicate missing reason: status=%d calls=%v", w2.Code, app.calls)
+	}
+
+	// AdjudicateContest bad: zero expectedRevision
+	before = len(app.calls)
+	zeroRev := `{"contestID":"` + contestID + `","adjudicationID":"adj-abc1","action":"void","reason":"test reason","expectedRevision":0,"expectedVersion":0}`
+	r2 = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/contests/"+contestID+"/adjudication", zeroRev)
+	r2.Header.Set("Idempotency-Key", "offline-key-12345678")
+	w2 = httptest.NewRecorder()
+	handler.ServeHTTP(w2, r2)
+	if w2.Code != http.StatusBadRequest || len(app.calls) != before {
+		t.Fatalf("adjudicate zero revision: status=%d calls=%v", w2.Code, app.calls)
 	}
 }
 

@@ -874,3 +874,47 @@ func cloneStoredOrganiserOperation(value OrganiserOperationRecord) OrganiserOper
 func DefaultOrganiserRandom(value []byte) error { _, err := rand.Read(value); return err }
 
 var _ OrganiserOperations = (*productionOrganiserOperations)(nil)
+
+// OfflineTournamentPort resolves the competition ID for an offline organiser
+// mutation after verifying authority.  The implementation is Competios-owned;
+// hosts cannot substitute authority or bypass the edition → competition join.
+type OfflineTournamentPort interface {
+	ResolveOfflineCompetition(context.Context, OrganiserOperationContext) (competios.CompetitionID, error)
+}
+
+// OfflineTournamentPortConfig bundles the two trust sources required by the
+// offline port production implementation.
+type OfflineTournamentPortConfig struct {
+	Authority OrganiserOperationAuthority
+	Editions  series.EditionSlugIdentityRepository
+}
+
+type productionOfflineTournamentPort struct {
+	authority OrganiserOperationAuthority
+	editions  series.EditionSlugIdentityRepository
+}
+
+// NewOfflineTournamentPort returns the production OfflineTournamentPort.
+// All dependencies must be non-nil; the factory fails closed.
+func NewOfflineTournamentPort(config OfflineTournamentPortConfig) (OfflineTournamentPort, error) {
+	if config.Authority == nil || config.Editions == nil {
+		return nil, errOrganiserOperation
+	}
+	return &productionOfflineTournamentPort{authority: config.Authority, editions: config.Editions}, nil
+}
+
+func (p *productionOfflineTournamentPort) ResolveOfflineCompetition(ctx context.Context, op OrganiserOperationContext) (competios.CompetitionID, error) {
+	if op.ActorSubject == "" || op.SeriesSpace == "" || op.EditionID == "" {
+		return "", errOrganiserOperation
+	}
+	if err := p.authority.AuthorizeOrganiserOperation(ctx, op.SeriesSpace, op.ActorSubject); err != nil {
+		return "", api4competios.ErrForbidden
+	}
+	edition, err := p.editions.GetEdition(ctx, op.SeriesSpace, op.EditionID)
+	if err != nil || edition.SpaceID != op.SeriesSpace || edition.ID != op.EditionID || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil {
+		return "", errOrganiserOperation
+	}
+	return edition.Target.CompetitionID, nil
+}
+
+var _ OfflineTournamentPort = (*productionOfflineTournamentPort)(nil)

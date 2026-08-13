@@ -131,11 +131,15 @@ type Action struct {
 }
 
 type Config struct {
-	Service    *series.Service
-	Editions   EditionSlugResolver
-	Public     PublicPresentationPort
-	Operations OrganiserOperations
-	Now        func() time.Time
+	Service      *series.Service
+	Competitions *competios.Service
+	Editions     EditionSlugResolver
+	Public       PublicPresentationPort
+	Operations   OrganiserOperations
+	// Offline is the authority+edition resolver for offline-tournament mutations.
+	// If nil, offline mutation routes will fail with ErrInvalid (fail closed).
+	Offline OfflineTournamentPort
+	Now     func() time.Time
 	// CursorKey protects reviewer pagination boundaries from clients. It must be
 	// a deployment secret, never a browser-provided value.
 	CursorKey []byte
@@ -143,12 +147,14 @@ type Config struct {
 
 // Application is the concrete Competios-owned api facade.
 type Application struct {
-	service    *series.Service
-	editions   EditionSlugResolver
-	public     PublicPresentationPort
-	operations OrganiserOperations
-	now        func() time.Time
-	cursor     cipher.AEAD
+	service      *series.Service
+	competitions *competios.Service
+	editions     EditionSlugResolver
+	public       PublicPresentationPort
+	operations   OrganiserOperations
+	offline      OfflineTournamentPort
+	now          func() time.Time
+	cursor       cipher.AEAD
 }
 
 // OrganiserOperationContext is assembled only after public series and edition
@@ -193,7 +199,7 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Application{service: config.Service, editions: config.Editions, public: config.Public, operations: config.Operations, now: config.Now, cursor: cursor}, nil
+	return &Application{service: config.Service, competitions: config.Competitions, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
 }
 
 func (a *Application) PublicCatalogue(ctx context.Context) (api4competios.PublicCatalogueDTO, error) {
@@ -715,6 +721,156 @@ func (a *Application) Commitment(ctx context.Context, principal api4competios.Pr
 		return api4competios.MutationDTO{}, mapError(err)
 	}
 	return mapMutation(outcome), nil
+}
+
+// resolveOfflineContext is the common prelude for offline organiser mutations.
+// It resolves public series → SpaceID → EditionID, then calls the offline port
+// for authority + edition-to-competition join. Returns ErrInvalid when the
+// offline port is not configured (fail closed).
+func (a *Application) resolveOfflineContext(ctx context.Context, principal api4competios.Principal, slug, editionSlug string) (OrganiserOperationContext, competios.CompetitionID, error) {
+	if a.offline == nil || a.competitions == nil {
+		return OrganiserOperationContext{}, "", api4competios.ErrInvalid
+	}
+	value, err := a.resolvePublicSeries(ctx, slug)
+	if err != nil {
+		return OrganiserOperationContext{}, "", err
+	}
+	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, editionSlug)
+	if err != nil {
+		return OrganiserOperationContext{}, "", mapError(err)
+	}
+	opCtx := OrganiserOperationContext{ActorSubject: principal.Subject, SeriesSpace: value.SpaceID, EditionID: editionID}
+	competitionID, err := a.offline.ResolveOfflineCompetition(ctx, opCtx)
+	if err != nil {
+		return OrganiserOperationContext{}, "", mapError(err)
+	}
+	return opCtx, competitionID, nil
+}
+
+// EnrollOrganiserEntry adds a display-name person entry to the competition on
+// behalf of the organiser. The entrant has no Competios account; the organiser
+// is the accepting actor (ActorRole = "organiser").
+func (a *Application) EnrollOrganiserEntry(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.EnrollOrganiserEntryCommand) (api4competios.OfflineMutationDTO, error) {
+	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, err
+	}
+	now := a.now()
+	entry := competios.Entry{
+		ID:            competios.EntryID(command.EntryID),
+		ParticipantID: competios.ParticipantID(command.EntryID),
+		Kind:          competios.ParticipantKindPerson,
+		Acceptance: competios.EntryAcceptance{
+			ActorUserID: principal.Subject,
+			ActorRole:   "organiser",
+			EvidenceID:  "offline-registration-" + command.IdempotencyKey,
+			AcceptedAt:  now,
+		},
+	}
+	outcome, err := a.competitions.Enroll(ctx, competitionID, command.IdempotencyKey, entry, now)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, mapError(err)
+	}
+	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+}
+
+// RequestMatchSchedule opens a scheduling negotiation window for one contest.
+// For the offline pilot the organiser acts as scheduling authority: call this
+// first and then ConfirmMatchSchedule with the chosen start time.
+func (a *Application) RequestMatchSchedule(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.RequestMatchScheduleCommand) (api4competios.OfflineMutationDTO, error) {
+	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, err
+	}
+	windowStartsAt, err := time.Parse(time.RFC3339, command.WindowStartsAt)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
+	}
+	windowEndsAt, err := time.Parse(time.RFC3339, command.WindowEndsAt)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
+	}
+	deadlineAt, err := time.Parse(time.RFC3339, command.DeadlineAt)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
+	}
+	outcome, err := a.competitions.RequestScheduling(ctx, competitionID, command.IdempotencyKey, competios.ContestID(command.ContestID), windowStartsAt, windowEndsAt, deadlineAt, a.now())
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, mapError(err)
+	}
+	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+}
+
+// ConfirmMatchSchedule records the organiser-chosen start time for a contest
+// that is in the scheduling-negotiating state.
+func (a *Application) ConfirmMatchSchedule(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.ConfirmMatchScheduleCommand) (api4competios.OfflineMutationDTO, error) {
+	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, err
+	}
+	startsAt, err := time.Parse(time.RFC3339, command.StartsAt)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
+	}
+	outcome, err := a.competitions.ConfirmSchedule(ctx, competitionID, command.IdempotencyKey, competios.ContestID(command.ContestID), startsAt, a.now())
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, mapError(err)
+	}
+	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+}
+
+// RecordOrganiserResult records the match result authored directly by the
+// organiser (offline / participant-scheduled path). No ExecutionBinding is
+// required. Corrections after the fact must go through AdjudicateContest.
+func (a *Application) RecordOrganiserResult(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.RecordOrganiserResultCommand) (api4competios.OfflineMutationDTO, error) {
+	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, err
+	}
+	placements := make([]competios.Placement, len(command.Placements))
+	for i, p := range command.Placements {
+		placements[i] = competios.Placement{EntryID: competios.EntryID(p.EntryID), Rank: p.Rank, Status: competios.PlacementStatus(p.Status)}
+	}
+	result := competios.OrganiserContestResult{
+		ID:          competios.OrganiserResultID(command.ResultID),
+		ContestID:   competios.ContestID(command.ContestID),
+		ActorUserID: principal.Subject,
+		Placements:  placements,
+		RecordedAt:  a.now(),
+	}
+	outcome, err := a.competitions.RecordOrganiserResult(ctx, competitionID, command.IdempotencyKey, result, a.now())
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, mapError(err)
+	}
+	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+}
+
+// AdjudicateContest applies an administrative correction (void/replay/forfeit)
+// to a completed or voided contest.
+func (a *Application) AdjudicateContest(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.AdjudicateContestCommand) (api4competios.OfflineMutationDTO, error) {
+	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, err
+	}
+	placements := make([]competios.Placement, len(command.Placements))
+	for i, p := range command.Placements {
+		placements[i] = competios.Placement{EntryID: competios.EntryID(p.EntryID), Rank: p.Rank, Status: competios.PlacementStatus(p.Status)}
+	}
+	input := competios.AdjudicationInput{
+		ID:               command.AdjudicationID,
+		ContestID:        competios.ContestID(command.ContestID),
+		Action:           competios.AdjudicationAction(command.Action),
+		ActorUserID:      principal.Subject,
+		Reason:           command.Reason,
+		ExpectedRevision: command.ExpectedRevision,
+		ForfeitedEntryID: competios.EntryID(command.ForfeitedEntryID),
+		Placements:       placements,
+	}
+	outcome, err := a.competitions.AdjudicateContest(ctx, competitionID, command.IdempotencyKey, input, a.now())
+	if err != nil {
+		return api4competios.OfflineMutationDTO{}, mapError(err)
+	}
+	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
 }
 
 func (a *Application) resolvePublicSeries(ctx context.Context, slug string) (series.PublicSeriesProjection, error) {
