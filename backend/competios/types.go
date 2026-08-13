@@ -57,6 +57,12 @@ const (
 	// that bracket and records deterministic first-round bye advances.
 	FormatKindByeCapableKnockoutV1 FormatKind = "bye-capable-knockout-v1"
 	FormatKindPreferans9           FormatKind = "preferans-9"
+	// FormatKindRoundRobin is the fixed complete two-sided round-robin. Every
+	// ordered pair of confirmed entries plays exactly once (n(n-1) battles for
+	// n entries). Zero or one entry produces zero battles; all entries remain
+	// in the competition after every battle (no elimination). The format
+	// accepts any non-negative entry count and never waitlists entrants.
+	FormatKindRoundRobin FormatKind = "round-robin"
 )
 
 type Format struct {
@@ -82,15 +88,32 @@ func (f Format) RequiredEntries() (int, error) {
 		return 1 << f.KnockoutRounds, nil
 	case FormatKindPreferans9:
 		return 9, nil
+	case FormatKindRoundRobin:
+		// Round-robin accepts any non-negative entry count; there is no
+		// capacity ceiling. Return a sentinel that enroll() treats as
+		// "never full". The lockEnrollment path has its own round-robin guard
+		// and never checks RequiredEntries for capacity.
+		return roundRobinUnlimitedCapacity, nil
 	default:
 		return 0, ErrInvalidFormat
 	}
 }
 
+// roundRobinUnlimitedCapacity is a sentinel that keeps enroll() from
+// waitlisting entrants for a round-robin competition. It is intentionally not
+// math.MaxInt so that the int arithmetic in enroll() stays safe.
+const roundRobinUnlimitedCapacity = 1<<24 - 1
+
 // MinimumEntriesToLock is intentionally separate from capacity. Only the
 // versioned bye-capable descriptor can lock short of capacity; legacy fixed
 // knockout retains its published exact-capacity cancellation rule.
 func (f Format) MinimumEntriesToLock() (int, error) {
+	if f.Kind == FormatKindRoundRobin {
+		// Round-robin never cancels due to too few entrants: zero or one
+		// entrant produces zero battles and a valid (trivially complete)
+		// competition.
+		return 0, nil
+	}
 	capacity, err := f.RequiredEntries()
 	if err != nil {
 		return 0, err

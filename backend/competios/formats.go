@@ -7,6 +7,27 @@ func buildStages(competitionID CompetitionID, format Format, placements []EntryI
 	return stages, err
 }
 
+// buildScheduleStages is the single entry point used by lockEnrollment. It
+// dispatches to the format-specific builder and returns the resulting stages.
+// Round-robin produces a single stage (or nil for n<2); knockout formats
+// delegate to buildStagesWithByeAdvances.
+func buildScheduleStages(
+	competitionID CompetitionID,
+	format Format,
+	placements []EntryID,
+) ([]Stage, error) {
+	if format.Kind == FormatKindRoundRobin {
+		if len(placements) < 2 {
+			// Zero or one entrant: no battles, no stages.
+			return nil, nil
+		}
+		stage := buildRoundRobinStage(competitionID, placements)
+		return []Stage{stage}, nil
+	}
+	stages, _, err := buildStagesWithByeAdvances(competitionID, format, placements)
+	return stages, err
+}
+
 func buildStagesWithByeAdvances(
 	competitionID CompetitionID,
 	format Format,
