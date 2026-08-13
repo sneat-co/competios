@@ -39,18 +39,18 @@ The design and the decisions behind it are in
 - **Photography is placeheld.** Each plate names its intended scene. Real
   photos come from Unsplash/Pexels per the pipeline in
   `togethered/landings/PHOTO_CREDITS.md`.
-- **Copy is drafted, not approved.** The promise sentence, the door names and
-  the pricing prose are the design's proposal.
 - **Nav shows a single `EN` chip**, not the eight-locale switcher; the locale
   set is settled in the design document.
 
 ## Open Questions
 
-1. The founder's screenshot selection of exact reference states — the gate these
-   files feed — remains open.
-2. Hero copy: the promise sentence and sub-line are the design's proposal, not
-   approved wording.
-3. Whether `/one-night/` and `/seasons/` keep these slugs or move to the
-   more-searched `/events/` and `/leagues/`. Accepted "for now".
-4. Mobile (375px) rendering is unverified in a browser; the breakpoints are
+**The gate passed on 2026-08-13** — the founder approved these mockups as the
+reference states, along with the hero copy and the door slugs. What remains:
+
+1. Mobile (375px) rendering is unverified in a browser; the breakpoints are
    written but unconfirmed.
+2. Photography is still placeheld — the four scenes need sourcing before the
+   pages are built.
+3. The door pages' copy must be reconciled against the shipped offline organiser
+   flow (`spec/plans/offline-tournaments-outreach-mvp.md`) rather than the flow
+   this design imagined.

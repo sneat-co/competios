@@ -4,6 +4,10 @@ Founder brainstorm, 2026-08-13. This document records the design and the
 decisions behind it. It is the input to a SpecScore Feature; it is not itself a
 status-bearing artifact.
 
+**Founder-approved 2026-08-13**, including the mockups' reference states, the
+hero promise, the pricing meter and the door slugs. Section 9 records what
+remains genuinely open.
+
 Scope: the marketing landing site — home and the pages behind it. **Not** the
 tournament, series or bracket pages, which are the application's and are already
 gated by Directions A and C in `cup-visual-gate/`.
@@ -304,13 +308,22 @@ asked to upgrade and competitions keep running.
 
 ## 9. Open questions
 
-1. Exact hero copy — the promise sentence and sub-line are drafted in the
-   mockups, not settled here.
-2. Whether `/one-night/` and `/seasons/` should use the more-searched
-   `/events/` and `/leagues/` slugs. Current slugs are more human; the
-   founder accepted them "for now".
-3. Nav order and whether `/how-it-works/` earns a nav slot or lives only in the
+Closed by the founder on 2026-08-13: the hero promise ("Run the competition.
+We'll run the bracket."), the pricing meter (monthly active participants,
+spectators and organisers free and unlimited), the door slugs (`/one-night/`
+and `/seasons/` as written), and the mockups' reference states.
+
+Still open:
+
+1. Nav order, and whether `/how-it-works/` earns a nav slot or lives only in the
    footer and inline links.
+2. **Reconciliation with the shipped offline organiser flow.** PR #39 landed an
+   offline organiser flow and `spec/plans/offline-tournaments-outreach-mvp.md`
+   is live. That work overlaps the `/one-night/` and `/seasons/` doors, and the
+   pages must describe what the flow actually ships rather than what this design
+   imagined. Do this before writing the door pages' copy.
+3. Mobile rendering at 375px is unverified in a browser — the breakpoints are
+   written but unconfirmed.
 
 ## 10. Next steps
 
