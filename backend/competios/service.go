@@ -262,6 +262,12 @@ func (s *Service) RequestScheduling(
 	if err != nil {
 		return SchedulingOutcome{}, err
 	}
+	// Scheduling is exclusive to participant-scheduled competitions. Calling
+	// this on a provider-executed competition is cross-profile: the policy gate
+	// prevents the creation of a ToGethered request that can never be consumed.
+	if err := requireParticipantScheduled(current.ExecutionPolicy); err != nil {
+		return SchedulingOutcome{}, err
+	}
 	hash, processed, err := current.checkReservedCommand(
 		commandID,
 		"request-scheduling",
@@ -333,6 +339,11 @@ func (s *Service) ConfirmSchedule(
 	if err != nil {
 		return SchedulingOutcome{}, err
 	}
+	// Schedule confirmation belongs to the participant-scheduled profile. A
+	// provider-executed competition must never carry a confirmed human start.
+	if err := requireParticipantScheduled(current.ExecutionPolicy); err != nil {
+		return SchedulingOutcome{}, err
+	}
 	payload := struct {
 		ContestID ContestID `json:"contestID"`
 		StartsAt  time.Time `json:"startsAt"`
@@ -377,8 +388,18 @@ func (s *Service) MarkSchedulingDeadlineMissed(
 	contestID ContestID,
 	now time.Time,
 ) (SchedulingOutcome, error) {
+	current, err := s.repository.Get(ctx, competitionID)
+	if err != nil {
+		return SchedulingOutcome{}, err
+	}
+	// Scheduling deadlines only apply to participant-scheduled competitions.
+	// Provider-executed contests have a frozen run window, not a negotiation
+	// deadline managed by the scheduling port.
+	if err := requireParticipantScheduled(current.ExecutionPolicy); err != nil {
+		return SchedulingOutcome{}, err
+	}
 	var outcome SchedulingOutcome
-	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var updateErr error
 		outcome, updateErr = competition.markSchedulingDeadlineMissed(commandID, contestID, now)
 		return updateErr
@@ -396,6 +417,13 @@ func (s *Service) LockLineups(
 ) (LockLineupsOutcome, error) {
 	current, err := s.repository.Get(ctx, competitionID)
 	if err != nil {
+		return LockLineupsOutcome{}, err
+	}
+	// Lineup locking belongs to the participant-scheduled profile. Provider-
+	// executed competitions use frozen participant-version slots rather than
+	// human lineup selections; creating a lineup record on that profile is
+	// cross-profile state and must be prevented at the service boundary.
+	if err := requireParticipantScheduled(current.ExecutionPolicy); err != nil {
 		return LockLineupsOutcome{}, err
 	}
 	payload := lockLineupsCommandPayload{ContestID: contestID, Lineups: lineups}
@@ -462,6 +490,11 @@ func (s *Service) LaunchContest(
 ) (LaunchContestOutcome, error) {
 	current, err := s.repository.Get(ctx, competitionID)
 	if err != nil {
+		return LaunchContestOutcome{}, err
+	}
+	// LaunchContest is the participant-scheduled launch path. A provider-
+	// executed competition must use LaunchProviderExecutedContest instead.
+	if err := requireParticipantScheduled(current.ExecutionPolicy); err != nil {
 		return LaunchContestOutcome{}, err
 	}
 	contest := findContestInStages(current.Stages, contestID)
@@ -538,6 +571,10 @@ func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID Comp
 	if err != nil {
 		return LaunchContestOutcome{}, err
 	}
+	// LaunchContestAtVersion is the fenced participant-scheduled launch path.
+	if err := requireParticipantScheduled(current.ExecutionPolicy); err != nil {
+		return LaunchContestOutcome{}, err
+	}
 	contest := findContestInStages(current.Stages, contestID)
 	if contest == nil {
 		return LaunchContestOutcome{}, ErrContestNotFound
@@ -585,10 +622,28 @@ func (s *Service) LaunchContestAtVersion(ctx context.Context, competitionID Comp
 // LaunchProviderExecutedContest reserves and launches one automated execution
 // from its frozen provider facts. Human participant scheduling remains the
 // separate LaunchContest journey and cannot be smuggled into this profile.
+//
+// Idempotency: calling this method when a PendingExecution already exists for
+// the same commandID and payload returns the existing reservation without
+// creating a second outbox fact. A different commandID on an already-reserved
+// contest fails with ErrCommandConflict, preserving the single-fact invariant.
 func (s *Service) LaunchProviderExecutedContest(ctx context.Context, competitionID CompetitionID, commandID string, contestID ContestID, input ProviderExecutedLaunchInput, now time.Time) (LaunchContestOutcome, error) {
 	current, err := s.repository.Get(ctx, competitionID)
 	if err != nil {
 		return LaunchContestOutcome{}, err
+	}
+	// This path is exclusive to provider-executed competitions. A participant-
+	// scheduled competition must use LaunchContest instead. The gate prevents
+	// cross-profile state from being produced: a participant-scheduled
+	// competition can never accumulate a provider-executed execution binding.
+	if err := requireProviderExecuted(current.ExecutionPolicy); err != nil {
+		return LaunchContestOutcome{}, err
+	}
+	// Outbox eligibility: the competition's run window must be open at now.
+	// A tick arriving before the window opens or after it closes cannot emit
+	// an execution fact.
+	if !current.ExecutionPolicy.ProviderExecuted.IsEligibleForOutbox(now) {
+		return LaunchContestOutcome{}, ErrExecutionPolicyMismatch
 	}
 	contest := findContestInStages(current.Stages, contestID)
 	if contest == nil {
