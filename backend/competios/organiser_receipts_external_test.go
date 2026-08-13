@@ -12,7 +12,7 @@ func TestOrganiserReceiptProbesReturnOnlyExactDurableGenericExecutionOutcomes(t 
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
-	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "receipt-cup", Name: "Receipt Cup", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, CreatedAt: serviceTestNow})
+	_, competition, err := service.CreateCompetition(ctx, "create", competios.NewCompetitionInput{ID: "receipt-cup", Name: "Receipt Cup", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, ExecutionPolicy: serviceTestParticipantScheduledPolicy, CreatedAt: serviceTestNow})
 	if err != nil {
 		t.Fatal(err)
 	}

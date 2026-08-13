@@ -19,7 +19,7 @@ type providerExecutionFixture struct {
 
 func newProviderExecutionFixture(t *testing.T) providerExecutionFixture {
 	t.Helper()
-	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
+	competition := newTestCompetitionWithPolicy(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1}, defaultTestProviderExecutedPolicy())
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
 	contest := &competition.Stages[0].Contests[0]

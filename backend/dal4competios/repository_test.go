@@ -102,7 +102,9 @@ func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
 	_, competition, err := service.CreateCompetition(ctx, "create-bye-roundtrip", competios.NewCompetitionInput{
 		ID: "bye-roundtrip", Name: "Bye round-trip", OwnerSpaceID: "space-1", GameID: "chess-raiders", RulesetVersion: "v1",
 		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
-		Format: competios.Format{Kind: competios.FormatKindByeCapableKnockoutV1, KnockoutRounds: 4}, CreatedAt: createdAt,
+		Format:          competios.Format{Kind: competios.FormatKindByeCapableKnockoutV1, KnockoutRounds: 4},
+		ExecutionPolicy: competios.ExecutionPolicy{Kind: competios.ExecutionPolicyKindParticipantScheduled, ParticipantScheduled: &competios.ParticipantScheduledPolicy{}},
+		CreatedAt:       createdAt,
 	})
 	if err != nil {
 		t.Fatal(err)
