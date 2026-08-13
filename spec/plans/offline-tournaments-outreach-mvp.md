@@ -196,6 +196,31 @@ bye handling kept minimal), unrated (ICU/FIDE-rated play stays in
 Swiss-Manager per the GTM glue strategy — Competios is the social/unrated
 layer; a TRF export is a later credibility feature, not this task).
 
+## Coordination with the GTM dev track
+
+A second agent session (the organiser-GTM dev track) is working the same
+window on Eventius, ToGethered bot surfaces and channel adapters. **Lane
+ownership — source of truth:** backstage
+`consulting/engagements/2026-08-organiser-gtm/coordination-togethered-lanes.md`
+(includes a Mailbox section for async questions; the founder relays between
+sessions). Summary binding on this plan:
+
+- **Yours (this session):** `competios`, `ext-competios`, `chessraiders`,
+  `sneat-go/pkg/modules/competios`, `togethered/backend/scheduling4togd`,
+  and every Competios↔ToGethered integration seam (competition-driven
+  scheduling, spot/club linkage driven by competitions) — wherever it lands.
+- **GTM track (not yours):** Eventius (all of it — note
+  `eventius/backend` moves fast right now; v0.9.0 shipped a share-link
+  origin fix), ToGethered bot UX (`sneat-go` cmds4togd/convo4togd,
+  `sneat-bots` togdactions), ToGethered NLP wiring, Assetus, WhatsApp/
+  Discord/Facebook adapters.
+- **Shared care:** `togethered/backend` facades/models *outside*
+  scheduling4togd default to the GTM track — if your ToGethered integration
+  needs new facade methods there, list them in the backstage Mailbox first
+  and they'll stay clear of those files until you merge. In `sneat-go`,
+  keep PRs over shared composition files (`sneat_main.go`) small and rebase
+  before push.
+
 ## Open Questions
 
 - Does the participant-scheduled path require any execution-grant
