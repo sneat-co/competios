@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Competios — landing mockup: pricing</title>
+<!--
+  Competios landing visual gate — /en/pricing/.
+  Self-contained. Same token block as home.html.
+
+  The page's argument: the meter is monthly ACTIVE PARTICIPANTS, so the club
+  never pays and the studio does. Numerals are mono throughout. Gold appears
+  once, on the free tier's "the club never pays" mark.
+-->
+<style>
+:root{
+  --font-serif: Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px;
+  --space-8:32px; --space-10:40px; --space-12:48px; --space-16:64px;
+  --radius-hair:2px; --radius-pill:999px; --radius-soft:22px; --radius-softer:34px;
+  --accent:#a81f3a; --accent-strong:#7a1626;
+  --paper-bg:#faf7f0; --paper-bg-alt:#f2ede0; --paper-card:#ffffff;
+  --paper-ink:#1c1a17; --paper-ink-soft:#4a453d; --paper-ink-faint:#6c6556;
+  --paper-rule:#d9d2c0; --paper-rule-strong:#1c1a17;
+  --gold:#f0a830; --gold-deep:#9a6410; --gold-soft:#f8d59a;
+  --status-final-paper:#29552f;
+  --shadow-sm:0 2px 8px rgba(28,26,23,.08);
+  --shadow-md:0 14px 40px -12px rgba(28,26,23,.26);
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+*,*::before,*::after{ box-sizing:border-box; }
+body{ margin:0; background:var(--paper-bg); color:var(--paper-ink); font-family:var(--font-sans); font-size:17px; line-height:1.6; -webkit-font-smoothing:antialiased; }
+p{ margin:0 0 1em; text-wrap:pretty; }
+ul{ margin:0; padding:0; list-style:none; }
+a{ color:inherit; }
+h1,h2,h3{ font-family:var(--font-serif); line-height:1.07; letter-spacing:-.015em; margin:0 0 .45em; text-wrap:balance; font-weight:700; }
+h1{ font-size:clamp(38px,5.2vw,60px); }
+h2{ font-size:clamp(25px,3vw,36px); }
+h3{ font-size:19px; }
+:focus-visible{ outline:3px solid var(--accent); outline-offset:3px; }
+.wrap{ max-width:1240px; margin:0 auto; padding:0 clamp(20px,3vw,44px); }
+.narrow{ max-width:760px; }
+.num{ font-family:var(--font-mono); font-feature-settings:"tnum" 1; }
+.eyebrow{ font-size:12px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--accent); margin:0 0 var(--space-4); }
+.lede{ font-size:clamp(18px,1.5vw,20.5px); color:var(--paper-ink-soft); max-width:58ch; }
+.section{ padding:clamp(48px,6vw,88px) 0; }
+.section-alt{ background:var(--paper-bg-alt); }
+
+.btn{ display:inline-flex; align-items:center; gap:9px; flex:none; white-space:nowrap; font-weight:650; font-size:16px; text-decoration:none; padding:14px 24px; border-radius:var(--radius-pill); transition:transform .18s var(--ease); }
+.btn:hover{ transform:translateY(-1px); }
+.btn-primary{ background:var(--accent); color:#fff; box-shadow:var(--shadow-sm); }
+.btn-primary:hover{ background:var(--accent-strong); }
+.btn-ghost{ border:1.5px solid var(--paper-rule); }
+.btn-sm{ padding:10px 18px; font-size:14.5px; }
+
+.nav{ position:sticky; top:0; z-index:40; background:rgba(250,247,240,.88); backdrop-filter:blur(10px); border-bottom:1px solid var(--paper-rule); }
+.nav-in{ display:flex; align-items:center; gap:var(--space-8); height:68px; }
+.brand{ font-family:var(--font-serif); font-size:23px; font-weight:700; text-decoration:none; }
+.brand .dot{ color:var(--accent); }
+.nav-links{ display:flex; gap:var(--space-6); margin-left:auto; align-items:center; }
+.nav-links a{ text-decoration:none; font-size:15px; color:var(--paper-ink-soft); font-weight:550; }
+.nav-links a.cur{ color:var(--paper-ink); font-weight:700; }
+.nav-links a:hover{ color:var(--accent); }
+/* `.nav-links a` outranks `.btn-primary` on specificity — without this the
+   nav CTA renders ink-on-crimson (~2:1) instead of white. */
+.nav-links a.btn-primary{ color:#fff; }
+.nav-links a.btn-primary:hover{ color:#fff; }
+.lang{ font-family:var(--font-mono); font-size:12.5px; color:var(--paper-ink-faint); border:1px solid var(--paper-rule); border-radius:var(--radius-pill); padding:5px 11px; background:var(--paper-card); }
+@media(max-width:900px){ .nav-links a:not(.keep){ display:none; } }
+
+/* ---- tiers ------------------------------------------------------------- */
+.tiers{ display:grid; grid-template-columns:repeat(4,1fr); gap:16px; align-items:stretch; }
+@media(max-width:980px){ .tiers{ grid-template-columns:repeat(2,1fr); } }
+@media(max-width:560px){ .tiers{ grid-template-columns:1fr; } }
+.tier{
+  background:var(--paper-card); border:1px solid var(--paper-rule); border-radius:var(--radius-softer);
+  padding:var(--space-6); display:flex; flex-direction:column; gap:var(--space-3);
+  transition:transform .2s var(--ease), box-shadow .2s var(--ease);
+}
+.tier:hover{ transform:translateY(-3px); box-shadow:var(--shadow-md); }
+.tier.free{ border:1.5px solid var(--gold-soft); background:linear-gradient(180deg,rgba(240,168,48,.10),var(--paper-card) 42%); }
+.tier .who{ font-size:11.5px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--paper-ink-faint); }
+.tier.free .who{ color:var(--gold-deep); }
+.tier .price{ font-family:var(--font-mono); font-size:40px; font-weight:700; line-height:1; letter-spacing:-.02em; }
+.tier .per{ font-family:var(--font-sans); font-size:14px; color:var(--paper-ink-faint); font-weight:500; }
+.tier .cap{ font-size:15px; color:var(--paper-ink-soft); border-top:1px solid var(--paper-rule); padding-top:var(--space-3); }
+.tier .cap strong{ font-family:var(--font-mono); font-size:16px; }
+.tier ul{ display:flex; flex-direction:column; gap:7px; font-size:14.5px; color:var(--paper-ink-soft); }
+.tier li::before{ content:"·"; color:var(--accent); font-weight:800; margin-right:8px; }
+.tier .act{ margin-top:auto; padding-top:var(--space-5); }
+
+.badge{
+  display:inline-flex; align-items:center; gap:7px; align-self:flex-start;
+  font-size:11px; font-weight:800;
+  letter-spacing:.1em; text-transform:uppercase; color:var(--gold-deep);
+  background:rgba(240,168,48,.16); border-radius:var(--radius-pill); padding:4px 10px;
+}
+
+/* ---- the meter explainer (broadsheet artifact — square) ---------------- */
+.meter{
+  background:var(--paper-card); border:1px solid var(--paper-rule);
+  border-top:3px solid var(--paper-rule-strong); border-radius:var(--radius-hair);
+  padding:var(--space-6); box-shadow:var(--shadow-sm);
+}
+.meter-row{ display:flex; align-items:center; gap:var(--space-4); padding:11px 0; border-bottom:1px solid var(--paper-rule); }
+.meter-row:last-child{ border-bottom:0; }
+.meter-row .mark{ font-family:var(--font-mono); font-size:15px; font-weight:800; width:22px; flex:none; text-align:center; }
+.meter-row.yes .mark{ color:var(--status-final-paper); }
+.meter-row.no .mark{ color:var(--paper-ink-faint); }
+.meter-row .what{ font-size:15.5px; }
+.meter-row .tag{ margin-left:auto; font-family:var(--font-mono); font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--paper-ink-faint); white-space:nowrap; }
+
+/* ---- worked examples ---------------------------------------------------- */
+.examples{ display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:var(--space-8); }
+@media(max-width:900px){ .examples{ grid-template-columns:1fr; } }
+.ex{ background:var(--paper-card); border:1px solid var(--paper-rule); border-radius:var(--radius-soft); padding:var(--space-5); }
+.ex h3{ margin-bottom:var(--space-2); font-size:18px; }
+.ex .math{ font-family:var(--font-mono); font-size:13px; color:var(--paper-ink-faint); line-height:1.9; margin:var(--space-3) 0; }
+.ex .verdict{ font-weight:700; font-size:15.5px; border-top:1px solid var(--paper-rule); padding-top:var(--space-3); }
+.ex .verdict.free{ color:var(--gold-deep); }
+
+/* ---- faq ---------------------------------------------------------------- */
+.faq{ display:flex; flex-direction:column; gap:var(--space-2); }
+.q{ border-bottom:1px solid var(--paper-rule); padding:var(--space-5) 0; }
+.q h3{ margin:0 0 var(--space-2); }
+.q p{ margin:0; color:var(--paper-ink-soft); max-width:70ch; }
+
+.cta{ background:var(--accent); color:var(--paper-bg); border-radius:var(--radius-softer); padding:clamp(36px,5vw,64px); text-align:center; }
+.cta h2{ color:#fff; }
+.cta p{ color:#f5dfe3; max-width:52ch; margin-inline:auto; }
+.cta .btn-primary{ background:var(--paper-bg); color:var(--accent-strong); }
+.cta .btn-ghost{ color:#fff; border-color:rgba(255,255,255,.5); }
+.cta .btn-ghost:hover{ border-color:#fff; }
+
+.gate{ font-family:var(--font-mono); font-size:12px; color:#4b463c; background:#efe9da; border-bottom:1px dashed #c9c0a6; padding:10px 20px; }
+</style>
+</head>
+<body>
+
+<div class="gate">visual gate · Competios landing · /en/pricing/ · narrow to 375px for the mobile shot</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="home.html">Competios<span class="dot">.</span></a>
+    <nav class="nav-links">
+      <a href="#">One night</a>
+      <a href="seasons.html">Seasons</a>
+      <a href="#">Online</a>
+      <a href="#">For games</a>
+      <a class="cur keep" href="#">Pricing</a>
+      <span class="lang">EN</span>
+      <a class="btn btn-primary btn-sm keep" href="#">Start a competition</a>
+    </nav>
+  </div>
+</header>
+
+<section class="section">
+  <div class="wrap">
+    <div class="narrow">
+      <p class="eyebrow">Pricing</p>
+      <h1>The club never pays.</h1>
+      <p class="lede">
+        You're charged for people <em>actually competing</em> — monthly active participants.
+        Spectators and organisers are free and unlimited, forever. A chess club, a school or a
+        pub league will not cross a thousand in a lifetime, so they stay on the free tier
+        permanently. Game studios with real player counts are what this business runs on.
+      </p>
+    </div>
+
+    <div class="tiers" style="margin-top:var(--space-12)">
+      <div class="tier free">
+        <span class="badge">✦ Free forever</span>
+        <div class="who">Clubs &amp; leagues</div>
+        <div><span class="price num">$0</span></div>
+        <div class="cap">up to <strong>1,000</strong> participants / month</div>
+        <ul>
+          <li>Every format and every feature</li>
+          <li>Unlimited competitions</li>
+          <li>Unlimited spectators</li>
+          <li>No card, no expiry</li>
+        </ul>
+        <div class="act"><a class="btn btn-ghost" href="#">Start free</a></div>
+      </div>
+
+      <div class="tier">
+        <div class="who">Growing</div>
+        <div><span class="price num">$10</span><span class="per"> / month</span></div>
+        <div class="cap">up to <strong>10,000</strong> participants / month</div>
+        <ul>
+          <li>Everything in Free</li>
+          <li>Custom competition branding</li>
+          <li>Email support</li>
+        </ul>
+        <div class="act"><a class="btn btn-ghost" href="#">Choose Growing</a></div>
+      </div>
+
+      <div class="tier">
+        <div class="who">Studio</div>
+        <div><span class="price num">$33</span><span class="per"> / month</span></div>
+        <div class="cap">up to <strong>100,000</strong> participants / month</div>
+        <ul>
+          <li>Everything in Growing</li>
+          <li>Game integration &amp; leaderboards API</li>
+          <li>Webhooks and result callbacks</li>
+        </ul>
+        <div class="act"><a class="btn btn-primary" href="#">Choose Studio</a></div>
+      </div>
+
+      <div class="tier">
+        <div class="who">Platform</div>
+        <div><span class="price num">$99</span><span class="per"> / month</span></div>
+        <div class="cap">up to <strong>1,000,000</strong> participants / month</div>
+        <ul>
+          <li>Everything in Studio</li>
+          <li>Higher rate limits</li>
+          <li>Priority support</li>
+        </ul>
+        <div class="act"><a class="btn btn-ghost" href="#">Choose Platform</a></div>
+      </div>
+    </div>
+
+    <p style="margin-top:var(--space-6);color:var(--paper-ink-faint);font-size:14.5px">
+      Prices in USD, billed monthly. Crossing a tier never stops a competition — we ask you to upgrade, and everything keeps running.
+    </p>
+  </div>
+</section>
+
+<!-- the meter, stated as an artifact ------------------------------------- -->
+<section class="section section-alt">
+  <div class="wrap">
+    <div class="narrow" style="margin-bottom:var(--space-8)">
+      <p class="eyebrow">The meter</p>
+      <h2>What counts as a participant</h2>
+      <p class="lede">One number, and it means the same thing whether the competition happens in a hall, across eight time zones, or inside your game.</p>
+    </div>
+
+    <div class="meter">
+      <div class="meter-row yes">
+        <span class="mark">✓</span>
+        <span class="what">Someone who played a match this month</span>
+        <span class="tag">counted once</span>
+      </div>
+      <div class="meter-row yes">
+        <span class="mark">✓</span>
+        <span class="what">Someone on a roster for a fixture this month</span>
+        <span class="tag">counted once</span>
+      </div>
+      <div class="meter-row no">
+        <span class="mark">—</span>
+        <span class="what">Anyone watching a bracket, standings or a result</span>
+        <span class="tag">free</span>
+      </div>
+      <div class="meter-row no">
+        <span class="mark">—</span>
+        <span class="what">Organisers, reviewers, adjudicators and admins</span>
+        <span class="tag">free</span>
+      </div>
+      <div class="meter-row no">
+        <span class="mark">—</span>
+        <span class="what">A registered account that didn't compete this month</span>
+        <span class="tag">free</span>
+      </div>
+      <div class="meter-row no">
+        <span class="mark">—</span>
+        <span class="what">The same person in three of your competitions</span>
+        <span class="tag">still one</span>
+      </div>
+    </div>
+
+    <div class="examples">
+      <div class="ex">
+        <h3>A chess club</h3>
+        <p style="margin:0;color:var(--paper-ink-soft);font-size:15px">40 members, a tournament every fortnight, a few hundred people following the standings online.</p>
+        <div class="math">40 participants / month<br>~600 spectators → free<br>─────────────<br>40 counted</div>
+        <div class="verdict free">Free. Permanently.</div>
+      </div>
+      <div class="ex">
+        <h3>A regional league</h3>
+        <p style="margin:0;color:var(--paper-ink-soft);font-size:15px">24 teams, 18 players each, a full autumn season with playoffs and a cup weekend.</p>
+        <div class="math">432 players<br>+ 60 organisers → free<br>─────────────<br>432 counted</div>
+        <div class="verdict free">Still free.</div>
+      </div>
+      <div class="ex">
+        <h3>A mobile game</h3>
+        <p style="margin:0;color:var(--paper-ink-soft);font-size:15px">180,000 monthly players, of whom about a third enter the weekly tournament ladder.</p>
+        <div class="math">~62,000 competing<br>118,000 not → free<br>─────────────<br>62,000 counted</div>
+        <div class="verdict">Studio · <span class="num">$33</span>/month</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap narrow">
+    <p class="eyebrow">Questions</p>
+    <h2>The three everyone asks</h2>
+    <div class="faq">
+      <div class="q">
+        <h3>Does the free tier expire?</h3>
+        <p>No. It isn't a trial and there's no card. If your competitions stay under a thousand monthly participants, you stay free — this year and in five years.</p>
+      </div>
+      <div class="q">
+        <h3>What happens if we go over?</h3>
+        <p>Nothing breaks. Competitions keep running, results keep landing, standings keep updating. We ask you to move up a tier — we don't hold a live tournament hostage over a billing threshold.</p>
+      </div>
+      <div class="q">
+        <h3>Why not charge per competition, or per registered user?</h3>
+        <p>Per competition punishes the organiser who runs a league every week instead of one gala a year. Per registered user is a ratchet — you'd still be paying in 2029 for people who turned up once in 2026. Monthly active participants is the only meter that tracks what you actually got out of it, and it can't be inflated by a bracket going viral.</p>
+      </div>
+      <div class="q">
+        <h3>Do our players need Competios accounts?</h3>
+        <p>Only to compete, and only where you want them to. Browsing a bracket never requires an account. If you're integrating a game, your players stay in your game — Competios never asks them to sign up for anything.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="cta">
+      <h2>Start free. Stay free, most likely.</h2>
+      <p>Set up your first competition in about four minutes. No card, no trial clock.</p>
+      <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:24px">
+        <a class="btn btn-primary" href="#">Start a competition</a>
+        <a class="btn btn-ghost" href="#">Talk to us about your game</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

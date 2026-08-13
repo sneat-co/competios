@@ -1,0 +1,753 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Competios — landing mockup: home</title>
+<!--
+  Competios landing visual gate — HOME.
+
+  Self-contained. Open in a browser; narrow to ~375px for the mobile shot.
+  Design decisions recorded in ../landing-design-2026-08-13.md.
+
+  Token block is Direction A / cup-hybrid-reference.html verbatim, plus gold
+  (celebration semantics only, max two marks per viewport) and ToGethered's
+  soft-radius + shadow language for marketing chrome. The landing is paper
+  throughout: no dark register anywhere in marketing.
+
+  Photography is placeheld. Real photos come from Unsplash/Pexels per
+  togethered/landings/PHOTO_CREDITS.md. Each plate names the intended scene.
+-->
+<style>
+:root{
+  /* type */
+  --font-serif: Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* spacing */
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px;
+  --space-5:20px; --space-6:24px; --space-8:32px; --space-10:40px;
+  --space-12:48px; --space-16:64px;
+
+  /* radius — broadsheet artifacts stay square, marketing chrome goes soft */
+  --radius-none:0px; --radius-hair:2px; --radius-sm:6px;
+  --radius-md:10px; --radius-lg:14px; --radius-pill:999px;
+  --radius-soft:22px; --radius-softer:34px;
+
+  /* accent */
+  --accent:#a81f3a;
+  --accent-strong:#7a1626;
+
+  /* paper surface */
+  --paper-bg:#faf7f0;
+  --paper-bg-alt:#f2ede0;
+  --paper-card:#ffffff;
+  --paper-ink:#1c1a17;
+  --paper-ink-soft:#4a453d;
+  --paper-ink-faint:#6c6556;
+  --paper-rule:#d9d2c0;
+  --paper-rule-strong:#1c1a17;
+  --tint-final-paper:#dfe9de;
+
+  /* celebration only — never chrome, never links, max two marks per viewport */
+  --gold:#f0a830;
+  --gold-deep:#9a6410;
+  --gold-soft:#f8d59a;
+
+  /* status */
+  --status-scheduled-paper:#6c6556;
+  --status-running-paper: var(--accent);
+  --status-final-paper:#29552f;
+
+  /* ToGethered's shadow language, retuned to the paper ink */
+  --shadow-sm: 0 2px 8px rgba(28,26,23,.08);
+  --shadow-md: 0 14px 40px -12px rgba(28,26,23,.26);
+  --shadow-lg: 0 30px 80px -24px rgba(28,26,23,.40);
+  --ease: cubic-bezier(.22,.61,.36,1);
+}
+
+*,*::before,*::after{ box-sizing:border-box; }
+html{ -webkit-text-size-adjust:100%; scroll-behavior:smooth; }
+body{
+  margin:0; background:var(--paper-bg); color:var(--paper-ink);
+  font-family:var(--font-sans); font-size:17px; line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+p{ margin:0 0 1em; text-wrap:pretty; }
+ul{ margin:0; padding:0; list-style:none; }
+img,svg{ max-width:100%; display:block; }
+a{ color:inherit; }
+h1,h2,h3{
+  font-family:var(--font-serif); line-height:1.06; letter-spacing:-.015em;
+  margin:0 0 .45em; text-wrap:balance; font-weight:700;
+}
+h1{ font-size:clamp(38px,5.6vw,66px); }
+h2{ font-size:clamp(28px,3.6vw,44px); }
+h3{ font-size:clamp(20px,2vw,25px); }
+:focus-visible{ outline:3px solid var(--accent); outline-offset:3px; }
+
+.wrap{ max-width:1240px; margin:0 auto; padding:0 clamp(20px,3vw,44px); }
+.num{ font-family:var(--font-mono); font-feature-settings:"tnum" 1; }
+.eyebrow{
+  font-family:var(--font-sans); font-size:12px; font-weight:700;
+  letter-spacing:.13em; text-transform:uppercase; color:var(--accent);
+  margin:0 0 var(--space-4);
+}
+.lede{ font-size:clamp(18px,1.5vw,20.5px); color:var(--paper-ink-soft); max-width:56ch; }
+
+/* ---------- buttons (marketing chrome — soft) --------------------------- */
+.btn{
+  display:inline-flex; align-items:center; gap:9px; flex:none; white-space:nowrap;
+  font-weight:650; font-size:16px; text-decoration:none;
+  padding:14px 24px; border-radius:var(--radius-pill);
+  transition:transform .18s var(--ease), background .18s var(--ease);
+}
+.btn:hover{ transform:translateY(-1px); }
+.btn-primary{ background:var(--accent); color:#fff; box-shadow:var(--shadow-sm); }
+.btn-primary:hover{ background:var(--accent-strong); }
+.btn-ghost{ color:var(--paper-ink); border:1.5px solid var(--paper-rule); background:transparent; }
+.btn-ghost:hover{ border-color:var(--paper-ink); }
+
+/* ---------- nav ---------------------------------------------------------- */
+.nav{
+  position:sticky; top:0; z-index:40; background:rgba(250,247,240,.88);
+  backdrop-filter:blur(10px); border-bottom:1px solid var(--paper-rule);
+}
+.nav-in{ display:flex; align-items:center; gap:var(--space-8); height:68px; }
+.brand{ font-family:var(--font-serif); font-size:23px; font-weight:700; text-decoration:none; letter-spacing:-.01em; }
+.brand .dot{ color:var(--accent); }
+.nav-links{ display:flex; gap:var(--space-6); margin-left:auto; align-items:center; }
+.nav-links a{ text-decoration:none; font-size:15px; color:var(--paper-ink-soft); font-weight:550; }
+.nav-links a:hover{ color:var(--accent); }
+/* `.nav-links a` outranks `.btn-primary` on specificity — without this the
+   nav CTA renders ink-on-crimson (~2:1) instead of white. */
+.nav-links a.btn-primary{ color:#fff; }
+.nav-links a.btn-primary:hover{ color:#fff; }
+.lang{
+  font-family:var(--font-mono); font-size:12.5px; color:var(--paper-ink-faint);
+  border:1px solid var(--paper-rule); border-radius:var(--radius-pill);
+  padding:5px 11px; background:var(--paper-card);
+}
+.nav .btn{ padding:10px 18px; font-size:14.5px; }
+@media(max-width:900px){ .nav-links a:not(.keep){ display:none; } }
+
+/* ---------- hero --------------------------------------------------------- */
+.hero{ padding:clamp(48px,7vw,92px) 0 clamp(56px,7vw,96px); }
+.hero-grid{
+  display:grid; grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);
+  gap:clamp(32px,5vw,72px); align-items:center;
+}
+.hero h1 span{ color:var(--accent); }
+.hero-cta{ display:flex; gap:var(--space-4); flex-wrap:wrap; margin-top:var(--space-8); }
+.hero-note{
+  margin-top:var(--space-6); font-size:14.5px; color:var(--paper-ink-faint);
+  display:flex; align-items:center; gap:8px;
+}
+@media(max-width:920px){ .hero-grid{ grid-template-columns:1fr; } }
+
+/* ---------- the broadsheet artifact (square, ruled, printed) ------------- */
+.sheet{
+  background:var(--paper-card); border:1px solid var(--paper-rule);
+  border-top:3px solid var(--paper-rule-strong); border-radius:var(--radius-hair);
+  box-shadow:var(--shadow-md); padding:var(--space-6) var(--space-6) var(--space-5);
+  position:relative;
+}
+.sheet-tilt{ transform:rotate(-1.15deg); }
+.sheet-head{
+  display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-4);
+  flex-wrap:wrap;
+  border-bottom:1px solid var(--paper-rule); padding-bottom:var(--space-3); margin-bottom:var(--space-5);
+}
+.sheet-title{ font-family:var(--font-serif); font-size:19px; font-weight:700; }
+.sheet-meta{ font-family:var(--font-mono); font-size:11.5px; color:var(--paper-ink-faint); letter-spacing:.02em; white-space:nowrap; }
+
+.bracket{ display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-4); align-items:center; }
+.round{ display:flex; flex-direction:column; gap:var(--space-3); }
+.round-label{
+  font-family:var(--font-sans); font-size:10.5px; font-weight:700; letter-spacing:.12em;
+  text-transform:uppercase; color:var(--paper-ink-faint); margin-bottom:var(--space-1);
+}
+.match{ border:1px solid var(--paper-rule); border-radius:var(--radius-hair); overflow:hidden; }
+.slot{
+  display:flex; align-items:center; gap:9px; padding:7px 9px;
+  border-bottom:1px solid var(--paper-rule); background:var(--paper-card);
+}
+.slot:last-child{ border-bottom:0; }
+.av{
+  width:24px; height:24px; border-radius:var(--radius-pill); flex:none;
+  display:grid; place-items:center; font-size:10.5px; font-weight:700; color:#fff;
+  font-family:var(--font-sans); letter-spacing:.01em;
+}
+.nm{ font-size:13.5px; font-weight:560; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sc{ margin-left:auto; font-family:var(--font-mono); font-size:13px; font-weight:700; }
+.slot.won .nm{ font-weight:750; }
+.slot.lost{ color:var(--paper-ink-faint); }
+.slot.lost .av{ opacity:.45; }
+
+/* the ONE gold advance mark (celebration semantics) */
+.slot.advanced{ background:linear-gradient(90deg, rgba(240,168,48,.16), rgba(240,168,48,0)); }
+.gold-tick{
+  margin-left:6px; color:var(--gold-deep); font-size:13px; font-weight:800; flex:none;
+}
+.match-state{
+  display:flex; align-items:center; gap:6px; padding:5px 9px;
+  background:var(--paper-bg-alt); font-family:var(--font-mono);
+  font-size:10.5px; letter-spacing:.05em; text-transform:uppercase; color:var(--paper-ink-faint);
+}
+.live-dot{
+  width:7px; height:7px; border-radius:50%; background:var(--accent); flex:none;
+  box-shadow:0 0 0 0 rgba(168,31,58,.55); animation:pulse 1.9s infinite;
+}
+@keyframes pulse{ 70%{ box-shadow:0 0 0 7px rgba(168,31,58,0); } 100%{ box-shadow:0 0 0 0 rgba(168,31,58,0); } }
+.match-state.running{ color:var(--status-running-paper); }
+.match-state.final{ background:var(--tint-final-paper); color:var(--status-final-paper); }
+
+/* the second gold mark: the champion plate */
+.champ{
+  margin-top:var(--space-4); border:1px solid var(--gold-soft); border-radius:var(--radius-hair);
+  background:linear-gradient(180deg,rgba(240,168,48,.14),rgba(240,168,48,.05));
+  padding:9px 11px; display:flex; align-items:center; gap:9px;
+}
+.champ .lbl{
+  font-family:var(--font-sans); font-size:10px; font-weight:800; letter-spacing:.13em;
+  text-transform:uppercase; color:var(--gold-deep);
+}
+.champ .val{ font-family:var(--font-serif); font-size:15.5px; font-weight:700; margin-left:auto; }
+
+/* margin reactions — ToGethered's sketch-row language */
+.reaction{
+  position:absolute; background:var(--paper-card); border:1px solid var(--paper-rule);
+  border-radius:var(--radius-soft); padding:8px 14px; font-size:13.5px;
+  box-shadow:var(--shadow-sm); display:flex; align-items:center; gap:8px; white-space:nowrap;
+}
+.reaction .who{ color:var(--paper-ink-faint); }
+.r1{ top:-20px; right:12%; transform:rotate(2.2deg); }
+.r2{ bottom:-22px; left:6%; transform:rotate(-1.8deg); }
+.r3{ bottom:-26px; right:4%; transform:rotate(2.6deg); }
+@media(max-width:1100px){ .r3{ display:none; } }
+@media(max-width:520px){ .reaction{ display:none; } .sheet-tilt{ transform:none; } }
+
+/* ---------- section rhythm ---------------------------------------------- */
+.section{ padding:clamp(56px,7vw,104px) 0; }
+.section-alt{ background:var(--paper-bg-alt); }
+.section-head{ max-width:64ch; margin-bottom:clamp(32px,4vw,56px); }
+
+/* ---------- four doors --------------------------------------------------- */
+.doors{ display:grid; grid-template-columns:repeat(2,1fr); gap:clamp(18px,2.2vw,28px); }
+@media(max-width:820px){ .doors{ grid-template-columns:1fr; } }
+.door{
+  background:var(--paper-card); border:1px solid var(--paper-rule);
+  border-radius:var(--radius-softer); padding:var(--space-6) var(--space-6) var(--space-8);
+  text-decoration:none; display:flex; flex-direction:column; gap:var(--space-3);
+  transition:transform .2s var(--ease), box-shadow .2s var(--ease);
+}
+.door:hover{ transform:translateY(-3px); box-shadow:var(--shadow-md); }
+.door .plate{ height:132px; border-radius:var(--radius-soft); margin-bottom:var(--space-2); }
+.door h3{ margin:0; }
+.door p{ margin:0; color:var(--paper-ink-soft); font-size:15.5px; }
+.door .go{ margin-top:auto; padding-top:var(--space-4); color:var(--accent); font-weight:650; font-size:15px; }
+
+/* photo placeholders — each names its intended scene */
+.plate{
+  position:relative; overflow:hidden; background:var(--paper-bg-alt);
+  border:1px dashed var(--paper-rule);
+}
+.plate::after{
+  content:attr(data-scene); position:absolute; inset:auto 0 0 0; padding:7px 10px;
+  font-family:var(--font-mono); font-size:10.5px; letter-spacing:.04em;
+  color:var(--paper-ink-faint); background:rgba(250,247,240,.82); text-transform:uppercase;
+}
+.plate.p1{ background:linear-gradient(135deg,#e8dcc4,#d6c5a6); }
+.plate.p2{ background:linear-gradient(135deg,#d9e2d4,#bccbb6); }
+.plate.p3{ background:linear-gradient(135deg,#dcdde8,#b9bcd2); }
+.plate.p4{ background:linear-gradient(135deg,#ecd9d4,#d8b3aa); }
+
+/* ---------- narrative bands ---------------------------------------------- */
+.band{ display:grid; grid-template-columns:1fr 1fr; gap:clamp(32px,5vw,76px); align-items:center; }
+.band.rev .band-media{ order:-1; }
+@media(max-width:900px){ .band{ grid-template-columns:1fr; } .band.rev .band-media{ order:0; } }
+.band-media .plate{ height:clamp(260px,32vw,400px); border-radius:var(--radius-softer); }
+.steps{ margin-top:var(--space-6); display:flex; flex-direction:column; gap:var(--space-3); }
+.step{ display:flex; gap:var(--space-4); align-items:flex-start; }
+.step .n{
+  font-family:var(--font-mono); font-size:12px; font-weight:700; color:var(--accent);
+  border:1px solid var(--paper-rule); border-radius:var(--radius-pill);
+  width:26px; height:26px; display:grid; place-items:center; flex:none; background:var(--paper-card);
+}
+.step .t{ font-size:15.5px; color:var(--paper-ink-soft); }
+
+/* ---------- standings artifact (for the season band) --------------------- */
+.table-sheet table{ border-collapse:collapse; width:100%; }
+.table-sheet th{
+  font-family:var(--font-sans); font-size:10.5px; text-transform:uppercase; letter-spacing:.08em;
+  color:var(--paper-ink-faint); text-align:left; padding:0 8px 8px; border-bottom:2px solid var(--paper-rule-strong);
+  font-weight:700;
+}
+.table-sheet td{ padding:8px; border-bottom:1px solid var(--paper-rule); font-size:14px; }
+.table-sheet td.n, .table-sheet th.n{ text-align:right; font-family:var(--font-mono); }
+.table-sheet tr.qual td{ background:linear-gradient(90deg,rgba(240,168,48,.14),rgba(240,168,48,0)); }
+.team{ display:flex; align-items:center; gap:9px; }
+.mv{ font-family:var(--font-mono); font-size:11px; }
+.mv.up{ color:var(--status-final-paper); } .mv.dn{ color:var(--accent); }
+
+/* ---------- code card (paper, crimson keywords — never a dark block) ----- */
+.code{
+  background:var(--paper-card); border:1px solid var(--paper-rule); border-left:3px solid var(--accent);
+  border-radius:var(--radius-hair); padding:var(--space-5) var(--space-6);
+  font-family:var(--font-mono); font-size:13px; line-height:1.75; overflow-x:auto;
+  box-shadow:var(--shadow-sm); color:var(--paper-ink-soft);
+  white-space:pre; tab-size:2;
+}
+.code .k{ color:var(--accent); font-weight:700; }
+.code .s{ color:var(--status-final-paper); }
+.code .c{ color:var(--paper-ink-faint); font-style:italic; }
+
+/* ---------- proof -------------------------------------------------------- */
+.proof{
+  display:grid; grid-template-columns:1.05fr .95fr; gap:clamp(28px,4vw,60px); align-items:center;
+  background:var(--paper-card); border:1px solid var(--paper-rule); border-radius:var(--radius-softer);
+  padding:clamp(24px,3.4vw,48px); box-shadow:var(--shadow-sm);
+}
+@media(max-width:900px){ .proof{ grid-template-columns:1fr; } }
+.proof .plate{ height:clamp(220px,26vw,300px); border-radius:var(--radius-soft); }
+.live-chip{
+  display:inline-flex; align-items:center; gap:8px; font-family:var(--font-mono);
+  font-size:11.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--accent);
+  border:1px solid var(--paper-rule); border-radius:var(--radius-pill); padding:5px 12px;
+  margin-bottom:var(--space-4); background:var(--paper-bg);
+}
+
+/* ---------- moments strip ------------------------------------------------ */
+.moments{ display:grid; grid-template-columns:repeat(5,1fr); gap:14px; }
+.moments .plate{ height:200px; border-radius:var(--radius-soft); }
+.moments .plate:nth-child(odd){ transform:rotate(-.9deg); }
+.moments .plate:nth-child(even){ transform:rotate(1deg); margin-top:16px; }
+@media(max-width:900px){ .moments{ grid-template-columns:repeat(2,1fr); } }
+
+/* ---------- pricing teaser ----------------------------------------------- */
+.tiers{ display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:var(--space-8); }
+@media(max-width:820px){ .tiers{ grid-template-columns:repeat(2,1fr); } }
+.tier{
+  background:var(--paper-card); border:1px solid var(--paper-rule);
+  border-radius:var(--radius-soft); padding:var(--space-5);
+}
+.tier.free{ border-color:var(--paper-ink); }
+.tier .who{ font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--paper-ink-faint); }
+.tier .price{ font-family:var(--font-mono); font-size:26px; font-weight:700; margin:var(--space-3) 0 2px; }
+.tier .cap{ font-size:13.5px; color:var(--paper-ink-soft); }
+
+/* ---------- CTA + footer ------------------------------------------------- */
+/* The one full-strength crimson surface on the page. Deliberately NOT a dark
+   band: the landing stays on paper end to end. */
+.cta{
+  background:var(--accent); color:var(--paper-bg); border-radius:var(--radius-softer);
+  padding:clamp(36px,5vw,72px); text-align:center;
+}
+.cta h2{ color:#fff; }
+.cta p{ color:#f5dfe3; max-width:52ch; margin-inline:auto; }
+.cta .btn-primary{ background:var(--paper-bg); color:var(--accent-strong); }
+.cta .btn-primary:hover{ background:#fff; }
+.cta .btn-ghost{ color:#fff; border-color:rgba(255,255,255,.5); }
+.cta .btn-ghost:hover{ border-color:#fff; }
+
+footer{ border-top:1px solid var(--paper-rule); padding:var(--space-16) 0 var(--space-10); }
+.foot{ display:grid; grid-template-columns:1.4fr repeat(3,1fr); gap:var(--space-8); }
+@media(max-width:820px){ .foot{ grid-template-columns:1fr 1fr; } }
+.foot h4{ font-family:var(--font-sans); font-size:12px; letter-spacing:.11em; text-transform:uppercase; color:var(--paper-ink-faint); margin:0 0 var(--space-4); }
+.foot a{ display:block; text-decoration:none; font-size:15px; color:var(--paper-ink-soft); padding:4px 0; }
+.foot a:hover{ color:var(--accent); }
+.foot-note{ margin-top:var(--space-12); padding-top:var(--space-6); border-top:1px solid var(--paper-rule); font-size:13.5px; color:var(--paper-ink-faint); display:flex; gap:var(--space-6); flex-wrap:wrap; }
+
+/* gate banner — not part of the design */
+.gate{
+  font-family:var(--font-mono); font-size:12px; color:#4b463c; background:#efe9da;
+  border-bottom:1px dashed #c9c0a6; padding:10px 20px;
+}
+</style>
+</head>
+<body>
+
+<div class="gate">visual gate · Competios landing · HOME — Direction A paper + ToGethered warmth · narrow to 375px for the mobile shot</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#">Competios<span class="dot">.</span></a>
+    <nav class="nav-links">
+      <a href="#doors">One night</a>
+      <a href="#seasons">Seasons</a>
+      <a href="#online">Online</a>
+      <a href="#games">For games</a>
+      <a href="#pricing">Pricing</a>
+      <a class="keep" href="#proof">Live now</a>
+      <span class="lang">EN</span>
+      <a class="btn btn-primary keep" href="#">Start a competition</a>
+    </nav>
+  </div>
+</header>
+
+<!-- 1 · HERO ============================================================== -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow">For competition organisers</p>
+      <h1>Run the competition.<br>We'll run the <span>bracket</span>.</h1>
+      <p class="lede">
+        Pairings, standings, progression and disputes — handled. In the room, across
+        time zones, or inside your own game. You bring the players and the reason
+        they showed up.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="#">Start a competition</a>
+        <a class="btn btn-ghost" href="#proof">See a live one →</a>
+      </div>
+      <p class="hero-note">
+        <span>◆</span> Free until <span class="num">1,000</span> people a month are competing. No card.
+      </p>
+    </div>
+
+    <div style="position:relative">
+      <div class="sheet sheet-tilt">
+        <div class="sheet-head">
+          <div class="sheet-title">Thursday Night Cup</div>
+          <div class="sheet-meta">8 PLAYERS · KNOCKOUT · RD 3 OF 3</div>
+        </div>
+
+        <div class="bracket">
+          <!-- quarter-finals -->
+          <div class="round">
+            <div class="round-label">Quarters</div>
+
+            <div class="match">
+              <div class="slot won"><span class="av" style="background:#8a5a2b">KM</span><span class="nm">Kate M.</span><span class="sc">3</span></div>
+              <div class="slot lost"><span class="av" style="background:#5b6f69">DR</span><span class="nm">Dario R.</span><span class="sc">1</span></div>
+              <div class="match-state final">Final</div>
+            </div>
+
+            <div class="match">
+              <div class="slot won"><span class="av" style="background:#7a3b46">IO</span><span class="nm">Ines O.</span><span class="sc">3</span></div>
+              <div class="slot lost"><span class="av" style="background:#4a453d">TL</span><span class="nm">Tom L.</span><span class="sc">2</span></div>
+              <div class="match-state final">Final</div>
+            </div>
+
+            <div class="match">
+              <div class="slot won"><span class="av" style="background:#3f5b7a">SB</span><span class="nm">Sam B.</span><span class="sc">—</span></div>
+              <div class="slot lost"><span class="av" style="background:#cfc6b2;color:#6c6556">··</span><span class="nm">bye</span><span class="sc">—</span></div>
+              <div class="match-state">Bye · recorded</div>
+            </div>
+
+            <div class="match">
+              <div class="slot won"><span class="av" style="background:#6b4f10">AN</span><span class="nm">Ana N.</span><span class="sc">3</span></div>
+              <div class="slot lost"><span class="av" style="background:#5b6f69">PV</span><span class="nm">Pavel V.</span><span class="sc">0</span></div>
+              <div class="match-state final">Final</div>
+            </div>
+          </div>
+
+          <!-- semi-finals -->
+          <div class="round">
+            <div class="round-label">Semis</div>
+
+            <!-- the ONE gold advance mark -->
+            <div class="match">
+              <div class="slot won advanced">
+                <span class="av" style="background:#8a5a2b">KM</span><span class="nm">Kate M.</span>
+                <span class="gold-tick" title="advanced">✦</span><span class="sc">3</span>
+              </div>
+              <div class="slot lost"><span class="av" style="background:#7a3b46">IO</span><span class="nm">Ines O.</span><span class="sc">2</span></div>
+              <div class="match-state final">Just decided</div>
+            </div>
+
+            <div class="match">
+              <div class="slot"><span class="av" style="background:#3f5b7a">SB</span><span class="nm">Sam B.</span><span class="sc">1</span></div>
+              <div class="slot"><span class="av" style="background:#6b4f10">AN</span><span class="nm">Ana N.</span><span class="sc">1</span></div>
+              <div class="match-state running"><span class="live-dot"></span> Playing now</div>
+            </div>
+          </div>
+
+          <!-- final -->
+          <div class="round">
+            <div class="round-label">Final</div>
+            <div class="match">
+              <div class="slot"><span class="av" style="background:#8a5a2b">KM</span><span class="nm">Kate M.</span><span class="sc">—</span></div>
+              <div class="slot"><span class="av" style="background:#cfc6b2;color:#6c6556">?</span><span class="nm">winner of SF2</span><span class="sc">—</span></div>
+              <div class="match-state">Scheduled · 21:15</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- second (and last) gold mark on this viewport -->
+        <div class="champ">
+          <span class="lbl">Last week</span>
+          <span class="val">Ines O.</span>
+        </div>
+      </div>
+
+      <div class="reaction r1">🔥 <span>Kate beat the top seed</span></div>
+      <div class="reaction r2">📣 <span class="who">Ana N.</span> qualified from the community round</div>
+      <div class="reaction r3">🍻 <span class="who">14 people</span> watching</div>
+    </div>
+  </div>
+</section>
+
+<!-- 2 · FOUR DOORS ======================================================== -->
+<section class="section section-alt" id="doors">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Four shapes, one engine</p>
+      <h2>Which one are you running?</h2>
+      <p class="lede">Every one of them uses the same competition model underneath — stages, contests, standings, qualification. Only the pace and the room change.</p>
+    </div>
+
+    <div class="doors">
+      <a class="door" href="#">
+        <div class="plate p1" data-scene="photo · board games, tables tight together"></div>
+        <h3>One night</h3>
+        <p>A club night, a pub league, a school tournament. Set it up over coffee, crown a winner by closing time.</p>
+        <span class="go">How a night runs →</span>
+      </a>
+
+      <a class="door" href="#seasons">
+        <div class="plate p2" data-scene="photo · basketball or soccer, hall or field"></div>
+        <h3>A season</h3>
+        <p>Leagues and multi-day cups. Fixtures generate themselves, the table moves every week, playoffs qualify without a spreadsheet.</p>
+        <span class="go">How a season runs →</span>
+      </a>
+
+      <a class="door" href="#online">
+        <div class="plate p3" data-scene="photo · e-sports competition"></div>
+        <h3>Online</h3>
+        <p>Brackets across time zones. Invite by link, results captured as they're played, the bracket advances itself.</p>
+        <span class="go">How online runs →</span>
+      </a>
+
+      <a class="door" href="#games">
+        <div class="plate p4" data-scene="artifact · leaderboard + integration"></div>
+        <h3>Inside your game</h3>
+        <p>Tournaments and leaderboards for your own game or app, through one integration. Your players never leave it.</p>
+        <span class="go">How the integration works →</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- 3 · ONE NIGHT ========================================================= -->
+<section class="section">
+  <div class="wrap band">
+    <div>
+      <p class="eyebrow">One night</p>
+      <h2>Done by closing time.</h2>
+      <p class="lede">Nobody wants to run a tournament off a group chat and a napkin. Set the format, let people in, and let the sheet keep score.</p>
+      <div class="steps">
+        <div class="step"><span class="n">1</span><span class="t">Pick a format — knockout, round robin, Swiss.</span></div>
+        <div class="step"><span class="n">2</span><span class="t">Add players from your phone, or share a join link.</span></div>
+        <div class="step"><span class="n">3</span><span class="t">Enter results as they happen; the next round pairs itself.</span></div>
+        <div class="step"><span class="n">4</span><span class="t">Everyone leaves with the same story about who won.</span></div>
+      </div>
+    </div>
+    <div class="band-media"><div class="plate p1" data-scene="photo · board games, several tables, tight warm room"></div></div>
+  </div>
+</section>
+
+<!-- 4 · A SEASON ========================================================== -->
+<section class="section section-alt" id="seasons">
+  <div class="wrap band rev">
+    <div>
+      <p class="eyebrow">A season</p>
+      <h2>Weeks of fixtures. One table that's always right.</h2>
+      <p class="lede">This is where a competition stops being an evening and starts being a commitment — and where a spreadsheet finally breaks. Stages, fixtures, standings that carry, qualification between rounds.</p>
+      <div class="steps">
+        <div class="step"><span class="n">1</span><span class="t">Set the season: teams, rounds, how promotion works.</span></div>
+        <div class="step"><span class="n">2</span><span class="t">Fixtures generate — home and away, byes recorded honestly.</span></div>
+        <div class="step"><span class="n">3</span><span class="t">Weekly results move the table; nobody recalculates anything.</span></div>
+        <div class="step"><span class="n">4</span><span class="t">Playoff places qualify themselves when the maths says so.</span></div>
+      </div>
+    </div>
+    <div class="band-media">
+      <div class="sheet table-sheet" style="transform:rotate(.8deg)">
+        <div class="sheet-head">
+          <div class="sheet-title">Autumn League · Division 1</div>
+          <div class="sheet-meta">ROUND 11 OF 14</div>
+        </div>
+        <table>
+          <thead>
+            <tr><th class="n">#</th><th>Team</th><th class="n">P</th><th class="n">W</th><th class="n">D</th><th class="n">L</th><th class="n">Pts</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr class="qual"><td class="n">1</td><td><span class="team"><span class="av" style="background:#8a5a2b">NR</span> Northside Rovers</span></td><td class="n">11</td><td class="n">8</td><td class="n">2</td><td class="n">1</td><td class="n"><strong>26</strong></td><td class="mv up">▲2</td></tr>
+            <tr class="qual"><td class="n">2</td><td><span class="team"><span class="av" style="background:#3f5b7a">HC</span> Harbour Club</span></td><td class="n">11</td><td class="n">7</td><td class="n">3</td><td class="n">1</td><td class="n"><strong>24</strong></td><td class="mv">—</td></tr>
+            <tr><td class="n">3</td><td><span class="team"><span class="av" style="background:#7a3b46">MW</span> Millwood</span></td><td class="n">11</td><td class="n">6</td><td class="n">2</td><td class="n">3</td><td class="n"><strong>20</strong></td><td class="mv dn">▼1</td></tr>
+            <tr><td class="n">4</td><td><span class="team"><span class="av" style="background:#5b6f69">EV</span> Eastvale</span></td><td class="n">11</td><td class="n">5</td><td class="n">2</td><td class="n">4</td><td class="n"><strong>17</strong></td><td class="mv up">▲1</td></tr>
+            <tr><td class="n">5</td><td><span class="team"><span class="av" style="background:#6b4f10">SP</span> St. Peters</span></td><td class="n">11</td><td class="n">3</td><td class="n">4</td><td class="n">4</td><td class="n"><strong>13</strong></td><td class="mv">—</td></tr>
+          </tbody>
+        </table>
+        <div class="champ"><span class="lbl">Playoff places</span><span class="val">Top 2 · qualified</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 · ONLINE ============================================================ -->
+<section class="section" id="online">
+  <div class="wrap band">
+    <div>
+      <p class="eyebrow">Online</p>
+      <h2>Everyone's in a different time zone. The bracket doesn't care.</h2>
+      <p class="lede">Schedule around people instead of chasing them. Results land as matches are played, and the bracket advances the moment the last one does.</p>
+      <div class="steps">
+        <div class="step"><span class="n">1</span><span class="t">Set the window; players pick slots that work where they are.</span></div>
+        <div class="step"><span class="n">2</span><span class="t">Invite by link — no account needed to watch, only to play.</span></div>
+        <div class="step"><span class="n">3</span><span class="t">Results are captured as played, with a record of who reported what.</span></div>
+        <div class="step"><span class="n">4</span><span class="t">Disputes go to adjudication and stay on the record.</span></div>
+      </div>
+    </div>
+    <div class="band-media"><div class="plate p3" data-scene="photo · e-sports competition, players at desks"></div></div>
+  </div>
+</section>
+
+<!-- 6 · INSIDE YOUR GAME ================================================== -->
+<section class="section section-alt" id="games">
+  <div class="wrap band rev">
+    <div>
+      <p class="eyebrow">Inside your game</p>
+      <h2>Tournaments and leaderboards, without building either.</h2>
+      <p class="lede">Report a result. That's the integration. Competios owns the schedule, the pairings, the standings and the season; your game owns the game.</p>
+      <div class="steps">
+        <div class="step"><span class="n">1</span><span class="t">Create a competition from your backend or our dashboard.</span></div>
+        <div class="step"><span class="n">2</span><span class="t">Post results as your players finish matches.</span></div>
+        <div class="step"><span class="n">3</span><span class="t">Read back standings, brackets and leaderboards to render in-game.</span></div>
+        <div class="step"><span class="n">4</span><span class="t">Free until a thousand of your players a month are competing.</span></div>
+      </div>
+    </div>
+    <div class="band-media">
+      <div class="code">
+<span class="c"># report a result — the whole integration</span>
+<span class="k">POST</span> /v1/contests/<span class="s">{contestId}</span>/results
+{
+  <span class="s">"participants"</span>: [
+    { <span class="s">"id"</span>: <span class="s">"player_8fa1"</span>, <span class="s">"rank"</span>: <span class="k">1</span>, <span class="s">"score"</span>: <span class="k">2840</span> },
+    { <span class="s">"id"</span>: <span class="s">"player_2c7d"</span>, <span class="s">"rank"</span>: <span class="k">2</span>, <span class="s">"score"</span>: <span class="k">2610</span> }
+  ]
+}
+
+<span class="c"># everything else reads back</span>
+<span class="k">GET</span> /v1/competitions/<span class="s">{id}</span>/standings
+<span class="k">GET</span> /v1/competitions/<span class="s">{id}</span>/leaderboard?window=<span class="s">weekly</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 · PROOF ============================================================= -->
+<section class="section" id="proof">
+  <div class="wrap">
+    <div class="proof">
+      <div>
+        <span class="live-chip"><span class="live-dot"></span> Running now</span>
+        <h2>The Chess Raiders Creators Cup runs on Competios.</h2>
+        <p class="lede">Creators apply with their channel. Their communities battle to decide who stands beside them. The qualified pairs meet in a knockout bracket — enrolment, qualification and adjudication all handled here.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#">Watch the Cup</a>
+          <a class="btn btn-ghost" href="#">All live competitions →</a>
+        </div>
+      </div>
+      <div class="plate p4" data-scene="photo · chess tournament, many boards, quiet hall"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 · MOMENTS =========================================================== -->
+<section class="section section-alt">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Why anybody bothers</p>
+      <h2>Somebody has to win. That's the whole point.</h2>
+    </div>
+    <div class="moments">
+      <div class="plate p1" data-scene="board games"></div>
+      <div class="plate p2" data-scene="soccer"></div>
+      <div class="plate p4" data-scene="chess"></div>
+      <div class="plate p3" data-scene="e-sports"></div>
+      <div class="plate p2" data-scene="basketball"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 9 · PRICING TEASER ==================================================== -->
+<section class="section" id="pricing">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">Pricing</p>
+      <h2>The club never pays.</h2>
+      <p class="lede">You're charged for people actually competing — monthly active participants. Spectators and organisers are free and unlimited, forever. A chess club or a pub league will never leave the free tier.</p>
+    </div>
+    <div class="tiers">
+      <div class="tier free">
+        <div class="who">Clubs &amp; leagues</div>
+        <div class="price num">$0</div>
+        <div class="cap">up to <span class="num">1,000</span> participants / month</div>
+      </div>
+      <div class="tier">
+        <div class="who">Growing</div>
+        <div class="price num">$10</div>
+        <div class="cap">up to <span class="num">10,000</span> / month</div>
+      </div>
+      <div class="tier">
+        <div class="who">Studio</div>
+        <div class="price num">$33</div>
+        <div class="cap">up to <span class="num">100,000</span> / month</div>
+      </div>
+      <div class="tier">
+        <div class="who">Platform</div>
+        <div class="price num">$99</div>
+        <div class="cap">up to <span class="num">1,000,000</span> / month</div>
+      </div>
+    </div>
+    <p style="margin-top:var(--space-6)"><a href="#" style="color:var(--accent);font-weight:650;text-decoration:none">What counts as a participant, and what happens if we go over →</a></p>
+  </div>
+</section>
+
+<!-- 10 · CTA + FOOTER ===================================================== -->
+<section class="section">
+  <div class="wrap">
+    <div class="cta">
+      <h2>Your next competition starts in about four minutes.</h2>
+      <p>Set the format, share the link, let the sheet keep score. Free until a thousand people a month are competing.</p>
+      <div class="hero-cta" style="justify-content:center">
+        <a class="btn btn-primary" href="#">Start a competition</a>
+        <a class="btn btn-ghost" href="#">Talk to us about your game</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a class="brand" href="#" style="display:inline-block;margin-bottom:12px">Competios<span class="dot">.</span></a>
+        <p style="color:var(--paper-ink-faint);font-size:14.5px;max-width:32ch">
+          Competitions, stages, standings and brackets — for any game, in any room.
+        </p>
+      </div>
+      <div>
+        <h4>Product</h4>
+        <a href="#">One night</a><a href="#">A season</a><a href="#">Online</a><a href="#">Inside your game</a><a href="#">Pricing</a>
+      </div>
+      <div>
+        <h4>Live</h4>
+        <a href="#">All competitions</a><a href="#">Chess Raiders Creators Cup</a><a href="#">How it works</a>
+      </div>
+      <div>
+        <h4>About</h4>
+        <a href="#">About Competios</a><a href="#">Questions</a><a href="#">Privacy</a><a href="#">Terms</a><a href="#">Sneat Co.</a>
+      </div>
+    </div>
+    <div class="foot-note">
+      <span>© 2026 Sneat Co.</span>
+      <span>English · Русский · Español · Português · Deutsch · Français · Українська · Türkçe</span>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

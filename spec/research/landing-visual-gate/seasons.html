@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Competios — landing mockup: a season</title>
+<!--
+  Competios landing visual gate — /en/seasons/ (the "A season" door).
+
+  Chosen as the sample door page because it is the one that carries the
+  domain's real depth: stages, fixtures, standings that carry across weeks,
+  qualification between rounds. Its artifact is a STANDINGS TABLE, not a
+  bracket — that distinction is the point of the page.
+
+  Self-contained. Same token block as home.html. Gold appears twice at most
+  per viewport: the qualifying rows, and the promotion mark.
+-->
+<style>
+:root{
+  --font-serif: Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px;
+  --space-8:32px; --space-10:40px; --space-12:48px; --space-16:64px;
+  --radius-hair:2px; --radius-pill:999px; --radius-soft:22px; --radius-softer:34px;
+  --accent:#a81f3a; --accent-strong:#7a1626;
+  --paper-bg:#faf7f0; --paper-bg-alt:#f2ede0; --paper-card:#ffffff;
+  --paper-ink:#1c1a17; --paper-ink-soft:#4a453d; --paper-ink-faint:#6c6556;
+  --paper-rule:#d9d2c0; --paper-rule-strong:#1c1a17;
+  --gold:#f0a830; --gold-deep:#9a6410; --gold-soft:#f8d59a;
+  --status-final-paper:#29552f; --tint-final-paper:#dfe9de;
+  --shadow-sm:0 2px 8px rgba(28,26,23,.08);
+  --shadow-md:0 14px 40px -12px rgba(28,26,23,.26);
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+*,*::before,*::after{ box-sizing:border-box; }
+body{ margin:0; background:var(--paper-bg); color:var(--paper-ink); font-family:var(--font-sans); font-size:17px; line-height:1.6; -webkit-font-smoothing:antialiased; }
+p{ margin:0 0 1em; text-wrap:pretty; }
+ul{ margin:0; padding:0; list-style:none; }
+a{ color:inherit; }
+h1,h2,h3{ font-family:var(--font-serif); line-height:1.07; letter-spacing:-.015em; margin:0 0 .45em; text-wrap:balance; font-weight:700; }
+h1{ font-size:clamp(38px,5.4vw,62px); }
+h2{ font-size:clamp(26px,3.2vw,40px); }
+h3{ font-size:20px; }
+:focus-visible{ outline:3px solid var(--accent); outline-offset:3px; }
+.wrap{ max-width:1240px; margin:0 auto; padding:0 clamp(20px,3vw,44px); }
+.narrow{ max-width:760px; }
+.num{ font-family:var(--font-mono); font-feature-settings:"tnum" 1; }
+.eyebrow{ font-size:12px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--accent); margin:0 0 var(--space-4); }
+.lede{ font-size:clamp(18px,1.5vw,20.5px); color:var(--paper-ink-soft); max-width:58ch; }
+.section{ padding:clamp(48px,6vw,92px) 0; }
+.section-alt{ background:var(--paper-bg-alt); }
+.section-head{ max-width:64ch; margin-bottom:clamp(28px,4vw,52px); }
+
+.btn{ display:inline-flex; align-items:center; gap:9px; flex:none; white-space:nowrap; font-weight:650; font-size:16px; text-decoration:none; padding:14px 24px; border-radius:var(--radius-pill); transition:transform .18s var(--ease); }
+.btn:hover{ transform:translateY(-1px); }
+.btn-primary{ background:var(--accent); color:#fff; box-shadow:var(--shadow-sm); }
+.btn-primary:hover{ background:var(--accent-strong); }
+.btn-ghost{ border:1.5px solid var(--paper-rule); }
+.btn-sm{ padding:10px 18px; font-size:14.5px; }
+.cta-row{ display:flex; gap:var(--space-4); flex-wrap:wrap; margin-top:var(--space-8); }
+
+.nav{ position:sticky; top:0; z-index:40; background:rgba(250,247,240,.88); backdrop-filter:blur(10px); border-bottom:1px solid var(--paper-rule); }
+.nav-in{ display:flex; align-items:center; gap:var(--space-8); height:68px; }
+.brand{ font-family:var(--font-serif); font-size:23px; font-weight:700; text-decoration:none; }
+.brand .dot{ color:var(--accent); }
+.nav-links{ display:flex; gap:var(--space-6); margin-left:auto; align-items:center; }
+.nav-links a{ text-decoration:none; font-size:15px; color:var(--paper-ink-soft); font-weight:550; }
+.nav-links a.cur{ color:var(--paper-ink); font-weight:700; }
+.nav-links a:hover{ color:var(--accent); }
+/* `.nav-links a` outranks `.btn-primary` on specificity — without this the
+   nav CTA renders ink-on-crimson (~2:1) instead of white. */
+.nav-links a.btn-primary{ color:#fff; }
+.nav-links a.btn-primary:hover{ color:#fff; }
+.lang{ font-family:var(--font-mono); font-size:12.5px; color:var(--paper-ink-faint); border:1px solid var(--paper-rule); border-radius:var(--radius-pill); padding:5px 11px; background:var(--paper-card); }
+@media(max-width:900px){ .nav-links a:not(.keep){ display:none; } }
+
+.crumb{ font-size:14px; color:var(--paper-ink-faint); margin-bottom:var(--space-5); }
+.crumb a{ text-decoration:none; } .crumb a:hover{ color:var(--accent); }
+
+/* photo plates ----------------------------------------------------------- */
+.plate{ position:relative; overflow:hidden; background:var(--paper-bg-alt); border:1px dashed var(--paper-rule); }
+.plate::after{
+  content:attr(data-scene); position:absolute; inset:auto 0 0 0; padding:7px 10px;
+  font-family:var(--font-mono); font-size:10.5px; letter-spacing:.04em; text-transform:uppercase;
+  color:var(--paper-ink-faint); background:rgba(250,247,240,.82);
+}
+.plate.sport{ background:linear-gradient(135deg,#d9e2d4,#bccbb6); }
+.plate.sport2{ background:linear-gradient(135deg,#dfe3d0,#c2cdae); }
+
+/* hero ------------------------------------------------------------------- */
+.hero{ padding:clamp(40px,5vw,72px) 0 clamp(48px,6vw,84px); }
+.hero-grid{ display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr); gap:clamp(32px,5vw,68px); align-items:center; }
+@media(max-width:920px){ .hero-grid{ grid-template-columns:1fr; } }
+.hero h1 span{ color:var(--accent); }
+
+/* broadsheet artifacts (square, ruled) ----------------------------------- */
+.sheet{
+  background:var(--paper-card); border:1px solid var(--paper-rule);
+  border-top:3px solid var(--paper-rule-strong); border-radius:var(--radius-hair);
+  box-shadow:var(--shadow-md); padding:var(--space-6);
+}
+.sheet-head{ display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap; border-bottom:1px solid var(--paper-rule); padding-bottom:var(--space-3); margin-bottom:var(--space-5); }
+.sheet-title{ font-family:var(--font-serif); font-size:19px; font-weight:700; }
+.sheet-meta{ font-family:var(--font-mono); font-size:11.5px; color:var(--paper-ink-faint); letter-spacing:.02em; white-space:nowrap; }
+table{ border-collapse:collapse; width:100%; }
+th{ font-family:var(--font-sans); font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--paper-ink-faint); text-align:left; padding:0 8px 8px; border-bottom:2px solid var(--paper-rule-strong); font-weight:700; }
+td{ padding:9px 8px; border-bottom:1px solid var(--paper-rule); font-size:14.5px; }
+td.n, th.n{ text-align:right; font-family:var(--font-mono); }
+tr.qual td{ background:linear-gradient(90deg,rgba(240,168,48,.15),rgba(240,168,48,0)); }
+.av{ width:24px; height:24px; border-radius:var(--radius-pill); flex:none; display:grid; place-items:center; font-size:10.5px; font-weight:700; color:#fff; }
+.team{ display:flex; align-items:center; gap:10px; }
+.mv{ font-family:var(--font-mono); font-size:11px; }
+.mv.up{ color:var(--status-final-paper); } .mv.dn{ color:var(--accent); }
+.cutline td{ border-bottom:2px dashed var(--gold-deep); }
+.cut-note{ font-family:var(--font-mono); font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--gold-deep); padding:6px 8px 0; }
+
+/* fixtures artifact ------------------------------------------------------ */
+.fixtures{ display:flex; flex-direction:column; }
+.fx{ display:flex; align-items:center; gap:var(--space-3); padding:9px 0; border-bottom:1px solid var(--paper-rule); font-size:14.5px; }
+.fx:last-child{ border-bottom:0; }
+.fx .when{ font-family:var(--font-mono); font-size:11.5px; color:var(--paper-ink-faint); width:88px; flex:none; }
+.fx .vs{ color:var(--paper-ink-faint); font-size:12.5px; }
+.fx .res{ margin-left:auto; font-family:var(--font-mono); font-weight:700; }
+.fx .res.pending{ color:var(--paper-ink-faint); font-weight:500; }
+
+/* steps ------------------------------------------------------------------ */
+.flow{ display:grid; grid-template-columns:repeat(4,1fr); gap:18px; }
+@media(max-width:900px){ .flow{ grid-template-columns:1fr 1fr; } }
+@media(max-width:560px){ .flow{ grid-template-columns:1fr; } }
+.fstep{ background:var(--paper-card); border:1px solid var(--paper-rule); border-radius:var(--radius-soft); padding:var(--space-5); }
+.fstep .n{ font-family:var(--font-mono); font-size:12px; font-weight:800; color:var(--accent); letter-spacing:.08em; }
+.fstep h3{ font-size:18px; margin:var(--space-3) 0 var(--space-2); }
+.fstep p{ margin:0; font-size:14.5px; color:var(--paper-ink-soft); }
+
+/* band ------------------------------------------------------------------- */
+.band{ display:grid; grid-template-columns:1fr 1fr; gap:clamp(32px,5vw,72px); align-items:center; }
+.band.rev .band-media{ order:-1; }
+@media(max-width:900px){ .band{ grid-template-columns:1fr; } .band.rev .band-media{ order:0; } }
+.band-media .plate{ height:clamp(260px,32vw,400px); border-radius:var(--radius-softer); }
+.ticks{ display:flex; flex-direction:column; gap:var(--space-3); margin-top:var(--space-6); }
+.tick{ display:flex; gap:var(--space-4); align-items:flex-start; font-size:15.5px; color:var(--paper-ink-soft); }
+.tick .m{ color:var(--accent); font-weight:800; flex:none; }
+
+/* handoff to the app ----------------------------------------------------- */
+.handoff{
+  background:var(--paper-card); border:1px solid var(--paper-rule); border-radius:var(--radius-softer);
+  padding:clamp(24px,3.4vw,44px); display:grid; grid-template-columns:1.05fr .95fr;
+  gap:clamp(24px,4vw,52px); align-items:center; box-shadow:var(--shadow-sm);
+}
+@media(max-width:900px){ .handoff{ grid-template-columns:1fr; } }
+
+.cta{ background:var(--accent); color:var(--paper-bg); border-radius:var(--radius-softer); padding:clamp(36px,5vw,64px); text-align:center; }
+.cta h2{ color:#fff; }
+.cta p{ color:#f5dfe3; max-width:52ch; margin-inline:auto; }
+.cta .btn-primary{ background:var(--paper-bg); color:var(--accent-strong); }
+.cta .btn-ghost{ color:#fff; border-color:rgba(255,255,255,.5); }
+.cta .btn-ghost:hover{ border-color:#fff; }
+
+.gate{ font-family:var(--font-mono); font-size:12px; color:#4b463c; background:#efe9da; border-bottom:1px dashed #c9c0a6; padding:10px 20px; }
+</style>
+</head>
+<body>
+
+<div class="gate">visual gate · Competios landing · /en/seasons/ — sample door page · narrow to 375px for the mobile shot</div>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="home.html">Competios<span class="dot">.</span></a>
+    <nav class="nav-links">
+      <a href="#">One night</a>
+      <a class="cur keep" href="#">Seasons</a>
+      <a href="#">Online</a>
+      <a href="#">For games</a>
+      <a href="pricing.html">Pricing</a>
+      <span class="lang">EN</span>
+      <a class="btn btn-primary btn-sm keep" href="#">Start a season</a>
+    </nav>
+  </div>
+</header>
+
+<!-- HERO ================================================================== -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="crumb"><a href="home.html">Competios</a> → A season</p>
+      <p class="eyebrow">A season</p>
+      <h1>Fourteen weeks of fixtures. One table that's <span>always right</span>.</h1>
+      <p class="lede">
+        A league is not a long tournament — it's a commitment. Results arrive out of order,
+        someone plays a game in hand, two teams tie on points, and somebody has to know what
+        that means for the playoff places. Competios knows.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#">Start a season</a>
+        <a class="btn btn-ghost" href="#">See a live league →</a>
+      </div>
+    </div>
+
+    <div class="sheet" style="transform:rotate(-.9deg)">
+      <div class="sheet-head">
+        <div class="sheet-title">Autumn League · Division 1</div>
+        <div class="sheet-meta">ROUND 11 OF 14 · UPDATED 2 MIN AGO</div>
+      </div>
+      <table>
+        <thead>
+          <tr><th class="n">#</th><th>Team</th><th class="n">P</th><th class="n">W</th><th class="n">D</th><th class="n">L</th><th class="n">GD</th><th class="n">Pts</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr class="qual"><td class="n">1</td><td><span class="team"><span class="av" style="background:#8a5a2b">NR</span> Northside Rovers</span></td><td class="n">11</td><td class="n">8</td><td class="n">2</td><td class="n">1</td><td class="n">+14</td><td class="n"><strong>26</strong></td><td class="mv up">▲2</td></tr>
+          <tr class="qual cutline"><td class="n">2</td><td><span class="team"><span class="av" style="background:#3f5b7a">HC</span> Harbour Club</span></td><td class="n">11</td><td class="n">7</td><td class="n">3</td><td class="n">1</td><td class="n">+11</td><td class="n"><strong>24</strong></td><td class="mv">—</td></tr>
+          <tr><td class="n">3</td><td><span class="team"><span class="av" style="background:#7a3b46">MW</span> Millwood</span></td><td class="n">10</td><td class="n">6</td><td class="n">2</td><td class="n">2</td><td class="n">+7</td><td class="n"><strong>20</strong></td><td class="mv dn">▼1</td></tr>
+          <tr><td class="n">4</td><td><span class="team"><span class="av" style="background:#5b6f69">EV</span> Eastvale</span></td><td class="n">11</td><td class="n">5</td><td class="n">2</td><td class="n">4</td><td class="n">+2</td><td class="n"><strong>17</strong></td><td class="mv up">▲1</td></tr>
+          <tr><td class="n">5</td><td><span class="team"><span class="av" style="background:#6b4f10">SP</span> St. Peters</span></td><td class="n">11</td><td class="n">3</td><td class="n">4</td><td class="n">4</td><td class="n">−3</td><td class="n"><strong>13</strong></td><td class="mv">—</td></tr>
+          <tr><td class="n">6</td><td><span class="team"><span class="av" style="background:#4a453d">BQ</span> Bridge Quays</span></td><td class="n">11</td><td class="n">2</td><td class="n">3</td><td class="n">6</td><td class="n">−9</td><td class="n"><strong>9</strong></td><td class="mv dn">▼2</td></tr>
+        </tbody>
+      </table>
+      <div class="cut-note">✦ Playoff cutline · top 2 qualify · Millwood has a game in hand</div>
+    </div>
+  </div>
+</section>
+
+<!-- THE FLOW ============================================================== -->
+<section class="section section-alt">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">How a season runs</p>
+      <h2>Set it up once in September. Argue about football until December.</h2>
+    </div>
+    <div class="flow">
+      <div class="fstep">
+        <div class="n">01</div>
+        <h3>Set the season</h3>
+        <p>Teams, rounds, home and away, points for a win, how ties break and how many go up.</p>
+      </div>
+      <div class="fstep">
+        <div class="n">02</div>
+        <h3>Fixtures generate</h3>
+        <p>The whole calendar at once, byes recorded honestly rather than invented, dates you can move.</p>
+      </div>
+      <div class="fstep">
+        <div class="n">03</div>
+        <h3>Results move the table</h3>
+        <p>Enter a score from the touchline. Standings, goal difference and form recalculate themselves.</p>
+      </div>
+      <div class="fstep">
+        <div class="n">04</div>
+        <h3>Playoffs qualify</h3>
+        <p>When the maths decides it, the qualification is recorded — with the evidence that produced it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- WHY IT'S DIFFERENT ==================================================== -->
+<section class="section">
+  <div class="wrap band">
+    <div>
+      <p class="eyebrow">Why a season is different</p>
+      <h2>The week a spreadsheet breaks.</h2>
+      <p class="lede">One evening's knockout fits on paper. A season doesn't — because a season has state, and state drifts the moment two people edit it.</p>
+      <div class="ticks">
+        <div class="tick"><span class="m">◆</span><span><strong>Results arrive out of order.</strong> Round 11 gets played before a postponed round 9. The table still has to be right on Sunday night.</span></div>
+        <div class="tick"><span class="m">◆</span><span><strong>Games in hand.</strong> Third place with a match unplayed is not third place, and everyone in the club knows it.</span></div>
+        <div class="tick"><span class="m">◆</span><span><strong>Ties need rules, decided in advance.</strong> Goal difference, head-to-head, or a playoff — chosen in September, not argued in December.</span></div>
+        <div class="tick"><span class="m">◆</span><span><strong>Somebody disputes a result.</strong> Adjudication is a recorded act with a reason attached, not a message that scrolls away.</span></div>
+        <div class="tick"><span class="m">◆</span><span><strong>Next season has to start.</strong> Rosters change, the table resets, and last year stays readable forever.</span></div>
+      </div>
+    </div>
+    <div class="band-media"><div class="plate sport" data-scene="photo · soccer or basketball, hall or field, mid-season"></div></div>
+  </div>
+</section>
+
+<!-- FIXTURES ARTIFACT ===================================================== -->
+<section class="section section-alt">
+  <div class="wrap band rev">
+    <div>
+      <p class="eyebrow">Fixtures</p>
+      <h2>The calendar generates itself, then bends when life happens.</h2>
+      <p class="lede">Every team plays every other, home and away, spread across the weeks you're actually available. Postpone one and the table accounts for it instead of quietly going wrong.</p>
+      <div class="cta-row">
+        <a class="btn btn-ghost" href="#">See the fixture rules →</a>
+      </div>
+    </div>
+    <div class="band-media">
+      <div class="sheet" style="transform:rotate(.7deg)">
+        <div class="sheet-head">
+          <div class="sheet-title">Round 12 · fixtures</div>
+          <div class="sheet-meta">SAT 21 — SUN 22 NOV</div>
+        </div>
+        <div class="fixtures">
+          <div class="fx"><span class="when">SAT 11:00</span><span>Northside Rovers</span><span class="vs">v</span><span>Eastvale</span><span class="res">3 – 1</span></div>
+          <div class="fx"><span class="when">SAT 14:30</span><span>Millwood</span><span class="vs">v</span><span>Bridge Quays</span><span class="res">2 – 2</span></div>
+          <div class="fx"><span class="when">SUN 10:00</span><span>Harbour Club</span><span class="vs">v</span><span>St. Peters</span><span class="res pending">to play</span></div>
+          <div class="fx"><span class="when">POSTPONED</span><span>Millwood</span><span class="vs">v</span><span>Harbour Club</span><span class="res pending">rd 9 · rescheduling</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- HANDOFF TO THE LIVE APP =============================================== -->
+<section class="section">
+  <div class="wrap">
+    <div class="handoff">
+      <div>
+        <p class="eyebrow">Everyone else just watches</p>
+        <h2>A public page your players will actually check on Sunday night.</h2>
+        <p class="lede">Standings, fixtures and results on a link anyone can open — no account, no app, no login wall. The people playing get the detail; the people arguing in the group chat get the table.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#">See a live league</a>
+        </div>
+      </div>
+      <div class="plate sport2" data-scene="photo · team celebrating after a league match" style="height:clamp(220px,26vw,300px);border-radius:var(--radius-soft)"></div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="cta">
+      <h2>Set up your season before the first whistle.</h2>
+      <p>Free until a thousand people a month are competing — which, for a league, is most leagues.</p>
+      <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:24px">
+        <a class="btn btn-primary" href="#">Start a season</a>
+        <a class="btn btn-ghost" href="pricing.html">See pricing</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>
