@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: Draft
+status: Executing
 ---
 # Plan: Offline Tournaments — Outreach MVP
 
-**Status:** Draft
+**Status:** Executing
 **Source:** none
 **Date:** 2026-08-13
 **Owner:** alex
@@ -78,7 +78,9 @@ integration beyond sharing the public page link.
 **Id:** task-1
 **Verifies:** —
 **Depends-On:** —
-**Status:** planning
+**Status:** complete
+**Note:** Lean in-process SchedulingAuthority + host mount; empty states harden CRCC routes. Also sneat-go#983, togethered#40 (backend/v0.8.0).
+**Evidence:** 24c667434
 
 Implement the organiser-scheduled authority variant: for
 `participant-scheduled` competitions the organiser (competition admin) is the
@@ -96,7 +98,9 @@ needs). Graceful empty states on all public routes that this lights up.
 **Id:** task-2
 **Verifies:** —
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
+**Note:** Round-robin generator + FixedKnockout/ByeCapable reuse for organiser-entered entrants.
+**Evidence:** 5545c1d39
 
 Bracket/round generation for the offline loop under the participant-scheduled
 policy: single-elimination knockout (reusing/adapting the existing
@@ -110,7 +114,9 @@ participants without accounts); seeding by organiser order or random draw.
 **Id:** task-3
 **Verifies:** —
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
+**Note:** Immutable organiser result entry + void/replay/forfeit adjudication; knockout progression + round-robin points w/ head-to-head→wins tie-break.
+**Evidence:** d20755b8d
 
 The organiser records each match result directly (win/loss/draw or ordered
 placement; N-participant contests supported by the existing contract).
@@ -124,7 +130,9 @@ and round-robin points with a small, documented tie-break ladder
 **Id:** task-4
 **Verifies:** —
 **Depends-On:** 3
-**Status:** planning
+**Status:** complete
+**Note:** competios.com public page: overview/entrants/fixtures/standings/champion, fed by public projections.
+**Evidence:** a536491e2, 9eda46da9, 5ba483c12
 
 One shareable URL per competition (`competios.com/competitions/<slug>` or
 the existing worker route shape): overview, entrants, fixtures with
@@ -139,7 +147,9 @@ will open.
 **Id:** task-5
 **Verifies:** —
 **Depends-On:** 4
-**Status:** planning
+**Status:** in_progress
+**Note:** Prod deploy LIVE: backend on Cloud Run (sneat-go#984 bump) + competios.com worker auto-deploy (competios#40). Automated create->follow minted-link smoke completes with the task-7 dress rehearsal.
+**Evidence:** d8933fc3f
 
 Deploy the offline configuration to production. Add one synthetic/smoke that
 creates (or reads) a competition and follows its public URL asserting 200 +
@@ -153,7 +163,9 @@ prefix (`/v0/api4competios/v1/...`) is documented for future debugging.
 **Id:** task-6
 **Verifies:** —
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
+**Note:** Protected offline organiser routes (enroll/schedule/confirm/result/adjudicate) + runbook.
+**Evidence:** f6bfffc1a
 
 The thinnest honest organiser surface to run the loop end-to-end: create a
 competition (title, format, entrant list), set match times, enter results.
@@ -235,4 +247,8 @@ sessions). Summary binding on this plan:
   engagement.
 
 ---
+
+## Resolution
+
+Founder-adopted (2026-08-13); tasks 1-4,6 delivered, merged, and live in prod.
 *This document follows the https://specscore.md/plan-specification*
