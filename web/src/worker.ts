@@ -14,6 +14,11 @@ import type {
   PublicSeriesSummary,
 } from "./contracts";
 import { PublicApi, PublicNotFoundError, PublicProjectionUnavailableError, type ApiBinding, validSlug } from "./public-api";
+import { competitionOverviewMarkup } from "./views/competition-overview";
+import { competitionEntrantsMarkup } from "./views/competition-entrants";
+import { competitionFixturesMarkup } from "./views/competition-fixtures";
+import { competitionStandingsMarkup } from "./views/competition-standings";
+import { competitionChampionMarkup } from "./views/competition-champion";
 
 type Assets = { fetch(request: Request): Promise<Response> };
 export type WorkerEnv = {
@@ -279,10 +284,26 @@ function editionPage(env: WorkerEnv, series: PublicSeriesProjection, edition: Pu
 }
 
 function competitionPage(env: WorkerEnv, competition: PublicCompetitionProjection): string {
-  const series = competition.seriesSlug ? `<p>Part of <a href="/series/${encodeURIComponent(competition.seriesSlug)}">its public series</a>.</p>` : "";
-  const entrants = competition.entrants?.length ? `<div class="grid">${competition.entrants.map((entrant) => `<article class="card"><h3>${escapeHtml(entrant.displayName)}</h3><p>${escapeHtml(entrant.creatorDisplayName)} + ${escapeHtml(entrant.communityChampionDisplayName)}</p></article>`).join("")}</div>` : '<p class="empty">No public entrants have been published.</p>';
-  const fixtures = competition.fixtures?.length ? `<ol class="bracket">${competition.fixtures.map(fixtureMarkup).join("")}</ol>` : '<p class="empty">Fixtures and results will appear when published.</p>';
-  return document(env, competition.title, `<p class="eyebrow">Competition</p><h1>${escapeHtml(competition.title)}</h1>${series}<p>${escapeHtml(dates(competition.dates))}</p><p>${escapeHtml(capacity(competition.capacity))}</p><section><h2>Entrants</h2>${entrants}</section><section><h2>Fixtures and results</h2>${fixtures}</section><section><h2>Champion</h2><p>${escapeHtml(competition.champion ?? "Not decided")}</p></section>`);
+  const seriesLink = competition.seriesSlug
+    ? `<p class="meta">Part of <a href="/series/${encodeURIComponent(competition.seriesSlug)}">its public series</a>.</p>`
+    : "";
+  const overview = competitionOverviewMarkup(competition, escapeHtml, seriesLink);
+  const entrantsBody = competitionEntrantsMarkup(competition.entrants, escapeHtml);
+  const fixturesBody = competitionFixturesMarkup(competition.fixtures, escapeHtml);
+  const standingsBody = competitionStandingsMarkup(competition.fixtures, escapeHtml);
+  const standingsSection = standingsBody
+    ? `<section aria-label="Standings"><h2>Standings</h2><p class="meta">Derived from completed fixtures. Tie-break: head-to-head → wins → name.</p>${standingsBody}</section>`
+    : "";
+  const championBody = competitionChampionMarkup(competition.champion, competition.status, escapeHtml);
+  return document(
+    env,
+    competition.title,
+    `<p class="eyebrow">Competition</p><h1>${escapeHtml(competition.title)}</h1>${overview}<section aria-label="Entrants"><h2>Entrants</h2>${entrantsBody}</section><section aria-label="Fixtures and results"><h2>Fixtures and results</h2>${fixturesBody}</section>${standingsSection}<section aria-label="Champion"><h2>Champion</h2>${championBody}</section>`,
+    false,
+    undefined,
+    undefined,
+    { canonicalPath: `/competitions/${encodeURIComponent(competition.slug)}`, description: `${competition.title} — public competition results and progress on Competios.` },
+  );
 }
 
 function applicationPage(env: WorkerEnv, series: PublicSeriesProjection, editionSlug: string, notice: PublicDocument): string {

@@ -413,4 +413,185 @@ describe("origin-neutral Competios public root mount", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   });
+
+  // --- Offline tournament competition page ---
+
+  it("renders offline competition overview with status label, dates and capacity", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      slug: competitionSlug,
+      status: "in-progress",
+      dates: { startsAt: "2026-09-01" },
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(response.status).toBe(200);
+    expect(page).toContain("In progress");
+    expect(page).toContain("Starts 2026-09-01");
+    // capacity
+    expect(page).toContain("1 confirmed");
+  });
+
+  it("renders offline competition with person-participant entrants (displayName only)", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "locked",
+      entrants: [
+        { displayName: "Alice", creatorDisplayName: "", communityChampionDisplayName: "" },
+        { displayName: "Bob", creatorDisplayName: "", communityChampionDisplayName: "" },
+        { displayName: "Charlie", creatorDisplayName: "", communityChampionDisplayName: "" },
+      ],
+      fixtures: [],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).toContain("Alice");
+    expect(page).toContain("Bob");
+    expect(page).toContain("Charlie");
+    // no spurious empty + separator for person participants
+    expect(page).not.toContain(" + <");
+  });
+
+  it("renders fixtures grouped by round with participant names and winner", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "in-progress",
+      entrants: [
+        { displayName: "Alice", creatorDisplayName: "", communityChampionDisplayName: "" },
+        { displayName: "Bob", creatorDisplayName: "", communityChampionDisplayName: "" },
+      ],
+      fixtures: [
+        { label: "Match 1", round: 1, position: 1, status: "completed", participantDisplayNames: ["Alice", "Bob"], winnerDisplayName: "Alice" },
+        { label: "Match 2", round: 2, position: 1, status: "pending", participantDisplayNames: ["Alice", "Charlie"] },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).toContain("Round 1");
+    expect(page).toContain("Round 2");
+    expect(page).toContain("Match 1");
+    expect(page).toContain("Alice vs Bob");
+    expect(page).toContain("Winner: Alice");
+    expect(page).toContain("Match 2");
+    expect(page).toContain("pending");
+  });
+
+  it("renders round-robin standings derived from completed fixtures", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "in-progress",
+      entrants: [
+        { displayName: "Alice", creatorDisplayName: "", communityChampionDisplayName: "" },
+        { displayName: "Bob", creatorDisplayName: "", communityChampionDisplayName: "" },
+        { displayName: "Charlie", creatorDisplayName: "", communityChampionDisplayName: "" },
+      ],
+      fixtures: [
+        { label: "Match 1", round: 1, position: 1, status: "completed", participantDisplayNames: ["Alice", "Bob"], winnerDisplayName: "Alice" },
+        { label: "Match 2", round: 1, position: 2, status: "completed", participantDisplayNames: ["Charlie", "Bob"], winnerDisplayName: "Charlie" },
+        { label: "Match 3", round: 2, position: 1, status: "pending", participantDisplayNames: ["Alice", "Charlie"] },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    // standings table present
+    expect(page).toContain("Standings");
+    expect(page).toContain("Points table");
+    // Alice and Charlie both have 3 points; Bob has 0
+    expect(page).toContain("Alice");
+    expect(page).toContain("Charlie");
+    expect(page).toContain("Bob");
+    // tie-break caption present
+    expect(page).toContain("Tie-break");
+  });
+
+  it("shows no standings section when no fixtures are completed", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "locked",
+      entrants: [
+        { displayName: "Alice", creatorDisplayName: "", communityChampionDisplayName: "" },
+        { displayName: "Bob", creatorDisplayName: "", communityChampionDisplayName: "" },
+      ],
+      fixtures: [
+        { label: "Match 1", round: 1, position: 1, status: "pending", participantDisplayNames: ["Alice", "Bob"] },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).not.toContain("Points table");
+    // fixtures still shown
+    expect(page).toContain("Match 1");
+    expect(page).toContain("Alice vs Bob");
+  });
+
+  it("shows champion on completion", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "completed",
+      champion: "Alice",
+      fixtures: [
+        { label: "Final", round: 1, position: 1, status: "completed", participantDisplayNames: ["Alice", "Bob"], winnerDisplayName: "Alice" },
+      ],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).toContain("Champion");
+    expect(page).toContain("Alice");
+    expect(page).toContain("Completed");
+  });
+
+  it("shows honest empty states for configured-but-no-entrants competition", async () => {
+    const offlineCompetition: PublicCompetitionProjection = {
+      ...competition,
+      status: "enrolling",
+      entrants: [],
+      fixtures: [],
+    };
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv({ requests: [], response: (request) => new URL(request.url).pathname === `/v0/api4competios/v1/public/competitions/${competitionSlug}` ? Response.json(offlineCompetition) : Response.json({ error: {} }, { status: 404 }) }),
+    );
+    const page = await response.text();
+    expect(page).toContain("Enrolling");
+    expect(page).toContain("No entrants have been confirmed yet");
+    expect(page).toContain("Fixtures appear once entries lock");
+    expect(page).toContain("Not decided yet");
+  });
+
+  it("renders the series back-link when competition belongs to a series", async () => {
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv(),
+    );
+    const page = await response.text();
+    expect(page).toContain(`/series/${seriesSlug}`);
+    expect(page).toContain("its public series");
+  });
+
+  it("includes canonical SEO meta for the competition page", async () => {
+    const response = await handleRequest(
+      new Request(`https://competios.com/competitions/${competitionSlug}`),
+      testEnv(),
+    );
+    const page = await response.text();
+    expect(page).toContain(`rel="canonical" href="https://competios.com/competitions/${competitionSlug}"`);
+  });
 });
