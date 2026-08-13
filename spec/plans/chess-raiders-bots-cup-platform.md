@@ -174,7 +174,9 @@ fit a mechanical limit.
 **Id:** task-2
 **Verifies:** automated-competitions#ac:two-provider-conformance, automated-competitions#ac:unattended-provider-execution
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
+**Note:** Contract milestone: ext-competios automated-execution-contract child reconciled to Implemented (ext-competios#7); all consumers cut to the generic execution contract and Season 1 grants (grants/v0.1.0) published. Completed out-of-band via per-task change-status because plan reconcile is all-or-nothing and would over-complete tasks 1,3-10.
+**Evidence:** eac7dab266414114e1726b6bdcdedfffbfd1fb76, aae6ac5deb36af62b20377c7e2b994d17f6b114b, 418f0460ec18e35f38aea8a35f830b9023a12049, ccc1bafa78751d273f75facfae7b64c6b18fc706
 
 Accept the delivery receipt from the
 [external automated execution contract child plan](https://github.com/sneat-co/ext-competios/blob/main/spec/plans/automated-execution-contract.md):
