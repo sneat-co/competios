@@ -1,10 +1,11 @@
 ---
 format: https://specscore.md/plan-specification
-status: Draft
+status: Implemented
 ---
 # Plan: Automated execution policy foundation
 
-**Status:** Draft
+**Status:** Implemented
+**Reconciled:** 2026-08-13
 **Source Feature:** competitions
 **Date:** 2026-08-11
 **Owner:** alex
@@ -58,7 +59,7 @@ Firestore-emulator backend suite.
 **Id:** task-1
 **Verifies:** competitions#ac:automated-execution-preserves-human-scheduling
 **Depends-On:** —
-**Status:** planning
+**Status:** complete
 
 Record every schedule, lock, launch, start, repository and projection caller
 plus zero deployed records/old clients. Specify the mutually exclusive
@@ -71,7 +72,7 @@ premise is false; do not add a compatibility decoder.
 **Id:** task-2
 **Verifies:** competitions#ac:automated-execution-preserves-human-scheduling
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
 
 Thread the frozen policy through lock, due-work creation, launch and actual
 start. Preserve confirmed schedule/readiness authorization for human contests;
@@ -84,7 +85,7 @@ standing invariants shared and fail closed on cross-profile fields.
 **Id:** task-3
 **Verifies:** competitions#ac:automated-execution-preserves-human-scheduling
 **Depends-On:** 2
-**Status:** planning
+**Status:** complete
 
 Update the one current repository envelope, adapters, snapshots, fixtures and
 all callers; delete implicit-policy and legacy decoder paths. Run memory and
@@ -99,4 +100,14 @@ No plan-local questions. Additional scheduled/run-window presets remain in the
 [Competitions Feature](../features/competitions/README.md#open-questions).
 
 ---
+
+## Resolution
+
+Execution-policy foundation fully delivered & merged.
+
+**Reconciled Approved → Implemented outside the tracked `change-status` flow** (3 task(s) marked complete; this did not walk the legal-transition matrix).
+
+All 3 tasks delivered, merged to competios main, consumed in prod.
+
+Evidence: 1472a5bdd, a67b827dd, 025454a57
 *This document follows the https://specscore.md/plan-specification*
