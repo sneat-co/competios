@@ -186,3 +186,25 @@ jobs:
           else
             [[ "$WEB_RESULT" == skipped ]]
           fi
+
+  # Deploy the competios.com worker to Cloudflare on push to main when the web
+  # stack changed and verified. Uses the shared reusable workflow (same as
+  # chessraiders / trakhimenok.com): org CLOUDFLARE_API_TOKEN secret +
+  # CLOUDFLARE_ACCOUNT_ID variable. Never runs on pull_request (no deploy
+  # credentials exposed to PR code).
+  deploy-web:
+    name: Deploy web (Cloudflare)
+    needs: [changes, verify]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && needs.changes.outputs.web == 'true'
+      && needs.verify.result == 'success'
+    uses: sneat-co/cicd/.github/workflows/cf-deploy.yml@11e88b45a49ef9626f6bfa8e54c317772e848a93
+    with:
+      working-directory: web
+      build-command: pnpm build
+      wrangler-config: wrangler.jsonc
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      smoke-command: curl -fsS https://competios.com/ > /dev/null
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
