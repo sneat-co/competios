@@ -87,6 +87,10 @@ func (c *Competition) Validate() error {
 		}
 	}
 
+	// Round-robin produces stages only when n >= 2; with 0 or 1 confirmed
+	// entrants the stage slice is nil and the competition is still valid.
+	roundRobinNoStages := c.Format.Kind == FormatKindRoundRobin && len(c.Entries) < 2
+
 	stagesRequired := false
 	switch c.Status {
 	case CompetitionStatusEnrolling:
@@ -100,22 +104,25 @@ func (c *Competition) Validate() error {
 			len(c.Entries) < minimumEntries || len(c.Entries) > requiredEntries || c.Seeding == nil {
 			return ErrInvalidCompetition
 		}
-		stagesRequired = true
+		stagesRequired = !roundRobinNoStages
 	case CompetitionStatusActive:
 		if c.LockedAt.IsZero() || !c.CompletedAt.IsZero() || !c.CancelledAt.IsZero() ||
 			len(c.Entries) < minimumEntries || len(c.Entries) > requiredEntries || c.Seeding == nil {
 			return ErrInvalidCompetition
 		}
-		stagesRequired = true
+		stagesRequired = !roundRobinNoStages
 	case CompetitionStatusCompleted:
 		if c.LockedAt.IsZero() || c.CompletedAt.IsZero() || !c.CancelledAt.IsZero() ||
 			len(c.Entries) < minimumEntries || len(c.Entries) > requiredEntries || c.Seeding == nil {
 			return ErrInvalidCompetition
 		}
-		stagesRequired = true
+		stagesRequired = !roundRobinNoStages
 	case CompetitionStatusCancelled:
+		// minimumEntries is 0 for round-robin (never cancels due to under-enrolment);
+		// guard the entry-count check so the cancellation path stays reachable.
+		cancelledTooFewEntries := minimumEntries > 0 && len(c.Entries) >= minimumEntries
 		if c.CancelledAt.IsZero() || !c.LockedAt.IsZero() || !c.CompletedAt.IsZero() ||
-			len(c.Entries) >= minimumEntries || c.Seeding != nil || len(c.Stages) != 0 ||
+			cancelledTooFewEntries || c.Seeding != nil || len(c.Stages) != 0 ||
 			entriesContainWithdrawal(c.Entries) || entriesContainWithdrawal(c.Waitlist) {
 			return ErrInvalidCompetition
 		}
@@ -430,6 +437,9 @@ func (c *Competition) validateSeeding() bool {
 }
 
 func (c *Competition) validateStages() bool {
+	if c.Format.Kind == FormatKindRoundRobin {
+		return c.validateRoundRobinStages()
+	}
 	if len(c.Stages) == 0 || validateStageGraph(c.Format, c.Stages) != nil {
 		return false
 	}

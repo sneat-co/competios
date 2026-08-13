@@ -78,6 +78,13 @@ func seedEntries(entries []Entry, input SeedInput) ([]EntryID, error) {
 // placing an explicitly bye-capable field into its configured full bracket.
 // Empty positions are structural capacity only; they never become entries.
 func seedFormatEntries(format Format, entries []Entry, input SeedInput) ([]EntryID, error) {
+	if format.Kind == FormatKindRoundRobin {
+		// Round-robin scheduling order is determined solely by the seed policy.
+		// The organiser's enrollment order (admin policy) or a random draw are
+		// both supported; ranked seeding is also valid when ranks are set.
+		// No bracket-position mapping is required.
+		return seedEntries(entries, input)
+	}
 	if format.Kind != FormatKindByeCapableKnockoutV1 {
 		return seedEntries(entries, input)
 	}

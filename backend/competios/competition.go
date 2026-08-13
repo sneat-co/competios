@@ -327,8 +327,12 @@ func (c *Competition) lockEnrollment(
 		}
 		return outcome, nil
 	}
-	if len(c.Entries) > required ||
-		(c.Format.Kind != FormatKindByeCapableKnockoutV1 && len(c.Entries) != required) {
+	if c.Format.Kind != FormatKindByeCapableKnockoutV1 &&
+		c.Format.Kind != FormatKindRoundRobin &&
+		len(c.Entries) != required {
+		return LockEnrollmentOutcome{}, ErrCompetitionFull
+	}
+	if c.Format.Kind != FormatKindRoundRobin && len(c.Entries) > required {
 		return LockEnrollmentOutcome{}, ErrCompetitionFull
 	}
 
@@ -336,7 +340,7 @@ func (c *Competition) lockEnrollment(
 	if err != nil {
 		return LockEnrollmentOutcome{}, err
 	}
-	stages, _, err := buildStagesWithByeAdvances(c.ID, c.Format, placements)
+	stages, err := buildScheduleStages(c.ID, c.Format, placements)
 	if err != nil {
 		return LockEnrollmentOutcome{}, err
 	}
