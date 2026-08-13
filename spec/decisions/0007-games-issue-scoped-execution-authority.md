@@ -1,11 +1,11 @@
 ---
 format: https://specscore.md/decision-specification
-status: Draft
+status: Approved
 ---
 
 # Decision: Games issue scoped execution authority to Competios
 
-**Status:** Draft
+**Status:** Approved
 **Date:** 2026-08-11
 **Owner:** alex
 **Tags:** security,tokens,oauth,providers,identity
