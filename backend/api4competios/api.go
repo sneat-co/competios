@@ -145,6 +145,20 @@ type PublicFixtureDTO struct {
 	ParticipantDisplayNames []string                   `json:"participantDisplayNames,omitempty"`
 	WinnerDisplayName       string                     `json:"winnerDisplayName,omitempty"`
 	BattleTarget            *PublicNavigationTargetDTO `json:"battleTarget,omitempty"`
+	// ScheduledAt is the organiser-confirmed start time for the contest.
+	// Absent (omitted) when the contest has not yet been scheduled.
+	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+}
+
+// PublicStandingRowDTO is one entry's row in a public round-robin standings table.
+type PublicStandingRowDTO struct {
+	EntryID string `json:"entryID"`
+	Rank    int    `json:"rank"`
+	Points  int    `json:"points"`
+	Wins    int    `json:"wins"`
+	Draws   int    `json:"draws"`
+	Losses  int    `json:"losses"`
+	Played  int    `json:"played"`
 }
 
 type PublicEditionDTO struct {
@@ -209,6 +223,14 @@ type PublicCompetitionDTO struct {
 	Entrants      []PublicEntrantDTO `json:"entrants,omitempty"`
 	Fixtures      []PublicFixtureDTO `json:"fixtures,omitempty"`
 	Champion      string             `json:"champion,omitempty"`
+	// Format is the competition's format kind (e.g. "fixed-knockout",
+	// "bye-capable-knockout-v1", "round-robin"). Lets the page label bracket
+	// vs standings authoritatively without re-deriving it from fixture shape.
+	Format string `json:"format,omitempty"`
+	// Standings holds the live round-robin points table for round-robin
+	// competitions. Nil/absent for knockout competitions (bracket + champion
+	// already covers those).
+	Standings []PublicStandingRowDTO `json:"standings,omitempty"`
 }
 
 type PublicCatalogueDTO struct {
