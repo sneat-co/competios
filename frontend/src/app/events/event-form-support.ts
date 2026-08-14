@@ -5,22 +5,71 @@ export const EVENT_FORMATS = FORMAT_SCENARIOS.map((scenario) => ({
   label: scenario.name,
   availability: scenario.availability,
   disabled: scenario.availability !== 'supported',
-})) satisfies readonly { value: FormatScenario['slug']; label: string; availability: FormatScenario['availability']; disabled: boolean }[];
+})) satisfies readonly {
+  value: FormatScenario['slug'];
+  label: string;
+  availability: FormatScenario['availability'];
+  disabled: boolean;
+}[];
+
+export function currencyMinorExponent(currency: string): number | undefined {
+  if (!/^[A-Z]{3}$/.test(currency)) return undefined;
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
+      .maximumFractionDigits;
+  } catch {
+    return undefined;
+  }
+}
 
 export function majorDecimalToMinor(source: string, exponent = 2): number | undefined {
-  const value = source.trim().replace(/[^0-9.,-]/g, '').replace(',', '.');
-  const match = /^(0|[1-9][0-9]*)(?:\.([0-9]{0,2}))?$/.exec(value);
+  if (!Number.isInteger(exponent) || exponent < 0 || exponent > 6) return undefined;
+  const value = source
+    .trim()
+    .replace(/[^0-9.,-]/g, '')
+    .replaceAll(',', '');
+  const pattern =
+    exponent === 0
+      ? /^(0|[1-9][0-9]*)$/
+      : new RegExp(`^(0|[1-9][0-9]*)(?:\\.([0-9]{0,${exponent}}))?$`);
+  const match = pattern.exec(value);
   if (!match) return undefined;
-  const whole = match[1]!, fraction = (match[2] ?? '').padEnd(exponent, '0');
+  const whole = match[1]!,
+    fraction = (match[2] ?? '').padEnd(exponent, '0');
   const minor = `${whole}${fraction}`;
   const parsed = Number(minor);
   return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
 
+export function formatMinorAmount(amountMinor: number, currency: string): string {
+  const exponent = currencyMinorExponent(currency);
+  if (exponent === undefined || !Number.isSafeInteger(amountMinor))
+    return `${amountMinor} ${currency}`;
+  return new Intl.NumberFormat('en', { style: 'currency', currency }).format(
+    amountMinor / 10 ** exponent,
+  );
+}
+
+export function decimalText(amountMajor: number, exponent: number): string {
+  return amountMajor.toFixed(exponent);
+}
+
+export function utf8Length(source: string): number {
+  return new TextEncoder().encode(source.normalize('NFC')).length;
+}
+
 export function normalizedTags(source: string): readonly string[] | undefined {
-  const tags = source.split(',').map((tag) => tag.trim().normalize('NFC')).filter(Boolean);
-  if (tags.length < 1 || tags.length > 16 || tags.some((tag) => tag.length > 32)) return undefined;
+  const tags = source
+    .split(',')
+    .map((tag) => tag.trim().normalize('NFC'))
+    .filter(Boolean);
+  if (tags.length < 1 || tags.length > 16 || tags.some((tag) => utf8Length(tag) > 32))
+    return undefined;
   const keyed = new Set<string>();
-  for (const tag of tags) { const key = tag.toLocaleLowerCase(); if (keyed.has(key)) return undefined; keyed.add(key); }
+  for (const tag of tags) {
+    const key = tag.toLowerCase().normalize('NFC');
+    if (keyed.has(key)) return undefined;
+    keyed.add(key);
+  }
   return tags;
 }
