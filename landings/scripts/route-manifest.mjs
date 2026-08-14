@@ -33,6 +33,21 @@ const inventoryPath = join(root, 'src', 'routing', 'worker-route-inventory.json'
 const listing = (path) =>
   readdirSync(path, { withFileTypes: true }).map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory() }));
 
+// `scripts/assemble.mjs` copies `web/public` — which contains `assets/` — into
+// this same directory. `assets` is a prefix the Worker owns, so running the
+// enumeration after the merge reports a reserved-prefix collision against the
+// pipeline's own output: a true statement about the merged distribution, and
+// entirely the wrong thing to say. Refuse explicitly rather than let that read
+// as a real collision in a landing page's name.
+if (existsSync(join(dist, 'assets', 'site.js'))) {
+  console.error(
+    `error: ${dist} has already been merged with web/public (assets/site.js is present).\n` +
+      '       The route manifest enumerates the LANDING build; it must run before scripts/assemble.mjs.\n' +
+      '       Run `pnpm run build` in landings/ for a clean enumeration.',
+  );
+  process.exit(1);
+}
+
 const manifest = buildManifest(DEFAULT_LOCALE, LOCALE_CODES, listing(dist), listing(join(dist, DEFAULT_LOCALE)));
 
 const { reservedPrefixes } = JSON.parse(readFileSync(inventoryPath, 'utf8'));

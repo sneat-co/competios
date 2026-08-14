@@ -177,10 +177,16 @@ jobs:
         working-directory: landings
         run: pnpm run test
       # The committed route manifest is what the Worker compiles against, so it
-      # must still match what the build emits.
+      # must still match what the build emits. `pnpm verify` has just rebuilt
+      # it, so a dirty file IS the drift — checked with git rather than by
+      # re-running the generator, which by this point would be enumerating the
+      # MERGED distribution (`web/public`'s `assets/` included) instead of the
+      # landing build.
       - name: Check the committed route manifest is current
-        working-directory: landings
-        run: node scripts/route-manifest.mjs --check
+        working-directory: .
+        run: |
+          git diff --exit-code -- landings/src/routing/route-manifest.json \
+            || { echo 'route-manifest.json is out of date — run `pnpm run build` in landings/ and commit the result'; exit 1; }
 
   ci:
     name: CI
