@@ -1,12 +1,12 @@
 ---
 format: https://specscore.md/feature-specification
-status: In Review
+status: Approved
 ---
 
 # Feature: Tournament format explorer
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=request-change) |
-**Status:** In Review
+**Status:** Approved
 **Source Ideas:** —
 
 ## Summary
