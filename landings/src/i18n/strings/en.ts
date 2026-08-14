@@ -56,6 +56,7 @@ export const en = {
       faq: 'Questions',
       privacy: 'Privacy',
       terms: 'Terms',
+      competitions: 'Competitions',
       games: 'Games',
     },
     footerGroups: {
@@ -228,8 +229,8 @@ export const en = {
 
     pricingTeaser: {
       eyebrow: 'Pricing',
-      heading: 'The club never pays.',
-      lede: 'The price is set by the people actually competing — monthly active participants. Spectators and organisers are free and unlimited.',
+      heading: 'The club never pays. The studio does.',
+      lede: 'The bill goes to whoever runs the competition, sized by the people who actually played that month — monthly active participants, not spectators and not the people helping you run it. Under a thousand of them it is $0, which is where a club, a school or a pub league stays for good.',
       policyNote:
         'These prices are published policy, decided and committed to. There is no billing or metering in the product yet: nobody is counted and nobody is charged today.',
       link: 'What counts as a participant, and what happens if you go over',
@@ -334,6 +335,7 @@ export const en = {
       'A single-evening bracket that pairs itself, keeps score, and produces a champion by closing time. We set the first one up with you.',
     crumb: 'One night',
     eyebrow: 'One night',
+    heroImageAlt: 'Friends around a table mid board game, one of them celebrating a turn.',
     heading: 'Done by closing time.',
     lede: 'A club night, a pub league, a school tournament: one evening, one winner, and nobody arguing about the bracket at the bar. We configure the competition with you before the night starts; from there the sheet keeps score.',
     ctaPrimary: 'Talk to us about your night',
@@ -368,7 +370,6 @@ export const en = {
       tick3Body: 'Every write carries an idempotency key, so submitting the same result twice records it once.',
       tick4Strong: 'Two of you are entering results.',
       tick4Body: 'Writes are version-fenced: the stale one is rejected instead of silently overwriting the other.',
-      imageAlt: 'Friends around a table mid board game, one of them celebrating a turn.',
     },
 
     closing: {
@@ -383,6 +384,7 @@ export const en = {
       'Match times the organiser sets and can move, results recorded after play, and a bracket that advances itself. Public sign-up links are not built yet.',
     crumb: 'Online',
     eyebrow: 'Online',
+    heroImageAlt: 'A row of players at computers in a tournament room, headsets on, mid-match.',
     heading: 'Players who never meet in a room.',
     lede: 'Brackets for people in different cities, or different countries. The organiser sets each match’s time, records what happened, and the bracket advances itself the moment the last result lands.',
     ctaPrimary: 'Talk to us about your bracket',
@@ -410,7 +412,15 @@ export const en = {
       heading: 'The bracket does not care where you are. The clock does, for now.',
       lede: 'Match times are stored precisely, so the data is time-zone correct. The public page, though, currently renders one clock for every visitor — there is no per-viewer conversion yet, so tell your players which time zone the time is in.',
       note: 'Viewer-local times are a small, well-scoped change we have not made yet. It is on the list, and this line changes the day it ships.',
-      imageAlt: 'A row of players at computers in a tournament room, headsets on, mid-match.',
+    },
+
+    schedule: {
+      title: 'Quarter-finals · times',
+      meta: 'SET BY THE ORGANISER',
+      confirmed: 'confirmed',
+      moved: 'moved once',
+      foot: 'All times UTC+1 — one clock for everyone, so say which zone you mean.',
+      caption: 'A sample schedule. The organiser proposes and confirms each match time, and can change one afterwards.',
     },
 
     closing: {
@@ -505,8 +515,11 @@ export const en = {
       'Four tiers priced on monthly active participants; spectators and organisers are free. Published policy — there is no billing or metering in the product yet.',
     crumb: 'Pricing',
     eyebrow: 'Pricing',
-    heading: 'The club never pays.',
-    lede: 'You are charged for people actually competing — monthly active participants. Spectators and organisers are free and unlimited. A chess club, a school or a pub league will not cross a thousand in a lifetime, so they stay on the free tier permanently. Game studios with real player counts are what this business runs on.',
+    heading: 'The club never pays. The studio does.',
+    lede: 'The bill goes to whoever runs the competition, and its size is set by the people who actually played that month — monthly active participants. Not by how many competitions you ran, and not by how many people watched.',
+    whoPaysHeading: 'So who actually pays?',
+    whoPaysBody:
+      'The organiser’s account is the one a bill would land on. What makes that bill $0 is the free tier: under 1,000 monthly active participants, the price is nothing. A chess club, a school or a pub league does not put a thousand different people into competitions in a month, and will not in a lifetime — so in practice the community organiser never pays and never enters a card. The revenue is meant to come from game studios with real player counts, and the tiers below are shaped so that it does.',
     policyNote:
       'What this page is: published pricing policy, decided by us and committed to. What it is not: a working meter. There is no billing or metering code in the product today — nobody is counted, nobody is charged, and no card is taken. When metering ships, this is the policy it will enforce, and this paragraph is the first thing that will change.',
 
@@ -534,7 +547,7 @@ export const en = {
       heading: 'What would count as a participant.',
       lede: 'One number, and it means the same thing whether the competition happens in a hall, across eight time zones, or inside your game. It is written in the future tense on purpose: nothing counts anything today.',
       counts: 'would count',
-      free: 'free',
+      free: 'never counted',
       row1: 'Someone who played a match this month',
       row2: 'Someone on a roster for a fixture this month',
       row3: 'Anyone reading a bracket, a table or a result',
@@ -542,6 +555,7 @@ export const en = {
       row5: 'A registered account that did not compete this month',
       row6: 'The same person across three of your competitions',
       row6Verdict: 'still one',
+      note: 'Read “never counted” as “does not appear in the number that sets the price”. Nobody in this table is billed separately; the organiser’s account is the only thing that would ever be billed at all.',
     },
 
     examples: {
@@ -634,7 +648,7 @@ export const en = {
     q7: 'What happens if a result is wrong?',
     a7: 'It is corrected, not overwritten. Void, replay or forfeit is a recorded adjudication with a reason attached, kept beside the original result — so the table becomes right without the history becoming a fiction.',
     q8: 'What does it cost?',
-    a8: 'The published policy is free until a thousand people a month are competing, then $10, $33 and $99 a month by volume. Nothing is metered or billed today; there is no billing code in the product.',
+    a8: 'The published policy is free until a thousand people a month are competing, then $10, $33 and $99 a month by volume. The organiser’s account is what a bill would go to, and the number that sizes it counts only people who actually played — not spectators, and not co-organisers. Nothing is metered or billed today; there is no billing code in the product.',
     q9: 'What is the Chess Raiders Creators Cup?',
     a9: 'A creator competition series we are building on Competios, in public. It is not running yet and is not taking applications yet — when it is, this answer changes.',
     q10: 'How do I reach a person?',

@@ -251,6 +251,12 @@ main.container {
   padding: clamp(32px, 4vw, 56px) 0;
 }
 
+/* The hero already spends its own bottom padding; doubling it leaves a hole
+   between the lede and the first thing the page actually says. */
+.page-hero + .section-tight {
+  padding-top: 0;
+}
+
 .section-alt {
   background: var(--paper-bg-alt);
 }
@@ -284,6 +290,21 @@ main.container {
 @media (min-width: 720px) {
   .site-footer .cols {
     grid-template-columns: 1.6fr 1fr 1fr 1fr;
+  }
+}
+
+/* The shared Header collapses its nav at 820px, sized for the four-or-five
+   links most Sneat landings carry. This one carries six, and measured at
+   1000px the bar already overflows its container. Collapsing earlier is the
+   same decision the component makes, taken at the width this site needs — the
+   switcher and the CTA stay, and the footer keeps every link. */
+@media (max-width: 1040px) {
+  .site-header .primary {
+    display: none;
+  }
+
+  .site-header .nav-end {
+    margin-left: auto;
   }
 }
 
@@ -436,6 +457,21 @@ main.container {
 
 .page-hero h1 {
   max-width: 20ch;
+}
+
+/* A door's hero carries its artifact or its scene photograph beside the words,
+   so the fold says what kind of competition the page is about. */
+.page-hero-media {
+  padding-bottom: clamp(32px, 4vw, 60px);
+}
+
+.page-hero-media .hero-grid {
+  margin-top: var(--space-px-2);
+  align-items: center;
+}
+
+.page-hero-media .hero-art .photo {
+  aspect-ratio: 16 / 9;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1194,6 +1230,10 @@ main.container {
   white-space: nowrap;
 }
 
+.meter + .note {
+  margin-top: var(--space-px-5);
+}
+
 .examples {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1202,7 +1242,11 @@ main.container {
 }
 
 @media (max-width: 900px) {
-  .examples {
+  .meter + .note {
+  margin-top: var(--space-px-5);
+}
+
+.examples {
     grid-template-columns: 1fr;
   }
 }

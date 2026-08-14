@@ -19,6 +19,7 @@
  * easiest sentence on the site to get wrong.
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
 import StandingsSheet from '../../components/StandingsSheet.astro';
 import FixturesSheet from '../../components/FixturesSheet.astro';
 import WaitlistBand from '../../components/WaitlistBand.astro';
@@ -54,21 +55,17 @@ const soon = [
 ---
 
 <LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="seasons">
-  <div class="hero">
-    <div class="container hero-grid">
-      <div>
-        <p class="crumb"><a href={localeHref(locale, '/')}>Competios</a> → {page.crumb}</p>
-        <p class="eyebrow">{page.eyebrow}</p>
-        <h1>{page.heading}</h1>
-        <p class="lede">{page.lede}</p>
-        <div class="cta-row">
-          <a class="btn btn-primary" href={WAITLIST_ANCHOR}>{page.ctaPrimary}</a>
-          <a class="btn btn-ghost" href={localeHref(locale, '/pricing')}>{page.ctaSecondary} →</a>
-        </div>
-      </div>
-      <div class="hero-art"><StandingsSheet locale={locale} tilt="left" /></div>
-    </div>
-  </div>
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+    ctaPrimary={page.ctaPrimary}
+    ctaSecondary={{ label: page.ctaSecondary, route: '/pricing' }}
+  >
+    <StandingsSheet locale={locale} tilt="left" slot="media" />
+  </PageHero>
 
   <!-- The two halves: what runs, and what does not ----------------------- -->
   <section class="section section-alt">

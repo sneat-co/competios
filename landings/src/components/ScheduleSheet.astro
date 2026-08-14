@@ -1,0 +1,51 @@
+---
+/**
+ * `/online`'s artifact: three scheduled contests with the times the organiser
+ * set.
+ *
+ * It exists to carry that door's one real caveat visually rather than only in
+ * prose. Match times are organiser-set and reschedulable (both shipped), and
+ * the data is stored precisely — but the public page renders one clock for
+ * every visitor, with no per-viewer conversion
+ * (`landing-copy-reconciliation-2026-08-14.md`, `/online/` row 1). So the
+ * sheet states its zone in its own footer, which is exactly the workaround the
+ * page asks organisers to use.
+ */
+import { copyFor } from '../i18n/copy.ts';
+
+interface Props {
+  locale: string;
+}
+const { locale } = Astro.props;
+const copy = copyFor(locale).online.schedule;
+
+const contests = [
+  { when: 'SAT 18:00', home: 'Kate M.', away: 'Dario R.', state: copy.confirmed },
+  { when: 'SAT 20:30', home: 'Ines O.', away: 'Tom L.', state: copy.confirmed },
+  { when: 'SUN 09:00', home: 'Sam B.', away: 'Ana N.', state: copy.moved },
+];
+---
+
+<div>
+  <div class="sheet sheet-tilt">
+    <div class="sheet-head">
+      <div class="sheet-title">{copy.title}</div>
+      <div class="sheet-meta num">{copy.meta}</div>
+    </div>
+    <div class="fixtures">
+      {
+        contests.map((contest) => (
+          <div class="fx">
+            <span class="when num">{contest.when}</span>
+            <span>{contest.home}</span>
+            <span class="vs">v</span>
+            <span>{contest.away}</span>
+            <span class="res pending">{contest.state}</span>
+          </div>
+        ))
+      }
+    </div>
+    <div class="sheet-foot">{copy.foot}</div>
+  </div>
+  <p class="photo-caption">{copy.caption}</p>
+</div>

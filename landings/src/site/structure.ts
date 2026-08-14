@@ -22,6 +22,7 @@ export type NavKey =
   | 'faq'
   | 'privacy'
   | 'terms'
+  | 'competitions'
   | 'games';
 
 /** A landing page that owns a name in the single-segment namespace. */
@@ -72,13 +73,11 @@ export interface ChromeLink {
  * Header navigation, in render order. `/seasons` leads, per the founder
  * decision recorded in `REQ: seasons-keeps-flagship-slot`.
  *
- * The design (§7) wants the application's competition catalogue in the nav, so
- * marketing and product read as one site. It is NOT here yet because the
- * catalogue has not moved: the Worker serves `/competitions/<slug>` but has no
- * index at `/competitions`, which answers 404. A nav entry pointing at a 404 is
- * the same class of untruth this Feature exists to remove, so the slot waits
- * for the route. `/games` — the game-integration catalogue, which is live —
- * carries the same idea from the footer meanwhile.
+ * `/competitions` is the application's own catalogue rather than a landing
+ * page, and it is in the nav on purpose (design §7: marketing and product
+ * should read as one site). It is listed in `APP_ROUTES`, so the per-locale
+ * resolver leaves it alone. The entry was held back while that route answered
+ * 404 and returned when the catalogue moved there.
  */
 export const NAV: readonly ChromeLink[] = [
   { href: '/seasons', copyKey: 'seasons' },
@@ -86,6 +85,7 @@ export const NAV: readonly ChromeLink[] = [
   { href: '/online', copyKey: 'online' },
   { href: '/how-it-works', copyKey: 'howItWorks' },
   { href: '/pricing', copyKey: 'pricing' },
+  { href: '/competitions', copyKey: 'competitions' },
 ];
 
 /** Footer link columns, in render order. Structure only — titles are words. */
@@ -106,6 +106,7 @@ export const FOOTER_GROUPS: readonly {
     copyKey: 'explore',
     links: [
       { href: '/how-it-works', copyKey: 'howItWorks' },
+      { href: '/competitions', copyKey: 'competitions' },
       { href: '/games', copyKey: 'games' },
     ],
   },

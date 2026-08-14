@@ -11,6 +11,7 @@
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
 import PageHero from '../../components/PageHero.astro';
+import BracketSheet from '../../components/BracketSheet.astro';
 import WaitlistBand from '../../components/WaitlistBand.astro';
 import { copyFor } from '../../i18n/copy.ts';
 import { localeParams } from '../../i18n/config.ts';
@@ -40,7 +41,11 @@ const steps = [
     lede={page.lede}
     ctaPrimary={page.ctaPrimary}
     ctaSecondary={{ label: page.ctaSecondary, route: '/how-it-works' }}
-  />
+  >
+    <figure class="photo" slot="media">
+      <img src={IMAGES.boardGamesBand} alt={page.heroImageAlt} width="1600" height="900" decoding="async" />
+    </figure>
+  </PageHero>
 
   <!-- The flow ------------------------------------------------------------ -->
   <section class="section section-alt">
@@ -85,18 +90,7 @@ const steps = [
           </div>
         </div>
       </div>
-      <div class="band-media">
-        <figure class="photo">
-          <img
-            src={IMAGES.boardGamesBand}
-            alt={page.trouble.imageAlt}
-            width="1600"
-            height="900"
-            loading="lazy"
-            decoding="async"
-          />
-        </figure>
-      </div>
+      <div class="band-media"><BracketSheet locale={locale} /></div>
     </div>
   </section>
 
