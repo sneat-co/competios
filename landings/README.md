@@ -19,7 +19,7 @@ pnpm run build       # astro build → photos → OG cards → i18n gate → sit
 pnpm run test        # build-step, built-output and published-page tests
 pnpm run check:types # astro check
 pnpm run verify      # build, then test, then check:types
-pnpm run og:make     # regenerate public/og/*.jpg (needs Playwright + a browser)
+pnpm run og:make     # regenerate public/og/*.jpg (see "Photography and OG cards")
 ```
 
 `pnpm run build` is six steps, and their order is load-bearing:
@@ -82,11 +82,24 @@ Unsplash candidates are checked for Unsplash+ status before use; the check and
 its result are recorded in the credits file.
 
 Open Graph cards are rendered from real pages at `/og-card/<slug>/`, so a card
-uses the site's own tokens and cannot drift from the brand. Generation is
-deliberately not part of `astro build` — it needs a browser download, which is
-infrastructure risk on the deploy path — so the JPEGs are committed and only the
-check runs on every build. The eight locales share one card per page for as long
-as no locale is translated.
+uses the site's own tokens and cannot drift from the brand. The JPEGs are
+committed and only the **check** runs on every build; generation is a laptop
+task:
+
+```sh
+pnpm add -D playwright sharp && npx playwright install chromium
+pnpm run build && pnpm run og:make
+pnpm remove playwright sharp     # keep the lockfile CI installs lean
+```
+
+Those two packages are deliberately not committed devDependencies:
+`landings/pnpm-lock.yaml` is installed on every `web` CI run — the Worker's
+build builds the landing — and CI has no use for a browser automation stack or
+a native image toolchain. `scripts/og-make.mjs` prints the lines above if they
+are missing.
+
+The eight locales share one card per page for as long as no locale is
+translated: a card carries words, and there are no other words yet.
 
 ## URL scheme
 
