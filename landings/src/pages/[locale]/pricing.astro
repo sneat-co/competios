@@ -71,8 +71,16 @@ const questions = [
     lede={page.lede}
   />
 
+  <!-- Who pays, answered before the price list rather than after it. "The club
+       never pays" and "organisers are not counted" use two different senses of
+       free — not billed, and not metered — and the page has to separate them
+       or it reads as a contradiction. -->
   <section class="section-tight">
     <div class="container">
+      <div class="prose">
+        <h2>{page.whoPaysHeading}</h2>
+        <p>{page.whoPaysBody}</p>
+      </div>
       <p class="note note-strong">{page.policyNote}</p>
       <PricingTiers locale={locale} />
       <p class="note">{page.tiers.footnote}</p>
@@ -100,6 +108,7 @@ const questions = [
           ))
         }
       </div>
+      <p class="note">{page.meter.note}</p>
     </div>
   </section>
 

@@ -11,6 +11,7 @@
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
 import PageHero from '../../components/PageHero.astro';
+import ScheduleSheet from '../../components/ScheduleSheet.astro';
 import WaitlistBand from '../../components/WaitlistBand.astro';
 import { copyFor } from '../../i18n/copy.ts';
 import { localeParams } from '../../i18n/config.ts';
@@ -40,7 +41,11 @@ const steps = [
     lede={page.lede}
     ctaPrimary={page.ctaPrimary}
     ctaSecondary={{ label: page.ctaSecondary, route: '/pricing' }}
-  />
+  >
+    <figure class="photo" slot="media">
+      <img src={IMAGES.esportsBand} alt={page.heroImageAlt} width="1600" height="900" decoding="async" />
+    </figure>
+  </PageHero>
 
   <section class="section section-alt">
     <div class="container">
@@ -71,18 +76,7 @@ const steps = [
         <p class="lede">{page.clocks.lede}</p>
         <p class="note">{page.clocks.note}</p>
       </div>
-      <div class="band-media">
-        <figure class="photo">
-          <img
-            src={IMAGES.esportsBand}
-            alt={page.clocks.imageAlt}
-            width="1600"
-            height="900"
-            loading="lazy"
-            decoding="async"
-          />
-        </figure>
-      </div>
+      <div class="band-media"><ScheduleSheet locale={locale} /></div>
     </div>
   </section>
 

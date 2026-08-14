@@ -4,6 +4,13 @@
  * the home, the eyebrow, the heading, the lede, and at most two calls to
  * action.
  *
+ * A page may fill the `media` slot, and the hero becomes two columns. Each
+ * door does: `/seasons` shows the standings sheet, and `/one-night` and
+ * `/online` show their scene photograph, so the fold says what kind of
+ * competition the page is about before a word is read. Pages with nothing to
+ * show — the legal and concept pages — leave the slot empty and stay one
+ * column.
+ *
  * The primary CTA always resolves to the waitlist form on the same page
  * (`AC: no-self-service-claim`) — a page that renders one must render the
  * `WaitlistBand` too, which every page here does.
@@ -25,27 +32,39 @@ interface Props {
 
 const { locale, crumb, eyebrow, heading, lede, ctaPrimary, ctaSecondary } = Astro.props;
 const home = localeHref(locale, '/');
+const hasMedia = Astro.slots.has('media');
 ---
 
-<section class="page-hero">
+<section class:list={['page-hero', hasMedia && 'page-hero-media']}>
   <div class="container">
     <p class="crumb"><a href={home}>Competios</a> → {crumb}</p>
-    <p class="eyebrow">{eyebrow}</p>
-    <h1>{heading}</h1>
-    <p class="lede">{lede}</p>
+  </div>
+  <div class:list={['container', hasMedia && 'hero-grid']}>
+    <div>
+      <p class="eyebrow">{eyebrow}</p>
+      <h1>{heading}</h1>
+      <p class="lede">{lede}</p>
+      {
+        (ctaPrimary || ctaSecondary) && (
+          <div class="cta-row">
+            {ctaPrimary && (
+              <a class="btn btn-primary" href={WAITLIST_ANCHOR}>
+                {ctaPrimary}
+              </a>
+            )}
+            {ctaSecondary && (
+              <a class="btn btn-ghost" href={localeHref(locale, ctaSecondary.route)}>
+                {ctaSecondary.label} →
+              </a>
+            )}
+          </div>
+        )
+      }
+    </div>
     {
-      (ctaPrimary || ctaSecondary) && (
-        <div class="cta-row">
-          {ctaPrimary && (
-            <a class="btn btn-primary" href={WAITLIST_ANCHOR}>
-              {ctaPrimary}
-            </a>
-          )}
-          {ctaSecondary && (
-            <a class="btn btn-ghost" href={localeHref(locale, ctaSecondary.route)}>
-              {ctaSecondary.label} →
-            </a>
-          )}
+      hasMedia && (
+        <div class="hero-art">
+          <slot name="media" />
         </div>
       )
     }
