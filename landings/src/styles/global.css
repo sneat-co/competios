@@ -287,6 +287,21 @@ main.container {
   }
 }
 
+/* The shared Header collapses its nav at 820px, sized for the four-or-five
+   links most Sneat landings carry. This one carries six, and measured at
+   1000px the bar already overflows its container. Collapsing earlier is the
+   same decision the component makes, taken at the width this site needs — the
+   switcher and the CTA stay, and the footer keeps every link. */
+@media (max-width: 1040px) {
+  .site-header .primary {
+    display: none;
+  }
+
+  .site-header .nav-end {
+    margin-left: auto;
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * 4 · Marketing chrome — soft radii, ToGethered's shadow language
  * ------------------------------------------------------------------------- */

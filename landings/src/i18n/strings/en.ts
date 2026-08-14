@@ -56,6 +56,7 @@ export const en = {
       faq: 'Questions',
       privacy: 'Privacy',
       terms: 'Terms',
+      competitions: 'Competitions',
       games: 'Games',
     },
     footerGroups: {

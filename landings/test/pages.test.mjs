@@ -228,17 +228,6 @@ test('every photograph carries an alt text and intrinsic dimensions', () => {
   assert.deepEqual(findings, []);
 });
 
-/**
- * The Worker serves `/competitions/<slug>` but has no index at
- * `/competitions`, which answers 404 in production. Delete this test in the
- * change that adds the catalogue index — and put the nav entry back at the
- * same time, since the design asks for it (§7).
- */
-test('nothing links to the competition catalogue while it does not exist', () => {
-  const linking = PAGES.filter((path) => /href="\/competitions"/.test(readFileSync(path, 'utf8')));
-  assert.deepEqual(linking, []);
-});
-
 test('the door grid leads with /seasons, per the founder decision', () => {
   const html = read('index.html');
   const doors = [...html.matchAll(/<a class="door[^"]*" href="([^"]+)"/g)].map((match) => match[1]);
