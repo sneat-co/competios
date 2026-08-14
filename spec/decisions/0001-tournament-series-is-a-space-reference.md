@@ -1,11 +1,11 @@
 ---
 format: https://specscore.md/decision-specification
-status: Draft
+status: Approved
 ---
 
 # Decision: Represent tournament series by a trusted Space reference
 
-**Status:** Draft
+**Status:** Approved
 **Date:** 2026-08-05
 **Owner:** codex
 **Tags:** architecture,spaces,trust
@@ -24,11 +24,16 @@ slug check in a client.
 ## Decision
 
 A tournament series is represented by an ordinary `space` Space with the
-`competios` module enabled. A Competios Series record keyed by its trusted
-`seriesSpaceID` is the concrete `tournament-series` capability marker;
-introducing another global Space-type enum is unnecessary. Competitions are
-editions of that Space. Official association and editorial catalogue rank are
-configured through trusted Space links, never a name, slug, or client flag.
+`competios` module enabled. `SeriesSpaceID` is the validated trusted Space
+reference and stable key of the Competios Series record; its wire field is
+`seriesSpaceID`. Competios does not allocate a separate `SeriesID`. That record
+is the concrete `tournament-series` capability marker; introducing another
+global Space-type enum is unnecessary. An edition is an Event attached
+immutably to that Series; each Event owns one or more distinct-ID Tournaments,
+and each Tournament maps immutably 1:1 to the Competition that remains
+authoritative for terms, Entries, fixtures and results. Official association
+and editorial catalogue rank are configured through trusted Space links, never
+a name, slug, or client flag.
 
 ## Rationale
 
@@ -54,11 +59,15 @@ client branch.
 ## Consequences at Decision Time
 
 The host must verify the ordinary Space, enabled `competios` module, typed links
-and trust evidence, and the Competios schema must support absent
-`seriesSpaceID` for existing records. Catalogue/bootstrap conformance must
-prove idempotency and reject spoofed association. A future dedicated Space type
-may be introduced only by a separate platform decision and is not required for
-this capability.
+and trust evidence before accepting a `SeriesSpaceID`, and the Competios schema
+must support absent Series attachment for one-off Events. Commands, receipts,
+routes and migrations use that same stable key rather than allocating a second
+Series identity. The shipped Series/Edition/Competition shape follows the
+migration, writer fence and permanent-alias contract in
+`event-and-tournament-model`; it is not handled by an absent-field decoder.
+Catalogue/bootstrap conformance must prove idempotency and reject spoofed
+association. A future dedicated Space type may be introduced only by a separate
+platform decision and is not required for this capability.
 
 ## Observed Consequences
 
@@ -67,6 +76,7 @@ None observed yet.
 ## Affected Features
 
 - tournament-series-and-creator-programme
+- event-and-tournament-model
 - competitions
 - external-competition-coordination
 

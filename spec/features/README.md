@@ -17,9 +17,12 @@ Feature specifications for this project.
 | [External competition coordination](external-competition-coordination/README.md) | Draft | Define game-agnostic handoffs for Team and League Spaces, external bookings and append-only downstream curation facts. |
 | [Tournament series and creator programme](tournament-series-and-creator-programme/README.md) | Implementing | Compose Competios competitions into Space-backed recurring tournament series with reusable creator-programme, qualifier and public-discovery capabilities; CRCC is the configured first listing. |
 | [Automated competitions](automated-competitions/README.md) | Draft | Run recurring game-agnostic competitions over immutable participant artifacts through authenticated execution providers, with unattended scheduling, public projections, standings, ratings and auditable results. |
-| [Landing site foundation](landing-site-foundation/README.md) | Approved | The Astro landing package, its merge into the competios-com Worker, locale routing and redirects, and the build-time i18n strictness gate. |
+| [Landing site foundation](landing-site-foundation/README.md) | Amending | The Astro landing package, its merge into the competios-com Worker, locale routing and redirects, and the build-time i18n strictness gate. |
 | [Landing pages and copy](landing-pages-and-copy/README.md) | Implementing | The landing site's pages, honest copy, photography and OG cards, built on the landing site foundation. |
 | [Landing waitlist capture](landing-waitlist-capture/README.md) | Approved | The Worker route that receives the landing site's waitlist form, its abuse controls, and its honest responses. |
+| [Event and Tournament model](event-and-tournament-model/README.md) | Approved | Define Events as registration umbrellas for one or more Tournaments, with optional immutable season descriptors, recurring Series identity, canonical routing, exact Series-total attachment semantics and safe cutover from the current Series/Edition/Competition model. |
+| [Angular web application](angular-web-application/README.md) | Approved | Replace every Competios.com presentation surface with one Angular and PrimeNG application using route-appropriate SSR, prerendering, hydration and client rendering on the existing Cloudflare Worker. |
+| [Tournament format explorer](tournament-format-explorer/README.md) | Approved | A public, shareable, interactive guide to tournament formats and their progression. |
 
 ## Open Questions
 

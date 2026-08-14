@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import { buildManifest, reservedCollisions, rootEntriesFrom, sectionsFrom } from '../src/routing/build-output.ts';
 import { renderSitemapIndex, renderUrlset, routesFor, sitemapEntries } from '../src/routing/sitemap.ts';
+import { APP_ROUTES, FOOTER_GROUPS } from '../src/site/structure.ts';
 
 const dir = (name) => ({ name, isDirectory: true });
 const file = (name) => ({ name, isDirectory: false });
@@ -77,7 +78,7 @@ test('the shipped build has no reserved-prefix collision', () => {
   assert.deepEqual(reservedCollisions(manifest, reservedPrefixes), []);
 });
 
-for (const reserved of ['games', 'series', 'competitions', 'api', 'assets']) {
+for (const reserved of ['games', 'series', 'competitions', 'api', 'assets', 'tournament-formats']) {
   test(`a section named ${reserved} is refused`, () => {
     const manifest = buildManifest('en', LOCALES, ROOT_LISTING, [...EN_LISTING, dir(reserved)]);
     assert.deepEqual(reservedCollisions(manifest, reservedPrefixes), [`section "${reserved}"`]);
@@ -90,7 +91,13 @@ for (const reserved of ['games', 'series', 'competitions', 'api', 'assets']) {
 }
 
 test('the reserved set is exactly the Worker prefixes the inventory declares', () => {
-  assert.deepEqual([...reservedPrefixes].sort(), ['api', 'assets', 'competitions', 'games', 'series']);
+  assert.deepEqual([...reservedPrefixes].sort(), ['api', 'assets', 'competitions', 'games', 'series', 'tournament-formats']);
+});
+
+test('the format explorer is a canonical application route discoverable from the Explore footer', () => {
+  assert.ok(APP_ROUTES.includes('/tournament-formats'));
+  const explore = FOOTER_GROUPS.find((group) => group.copyKey === 'explore');
+  assert.ok(explore?.links.some((link) => link.href === '/tournament-formats' && link.copyKey === 'tournamentFormats'));
 });
 
 const lang = (code, indexed) => ({ code, label: code, short: code.toUpperCase(), tag: code, ogLocale: `${code}_X`, strict: false, indexed });

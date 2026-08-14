@@ -84,6 +84,13 @@ test('the declared sections and the built inventory are the same set', () => {
   assert.deepEqual([...SECTIONS.map((section) => section.slug)].sort(), [...INVENTORY].sort());
 });
 
+test('the global footer discovers the canonical tournament format explorer', () => {
+  for (const path of PAGES) {
+    const html = readFileSync(path, 'utf8');
+    assert.ok(html.includes('href="/tournament-formats"'), `${path.replace(dist, '')} links to the format explorer`);
+  }
+});
+
 /**
  * The founder resolved the Feature's Open Question 2 in favour of publishing,
  * on the condition `REQ: page-inventory` names: forward-looking only. Every

@@ -21,6 +21,8 @@ import { competitionEntrantsMarkup } from "./views/competition-entrants";
 import { competitionFixturesMarkup } from "./views/competition-fixtures";
 import { competitionStandingsMarkup } from "./views/competition-standings";
 import { competitionChampionMarkup } from "./views/competition-champion";
+import { renderAngularFormatExplorer, type AngularFormatRenderer } from "./angular-format-explorer";
+import { ANGULAR_BUILD_REVISION } from "./generated/angular-build-revision";
 
 type Assets = { fetch(request: Request): Promise<Response> };
 export type WorkerEnv = {
@@ -30,6 +32,8 @@ export type WorkerEnv = {
   PRODUCT_NAME?: string;
   FIREBASE_WEB_CONFIG?: string;
   FIREBASE_APP_CHECK_SITE_KEY?: string;
+  /** Test seam; production always imports the Angular Worker handler. */
+  ANGULAR_FORMAT_RENDERER?: AngularFormatRenderer;
 };
 type CanonicalRoute = Readonly<{ path: string; projection: object }>;
 type CatalogueStatus = "in-preparation" | "upcoming" | "available";
@@ -77,6 +81,7 @@ const LANDING_DEFAULT_LOCALE = routeManifest.defaultLocale;
 
 const OPAQUE_VALUE = /^[A-Za-z0-9_-]{1,128}$/;
 const DEFAULT_PRODUCT_NAME = "Competios.com";
+const FORMAT_EXPLORER_SLUGS = new Set(["single-elimination", "double-elimination", "round-robin", "swiss", "groups-playoffs"]);
 const MAX_PROXY_BODY_BYTES = 64 * 1024;
 const DEFAULT_COMPETIOS_API_BASE_PATH = "/v0/api4competios";
 
@@ -371,6 +376,10 @@ async function routeEtag(path: string, context: URLSearchParams, projection: obj
   return `W/\"${Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("")}\"`;
 }
 
+export function formatExplorerEtag(path: string, context: URLSearchParams, buildRevision = ANGULAR_BUILD_REVISION): Promise<string> {
+  return routeEtag(path, context, { buildRevision });
+}
+
 async function publicResponse(request: Request, route: CanonicalRoute, context: URLSearchParams, page: string): Promise<Response> {
   const etag = await routeEtag(route.path, context, route.projection);
   const headers = new Headers({ ...HTML_HEADERS, ...SECURITY_HEADERS, "cache-control": "public, max-age=0, s-maxage=300, stale-while-revalidate=300", etag });
@@ -513,11 +522,21 @@ function landingCacheControl(path: string, contentType: string | null): string {
   return "public, max-age=86400";
 }
 
+function applicationAssetCacheControl(path: string): string {
+  if (/^\/assets\/angular\/.+-[A-Z0-9]{8,}\.(?:css|js)$/.test(path)) return "public, max-age=31536000, immutable";
+  return "public, max-age=3600";
+}
+
 async function handlePublic(request: Request, env: WorkerEnv, url: URL, waitUntil: WaitUntil): Promise<Response> {
   const binding = competiosApi(env);
   const head = request.method === "HEAD";
   const path = url.pathname;
   const context = opaqueContext(url);
+  if (path === "/tournament-formats" || /^\/tournament-formats\/[^/]+$/.test(path)) {
+    const slug = path.split("/")[2];
+    if (slug && !FORMAT_EXPLORER_SLUGS.has(slug)) return notFound(env, head);
+    return angularFormatExplorerResponse(request, env, path, context);
+  }
   if (path === "/games") return publicResponse(request, { path, projection: { revision: GAMES_CATALOGUE_REVISION, games: HOSTED_GAMES } }, context, gamesCataloguePage(env));
   const hostedGameMatch = /^\/games\/([^/]+)$/.exec(path);
   if (hostedGameMatch?.[1]) {
@@ -527,6 +546,25 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL, waitUnti
   }
   if (keptByWorker(path)) return handleKeptRoute(request, env, url, binding, path, context, head);
   return handleLandingNamespace(request, env, url, binding, path, head, waitUntil);
+}
+
+async function angularFormatExplorerResponse(request: Request, env: WorkerEnv, path: string, context: URLSearchParams): Promise<Response> {
+  const etag = await formatExplorerEtag(path, context);
+  const headers = new Headers({ ...HTML_HEADERS, ...SECURITY_HEADERS, "cache-control": "public, max-age=0, s-maxage=300, stale-while-revalidate=300", etag });
+  if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  try {
+    const rendered = await (env.ANGULAR_FORMAT_RENDERER ?? renderAngularFormatExplorer)(request);
+    if (!rendered.ok) return unavailable(env, request.method === "HEAD");
+    return new Response(request.method === "HEAD" ? null : rendered.body, { status: rendered.status, headers });
+  } catch (error) {
+    console.error(JSON.stringify({
+      message: "Angular tournament format rendering failed",
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+      path,
+    }));
+    return unavailable(env, request.method === "HEAD");
+  }
 }
 
 /**
@@ -771,7 +809,11 @@ export async function handleRequest(request: Request, env: WorkerEnv, waitUntil?
     const asset = await env.ASSETS.fetch(request);
     const headers = new Headers(asset.headers);
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
-    headers.set("cache-control", "public, max-age=3600");
+    // A successful conditional request is 304, for which Response.ok is false.
+    // It still represents the same valid content-hashed asset and must retain
+    // the immutable policy advertised by its preceding 200 response.
+    const successfulAssetResponse = asset.ok || asset.status === 304;
+    headers.set("cache-control", successfulAssetResponse ? applicationAssetCacheControl(path) : "no-store");
     return new Response(request.method === "HEAD" ? null : asset.body, { status: asset.status, headers });
   }
   if (path === "/api/v1/public/client-config") {

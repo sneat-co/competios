@@ -110,8 +110,8 @@ clean the WB lifecycle after remote receipt.
 ## Open Questions
 
 No plan-local questions. The rating result unit for a future explicitly rated
-edition or ladder, and the public provisional threshold, remain in the source
-Feature. Season 1 Cup results remain separate from the persistent ladder.
+Event/Tournament or ladder, and the public provisional threshold, remain in the
+source Feature. Season 1 Cup results remain separate from the persistent ladder.
 
 ---
 *This document follows the https://specscore.md/plan-specification*

@@ -28,9 +28,10 @@ Building a wallet or payment rail would also cross Competios' boundary and
 delay the first event. The MVP needs honest commitments and an auditable manual
 workflow, not automated settlement.
 
-**Mechanic:** an edition freezes funded contribution facts and position-based
-allocation rules before registration, derives winner entitlements from final
-standing and records manual fulfilment. **Real-world analogy:** the organiser
+**Mechanic:** an exact Tournament freezes funded contribution facts and
+position-based allocation rules before registration, derives winner
+entitlements from its mapped Competition's final standing and records manual
+fulfilment. **Real-world analogy:** the organiser
 publishes the prize table, labels who supplied each prize, and keeps signed
 receipts after handing prizes to winners; it does not become a bank.
 
@@ -44,8 +45,10 @@ only confirmed rules, prize and eligibility facts.
 
 ### Fund and contribution facts
 
-A `PrizeFund` belongs to one edition and has a publication state. It contains
-one or more immutable `Contribution` records:
+A `PrizeFund` belongs to one exact Tournament inside an Event, references that
+Tournament's immutable Competition mapping, and has a publication state. It is
+not keyed by a legacy Edition. It contains one or more immutable `Contribution`
+records:
 
 - contributor/sponsor identity and viewer-safe attribution;
 - contribution kind (`cash`, `voucher`, `credit`, `licence`, `hardware`,
@@ -54,7 +57,7 @@ one or more immutable `Contribution` records:
   only when substantiated;
 - funded/confirmed/pending status, evidence reference and fulfilment owner;
 - restrictions, geographic/age eligibility, expiry and substitute policy; and
-- public placement/benefit terms approved for that edition.
+- public placement/benefit terms approved for that Event/Tournament.
 
 Only confirmed funded contributions count in a guaranteed published total.
 Pending sponsor discussions and the founder's spending ceiling are private.
