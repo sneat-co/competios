@@ -510,3 +510,31 @@ func TestOfflineResolveCompetitionGuards(t *testing.T) {
 		t.Fatal("expected error for empty ActorSubject")
 	}
 }
+
+// TestEnrollOrganiserEntryPersistsDisplayName asserts that after
+// EnrollOrganiserEntry the stored Entry carries the typed DisplayName.
+func TestEnrollOrganiserEntryPersistsDisplayName(t *testing.T) {
+	f := newOfflineFixture(t)
+	ctx := context.Background()
+	_, err := f.app.EnrollOrganiserEntry(ctx, f.principal, f.slug, f.editionSlug, api4competios.EnrollOrganiserEntryCommand{
+		IdempotencyKey: "enroll-alice",
+		EntryID:        "alice-id",
+		DisplayName:    "Alice",
+	})
+	if err != nil {
+		t.Fatalf("EnrollOrganiserEntry: %v", err)
+	}
+	comp, err := f.competitions.GetCompetition(ctx, f.competitionID)
+	if err != nil {
+		t.Fatalf("GetCompetition: %v", err)
+	}
+	for _, entry := range comp.Entries {
+		if string(entry.ID) == "alice-id" {
+			if entry.DisplayName != "Alice" {
+				t.Errorf("entry.DisplayName = %q, want %q", entry.DisplayName, "Alice")
+			}
+			return
+		}
+	}
+	t.Fatal("entry alice-id not found in competition")
+}

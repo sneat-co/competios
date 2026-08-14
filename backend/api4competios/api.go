@@ -152,13 +152,14 @@ type PublicFixtureDTO struct {
 
 // PublicStandingRowDTO is one entry's row in a public round-robin standings table.
 type PublicStandingRowDTO struct {
-	EntryID string `json:"entryID"`
-	Rank    int    `json:"rank"`
-	Points  int    `json:"points"`
-	Wins    int    `json:"wins"`
-	Draws   int    `json:"draws"`
-	Losses  int    `json:"losses"`
-	Played  int    `json:"played"`
+	EntryID     string `json:"entryID"`
+	DisplayName string `json:"displayName,omitempty"`
+	Rank        int    `json:"rank"`
+	Points      int    `json:"points"`
+	Wins        int    `json:"wins"`
+	Draws       int    `json:"draws"`
+	Losses      int    `json:"losses"`
+	Played      int    `json:"played"`
 }
 
 type PublicEditionDTO struct {
