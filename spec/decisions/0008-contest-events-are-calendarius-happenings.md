@@ -3,106 +3,173 @@ format: https://specscore.md/decision-specification
 status: Draft
 ---
 
-# Decision: Calendar-enabled Competios projections use distinct Happenings
+# Decision: Every Competios event node is a linked Calendarius Happening
 
 **Status:** Draft
-**Date:** 2026-08-12
+**Date:** 2026-08-14
 **Owner:** alex
-**Tags:** architecture,events,calendarius,togethered,scheduling,reuse
+**Tags:** architecture,happenings,calendarius,linkage,pricing,competitions
 **Source Idea:** crcc-tournament-series
 **Supersedes:** —
 **Superseded By:** —
 
 ## Context
 
-The platform's composition law is "compose, never fork": calendar identity and
-visibility belong to Calendarius, while Competios owns competition structure.
-Competios also carries contest time-negotiation facts, and the approved
-Eventius MVP anticipates an explicitly unscheduled Happening even though the
-current Calendarius validator rejects a Happening without a date/slot.
+Game rooms sell a programme, not a flat competition record.  A recurring Cup
+has an annual identity; its 2026 Cup is an occurrence; the men's and women's
+team tournaments are separately discoverable and purchasable activities; each
+scheduled game is itself a thing people may attend, price or calendarise.  The
+same shape applies outside sport.
 
-The Event/Tournament model separates the participant-facing Event umbrella
-from its one or more Tournaments, with each Tournament mapped 1:1 to the
-Competition that owns entries, fixtures and results. Those core records must
-work for one-off and recurring Events without requiring Calendarius. Calendar
-projection may be useful in a calendar-enabled host, but creation coordination,
-partial failure, retries and orphan repair are not yet designed or owned by an
-implementation Plan.
+The earlier draft treated Calendarius as an optional projection beside
+Competios-owned Event and Tournament aggregates. That creates two competing
+hierarchies, makes prices ambiguous, and cannot truthfully answer whether a
+competition, tournament, or game is the thing a person is buying. It also
+duplicates parentage that the Sneat platform already represents through
+standard Linkage.
 
 ## Decision
 
-Calendarius projection is an explicit optional, host-bound capability. Core
-Event/Tournament/Competition and Contest creation succeeds when it is absent;
-an unbound aggregate stores no fabricated Happening reference and carries no
-calendar repair obligation.
+Every node in a Competios event hierarchy is one canonical **Calendarius
+Happening**. There is no Competios-owned Event/Tournament hierarchy, parent
+field, join table, copied price amount, currency, or calendar identity.
 
-If the capability binds a projection, the following invariants apply:
+The first-release hierarchy is:
 
-- an Event-Happening reference and a Contest-Happening reference are different
-  typed fields, are write-once, and never reuse or imply each other's identity;
-- a Tournament maps immutably 1:1 to a Competition, but neither ID is a
-  Happening ID and neither mapping creates another calendar authority;
-- the binding is an opaque Calendarius Space/Happening reference validated by
-  the calendar boundary. Mixed binding kinds and typed-ID coercion fail closed;
-- a one-off Event does not manufacture or presume a Series Space. If it already
-  has an Event-Happening binding, later attachment to the exact
-  `SeriesSpaceID` preserves that binding byte-for-byte;
-- Competios remains the authority for Event registration, Tournament
-  composition and Competition entries/fixtures/results. Calendarius remains
-  the authority for the bound Happening's calendar identity and visibility.
+```text
+Series/Cup Happening (recurring annual root)
+└── Edition Happening (this year's Cup)
+    ├── Tournament Happening (for example, men's teams)
+    │   └── Contest Happening (one game between the two teams)
+    └── Tournament Happening (for example, women's teams)
+        └── Contest Happening
+```
 
-Whether calendar-enabled mode must project every Event or Contest, whether an
-unscheduled Happening is created synchronously or asynchronously, the exact
-extension-record location, and how coordination, idempotency, partial failure,
-retry and orphan repair work are deliberately unresolved. They require a later
-revision of this Decision and an owning journey-first Plan before becoming a
-mandatory capability.
+Parent/child membership is represented **only** by the standard Sneat Linkage
+reciprocal parent/child roles. Linkage is the sole authority for ancestry and
+membership: Competios may request a parent target and may materialise a derived
+read projection, but it must not persist an authoritative parent ID or infer a
+parent from a route, slug, Competition ID, Space name, or price. A projection
+is invalidated/rebuilt from Linkage and cannot be used to authorise a move,
+pricing, visibility or execution decision.
+
+All linked nodes must be in the same Space. A node has at most one parent,
+cycles are rejected, and the reciprocal Linkage roles must be complete before
+the node is published, registered against, or scheduled for execution. The
+first release has immutable attachment: no move, re-parenting or parent removal
+after creation. Retrying the original durable command returns the original
+Happening and Linkage receipt; a conflicting parent target fails closed.
+
+Recurrence and hierarchy are orthogonal. A recurrence rule can generate or
+describe dates, but an edition that is independently routed, priced, registered
+against or contains child Happenings is always its own durable Edition Happening
+with reciprocal Linkage to the Series/Cup Happening. It is never represented
+only by an ephemeral recurrence occurrence. Recurrence cannot supply identity,
+parentage, pricing, RSVP, registration or Competition authority.
+
+Each Happening owns its own canonical Calendarius pricing. A Series, Edition,
+Tournament and Contest may each have a different price, including no price.
+Competios can display a resolved Happening price and include its immutable
+Happening-price reference/revision in a registration or execution receipt, but
+never copies or independently calculates an amount/currency. A checkout,
+entry or booking resolves the current applicable price through the Happening
+boundary and fails closed if the required price/version cannot be verified.
+
+Cross-product actions always target the exact node. Eventius RSVP reads/writes
+attendance for the exact `{spaceID, happeningID}` selected by the participant.
+Bookius checkout resolves the exact
+`{spaceID, happeningID, priceID, happeningVersion}` and may not substitute a
+parent Series/Cup, Edition or Tournament price when the selected child price is
+absent, stale or unavailable. RSVP, booking and payment are external facts;
+none grants a Competios Entry, eligibility, qualification, seeding,
+progression, result or standing.
+
+Competios attaches extension profiles rather than owning another hierarchy:
+
+- a **Tournament Happening** maps immutably 1:1 to one Competios Competition;
+  Competios remains authoritative for terms, Entries, fixtures, progression,
+  standings, results and audit;
+- a **Contest Happening** maps to the authoritative Competios Contest/Battle;
+  its game execution state, result ingestion and adjudication remain
+  Competios-owned; and
+- Series/Cup and Edition Happenings may carry Competios presentation,
+  registration and cumulative-series projections, but their hierarchy, calendar
+  identity, visibility and pricing remain Happenings/Linkage authority. The
+  Series/Cup profile and cumulative scoring are keyed by `SeriesHappeningID`;
+  `SeriesSpaceID` identifies only the owning Space and is never Series identity.
+
+Calendarius and Competios do not share a cross-module transaction. A
+provider-owned Calendarius transaction may atomically create or attach
+Happenings and their reciprocal Linkage/`RelatedIDs` and return one structural
+receipt. A durable, receipt-keyed Competios workflow then creates or recovers
+Competition mappings, profiles, routes, scoring and totals as applicable. An
+identical durable command resumes that workflow without duplicating either
+phase; conflicting reuse fails closed. Between phases, a newly created node or
+newly attached Edition remains draft, non-public and non-commandable for
+registration or execution until the exact phase-complete receipt is present; an
+already-active target parent exposes no partial child. Repair is forward-only
+from the receipts: it never rolls back valid Linkage, creates a Competios parent
+authority, or exposes a partial public/registration state.
+
+The terms **Series**, **Edition**, **Event** and **Tournament** remain useful
+product labels and route vocabulary. They do not imply a separate aggregate or
+identity: a displayed Event edition is an Edition Happening, and a displayed
+Tournament is a Tournament Happening. Existing Series totals and migration
+receipts remain valid but are keyed through the appropriate Happening profile,
+not a new parent relation.
 
 ## Rationale
 
-The conditional boundary permits shared calendar projection without turning a
-Draft integration design into a prerequisite for Event registration or
-Tournament execution. Typed, write-once references preserve authority and
-history if projection is later enabled, while the unresolved operational
-lifecycle stays visible rather than being silently assigned to an unrelated
-Series or automated-competition Plan.
+One universal Happening lets a venue calendar, sell and describe every level
+of an event programme consistently. Standard Linkage gives the platform one
+source of truth for containment and prevents event-specific parent trees from
+drifting. Competios keeps the machinery it uniquely owns—competition and game
+execution—while Calendarius owns the thing in time and its price.
 
-**Mechanic:** when a host enables the calendar projection, the diary pointer is
-typed and stable while the referee's ledger stays with Competios. Without that
-capability, the competition still runs.
+**Mechanic:** the calendar and checkout see the same Series, Cup, tournament
+and game that Competios executes; the bracket never becomes the calendar's
+source of truth, and the calendar never becomes the result engine.
 
 ## Declined Alternatives
 
-### Require a Happening for every Event and Contest now
+### Optional calendar projection
 
-Rejected for the current scope because Calendarius does not yet accept the
-required unscheduled state and no owned contract covers cross-module atomicity,
-partial failure or repair. A future approved capability may choose mandatory
-projection with those semantics proved end to end.
+Rejected. A Competition or Contest without its Happening cannot be placed,
+linked, priced or sold consistently, and leaves two models of the same event.
 
-### Make Contest scheduling only a Happening pointer
+### Competios Event/Tournament parent fields or relation tables
 
-Rejected because Competition adjudication would depend on another module's
-aggregate for deadline/forfeit judgments. Projection does not transfer
-competition authority.
+Rejected. They duplicate standard Sneat Linkage and create a second authority
+for ancestry, move rules and visibility.
 
-### A Competios-owned calendar surface
+### Competition-owned pricing
 
-Would fork Calendarius for one vertical — exactly the anti-pattern the
-hospitality architecture forbids. Rejected.
+Rejected. A Competition is execution machinery; it cannot be the canonical
+price for an Edition, a Tournament or an individual Contest. Copying amounts
+would make checkout and product display disagree.
+
+### Infer hierarchy from routes or naming
+
+Rejected. Public paths and labels are presentation; they cannot safely
+represent membership, permissions or historic identity.
 
 ## Consequences at Decision Time
 
-- Active Event/Tournament, Series and automated-competition Features and Plans
-  must not require Happening creation for their core journeys.
-- An optional implementation must reject shared/replaced/mixed-kind bindings
-  and preserve an Event binding on Series attachment, but this Draft does not
-  authorise shipping it without the missing coordination lifecycle.
-- Mandatory projection, unscheduled-state support, storage location,
-  coordination, retry and orphan repair remain future scope with no current
-  Plan owner.
-- This Decision remains Draft until those choices and their observable journeys
-  are reviewed; it is not an approval dependency for the core Event model.
+- Event/Tournament and tournament-series Features and Plans must migrate their
+  target language and contracts to Happening identities and standard Linkage.
+- Core creation, registration and execution are no longer calendar-optional:
+  they require the relevant Happening and verified Linkage receipt. Exact
+  cross-module command/repair mechanics belong to the owning implementation
+  Plan, but may not introduce a shadow parent or price store.
+- The Event/Tournament Feature is `Amending` and requires independent review
+  before a future transition to `Approved` or `Stable`.
+- Existing Series/Edition/Competition migration preserves competition state,
+  totals, public aliases and redaction while creating/binding the corresponding
+  Happening profiles and Linkage receipts exactly once.
+- Eventius and Bookius integrations bind the exact selected Happening; their
+  RSVP/booking/payment facts never become Competios participation authority.
+- Cross-repository coordination depends on the Backstage Calendarius hierarchy
+  contract: [hierarchical happenings](https://github.com/sneat-co/backstage/blob/main/spec/features/calendarius/hierarchical-happenings/README.md).
 
 ## Observed Consequences
 
