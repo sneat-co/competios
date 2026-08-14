@@ -98,6 +98,19 @@ Competios attaches extension profiles rather than owning another hierarchy:
   Series/Cup profile and cumulative scoring are keyed by `SeriesHappeningID`;
   `SeriesSpaceID` identifies only the owning Space and is never Series identity.
 
+Calendarius and Competios do not share a cross-module transaction. A
+provider-owned Calendarius transaction may atomically create or attach
+Happenings and their reciprocal Linkage/`RelatedIDs` and return one structural
+receipt. A durable, receipt-keyed Competios workflow then creates or recovers
+Competition mappings, profiles, routes, scoring and totals as applicable. An
+identical durable command resumes that workflow without duplicating either
+phase; conflicting reuse fails closed. Between phases, a newly created node or
+newly attached Edition remains draft, non-public and non-commandable for
+registration or execution until the exact phase-complete receipt is present; an
+already-active target parent exposes no partial child. Repair is forward-only
+from the receipts: it never rolls back valid Linkage, creates a Competios parent
+authority, or exposes a partial public/registration state.
+
 The terms **Series**, **Edition**, **Event** and **Tournament** remain useful
 product labels and route vocabulary. They do not imply a separate aggregate or
 identity: a displayed Event edition is an Edition Happening, and a displayed

@@ -39,6 +39,14 @@ already-valid creator programme, consent, qualification, roster and battle
 scope, but its canonical route and final end-to-end work cannot complete until
 that Feature's cutover gate is satisfied.
 
+The provider-owned Calendarius transaction creates or attaches Happenings and
+reciprocal Linkage/`RelatedIDs` only. A receipt-keyed, durable Competios phase
+then commits mappings, profiles, routes, scoring and totals; it is not a shared
+cross-module transaction. Task 9 must prove a failure between phases leaves the
+new or newly attached Edition draft, non-public and non-commandable, that an
+identical retry completes each receipt exactly once, and that no partial route,
+registration state or Competios parent authority appears.
+
 ## Tasks
 
 ### Task 1: Establish series capability and official discovery

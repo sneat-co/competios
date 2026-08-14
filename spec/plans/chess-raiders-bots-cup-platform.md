@@ -67,6 +67,12 @@ follow `event-and-tournament-model`'s provider-first Happening/Linkage
 migration, redaction and alias gate. No child may publish an Edition-shaped
 authority, a Competios hierarchy/price store, or assume automated-record
 greenfield evidence applies to existing Series/Edition/Competition records.
+Calendarius creates or attaches Happenings and reciprocal Linkage/`RelatedIDs`
+in its structural transaction only; the receipt-keyed Competios workflow then
+commits mappings, profiles, routes, scoring and totals. The plans share no
+cross-module transaction: a newly created node or newly attached Edition stays
+draft, non-public and non-commandable until its phase-complete receipt, and an
+identical retry repairs forward without a partial public or registration state.
 
 ### Architecture
 

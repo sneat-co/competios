@@ -100,6 +100,16 @@ pricing. The creator programme, catalogue and registration views may display a
 resolved price/reference, but Competios stores neither an amount nor currency
 and checkout/entry fail closed on unverifiable pricing.
 
+Calendarius alone atomically creates or attaches Happenings and reciprocal
+Linkage/`RelatedIDs`, returning a structural receipt. The receipt-keyed
+Competios workflow then creates or recovers mappings, profiles, routes, scoring
+and totals; it is not a shared transaction. A newly created node or newly
+attached Edition stays draft, non-public and non-commandable until the exact
+phase-complete receipt exists, while an already-active parent exposes no partial
+child. Identical retry resumes without duplicate receipts; recovery is
+forward-only and never invents a Competios parent authority or public partial
+registration state.
+
 Eventius RSVP and Bookius target the exact selected node. Eventius receives
 `{spaceID, happeningID}`; Bookius resolves
 `{spaceID, happeningID, priceID, happeningVersion}`. Neither may substitute a

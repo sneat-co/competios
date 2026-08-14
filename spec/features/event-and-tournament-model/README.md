@@ -110,10 +110,19 @@ An attached Edition Happening has exactly one of these immutable route vocabular
 
 The attach command requires an explicit choice between a complete season
 descriptor and no season. `season` and `editionPathSegments` are mutually
-exclusive. Series assignment, season choice and route vocabulary are committed
-atomically and cannot later be reassigned. A future aggregate that owns
-cumulative standings is outside this Feature; the Series/Cup Happening profile
-does not create one.
+exclusive. Calendarius atomically attaches the existing Edition Happening to
+its one Series/Cup parent through reciprocal Linkage only. The durable
+Competios phase, keyed by that structural receipt, then commits the immutable
+season choice and route vocabulary with its profile receipt; it is not part of
+a shared cross-module transaction. Until that phase has its exact completion
+receipt, the attached Edition and any newly created root are draft, non-public
+and non-commandable for registration, pricing or execution; an already-active
+target Series remains active but exposes no partial attached Edition. An
+identical retry recovers the same structural receipt and resumes the unfinished
+phase; a conflicting reuse fails closed. Neither phase creates a Competios
+parent authority. Once complete, assignment, season choice and route vocabulary
+cannot later be reassigned. A future aggregate that owns cumulative standings is
+outside this Feature; the Series/Cup Happening profile does not create one.
 
 Recurrence does not replace hierarchy. A recurrence rule may describe or
 generate dates, but every edition that has its own route, pricing, registration
@@ -319,14 +328,16 @@ structural receipt.
 
 Only after the structural receipt exists does the durable Competios workflow
 assign the edition's immutable season/route vocabulary and commit its profile,
-scoring-policy, season-key, route and totals receipts. A cross-module failure in
-that later phase is recovered idempotently from those receipts; until it
-completes, the structurally valid root remains draft/non-public and cannot be
-registered against or used as a command target. Recovery never introduces a
-Competios parent field. Every series/scoring receipt identifies the exact
-`SeriesHappeningID` and records `SeriesSpaceID` only as the owning Space. The
-organiser lands on the root Happening's Series page and can create or clone the
-next durable Edition Happening only after the full workflow completes.
+scoring-policy, season-key, route and totals receipts. This is deliberately a
+second phase, not a shared Calendarius/Competios transaction. A cross-module
+failure in that later phase is recovered idempotently from the structural and
+phase receipts; until it completes, the structurally valid new root and
+attached Edition remain draft, non-public and cannot be registered against or
+used as command targets. Recovery never introduces a Competios parent field.
+Every series/scoring receipt identifies the exact `SeriesHappeningID` and
+records `SeriesSpaceID` only as the owning Space. The organiser lands on the
+root Happening's Series page and can create or clone the next durable Edition
+Happening only after the full workflow completes.
 
 Series totals are governed by a Competios-owned immutable, versioned
 `SeriesScoringPolicy` definition. The profile keyed by `SeriesHappeningID`
@@ -349,15 +360,17 @@ Linkage, route or totals
 mutation. This intentionally removes ambiguity about results arriving after
 conversion.
 
-For `Create a series from this event`, the new Series/Cup Happening's profile
-begins with exact totals seeded once from all of the completed Edition
-Happening's results eligible under the bound policy. The totals contribution
-receipt is unique by `(SeriesHappeningID, EditionHappeningID)`, binds both
-Happening versions and the Competition/result revisions, scoring-policy
-version, exact delta and checksum, and is committed atomically with attachment. An identical command
-retry returns the same Series Happening, Linkage and totals receipt. It cannot
-apply the Edition contribution again, even after a timeout or concurrent
-delivery.
+For `Create a series from this event`, the new Series/Cup Happening's
+Competios profile begins with exact totals seeded once from all of the completed
+Edition Happening's results eligible under the bound policy. The totals
+contribution receipt is unique by `(SeriesHappeningID, EditionHappeningID)`,
+binds both Happening versions and the Competition/result revisions,
+scoring-policy version, exact delta and checksum, and is committed only in the
+resumable Competios phase after the Calendarius attachment receipt exists. An
+identical command retry returns or recovers the same Series Happening, Linkage,
+phase and totals receipts. It cannot apply the Edition contribution again, even
+after a timeout or concurrent delivery; before the phase-complete receipt, it
+cannot make the structurally attached nodes public or registration-commandable.
 
 The secondary action is exactly **`Add to existing series`**. Its form selects
 the target Series/Cup Happening and also requires an explicit season-or-no-season
@@ -365,14 +378,19 @@ choice and route vocabulary; the command carries that target's exact
 `SeriesHappeningID`, `SeriesHappeningVersion` and owning `SeriesSpaceID`.
 Submission fences both `EditionHappeningVersion` and
 `SeriesHappeningVersion`, their exact same-Space identities, season key and
-route uniqueness. Its receipt binds the same `SeriesHappeningID`. It links the
-unchanged Edition Happening as a historical child
-but leaves the Series's pre-existing totals byte-for-byte unchanged. The
-attachment records an immutable
-`excluded-historical` totals disposition; the first release does not
-retroactively import, recompute or later apply any result from that Edition
-Happening to Series totals. The exclusion covers the Edition Happening's whole
-contribution forever, not only the results visible at Linkage creation.
+route uniqueness. Calendarius first commits only the reciprocal Linkage and
+structural receipt that make the unchanged Edition Happening a historical
+child. The durable Competios phase then records the immutable season/route,
+profile and `excluded-historical` disposition receipts. It leaves the Series's
+pre-existing totals byte-for-byte unchanged. A failure after the structural
+receipt leaves the newly attached Edition draft, non-public and
+non-registration-commandable until the identical durable command recovers the
+same receipt and completes that phase; the already-active target Series exposes
+no partial attached Edition. Recovery never rolls back valid Linkage or creates
+a Competios parent field. The first release does not retroactively import,
+recompute or later apply any result from that Edition Happening to Series
+totals. The exclusion covers the Edition Happening's whole contribution forever,
+not only the results visible at Linkage creation.
 
 Both commands are authorised, durable-ID idempotent and fail closed on stale
 versions, changed payload, incompatibility or uniqueness conflict. Before
@@ -397,10 +415,16 @@ Happening or aggregate.
 
 The Create-Event form is fully fillable without authentication, including its
 sport/tag classification and Tournament drafts, but it has no Series,
-season/no-season or recurring-route control. A successful Create-Event command
-persists an unattached one-off Edition Happening with no parent Linkage and with
-`seriesSpaceID`, `season` and `editionPathSegments` absent from its Competios
-profile.
+season/no-season or recurring-route control. On authenticated submit,
+Calendarius first atomically creates the draft Edition and Tournament Happenings
+and their reciprocal Linkage, `RelatedIDs` and structural receipt. The durable
+Competios phase then creates or recovers the Competition, immutable
+Tournament-Happening↔Competition mapping, derived Edition profile and one-off
+route receipt. It is not a cross-module transaction: if the latter phase fails,
+the structurally valid nodes remain draft, non-public and non-commandable and
+the identical durable command resumes from its receipts. Only the phase-complete
+receipt activates the Event. The Event has no parent Linkage, and its Competios
+profile has `seriesSpaceID`, `season` and `editionPathSegments` absent.
 
 The `Create a series from this event` and `Add to existing series` forms are
 also fully fillable without authentication; only these attachment forms collect
@@ -567,13 +591,20 @@ re-approved by its amending author.
 **Given** an organiser opens a blank Event form while nobody else acts<br>
 **When** they fill Event details and a primary Tournament/Competition draft,
 sign in only on submit and submit the creation command<br>
-**Then** one Edition Happening, one child Tournament Happening, their reciprocal
-standard-Linkage receipt and one Competition mapping are created atomically;
-the Tournament-Happening↔Competition mapping is unique and immutable; the
-derived Edition profile identifies the primary child; `seriesSpaceID`, `season`
-and `editionPathSegments` are absent; no recurring-route vocabulary was
-collected; each Happening has its canonical Calendarius price boundary; and the
-completed draft survives sign-in without anonymous authentication.
+**Then** Calendarius atomically creates one draft Edition Happening, one draft
+child Tournament Happening, their reciprocal standard-Linkage/`RelatedIDs` and
+one structural receipt; a subsequent durable Competios workflow creates or
+recovers the Competition, unique immutable Tournament-Happening↔Competition
+mapping, derived Edition profile and one-off route receipts. Before that
+phase-complete receipt, neither structurally valid Happening is public,
+registration-commandable or execution-commandable. A failure between phases
+leaves only that valid draft structure; an identical durable retry returns the
+same structural receipt and completes exactly one mapping/profile/route outcome,
+without a Competios parent authority or partial public/registration state.
+`seriesSpaceID`, `season` and `editionPathSegments` are absent; no recurring
+route vocabulary was collected; each Happening has its canonical Calendarius
+price boundary; and the completed draft survives sign-in without anonymous
+authentication.
 
 ### AC: happening-linkage-and-pricing-are-authoritative
 
@@ -725,13 +756,23 @@ registration against it.
 filled<br>
 **When** the organiser selects season or explicit no-season route vocabulary,
 signs in and submits with matching Edition and Series Happening versions<br>
-**Then** reciprocal standard Linkage makes the unchanged Edition Happening a
-historical child with
-`excluded-historical` totals disposition for its whole contribution, the
-receipt binds the exact selected `SeriesHappeningID` and records its owning
-`SeriesSpaceID`, the Series totals remain
-exactly `{Alpha: 9, Beta: 6}`, and no past or later replay imports or recomputes
-the excluded `{Alpha: 4, Beta: 4}` in the first release.
+**Then** Calendarius first returns one reciprocal Linkage structural receipt;
+the durable Competios phase then makes the unchanged Edition Happening a
+historical child with `excluded-historical` totals disposition for its whole
+contribution. Its completion receipt binds the exact selected
+`SeriesHappeningID` and records its owning `SeriesSpaceID`; the Series totals
+remain exactly `{Alpha: 9, Beta: 6}`, and no past or later replay imports or
+recomputes the excluded `{Alpha: 4, Beta: 4}` in the first release.
+
+**Given** Calendarius has returned the exact Add-to-existing structural receipt
+but the Competios season/route/profile/disposition phase fails before its
+completion receipt<br>
+**When** the organiser retries the identical durable command<br>
+**Then** it recovers the one reciprocal Linkage and structural receipt, commits
+exactly one unchanged-totals disposition/profile/route outcome, and activates
+no public or registration-capable state before that receipt exists. The failure
+does not roll back the valid Linkage, create a second parent authority, or
+expose a partial recurring route.
 
 **Given** a source Edition Happening is active, cancelled, partly complete or has a pending
 result, adjudication or external operation<br>
