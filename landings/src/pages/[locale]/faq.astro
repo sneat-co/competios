@@ -1,0 +1,63 @@
+---
+/**
+ * `/faq` — the questions an organiser actually asks, answered including the
+ * ones where the answer is "not yet".
+ *
+ * Deliberately no FAQPage structured data: the Worker's Content-Security-Policy
+ * is `script-src 'self'` with no `'unsafe-inline'`, and JSON-LD would need an
+ * inline script. `landings/test/built-output.test.mjs` fails the build on one.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
+import WaitlistBand from '../../components/WaitlistBand.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const copy = copyFor(locale);
+const page = copy.faq;
+
+const questions = [
+  { q: page.q1, a: page.a1 },
+  { q: page.q2, a: page.a2 },
+  { q: page.q3, a: page.a3 },
+  { q: page.q4, a: page.a4 },
+  { q: page.q5, a: page.a5 },
+  { q: page.q6, a: page.a6 },
+  { q: page.q7, a: page.a7 },
+  { q: page.q8, a: page.a8 },
+  { q: page.q9, a: page.a9 },
+  { q: page.q10, a: page.a10 },
+];
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="faq">
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+  />
+
+  <section class="section">
+    <div class="container narrow">
+      <div class="qa">
+        {
+          questions.map((item) => (
+            <div>
+              <h3>{item.q}</h3>
+              <p>{item.a}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <WaitlistBand locale={locale} />
+</LandingLayout>

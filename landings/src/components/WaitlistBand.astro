@@ -1,0 +1,79 @@
+---
+/**
+ * The site's one call to action: a crimson band carrying the waitlist form.
+ *
+ * There is no self-service creation route in the product, so no CTA on this
+ * site may read "Start a competition" or any equivalent imperative
+ * (`REQ: no-self-service-cta`). Every primary CTA on every page is an anchor
+ * to this block, and this block asks to be contacted.
+ *
+ * The FORM only. The route that receives it — `POST /api/v1/public/waitlist`,
+ * its bindings, its abuse controls and its responses — belongs to
+ * `landing-waitlist-capture`. Three things here are that Feature's contract
+ * and must not drift from it:
+ *
+ *   - the action is the exact path, with no trailing slash (a trailing slash
+ *     falls through to the `/api/*` proxy);
+ *   - `method="post"` with the browser's default urlencoded body, because the
+ *     landing ships no JavaScript and the response is a navigation;
+ *   - the honeypot field is present in the markup, hidden by the stylesheet
+ *     (`.honeypot`), and must arrive empty.
+ *
+ * Field names are the contract between this markup and that handler:
+ * `email`, `about` (optional), `company` (honeypot).
+ */
+import { copyFor } from '../i18n/copy.ts';
+import { CONTACT_EMAIL, WAITLIST_ACTION, WAITLIST_ANCHOR } from '../site/structure.ts';
+
+interface Props {
+  locale: string;
+  /** Page-specific heading, when a door page wants its own words. */
+  heading?: string;
+  /** Page-specific supporting line. */
+  body?: string;
+}
+
+const { locale, heading, body } = Astro.props;
+const copy = copyFor(locale);
+const waitlist = copy.common.waitlist;
+---
+
+<section class="section" id={WAITLIST_ANCHOR.slice(1)}>
+  <div class="container">
+    <div class="cta">
+      <div class="waitlist">
+        <div>
+          <p class="eyebrow">{waitlist.eyebrow}</p>
+          <h2>{heading ?? waitlist.heading}</h2>
+          <p class="lede">{body ?? waitlist.lede}</p>
+          <p>{waitlist.body}</p>
+        </div>
+
+        <form class="waitlist-form" method="post" action={WAITLIST_ACTION}>
+          <label class="field">
+            <span>{waitlist.emailLabel}</span>
+            <input type="email" name="email" required autocomplete="email" inputmode="email" maxlength="320" />
+          </label>
+          <p class="field-note">{waitlist.emailNote}</p>
+
+          <label class="field">
+            <span>{waitlist.aboutLabel}</span>
+            <input type="text" name="about" maxlength="200" placeholder={waitlist.aboutPlaceholder} />
+          </label>
+
+          <label class="field honeypot" aria-hidden="true">
+            <span>{waitlist.honeypotLabel}</span>
+            <input type="text" name="company" tabindex="-1" autocomplete="off" />
+          </label>
+
+          <button class="btn btn-primary" type="submit">{waitlist.submit}</button>
+
+          <p class="form-note">{waitlist.formNote}</p>
+          <p class="form-note">
+            {waitlist.contactPrefix} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+          </p>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>

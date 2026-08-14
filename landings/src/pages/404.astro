@@ -8,14 +8,30 @@
  */
 import LandingLayout from '../layouts/LandingLayout.astro';
 import { copyFor } from '../i18n/copy.ts';
+import { localeHref } from '../i18n/config.ts';
 import { DEFAULT_LOCALE } from '../i18n/languages.ts';
 
 const copy = copyFor(DEFAULT_LOCALE);
 ---
 
-<LandingLayout locale={DEFAULT_LOCALE} title={copy.notFound.title} description={copy.notFound.description} noindex>
-  <p class="eyebrow">{copy.notFound.eyebrow}</p>
-  <h1>{copy.notFound.heading}</h1>
-  <p class="lede">{copy.notFound.lede}</p>
-  <p><a class="btn" href="/">{copy.notFound.back}</a></p>
+<LandingLayout
+  locale={DEFAULT_LOCALE}
+  title={copy.notFound.title}
+  description={copy.notFound.description}
+  ogSlug="not-found"
+  noindex
+>
+  <section class="page-hero">
+    <div class="container">
+      <p class="eyebrow">{copy.notFound.eyebrow}</p>
+      <h1>{copy.notFound.heading}</h1>
+      <p class="lede">{copy.notFound.lede}</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href={localeHref(DEFAULT_LOCALE, '/')}>{copy.notFound.back}</a>
+        <a class="btn btn-ghost" href={localeHref(DEFAULT_LOCALE, '/seasons')}>{copy.chrome.nav.seasons} →</a>
+        <a class="btn btn-ghost" href={localeHref(DEFAULT_LOCALE, '/one-night')}>{copy.chrome.nav.oneNight} →</a>
+        <a class="btn btn-ghost" href={localeHref(DEFAULT_LOCALE, '/online')}>{copy.chrome.nav.online} →</a>
+      </div>
+    </div>
+  </section>
 </LandingLayout>

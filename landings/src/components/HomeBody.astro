@@ -5,18 +5,259 @@
  * REQ: locale-url-shape requires the English home at `/` and every other
  * locale's home at `/<locale>` to share one body rather than duplicate it, so
  * both routes render this component and neither owns the markup.
+ *
+ * Composition follows `landing-design-2026-08-13.md` §6 with two deliberate
+ * departures, both forced by the copy reconciliation:
+ *
+ *  - **Three doors, not four.** `/for-games` has no shipped half to describe
+ *    honestly, so it is absent from the grid and nothing links to it
+ *    (`REQ: page-inventory`).
+ *  - **The Proof block claims no liveness.** No public competition is verified
+ *    populated and the Creators Cup's own plan has zero completed tasks, so
+ *    there is no live-status chip and no "running now"
+ *    (`REQ: proof-block-honesty`).
  */
+import BracketSheet from './BracketSheet.astro';
+import StandingsSheet from './StandingsSheet.astro';
+import PricingTiers from './PricingTiers.astro';
+import Strengths from './Strengths.astro';
+import WaitlistBand from './WaitlistBand.astro';
 import { copyFor } from '../i18n/copy.ts';
-import { CTA_HREF } from '../site/structure.ts';
+import { localeHref } from '../i18n/config.ts';
+import { IMAGES, WAITLIST_ANCHOR } from '../site/structure.ts';
 
 interface Props {
   locale: string;
 }
 const { locale } = Astro.props;
 const copy = copyFor(locale);
+const home = copy.home;
+
+const doors = [
+  {
+    route: '/seasons',
+    lead: true,
+    image: IMAGES.leagueCard,
+    alt: home.seasonBand.imageAlt,
+    title: home.doors.seasonsTitle,
+    body: home.doors.seasonsBody,
+    go: home.doors.seasonsGo,
+  },
+  {
+    route: '/one-night',
+    lead: false,
+    image: IMAGES.boardGamesCard,
+    alt: home.oneNightBand.imageAlt,
+    title: home.doors.oneNightTitle,
+    body: home.doors.oneNightBody,
+    go: home.doors.oneNightGo,
+  },
+  {
+    route: '/online',
+    lead: false,
+    image: IMAGES.esportsCard,
+    alt: home.onlineBand.imageAlt,
+    title: home.doors.onlineTitle,
+    body: home.doors.onlineBody,
+    go: home.doors.onlineGo,
+  },
+];
+
+const moments = [
+  { src: IMAGES.momentBoardGames, alt: home.moments.boardGamesAlt },
+  { src: IMAGES.momentSoccer, alt: home.moments.soccerAlt },
+  { src: IMAGES.momentChess, alt: home.moments.chessAlt },
+  { src: IMAGES.momentEsports, alt: home.moments.esportsAlt },
+  { src: IMAGES.momentBasketball, alt: home.moments.basketballAlt },
+];
 ---
 
-<p class="eyebrow">{copy.home.eyebrow}</p>
-<h1>{copy.home.heading}</h1>
-<p class="lede">{copy.home.lede}</p>
-<p><a class="btn" href={CTA_HREF}>{copy.chrome.cta}</a></p>
+<!-- 1 · Hero ------------------------------------------------------------- -->
+<section class="hero">
+  <div class="container hero-grid">
+    <div>
+      <p class="eyebrow">{home.eyebrow}</p>
+      <h1>{home.headingLead}<br />{home.headingRest}<span class="accented">{home.headingAccent}</span>.</h1>
+      <p class="lede">{home.lede}</p>
+      <p class="note note-strong">{home.ledeCaveat}</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href={WAITLIST_ANCHOR}>{home.ctaPrimary}</a>
+        <a class="btn btn-ghost" href={localeHref(locale, '/seasons')}>{home.ctaSecondary} →</a>
+      </div>
+      <p class="hero-note">{home.note}</p>
+    </div>
+    <BracketSheet locale={locale} />
+  </div>
+</section>
+
+<!-- 2 · The doors -------------------------------------------------------- -->
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">{home.doors.eyebrow}</p>
+      <h2>{home.doors.heading}</h2>
+      <p class="lede">{home.doors.lede}</p>
+    </div>
+    <div class="doors">
+      {
+        doors.map((door) => (
+          <a class:list={['door', door.lead && 'door-lead']} href={localeHref(locale, door.route)}>
+            <figure class="photo">
+              <img src={door.image} alt={door.alt} width="800" height="450" loading="lazy" decoding="async" />
+            </figure>
+            <h3>{door.title}</h3>
+            <p>{door.body}</p>
+            <span class="go">{door.go} →</span>
+          </a>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<!-- 3 · A season --------------------------------------------------------- -->
+<section class="section">
+  <div class="container band">
+    <div>
+      <p class="eyebrow">{home.seasonBand.eyebrow}</p>
+      <h2>{home.seasonBand.heading}</h2>
+      <p class="lede">{home.seasonBand.lede}</p>
+      <div class="steps">
+        <div class="step"><span class="n num">1</span><span class="t">{home.seasonBand.stepOne}</span></div>
+        <div class="step"><span class="n num">2</span><span class="t">{home.seasonBand.stepTwo}</span></div>
+        <div class="step"><span class="n num">3</span><span class="t">{home.seasonBand.stepThree}</span></div>
+        <div class="step"><span class="n num">4</span><span class="t">{home.seasonBand.stepFour}</span></div>
+      </div>
+      <p class="note">{home.seasonBand.note}</p>
+    </div>
+    <div class="band-media"><StandingsSheet locale={locale} tilt="right" /></div>
+  </div>
+</section>
+
+<!-- 4 · One night -------------------------------------------------------- -->
+<section class="section section-alt">
+  <div class="container band rev">
+    <div>
+      <p class="eyebrow">{home.oneNightBand.eyebrow}</p>
+      <h2>{home.oneNightBand.heading}</h2>
+      <p class="lede">{home.oneNightBand.lede}</p>
+      <div class="steps">
+        <div class="step"><span class="n num">1</span><span class="t">{home.oneNightBand.stepOne}</span></div>
+        <div class="step"><span class="n num">2</span><span class="t">{home.oneNightBand.stepTwo}</span></div>
+        <div class="step"><span class="n num">3</span><span class="t">{home.oneNightBand.stepThree}</span></div>
+        <div class="step"><span class="n num">4</span><span class="t">{home.oneNightBand.stepFour}</span></div>
+      </div>
+      <p class="note">{home.oneNightBand.note}</p>
+    </div>
+    <div class="band-media">
+      <figure class="photo">
+        <img
+          src={IMAGES.boardGamesBand}
+          alt={home.oneNightBand.imageAlt}
+          width="1600"
+          height="900"
+          loading="lazy"
+          decoding="async"
+        />
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 5 · Online ----------------------------------------------------------- -->
+<section class="section">
+  <div class="container band">
+    <div>
+      <p class="eyebrow">{home.onlineBand.eyebrow}</p>
+      <h2>{home.onlineBand.heading}</h2>
+      <p class="lede">{home.onlineBand.lede}</p>
+      <div class="steps">
+        <div class="step"><span class="n num">1</span><span class="t">{home.onlineBand.stepOne}</span></div>
+        <div class="step"><span class="n num">2</span><span class="t">{home.onlineBand.stepTwo}</span></div>
+        <div class="step"><span class="n num">3</span><span class="t">{home.onlineBand.stepThree}</span></div>
+        <div class="step"><span class="n num">4</span><span class="t">{home.onlineBand.stepFour}</span></div>
+      </div>
+      <p class="note">{home.onlineBand.note}</p>
+    </div>
+    <div class="band-media">
+      <figure class="photo">
+        <img
+          src={IMAGES.esportsBand}
+          alt={home.onlineBand.imageAlt}
+          width="1600"
+          height="900"
+          loading="lazy"
+          decoding="async"
+        />
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 6 · What is already true (shipped strengths) ------------------------- -->
+<Strengths locale={locale} />
+
+<!-- 7 · Where we actually are -------------------------------------------- -->
+<section class="section">
+  <div class="container">
+    <div class="proof">
+      <div>
+        <p class="eyebrow">{home.proof.eyebrow}</p>
+        <h2>{home.proof.heading}</h2>
+        <p class="lede">{home.proof.lede}</p>
+        <p>{home.proof.body}</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href={WAITLIST_ANCHOR}>{home.proof.cta}</a>
+        </div>
+      </div>
+      <figure class="photo">
+        <img
+          src={IMAGES.chessHall}
+          alt={home.proof.imageAlt}
+          width="1600"
+          height="900"
+          loading="lazy"
+          decoding="async"
+        />
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 8 · Moments ---------------------------------------------------------- -->
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">{home.moments.eyebrow}</p>
+      <h2>{home.moments.heading}</h2>
+    </div>
+    <div class="moments">
+      {
+        moments.map((moment) => (
+          <figure class="photo">
+            <img src={moment.src} alt={moment.alt} width="600" height="450" loading="lazy" decoding="async" />
+          </figure>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<!-- 9 · Pricing teaser --------------------------------------------------- -->
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">{home.pricingTeaser.eyebrow}</p>
+      <h2>{home.pricingTeaser.heading}</h2>
+      <p class="lede">{home.pricingTeaser.lede}</p>
+      <p class="note">{home.pricingTeaser.policyNote}</p>
+    </div>
+    <PricingTiers locale={locale} compact />
+    <div class="cta-row">
+      <a class="btn btn-ghost" href={localeHref(locale, '/pricing')}>{home.pricingTeaser.link} →</a>
+    </div>
+  </div>
+</section>
+
+<!-- 10 · The way in ------------------------------------------------------ -->
+<WaitlistBand locale={locale} />

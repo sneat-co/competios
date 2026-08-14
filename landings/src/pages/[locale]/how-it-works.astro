@@ -1,0 +1,160 @@
+---
+/**
+ * `/how-it-works` — the concepts page, not a funnel step.
+ *
+ * It names the vocabulary the product actually uses and compares the three
+ * shapes in one table, including a column for what each shape does NOT have
+ * yet. That last column is the reason this page is worth publishing: it is
+ * where an organiser whose format does not fit finds out cheaply.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
+import WaitlistBand from '../../components/WaitlistBand.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const copy = copyFor(locale);
+const page = copy.howItWorks;
+
+const terms = [
+  { title: page.glossary.competitionTitle, body: page.glossary.competitionBody },
+  { title: page.glossary.stageTitle, body: page.glossary.stageBody },
+  { title: page.glossary.contestTitle, body: page.glossary.contestBody },
+  { title: page.glossary.enrolmentTitle, body: page.glossary.enrolmentBody },
+  { title: page.glossary.standingsTitle, body: page.glossary.standingsBody },
+  { title: page.glossary.adjudicationTitle, body: page.glossary.adjudicationBody },
+  { title: page.glossary.qualificationTitle, body: page.glossary.qualificationBody },
+];
+
+const shapes = [
+  {
+    name: copy.home.doors.oneNightTitle,
+    format: page.shapes.oneNightFormat,
+    results: page.shapes.oneNightResults,
+    open: page.shapes.oneNightPublic,
+    missing: page.shapes.oneNightMissing,
+  },
+  {
+    name: copy.home.doors.seasonsTitle,
+    format: page.shapes.seasonsFormat,
+    results: page.shapes.seasonsResults,
+    open: page.shapes.seasonsPublic,
+    missing: page.shapes.seasonsMissing,
+  },
+  {
+    name: copy.home.doors.onlineTitle,
+    format: page.shapes.onlineFormat,
+    results: page.shapes.onlineResults,
+    open: page.shapes.onlinePublic,
+    missing: page.shapes.onlineMissing,
+  },
+];
+
+const missing = [
+  page.formats.missing1,
+  page.formats.missing2,
+  page.formats.missing3,
+  page.formats.missing4,
+  page.formats.missing5,
+];
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="how-it-works">
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+  />
+
+  <!-- The vocabulary ------------------------------------------------------ -->
+  <section class="section section-alt">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.glossary.eyebrow}</p>
+        <h2>{page.glossary.heading}</h2>
+      </div>
+      <div class="glossary">
+        {
+          terms.map((term) => (
+            <div class="term">
+              <h3>{term.title}</h3>
+              <p>{term.body}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- The three shapes, compared ------------------------------------------ -->
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.shapes.eyebrow}</p>
+        <h2>{page.shapes.heading}</h2>
+      </div>
+      <div class="table-scroll">
+        <table class="concepts">
+          <caption>{page.shapes.caption}</caption>
+          <thead>
+            <tr>
+              <th>{page.shapes.colShape}</th>
+              <th>{page.shapes.colFormat}</th>
+              <th>{page.shapes.colResults}</th>
+              <th>{page.shapes.colPublic}</th>
+              <th>{page.shapes.colMissing}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              shapes.map((shape) => (
+                <tr>
+                  <td>{shape.name}</td>
+                  <td>{shape.format}</td>
+                  <td>{shape.results}</td>
+                  <td>{shape.open}</td>
+                  <td>{shape.missing}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Formats, and the gaps ----------------------------------------------- -->
+  <section class="section section-alt">
+    <div class="container">
+      <div class="halves">
+        <div class="half">
+          <span class="tag tag-today">{copy.seasons.halves.todayTag}</span>
+          <h3>{page.formats.heading}</h3>
+          <p class="note note-strong">{page.formats.lede}</p>
+          <ul>
+            <li>{page.formats.knockout}</li>
+            <li>{page.formats.byeKnockout}</li>
+            <li>{page.formats.roundRobin}</li>
+            <li>{page.formats.preferans}</li>
+          </ul>
+        </div>
+        <div class="half half-soon">
+          <span class="tag">{copy.seasons.halves.soonTag}</span>
+          <h3>{page.formats.missingHeading}</h3>
+          <ul>
+            {missing.map((item) => <li>{item}</li>)}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <WaitlistBand locale={locale} heading={page.closing.heading} body={page.closing.body} />
+</LandingLayout>

@@ -24,16 +24,24 @@ import { i18n, slashless } from '../i18n/config.ts';
 import { copyFor } from '../i18n/copy.ts';
 import { languageByCode } from '../i18n/languages.ts';
 import { chromeFor, siteMeta } from '../site/chrome.ts';
+import { ogImageFor } from '../site/structure.ts';
 
 interface Props {
   locale: string;
   title: string;
   description: string;
+  /**
+   * The page's Open Graph card slug — `/og/<slug>.jpg`, rendered from the
+   * matching `/og-card/<slug>/` route. Every published page owns one, and
+   * `check-og.mjs` fails the build if a page's card is missing
+   * (`REQ: og-cards-per-page`).
+   */
+  ogSlug: string;
   /** Force `noindex` regardless of the locale flag (the 404 documents do). */
   noindex?: boolean;
 }
 
-const { locale, title, description, noindex = false } = Astro.props;
+const { locale, title, description, ogSlug, noindex = false } = Astro.props;
 
 const lang = languageByCode(locale);
 const chrome = chromeFor(locale);
@@ -50,6 +58,7 @@ const alternates = i18n.langs.map((entry) => ({
   href: new URL(i18n.localeHref(entry.code, route), Astro.site),
 }));
 const xDefault = new URL(i18n.localeHref(i18n.defaultLocale, route), Astro.site);
+const ogImage = new URL(ogImageFor(ogSlug), Astro.site).href;
 ---
 
 <!doctype html>
@@ -77,9 +86,16 @@ const xDefault = new URL(i18n.localeHref(i18n.defaultLocale, route), Astro.site)
         .map((entry) => <meta property="og:locale:alternate" content={entry.ogLocale} />)
     }
 
-    {/* OG card art is a separate Feature; no `og:image` is claimed until it
-        exists, so no crawler is pointed at a card that is not there. */}
-    <meta name="twitter:card" content="summary" />
+    {/* One card per page, generated from the site's own tokens by
+        `@sneat/astro`'s make-og.mjs and checked by check-og.mjs. The eight
+        locales share one card while no locale is translated: a card carries
+        words, and there are no other words to put on it yet. */}
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={title} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={ogImage} />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
 
