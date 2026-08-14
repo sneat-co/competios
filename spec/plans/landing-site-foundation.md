@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: Approved
+status: Implemented
 ---
 # Plan: Landing Site Foundation
 
-**Status:** Approved
+**Status:** Implemented
 **Source Feature:** landing-site-foundation
 **Date:** 2026-08-14
 **Owner:** alex
@@ -236,7 +236,7 @@ and OG cards, with `/assets/*` left at its current hour.
 **Id:** task-11
 **Verifies:** landing-site-foundation#ac:root-belongs-to-landing, landing-site-foundation#ac:catalogue-relocation, landing-site-foundation#ac:english-home-single-url
 **Depends-On:** 9, 10
-**Status:** planning
+**Status:** complete
 
 Remove `/` from the Worker's public routing — the catalogue branch, the
 `!binding` root branch, and the `PublicNotFoundError` /

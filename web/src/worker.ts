@@ -13,7 +13,7 @@ import type {
   PublicSeriesProjection,
   PublicSeriesSummary,
 } from "./contracts";
-import { PublicApi, PublicNotFoundError, PublicProjectionUnavailableError, type ApiBinding, validSlug } from "./public-api";
+import { PublicApi, PublicNotFoundError, type ApiBinding, validSlug } from "./public-api";
 import routeInventory from "../../landings/src/routing/worker-route-inventory.json";
 import routeManifest from "../../landings/src/routing/route-manifest.json";
 import { competitionOverviewMarkup } from "./views/competition-overview";
@@ -116,13 +116,16 @@ function withOpaqueContext(path: string, query: URLSearchParams): string {
   return value ? `${path}?${value}` : path;
 }
 
-function document(env: WorkerEnv, title: string, content: string, interactive = false, footer = "Public competition discovery. No account is needed to browse or prepare an application; sign-in is required only when you submit.", currentNavigation?: "home" | "games", seo?: Seo): string {
+function document(env: WorkerEnv, title: string, content: string, interactive = false, footer = "Public competition discovery. No account is needed to browse or prepare an application; sign-in is required only when you submit.", currentNavigation?: "competitions" | "games", seo?: Seo): string {
   const product = escapeHtml(productName(env));
   const script = interactive ? '<script type="module" src="/assets/site.js"></script>' : "";
-  const homeCurrent = currentNavigation === "home" ? ' aria-current="page"' : "";
+  // "Home" now leaves the Worker for the landing's home page; the catalogue
+  // has its own nav entry at its new mount point, so moving it did not make it
+  // unreachable from the pages that used to sit under it.
+  const competitionsCurrent = currentNavigation === "competitions" ? ' aria-current="page"' : "";
   const gamesCurrent = currentNavigation === "games" ? ' aria-current="page"' : "";
   const seoMarkup = seo ? `<meta name="description" content="${escapeHtml(seo.description)}"><link rel="canonical" href="https://competios.com${escapeHtml(seo.canonicalPath)}"><meta property="og:title" content="${escapeHtml(title)} · ${product}"><meta property="og:description" content="${escapeHtml(seo.description)}"><meta property="og:url" content="https://competios.com${escapeHtml(seo.canonicalPath)}">` : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · ${product}</title>${seoMarkup}<link rel="stylesheet" href="/assets/site.css">${script}</head><body><header><div class="shell site-header"><a class="brand" href="/">${product}</a><nav aria-label="Primary"><a href="/"${homeCurrent}>Home</a><a href="/games"${gamesCurrent}>Games</a></nav></div></header><main class="shell">${content}</main><footer><div class="shell"><p>${escapeHtml(footer)}</p><nav aria-label="Footer"><a href="/games">Games</a></nav></div></footer></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · ${product}</title>${seoMarkup}<link rel="stylesheet" href="/assets/site.css">${script}</head><body><header><div class="shell site-header"><a class="brand" href="/">${product}</a><nav aria-label="Primary"><a href="/">Home</a><a href="/competitions"${competitionsCurrent}>Competitions</a><a href="/games"${gamesCurrent}>Games</a></nav></div></header><main class="shell">${content}</main><footer><div class="shell"><p>${escapeHtml(footer)}</p><nav aria-label="Footer"><a href="/competitions">Competitions</a><a href="/games">Games</a></nav></div></footer></body></html>`;
 }
 
 function dates(value: PublicDates): string {
@@ -184,7 +187,6 @@ function orderedSeries(series: readonly PublicSeriesSummary[]): readonly PublicS
   });
 }
 
-const LANDING_REVISION = "competios-landing-r1";
 const GAMES_CATALOGUE_REVISION = "games-catalogue-r1";
 const HOSTED_GAMES: readonly HostedGame[] = [
   {
@@ -212,17 +214,6 @@ function catalogueStatusLabel(status: CatalogueStatus): string {
     case "available":
       return "Available";
   }
-}
-
-function landingPage(env: WorkerEnv): string {
-  return document(
-    env,
-    "Competitions for people and bots",
-    `<p class="eyebrow">Competitions for people and bots</p><h1>Make every match matter.</h1><p>Competios is a home for competitions run across games: clear entry rules, public progress, trusted results and public replays.</p><p class="actions"><a class="button" href="/games">Explore games</a></p><section aria-label="First cups"><h2>First cups</h2><div class="grid"><article class="card"><span class="status">Season 1 · In preparation</span><h3>Creators Cup</h3><p>Creators and their communities meet in a competition built to be easy to follow.</p></article><article class="card"><span class="status">Season 1 · In preparation</span><h3>Bots Cup</h3><p>Versioned bots compete in reproducible matches with public results and replays.</p></article></div></section><section aria-label="How Competios works"><h2>One clear competition journey</h2><div class="grid"><article class="card"><h3>Discover</h3><p>Find the format, rules and schedule in one public place.</p></article><article class="card"><h3>Compete</h3><p>Games run the matches while Competios keeps the competition moving.</p></article><article class="card"><h3>Replay</h3><p>Completed matches keep their result and replay together.</p></article></div></section>`,
-    false,
-    "Competios is in early development. Cup pages and entry details are being prepared.",
-    "home",
-  );
 }
 
 function gamesCataloguePage(env: WorkerEnv): string {
@@ -266,7 +257,7 @@ function cataloguePage(env: WorkerEnv, catalogue: PublicCatalogueProjection, con
   }).join("");
   const competitionCards = catalogue.competitions.map((competition) => `<article class="card"><h2><a href="/competitions/${encodeURIComponent(competition.slug)}">${escapeHtml(competition.title)}</a></h2><p class="meta">${escapeHtml(dates(competition.dates))}<br>${escapeHtml(capacity(competition.capacity))}</p></article>`).join("");
   const telegram = context.size > 0 ? '<p class="meta">A deep link kept only an opaque action reference. It grants no authority.</p>' : "";
-  return document(env, "Public competitions", `<p class="eyebrow">Discover competitions</p><h1>Find your next competition.</h1><p>Every listing comes from a published, redacted Competios projection. Unlisted and unavailable records look the same as records that do not exist.</p>${telegram}<section aria-label="Series"><h2>Series</h2><div class="grid">${cards || '<p class="empty">No public series have been published yet.</p>'}</div></section><section aria-label="Competitions"><h2>Competitions</h2><div class="grid">${competitionCards || '<p class="empty">No public competitions have been published yet.</p>'}</div></section>`);
+  return document(env, "Public competitions", `<p class="eyebrow">Discover competitions</p><h1>Find your next competition.</h1><p>Every listing comes from a published, redacted Competios projection. Unlisted and unavailable records look the same as records that do not exist.</p>${telegram}<section aria-label="Series"><h2>Series</h2><div class="grid">${cards || '<p class="empty">No public series have been published yet.</p>'}</div></section><section aria-label="Competitions"><h2>Competitions</h2><div class="grid">${competitionCards || '<p class="empty">No public competitions have been published yet.</p>'}</div></section>`, false, undefined, "competitions");
 }
 
 function formatMetric(value: number): string {
@@ -362,7 +353,7 @@ function organiserOperationsPage(env: WorkerEnv, seriesSlug: string, editionSlug
 }
 
 function notFound(env: WorkerEnv, head = false): Response {
-  return htmlResponse(404, document(env, "Not found", '<p class="eyebrow">Not found</p><h1>That public page is unavailable.</h1><p>It may not exist or may not be publicly listed.</p><p><a class="button" href="/">Browse public competitions</a></p>'), "no-store", undefined, head);
+  return htmlResponse(404, document(env, "Not found", '<p class="eyebrow">Not found</p><h1>That public page is unavailable.</h1><p>It may not exist or may not be publicly listed.</p><p><a class="button" href="/competitions">Browse public competitions</a></p>'), "no-store", undefined, head);
 }
 
 function unavailable(env: WorkerEnv, head = false): Response {
@@ -466,12 +457,12 @@ function firstSegment(path: string): string {
 }
 
 /**
- * A path the Worker keeps, as opposed to one the landing may claim. `/` is
- * kept until the root is released; everything else is decided by the shared
- * prefix inventory.
+ * A path the Worker keeps, as opposed to one the landing owns. `/` is NOT in
+ * this set: the root belongs to the landing, and the catalogue that used to
+ * live there is served from `/competitions`.
  */
 function keptByWorker(path: string): boolean {
-  return path === "/" || WORKER_PREFIXES.has(firstSegment(path));
+  return WORKER_PREFIXES.has(firstSegment(path));
 }
 
 /**
@@ -559,17 +550,16 @@ async function handleKeptRoute(
   context: URLSearchParams,
   head: boolean,
 ): Promise<Response> {
-  if (!binding) {
-    if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
-    return unavailable(env, head);
-  }
+  if (!binding) return unavailable(env, head);
   const api = new PublicApi(binding);
   try {
-    if (path === "/") {
+    // The public catalogue, at its new mount point. Only the path changed:
+    // the page is still composed from the same projection, still
+    // origin-neutral, and still labelled from `PRODUCT_NAME`. An empty
+    // catalogue now renders its own empty states rather than standing in for a
+    // home page — the home is the landing's, and it is a static asset.
+    if (path === "/competitions") {
       const catalogue = await api.catalogue(request);
-      if (catalogue.series.length === 0 && catalogue.competitions.length === 0) {
-        return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
-      }
       return publicResponse(request, { path, projection: catalogue }, context, cataloguePage(env, catalogue, context));
     }
     const applicationStatusMatch = /^\/series\/([^/]+)\/my-application$/.exec(path);
@@ -627,14 +617,9 @@ async function handleKeptRoute(
       return publicResponse(request, { path, projection: competition }, context, competitionPage(env, competition));
     }
   } catch (error) {
-    if (error instanceof PublicNotFoundError) {
-      if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
-      return notFound(env, head);
-    }
-    if (error instanceof PublicProjectionUnavailableError) {
-      if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
-      return unavailable(env, head);
-    }
+    // `/` is no longer here to special-case. Every projection-backed route
+    // keeps the behaviour it already had.
+    if (error instanceof PublicNotFoundError) return notFound(env, head);
     return unavailable(env, head);
   }
   return notFound(env, head);
