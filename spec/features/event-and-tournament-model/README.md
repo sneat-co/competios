@@ -1,17 +1,17 @@
 ---
 format: https://specscore.md/feature-specification
-status: Approved
+status: Amending
 ---
 
 # Feature: Event and Tournament model
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=request-change) |
-**Status:** Approved
+**Status:** Amending
 **Source Ideas:** —
 
 ## Summary
 
-Define Events as registration umbrellas for one or more Tournaments, with optional immutable season descriptors, recurring Series identity, canonical routing, exact Series-total attachment semantics and safe cutover from the current Series/Edition/Competition model.
+Define a Happening hierarchy for recurring Series/Cups, editions, Tournaments and Contests while preserving Competition execution, multi-kind registration, canonical routing, Series totals and safe cutover.
 
 ## Problem
 
@@ -19,81 +19,82 @@ The shipped model calls a recurring container a `Series`, its occurrence an
 `Edition`, and the competitive activity a single `Competition`. It binds every
 Edition to exactly one Competition. That makes a one-off activity and a
 recurring occurrence look unrelated, prevents one registration umbrella from
-containing both an individual and a team Tournament, and exposes implementation
-vocabulary in public URLs.
+containing both an individual and a team Tournament, and leaves no canonical
+calendar, hierarchy or price for the activity that people are buying.
 
-Organisers need to start with one Event, publish and register it without a
-cadence commitment, then deliberately organise future occurrences together.
-Players need stable public links and history while competition terms, Entries,
-fixtures and results remain governed by the existing game-agnostic Competition
-authority. This Feature establishes the durable model and migration contract;
-it does not implement a parallel browser-only Event model or silently rename
-deployed records.
+Organisers need to create one Happening, publish and price it without a cadence
+commitment, then deliberately link future occurrences into a series. Players
+need stable public links and history while competition terms, Entries, fixtures
+and results remain governed by the existing game-agnostic Competition authority.
+This Feature establishes the durable model and migration contract; it does not
+implement a parallel browser-only Event model or silently rename deployed
+records.
 
 ## Behavior
 
-### Domain model and ownership
+### Happening hierarchy and ownership
 
-An **Event** is the registration and public-information umbrella. It contains
-one or more **Tournaments**. An Event may contain individual, pair and team
-Tournaments together; neither Event nor Series determines a Tournament's Entry
-kind, format or game rules.
+Every product-facing node is a Calendarius **Happening** linked only through
+standard Sneat Linkage reciprocal parent/child roles. The first-release shape
+is Series/Cup Happening → Edition Happening → Tournament Happening → Contest
+Happening. A Series/Cup is the recurring annual root; an Edition is a specific
+year's Cup; a Tournament is one competition such as men's or women's teams;
+and a Contest is one game between its participants.
 
-At the product boundary, a Tournament owns its format, individual/pair/team
-Entries, fixtures, progression, standings and results. In the first slice that
-ownership is implemented exclusively by its 1:1 mapped Competition authority;
-the Tournament wrapper neither duplicates those facts nor permits another
-Tournament to share them.
+`HappeningID` is Calendarius's typed identity. The role-specific terms
+`SeriesHappeningID`, `EditionHappeningID`, `TournamentHappeningID` and
+`ContestHappeningID` are typed references to that boundary, not Competios
+aggregate IDs. Each child is in the same Space as its one parent; standard
+Linkage rejects cycles and incomplete reciprocal links. First-release linkage
+is write-once: a parent target can be requested during creation, but no move,
+reparenting or parent removal is available after the original Linkage receipt.
+Competios may cache a derived hierarchy projection solely for reads; it must be
+rebuildable from Linkage and cannot authorise membership, visibility, pricing
+or execution.
 
-Event, Tournament and Competition are three explicit aggregate identities:
+The product labels **Event**, **Edition** and **Tournament** remain useful for
+routes and user-facing language. An Event page is an Edition Happening page;
+a Tournament page is a Tournament Happening page. The terms do not create
+separate Event or Tournament aggregates, parent fields or tables.
 
-- `EventID` is an opaque Event identity.
-- `TournamentID` is a separately allocated opaque Tournament identity.
-- In the first slice, every Tournament has one immutable `CompetitionID`, and
-  every Competition ID maps to at most one Tournament ID. The mapping is
-  globally unique in both directions and write-once.
+A Tournament Happening is immutably mapped 1:1 to its `CompetitionID`.
+Competition remains the sole authority for format, individual/pair/team
+Entries, fixtures, progression, standings, results and audit; the Happening
+profile neither copies those facts nor permits a Competition to attach to two
+Tournament Happenings. A Contest Happening maps to the authoritative Competios
+Contest/Battle, whose execution state, result ingestion and adjudication remain
+Competios-owned.
 
-These are distinct typed namespaces, not string-disjoint value sets. Equal raw
-bytes such as `EventID("x")`, `TournamentID("x")` and `CompetitionID("x")`
-are harmless and are never compared across kinds. Code and persistence keys
-must retain the kind; unsafe coercion, use of one typed ID in another kind's
-field/key, or deriving one ID from another is rejected. Conformance checks typed
-key/binding misuse, not cross-kind raw-string inequality.
+Happening and Competition IDs are distinct typed namespaces, not string-
+disjoint value sets. Equal raw bytes are harmless and never compared across
+kinds. Code and persistence retain the kind; unsafe coercion, use of one typed
+ID in another field/key, or deriving an ID from another is rejected. The
+published execution-lifecycle `contract4competios.EventID` must still be
+renamed to `ExecutionEventID` before an aggregate-facing Happening contract is
+published; it is neither this Happening identity nor interchangeable with it.
 
-The published `contract4competios.EventID` currently identifies an execution-
-lifecycle event carried by `ExecutionEventPayload` and `ExecutionEvent`; it is
-not this participant-facing Event aggregate. Before the aggregate `EventID` is
-introduced, the contract provider must rename that existing type to
-`ExecutionEventID`, publish the replacement, and cut over every producer,
-transport, consumer and fixture. The two kinds cannot coexist behind the same
-type name, be assigned to each other's fields or be converted implicitly.
+An Edition Happening is the registration/public-information umbrella. It may
+have one or more child Tournament Happenings, including individual, pair and
+team Tournaments together; neither its parent Series/Cup Happening nor its
+public label determines a Tournament's Entry kind, format or game rules. A
+single-Tournament Edition Happening identifies its child in a derived profile
+and embeds the mapped Competition projection, but Linkage remains the only
+authority for that membership. Creation obtains Happening and Linkage receipts
+plus the immutable Tournament-Happening↔Competition mapping; a repository
+rejects a duplicate mapping, a foreign derived child or any remap.
 
-Competition remains the sole authority for immutable terms, participant/Entry
-kind, format, Entries, fixtures, progression, standings, results and audit
-history. Tournament owns Event membership, its parent-scoped public slug and
-the immutable Competition mapping; it does not copy Competition state. A
-single-Tournament Event stores `primaryTournamentId` and embeds the mapped
-Competition projection on the Event page, but the Event, Tournament and
-Competition remain independently addressable. Creation may atomically create
-all three records and their mapping. Repository conformance must reject an Event
-record written through a Tournament key, a Tournament mapped twice, a
-Competition adopted twice, a primary Tournament outside its Event, or any
-attempted remap.
+A **Series/Cup Happening** is the long-lived recurring root. `SeriesSpaceID`
+remains the validated trusted Space reference for the Competios series profile;
+it is not a substitute Series parent aggregate. Series cadence (annual,
+quarterly or another organiser label) is optional Happening/profile metadata.
 
-A **Series** is the long-lived recurring identity. Its `SeriesSpaceID` is the
-validated trusted Space reference and stable key of the Competios Series
-record; Competios never allocates a separate `SeriesID`. The wire field is
-`seriesSpaceID`. An Event belongs to zero or one Series, and that assignment is
-write-once. Series cadence (annual, quarterly or another organiser label) is
-optional metadata and is not required to create a Series.
+An unattached one-off Edition Happening has no parent Linkage and no
+`seriesSpaceID`, `season` or `editionPathSegments` profile value. Its creation
+cannot reserve or preselect a future Series path. The first successful Linkage
+to a Series/Cup Happening commits the one immutable season/no-season and route
+projection assignment.
 
-An unattached one-off Event has `seriesSpaceID`, `season` and
-`editionPathSegments` all absent. Event creation cannot reserve or preselect a
-future Series season/path. The first successful Series attachment—whether it
-creates the Series or selects an existing one—commits the one immutable
-season/no-season and route assignment.
-
-An attached Event has exactly one of these immutable route vocabularies:
+An attached Edition Happening has exactly one of these immutable route vocabularies:
 
 - `season` is present as `{key, label, pathSegments}`. Its stable key, display
   label and route segments are committed once with Series attachment. The key
@@ -101,27 +102,24 @@ An attached Event has exactly one of these immutable route vocabularies:
   slug bytes; `label` is 1–120 trimmed UTF-8 bytes; and route segments follow
   the finite route grammar below.
 - `season` is absent. Absence is the sole non-seasonal representation: there is
-  no `hasSeason` boolean, empty Season object or Season aggregate. The Event
+  no `hasSeason` boolean, empty Season object or Season aggregate. The Edition
   instead stores separate non-empty immutable `editionPathSegments`.
 
 The attach command requires an explicit choice between a complete season
 descriptor and no season. `season` and `editionPathSegments` are mutually
 exclusive. Series assignment, season choice and route vocabulary are committed
 atomically and cannot later be reassigned. A future aggregate that owns
-multiple Events or cumulative standings is outside this Feature; the optional
-Event descriptor does not create such an aggregate.
+cumulative standings is outside this Feature; the Series/Cup Happening profile
+does not create one.
 
-Calendarius projection is an explicit optional capability, not a dependency of
-the core Event/Tournament/Competition lifecycle. Creation and registration must
-succeed when no calendar capability is configured and must not synthesize a
-Happening reference. If a calendar-enabled host later binds a projection, its
-opaque Event-Happening and Contest-Happening references are typed, distinct and
-write-once; an Event and a Contest may not share a Happening reference.
-Tournament maps to Competition and is not a substitute Happening. A one-off
-Event does not presume a Series Space, and a later Series attachment preserves
-any existing Event-Happening binding without rewriting calendar identity.
-Decision 0008 remains Draft and owns the unresolved coordination, failure,
-retry and orphan-repair semantics for creating those optional projections.
+Every hierarchy node owns its canonical Calendarius price. A Series/Cup,
+Edition, Tournament and Contest may each be separately priced. Competios may
+display a resolved price and bind its Happening price reference/revision into a
+registration or execution receipt, but it must never persist an amount/currency
+or independently calculate a price. Registration, checkout and execution fail
+closed if the required Happening, Linkage or price verification is unavailable.
+Decision 0008 owns these authority boundaries and the required implementation
+plan must define durable coordination/retry/repair without a shadow hierarchy.
 
 ### Event classification and descriptor boundary
 
@@ -315,7 +313,7 @@ conversion.
 For `Create a series from this event`, the new Series begins with exact totals
 seeded once from all of the completed Event's results eligible under the bound
 policy.
-The totals contribution receipt is unique by `(SeriesSpaceID, EventID)`, binds the
+The totals contribution receipt is unique by `(SeriesSpaceID, EditionHappeningID)`, binds the
 Event and Competition/result revisions, scoring-policy version, exact delta and
 checksum, and is committed atomically with attachment. An identical command
 retry returns the same Series, attachment and totals receipt. It cannot apply
@@ -402,31 +400,33 @@ account for every result. The known retained consumers are:
 | `web/src/{worker,client,contracts,public-api}.ts`, competition views, route/cache tests and `web/README.md` | Make Event and nested Tournament paths canonical, embed the primary Tournament, preserve visibility/cache redaction and register old Series/Edition/Competition paths as `308` aliases. |
 | `docs/runbooks/offline-tournament-pilot.md` | Replace all six protected Series/Edition offline/organiser-operation endpoints with explicit Event/Tournament endpoints; document read-only public aliases separately from mutation routes. |
 | Published `ext-competios/backend/contract4competios/{drafts,application}.go` and contract tests | `DraftProjection.SubmittedCompetitionID`, `SubmitDraftOutcome` and application clients are Competition-only. Provider-first add Event/Tournament submission results and the capped Event-registration coordination entry point, per-child states and retry target while retaining mapped Competition command outcomes and version evidence. |
-| Published `ext-competios/backend/contract4competios/{contract,execution_event_transport}.go` and `{execution_contract,automated_execution_validation,execution_event_transport}_test.go` | Existing `EventID` means an execution-lifecycle event. Rename it to `ExecutionEventID` and publish that provider contract before any downstream consumer or aggregate Event contract changes; require compile-time/serialization negative tests proving it cannot be interchanged with aggregate `EventID`. |
+| Published `ext-competios/backend/contract4competios/{contract,execution_event_transport}.go` and `{execution_contract,automated_execution_validation,execution_event_transport}_test.go` | Existing `EventID` means an execution-lifecycle event. Rename it to `ExecutionEventID` and publish that provider contract before any downstream consumer or Happening contract changes; require compile-time/serialization negative tests proving it cannot be interchanged with `HappeningID`. |
 | `ext-competios/backend/contract4competiostest/{fixtures.go,event_conformance.go,canonical_fixtures_test.go}` plus all contract-package execution tests | Reissue canonical fixtures, mutation probes, sink conformance and JSON round trips with `ExecutionEventID` in the provider release; no helper may preserve the old execution type behind inference or a string conversion. |
-| `backend/competios/{types,validation,results,execution_events}.go`, `{execution_event_ingress,test_helpers}_test.go` and `backend/seriesinteraction/battle_navigation_test.go` | Consume the published `ExecutionEventID` contract after the provider release and preserve execution-ingress validation, replay and navigation isolation before aggregate `EventID` exists. |
+| `backend/competios/{types,validation,results,execution_events}.go`, `{execution_event_ingress,test_helpers}_test.go` and `backend/seriesinteraction/battle_navigation_test.go` | Consume the published `ExecutionEventID` contract after the provider release and preserve execution-ingress validation, replay and navigation isolation before the aggregate-facing Happening contract exists. |
 | `chessraiders/server-go/facade4chess/{competition.go,types.go,competios_execution_e2e_test.go}` and `chessraiders/server-go/dal4chess/store.go` | Replace the execution-event producer, outbox DTO/index, claim/retry logic and E2E fixtures with `ExecutionEventID` after the provider release; preserve serialized `eventID` compatibility while changing the typed Go identifier. |
 | `sneat-go/pkg/modules/competios/{execution_grants_test.go,production_composition_test.go}` | After Competios and Chess Raiders consume the provider release, update host/composition grant, ingress, outbox and production-wiring fixtures to `ExecutionEventID`; host tests may not be the first consumer of an unpublished contract. |
 | Published `ext-competios/contract4competios` tournament-series card/interaction DTOs | Provider-first replace `TournamentNavigationTarget.SeriesSlug/EditionSlug`, `PublicTournamentEditionProjection`, completion fields and operation/binding semantics with additive Event/Tournament route targets before consumers switch. |
 | `sneat-bots/extensions/competios/tournamentseriesbot`, its Telegram Feature/tests, and deep-link adapters | Consume the published Event/Tournament projections and opaque bindings; never derive an Event/Tournament from Telegram identity or preserve old slugs as authority. |
 | `sneat-go/pkg/modules/competios` environment/composition/tests | Wire new providers/configuration only; remove `CurrentEditionSlug`/`HistoryEditionSlugs` after dependent package releases without placing domain logic in the host. |
 | `chessraiders/server-go/series4chess/{config.go,series_test.go}` | Today emits `ReferenceBootstrapConfig.EditionSpec` and card `EditionSlug`. After a provider-first contract release, bootstrap Series plus Event, Tournament, Competition, immutable Tournament↔Competition mapping and season descriptor, then emit Event/Tournament navigation; tests must reject a fallback to Edition-only bootstrap or `EditionSlug` cards. |
-| `spec/features/tournament-series-and-creator-programme`, `spec/plans/crcc-tournament-series-mvp`, automated-competition material and Decisions 0001/0008 | Order the Event/Tournament cutover before further Series-edition route work; use `SeriesSpaceID` as the sole Series key, remove claims that an Edition is a Competition, and keep optional calendar projection outside the core cutover until Draft Decision 0008 is resolved. |
+| `spec/features/tournament-series-and-creator-programme`, its CRCC Plan, automated-competition material and Decisions 0001/0008 | Cut over to the required Happening/Linkage hierarchy before further Series-edition route work; retain `SeriesSpaceID` only as a validated Space reference, remove claims that an Edition is a Competition, and migrate every hierarchy node and price reference without a Competios parent or price store. |
 
-For every legacy one-off Competition, migration allocates a new Event ID and a
-new Tournament ID, creates only those wrappers plus the immutable bidirectional
-Tournament↔Competition mapping, and makes that Tournament primary. It does not
+For every legacy one-off Competition, migration creates/binds a new Edition
+Happening and child Tournament Happening, records their reciprocal Linkage and
+the immutable Tournament-Happening↔Competition mapping, and makes that child
+primary in a derived profile. It does not
 copy, rewrite, retarget or re-key the unchanged Competition, registrations,
 Entries, fixtures, results, adjudications or audit history. Its legacy public
 Competition path becomes a visibility-preserving permanent `308` alias.
-It targets the new nested primary-Tournament canonical path; the one-off Event
-wrapper is independently canonical at `/events/:eventSlug`.
+It targets the new nested primary-Tournament canonical path; the one-off Edition
+Happening is independently canonical at `/events/:eventSlug`.
 
 For every current Series/Edition/Competition chain, migration retains the exact
 `SeriesSpaceID` as the validated trusted Space reference and stable Series key,
-allocates one Event and Tournament, records a stable
-EditionID→EventID migration mapping, attaches the Event with immutable season
-or non-seasonal route vocabulary, and maps the unchanged Competition. Creator
+creates/binds one Edition Happening and one Tournament Happening, records a
+stable legacy-EditionID→EditionHappeningID migration receipt, links the Edition
+to its Series/Cup Happening with immutable season or non-seasonal route
+vocabulary, and maps the unchanged Competition. Creator
 applications, commitments, qualifier provenance, operation plans and sealed
 interaction bindings migrate through that mapping without changing their
 subject, terms, capacity or audit history. Existing Series totals remain
@@ -435,8 +435,8 @@ non-retroactive contribution disposition; migration never recomputes totals.
 
 Migration receipts are idempotent, version-checked and auditable. They bind all
 old/new identities, source record versions, canonical/alias reservations,
-visibility and projection checksums. Reruns cannot create duplicate wrappers,
-remap a Competition, alter totals or relax redaction. Public parity tests compare
+visibility and projection checksums. Reruns cannot create duplicate Happenings,
+Linkage receipts or mappings, alter totals or relax redaction. Public parity tests compare
 only permitted projections; private/unlisted resources and their aliases remain
 non-enumerable and return the same not-found behaviour to unauthorised callers.
 
@@ -445,12 +445,12 @@ Cutover is staged behind a server-owned migration state, never a browser flag:
 1. amend the Tournament-series Feature and CRCC Plan, then rename the execution-
    lifecycle `EventID` to `ExecutionEventID` in `ext-competios`, its transports,
    contract tests and `contract4competiostest`; publish that provider release
-   without introducing aggregate `EventID`;
+   without introducing an aggregate-facing `HappeningID` contract;
 2. consume that release in Competios and Chess Raiders, then in `sneat-go` host
    composition/tests. A fleet-wide search for the exact typed reference
    `contract4competios.EventID` must return zero before `ext-competios` publishes
-   aggregate `EventID` and the additive Event/Tournament contract. Add dark
-   Event/Tournament storage, commands, route registry, migration receipts and
+   `HappeningID` and the additive Happening/Linkage contract. Add dark
+   Happening profiles, commands, route registry, migration receipts and
    real/fake conformance while old canonical behaviour remains unchanged;
 3. stop old Series/Edition writers at a version fence, migrate every current
    Series/Edition/Competition and standalone Competition, and verify identity,
@@ -488,8 +488,9 @@ contract while this Feature is Amending or under review.
 This Feature does not add a Season aggregate, cross-Series moves, season
 reassignment, retroactive totals import, new pairing algorithms, game-specific
 rules, anonymous auth, a registration command spanning more than two
-Tournaments, a cross-Competition registration transaction or rollback,
-mandatory Calendarius projection, or a second Event implementation in a client.
+Tournaments, a cross-Competition registration transaction or rollback, a
+Competios parent relation/price store, or a second Event implementation in a
+client.
 
 ## Dependencies
 
@@ -498,46 +499,49 @@ mandatory Calendarius projection, or a second Event implementation in a client.
 - external-competition-coordination
 - Decision 0001, `tournament-series-is-a-space-reference` (Approved)
 
-Related Draft Decision 0008, `contest-events-are-calendarius-happenings`, owns
-possible optional calendar projection. It is not a dependency of core creation,
-registration, Series attachment or this Feature's approval.
+Draft Decision 0008, `contest-events-are-calendarius-happenings`, makes
+Calendarius Happenings and standard Sneat Linkage mandatory dependencies of
+creation, registration, attachment, pricing and execution.
 
 This Feature remains Amending until independent rereview confirms the bounded
-resumable registration coordination, provider-first identity/consumer cutover
-and `SeriesSpaceID` boundary. Draft Decision 0008 cannot make Calendarius
-mandatory for this Feature; optional projection may be implemented only through
-a later approved capability contract.
+resumable registration coordination, provider-first identity/consumer cutover,
+the Happening/Linkage authority and price boundary, and the `SeriesSpaceID`
+reference boundary. It must not be re-approved by its amending author.
 
 ## Acceptance Criteria
 
-### AC: one-off-event-creation-and-auth-boundary
+### AC: one-off-edition-happening-creation-and-auth-boundary
 
 **Given** an organiser opens a blank Event form while nobody else acts<br>
 **When** they fill Event details and a primary Tournament/Competition draft,
 sign in only on submit and submit the creation command<br>
-**Then** one Event, one separately allocated Tournament and one Competition are
-created atomically; the bidirectional Tournament↔Competition mapping is unique
-and immutable; the Event embeds `primaryTournamentId`; `seriesSpaceID`, `season`
+**Then** one Edition Happening, one child Tournament Happening, their reciprocal
+standard-Linkage receipt and one Competition mapping are created atomically;
+the Tournament-Happening↔Competition mapping is unique and immutable; the
+derived Edition profile identifies the primary child; `seriesSpaceID`, `season`
 and `editionPathSegments` are absent; no recurring-route vocabulary was
-collected; no Calendarius capability is required and no Happening reference is
-synthesized; and the completed draft survives sign-in without anonymous
-authentication.
+collected; each Happening has its canonical Calendarius price boundary; and the
+completed draft survives sign-in without anonymous authentication.
 
-### AC: optional-calendar-bindings-remain-distinct
+### AC: happening-linkage-and-pricing-are-authoritative
 
-**Given** the same core Event/Tournament/Competition creation runs in a host
-without a calendar capability<br>
-**When** creation completes<br>
-**Then** all three core records and their mapping commit successfully without a
-Happening record, reference or repair obligation.
+**Given** an annual Series/Cup Happening, its Edition Happening, two Tournament
+Happenings and a Contest Happening are created in one Space<br>
+**When** the organiser requests the hierarchy and supplies different canonical
+Happening prices for the Edition, each Tournament and the Contest<br>
+**Then** standard Linkage alone records each reciprocal parent/child relation;
+Competios stores no parent field/table or price amount/currency; every
+Tournament maps once to its Competition and the Contest maps to its authoritative
+Contest/Battle; and public/registration projections resolve the correct
+Happening price with its verified reference/revision.
 
-**Given** a calendar-enabled capability has bound an Event Happening and one or
-more Contest Happenings<br>
-**When** conformance attempts shared, mixed-kind or replacement bindings and
-then attaches the Event to a Series<br>
-**Then** shared, mixed-kind and replacement writes fail without mutation; the
-typed Event-Happening and Contest-Happening references remain distinct and
-write-once; and Series attachment preserves every existing binding exactly.
+**Given** an attempt to cross Spaces, create a cycle, use a second parent,
+replace a reciprocal Linkage, move a node, use a derived projection as
+authority, or supply a stale/missing Happening-price verification<br>
+**When** creation, registration or execution is attempted<br>
+**Then** it fails closed without changing a Happening, Linkage, Competition,
+Contest/Battle or price; an identical retry of the original durable command
+returns the original receipts.
 
 ### AC: event-registration-resumes-per-tournament-outcomes
 
@@ -652,14 +656,14 @@ no partial Series, route or totals write.
 
 ### AC: mixed-tournament-event-and-competition-authority
 
-**Given** one Event containing an individual Tournament and a team Tournament<br>
+**Given** one Edition Happening with an individual Tournament Happening and a team Tournament Happening<br>
 **When** entries enrol, fixtures progress and results complete<br>
-**Then** each Tournament has its own non-Event Tournament ID and one unique
-write-once Competition ID mapping, while the unchanged Competitions remain the
+**Then** each Tournament Happening has its own typed Happening reference and one
+unique write-once Competition ID mapping, while the unchanged Competitions remain the
 only authority for terms, Entry kind, format, Entries, fixtures, progression,
 standings, results and audit.
 
-**Given** separately allocated typed Event, Tournament and Competition IDs have
+**Given** typed Edition-Happening, Tournament-Happening and Competition IDs have
 the same harmless raw bytes<br>
 **When** the real and fake repositories store and read each value through its
 own typed key<br>
@@ -667,19 +671,20 @@ own typed key<br>
 derivation.
 
 **Given** the published contract still names an execution-lifecycle identifier
-`EventID` before the aggregate Event contract is introduced<br>
+`EventID` before the aggregate-facing Happening contract is introduced<br>
 **When** `ext-competios` first publishes `ExecutionEventID` with its contract and
 conformance tests, Competios and Chess Raiders consume it next, and `sneat-go`
 host/composition tests consume those releases last<br>
 **Then** every execution payload, transport, producer, consumer and fixture uses
 `ExecutionEventID`; a fleet-wide search for the exact reference
-`contract4competios.EventID` returns zero before aggregate `EventID` is
+`contract4competios.EventID` returns zero before `HappeningID` is
 published; and compile-time plus serialization-negative tests reject assignment
 or decoding across those two typed namespaces.
 
-**Given** repository code coerces an Event ID into a Tournament field/key, maps
-either side twice, adopts one Competition into two Tournaments, remaps a
-Tournament, or points `primaryTournamentId` outside its Event<br>
+**Given** repository code coerces an Edition Happening ID into a Tournament
+Happening field/key, maps either side twice, adopts one Competition into two
+Tournament Happenings, remaps a Tournament Happening, or persists a parent
+outside standard Linkage<br>
 **When** the real and fake repository conformance suites run<br>
 **Then** every attempt fails without mutation, and a negative fake proves the
 suite fails an implementation that permits any one of those states.
@@ -721,8 +726,9 @@ indistinguishable from missing resources.
 registrations, applications, commitments, qualifiers, Entries, operations,
 fixtures, results, adjudications, totals, audit and public/unlisted/private
 links<br>
-**When** idempotent migration creates Event/Tournament wrappers and stable
-Edition→Event and Tournament↔Competition mappings<br>
+**When** idempotent migration creates/binds Edition and Tournament Happenings,
+their standard Linkage receipts, Happening-price references and stable
+Tournament-Happening↔Competition mappings<br>
 **Then** every Competition and historical fact remains at its unchanged ID and
 authority store, Series totals and redacted projections are unchanged, no data
 is copied or retargeted, aliases preserve visibility, and retry creates neither
@@ -735,11 +741,12 @@ first published contract<br>
 **When** the writer fence, application/operation cutover, sealed-binding
 replacement, host/Telegram switch and public canonical-route switch complete<br>
 **Then** every current reader, writer, fixture, protected route, cache key,
-deep link and runbook uses aggregate Event/Tournament identity, every execution-
-lifecycle caller uses `ExecutionEventID`, and no contract can interchange the
-two; old routes remain only as visibility-safe public aliases; and a zero-caller
-scan finds no Edition writer or non-alias reader before retired storage/index
-removal.
+deep link and runbook uses Happening identity plus standard Linkage, every
+execution-lifecycle caller uses `ExecutionEventID`, and no contract can
+interchange them; old routes remain only as visibility-safe public aliases; a
+zero-caller scan finds no Edition writer or non-alias reader before retired
+storage/index removal; and no Competios parent field/table or canonical price
+amount/currency remains.
 
 **Given** a verified pre-writer-switch migration and, separately, a post-switch
 projection incident<br>
@@ -755,7 +762,8 @@ redaction remain stable in both epilogues.
 battles and completed CRCC history currently keyed by Edition<br>
 **When** the amended Series Feature and CRCC Plan execute after this model's
 cutover gate<br>
-**Then** each fact resolves through its stable Event/Tournament mapping without
+**Then** each fact resolves through its stable Edition/Tournament Happening
+mapping and Linkage receipt without
 changing subject, terms, capacity, consent, result or audit; CRCC uses canonical
 Event/Tournament routes; and no incompatible one-Competition Edition contract
 is published in parallel.

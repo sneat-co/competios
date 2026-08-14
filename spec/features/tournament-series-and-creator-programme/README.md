@@ -11,7 +11,7 @@ status: Implementing
 
 ## Summary
 
-Compose Competios competitions into Space-backed recurring tournament series with reusable creator-programme, qualifier and public-discovery capabilities; CRCC is the configured first listing.
+Compose Competios competition profiles into linked Calendarius Happening series with reusable creator-programme, qualifier and public-discovery capabilities; CRCC is the configured first listing.
 
 ## Problem
 
@@ -61,22 +61,48 @@ records and consumers now require the full migration in
 `event-and-tournament-model`; the old greenfield/no-migration premise is
 superseded. See [Decision 0005](../../decisions/0005-competios-firestore-namespace.md).
 
-`TournamentSeries` is a long-lived Space-backed reference. Its typed
+`TournamentSeries` is a long-lived profile on a Series/Cup Happening. Its typed
 `SeriesSpaceID` (wire field `seriesSpaceID`) is the validated trusted Space
-reference and stable Competios Series key; Competios allocates no separate
-`SeriesID` or ownership aggregate. For the MVP the host verifies an ordinary
-`space` Space with the `competios` module enabled, and the Competios Series
-record is its concrete `tournament-series` capability marker. It owns its
-public identity, rules/links, editions, history, hall of fame, follower-facing
-announcements and the public catalogue projection. In the target model, an
-edition is an Event attached once to the Series; that Event owns one or more
-distinct-ID Tournaments, each with a unique immutable 1:1 mapping to the
-Competition that remains authoritative for terms, Entries, fixtures and
-results. The current Edition→one Competition binding is pre-cutover storage
-only. A normal community-created Series uses the same records and commands as
-CRCC; configured trust/link evidence makes CRCC official. Every provisional
-and shipped caller follows the coordinated Event/Tournament migration; no
-second Edition-shaped contract is published.
+reference for that profile; Competios allocates neither a separate `SeriesID`
+nor an ownership aggregate. For the MVP the host verifies an ordinary `space`
+Space with the `competios` module enabled. The profile supplies public rules,
+links, history, hall of fame, follower-facing announcements and catalogue
+projections, while the Happening owns calendar identity, visibility and price
+and Linkage owns the tree. An edition is an Edition Happening linked once to
+the Series/Cup; it has child Tournament Happenings, each with a unique immutable
+1:1 mapping to the Competition that remains authoritative for terms, Entries,
+fixtures and results. The current Edition→one Competition binding is pre-cutover
+storage only. A normal community-created Series uses the same profiles and
+commands as CRCC; configured trust/link evidence makes CRCC official. Every
+provisional and shipped caller follows the coordinated Happening/Linkage
+migration; no second Edition-shaped contract is published.
+
+### Happening hierarchy, Linkage and prices
+
+Decision 0008 supersedes the former Competios-owned Series → Event → Tournament
+tree. The public Series is a recurring Series/Cup Happening; an occurrence is
+an Edition Happening; each competitive category is a Tournament Happening; and
+each game is a Contest Happening. Standard Sneat Linkage reciprocal
+parent/child roles are the sole authority for this hierarchy. The series profile
+may project the tree for catalogue, totals and routes, but it persists no
+authoritative parent field/table, cannot infer ancestry from a slug/route, and
+never authorises from a projection.
+
+All nodes are in one Space, have at most one parent and reject cycles. Attachment
+is immutable in the first release: a requested parent target is resolved through
+Linkage at creation; a retry returns the same receipts; move, reparenting and
+unlink commands are rejected. Every Happening has its own canonical Calendarius
+pricing. The creator programme, catalogue and registration views may display a
+resolved price/reference, but Competios stores neither an amount nor currency
+and checkout/entry fail closed on unverifiable pricing.
+
+The Competition relation is an extension profile: a Tournament Happening maps
+once to one Competition, and a Contest Happening maps to the authoritative
+Competios Contest/Battle. Competition execution, Entries, results and
+adjudication remain Competios authority. Existing Series totals, multi-kind
+entry, registration, public routes and migration requirements are retained,
+now keyed through Happening profiles and Linkage receipts rather than Event or
+Tournament parent aggregates.
 
 The existing fixed-knockout capability is extended, not copied, to generate a
 deterministic power-of-two bracket for a permitted non-power-of-two confirmed
