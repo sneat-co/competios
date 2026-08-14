@@ -5,3 +5,15 @@ project:
     host: github.com
     org: sneat-co
     repo: competios
+
+# Reviewer gates. Keys are gate-point EVENTS, not skill names — a command-keyed
+# gate (e.g. `specify:`) is refused outright by the loader.
+# Schema: https://github.com/specscore/specstudio-skills/blob/main/spec/features/reviewer-gates/README.md
+gates:
+    feature.approved:
+        # Approve threshold is the built-in default `B`; set `threshold:` here to change it.
+        reviewers:
+            - name: spec-reviewer
+              type: ai
+              prompt: .specscore/reviewers/feature-approval.md
+              description: Architect/QA/BA review of a Feature before it reaches Approved.
