@@ -20,6 +20,7 @@ Feature specifications for this project.
 | [Landing site foundation](landing-site-foundation/README.md) | Approved | The Astro landing package, its merge into the competios-com Worker, locale routing and redirects, and the build-time i18n strictness gate. |
 | [Landing pages and copy](landing-pages-and-copy/README.md) | Implementing | The landing site's pages, honest copy, photography and OG cards, built on the landing site foundation. |
 | [Landing waitlist capture](landing-waitlist-capture/README.md) | Approved | The Worker route that receives the landing site's waitlist form, its abuse controls, and its honest responses. |
+| [Event and Tournament model](event-and-tournament-model/README.md) | Approved | Define Events as registration umbrellas for one or more Tournaments, recurring Series identity, canonical routing, and the safe cutover from the current Series Edition Competition model. |
 
 ## Open Questions
 
