@@ -24,7 +24,7 @@ import FixturesSheet from '../../components/FixturesSheet.astro';
 import WaitlistBand from '../../components/WaitlistBand.astro';
 import { copyFor } from '../../i18n/copy.ts';
 import { localeHref, localeParams } from '../../i18n/config.ts';
-import { IMAGES, WAITLIST_ANCHOR, APP_ROUTES } from '../../site/structure.ts';
+import { IMAGES, WAITLIST_ANCHOR } from '../../site/structure.ts';
 
 export function getStaticPaths() {
   return localeParams();
@@ -158,9 +158,11 @@ const soon = [
       <p class="eyebrow">{page.handoff.eyebrow}</p>
       <h2>{page.handoff.heading}</h2>
       <p class="lede">{page.handoff.lede}</p>
-      <div class="cta-row">
-        <a class="btn btn-ghost" href={APP_ROUTES[0]}>{page.handoff.cta} →</a>
-      </div>
+      {/* No "see a live one" link: which competition URL is verified populated
+          is the Feature's Open Question 1, and the catalogue index does not
+          exist yet. The claim above is true without a link; a link to an empty
+          or missing catalogue would not be. */}
+      <p class="note">{page.handoff.note}</p>
     </div>
   </section>
 

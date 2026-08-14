@@ -56,7 +56,7 @@ export const en = {
       faq: 'Questions',
       privacy: 'Privacy',
       terms: 'Terms',
-      competitions: 'Competitions',
+      games: 'Games',
     },
     footerGroups: {
       product: 'Product',
@@ -324,7 +324,7 @@ export const en = {
       eyebrow: 'Everyone else just watches',
       heading: 'A page your players will actually check on Sunday night.',
       lede: 'Standings, fixtures and results on a link anyone can open — no account, no app, no login wall. This one is shipped: the public competition page requires no authentication at all.',
-      cta: 'See what is public',
+      note: 'We are not linking one from here yet. Which competition is public and populated enough to show a stranger is a call we have not made, and a link to an empty page would undo the point of this one.',
     },
   },
 
