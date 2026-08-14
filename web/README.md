@@ -46,5 +46,30 @@ The initial application JavaScript has an enforced 30 KiB gzip budget.
 Firebase Auth is a separate lazy chunk and is fetched only after submit; the
 catalogue, Series, edition and bracket pages load neither bundle.
 
+## One Worker, one artifact
+
+`competios.com` and `www.competios.com` are Custom Domains on this Worker,
+which takes the whole hostname — so the marketing landing in
+[`../landings`](../landings/README.md) cannot be a Worker of its own. It ships
+inside this one, as static assets.
+
+`pnpm build` therefore produces the merged distribution rather than just this
+package's client bundle:
+
+1. `wrangler types` and `tsc --noEmit`
+2. `build:client` — esbuild bundles `src/client.ts` to `public/assets/` and
+   measures the 30 KiB gzip budget on `public/assets/site.js`
+3. `build:landing` — installs and builds `landings/`, then merges
+   `web/public` over `landings/dist/`
+4. the budget again, this time against `../landings/dist/assets/site.js` — the
+   file the deploy actually publishes, so a merge that dropped or shadowed the
+   entry point fails here rather than shipping unmeasured
+
+`wrangler.jsonc` points `assets.directory` at `../landings/dist`; `main` and
+`run_worker_first` are unchanged. Because `pnpm verify` runs `pnpm build`
+before `wrangler check startup` and `wrangler deploy --dry-run`, verification
+works in a checkout where `landings/dist/` has never been built.
+
 Run `pnpm install`, then `pnpm test`, `pnpm build`, `pnpm check:types`,
-`pnpm dry-run`, and `pnpm startup`.
+`pnpm dry-run`, and `pnpm startup` — or `pnpm verify` for all of it in the
+order the release uses.

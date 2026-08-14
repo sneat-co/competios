@@ -1166,12 +1166,24 @@ func (c *Competition) validateStoredResultOutcome(
 			len(result.Outcome.AdvancedEntryIDs) == 0 &&
 			!result.Outcome.CompetitionEnded
 	}
-	return !result.Outcome.AwaitingTiebreak &&
-		slices.Equal(
+	if result.Outcome.AwaitingTiebreak ||
+		!slices.Equal(
 			result.Outcome.AdvancedEntryIDs,
 			qualifierIDs(ordered, contest.AdvanceCount),
-		) &&
-		result.Outcome.CompetitionEnded == (contest.StageIndex == len(c.Stages)-1)
+		) {
+		return false
+	}
+	lastStage := contest.StageIndex == len(c.Stages)-1
+	if lastStage && len(c.Stages[len(c.Stages)-1].Contests) > 1 {
+		// Multi-contest final stage (e.g. round-robin): the competition is ended
+		// by whichever contest completes the final stage, not by every contest in
+		// it. Requiring every final-stage result to mark CompetitionEnded — as the
+		// single-contest check below does — makes incremental result recording
+		// impossible. A result may mark the competition ended only once the whole
+		// final stage is actually complete.
+		return !result.Outcome.CompetitionEnded || c.finalStageCompleted()
+	}
+	return result.Outcome.CompetitionEnded == lastStage
 }
 
 func (c *Competition) validateResultExecutionReceipt(contest *Contest, result OrderedResult) bool {
