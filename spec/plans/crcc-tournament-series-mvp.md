@@ -13,10 +13,11 @@ status: Executing
 ## Summary
 
 Deliver a reusable Competios tournament-series and creator-programme capability,
-then configure CRCC Season 1 as the first official Competios catalogue listing.
+then configure CRCC Season 1 as the first official Competios catalogue listing
+on the Event/Tournament model.
 The journey starts with a public visitor while nobody has acted, crosses creator,
 reviewer, organiser, community player, battle adapter and Telegram actors, and
-ends with an immutable champion/history view plus a reusable next-edition path.
+ends with an immutable champion/history view plus a reusable next-Event path.
 
 ## Approach
 
@@ -24,9 +25,13 @@ First bind existing Space/link authority and evolve generic competition formats
 without a second model. Then add programme facts and redacted projections, then
 qualifier/roster composition, and finally configure surfaces and prove the
 complete cross-actor journey. Each layer introduces durable contracts and
-conformance before the next surface relies on it. A read-only inventory must
-confirm the greenfield premise, then every provisional reader/writer/client
-cuts over together.
+conformance before the next surface relies on it. The shipped
+Series→Edition→Competition model is migration input, not a greenfield premise.
+`event-and-tournament-model` owns the provider-first Event/Tournament contract,
+wrapper migration, route registry, writer fence and aliases. This Plan retains
+already-valid creator programme, consent, qualification, roster and battle
+scope, but its canonical route and final end-to-end work cannot complete until
+that Feature's cutover gate is satisfied.
 
 ## Tasks
 
@@ -45,13 +50,16 @@ is safely readable and spoofed CRCC name/slug is never official.
 
 **Id:** task-2
 **Verifies:** tournament-series-and-creator-programme#ac:competios-route-and-cache-contract
-**Depends-On:** 1
-**Status:** in_progress
+**Depends-On:** 1, 9
+**Status:** planning
 
-Implement catalogue, series, edition, general competition and historical short
-alias routes from redacted projections in the Cloudflare root mount. Verify
-canonical redirects, revision-safe public cache, no-store protected responses
-and Telegram deep links that preserve no private context.
+Implement catalogue and Series pages plus canonical Event and nested Tournament
+routes from redacted projections in the Cloudflare root mount. Register shipped
+Edition/Competition paths as visibility-safe permanent aliases. Verify the
+global route grammar/registry, revision-safe public cache, no-store protected
+responses and Telegram deep links that preserve no private context. Existing
+Edition route work is retained as migration input, never the final canonical
+contract.
 
 ### Task 3: Build creator programme and commitment lifecycle
 
@@ -127,18 +135,20 @@ Run web/Telegram duplicate-callback, stale-version, conflicting-command-ID and
 authority-loss conformance against the programme, qualifier and public-surface
 operations. Verify current authorisation precedes replay detail.
 
-### Task 9: Prove and execute the greenfield contract cutover
+### Task 9: Prove and execute the Event/Tournament contract cutover
 
 **Id:** task-9
-**Verifies:** tournament-series-and-creator-programme#ac:greenfield-contract-cutover
-**Depends-On:** 1, 2, 7
+**Verifies:** tournament-series-and-creator-programme#ac:event-tournament-contract-cutover
+**Depends-On:** 1
 **Status:** planning
 
-Record zero deployed documents/production old clients and inventory every
-provisional reader, writer, route and fixture. Cut them to the series and
-bye-capable contract in one change, delete the superseded shapes, and verify no
-old symbol, dual decoder or partially linked series/edition remains. Stop for a
-founder decision if the zero-data evidence is false.
+Regenerate the complete Series/Edition consumer inventory; publish the additive
+Event/Tournament contract provider-first; add wrapper/mapping/route/migration
+conformance; fence old writers; migrate shipped records without copying results
+or changing totals/redaction; then switch domain, application, host, Telegram
+and route consumers in order. Keep permanent public aliases, and require a
+zero-caller scan before retiring Edition storage or indexes. Prove both
+pre-switch and post-switch rollback branches.
 
 ### Task 10: Configure CRCC and run both epilogues end to end
 
@@ -150,13 +160,13 @@ founder decision if the zero-data evidence is false.
 Bootstrap CRCC then execute public discovery → application/consent → review,
 invite, accept, confirm → qualifier winner → duo → 8+ team bracket → battle →
 champion/history. Separately close a community series and create its next
-edition, proving it does not inherit CRCC trust, branding or creator data.
+Event, proving it does not inherit CRCC trust, branding or creator data.
 
 ## Open Questions
 
 None blocking. Task 1 uses an ordinary `space` Space with the `competios` module
 enabled and a Competios-owned typed qualifier relation mirrored through Linkage.
-Task 3 uses one series-programme application with edition-scoped commitments;
+Task 3 uses one Series-programme application with Event-scoped commitments;
 task 4 enforces immediate public hiding and the MVP's 90-day post-terminal
 private-data redaction policy.
 
