@@ -55,6 +55,13 @@ the only parent/child authority. A Tournament Happening maps immutably to its
 Competition and a Contest Happening maps to the authoritative Contest/Battle;
 execution remains Competios-owned. Each node has canonical Calendarius pricing,
 which Competios only resolves and references—never copies as an amount/currency.
+`SeriesHappeningID` keys Cup profile/scoring/totals; `SeriesSpaceID` is only the
+owning Space. Any edition with routing, pricing, registration or child
+Tournaments is a durable Edition Happening with reciprocal Linkage, never only
+a recurrence occurrence. Eventius RSVP targets exact `{spaceID, happeningID}`;
+Bookius resolves exact `{spaceID, happeningID, priceID, happeningVersion}` with
+no parent-price fallback; neither RSVP nor payment grants Competios eligibility
+or progression.
 Current Edition bootstrap/projections/routes are pre-cutover storage only and
 follow `event-and-tournament-model`'s provider-first Happening/Linkage
 migration, redaction and alias gate. No child may publish an Edition-shaped

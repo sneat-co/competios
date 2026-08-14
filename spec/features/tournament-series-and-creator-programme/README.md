@@ -34,7 +34,8 @@ open its battles from either web/Mini App or Telegram navigation.
 
 This Feature composes, rather than replaces:
 
-- `event-and-tournament-model` for Event/Tournament/Competition identity,
+- `event-and-tournament-model` for Series/Edition/Tournament/Contest Happening
+  identity, Linkage and Competition mappings,
   immutable season/route vocabulary, Series attachment, totals and canonical
   route migration;
 - `competitions` for immutable competition terms, managed entries, ordered
@@ -61,10 +62,12 @@ records and consumers now require the full migration in
 `event-and-tournament-model`; the old greenfield/no-migration premise is
 superseded. See [Decision 0005](../../decisions/0005-competios-firestore-namespace.md).
 
-`TournamentSeries` is a long-lived profile on a Series/Cup Happening. Its typed
-`SeriesSpaceID` (wire field `seriesSpaceID`) is the validated trusted Space
-reference for that profile; Competios allocates neither a separate `SeriesID`
-nor an ownership aggregate. For the MVP the host verifies an ordinary `space`
+`TournamentSeries` is a long-lived profile on a Series/Cup Happening.
+`SeriesHappeningID` is its sole Series identity and keys the profile, scoring
+policy, totals and contribution receipts. `SeriesSpaceID` (wire field
+`seriesSpaceID`) identifies only the validated owning Space; Competios allocates
+neither a separate `SeriesID` nor an ownership aggregate. For the MVP the host
+verifies an ordinary `space`
 Space with the `competios` module enabled. The profile supplies public rules,
 links, history, hall of fame, follower-facing announcements and catalogue
 projections, while the Happening owns calendar identity, visibility and price
@@ -80,9 +83,10 @@ migration; no second Edition-shaped contract is published.
 ### Happening hierarchy, Linkage and prices
 
 Decision 0008 supersedes the former Competios-owned Series → Event → Tournament
-tree. The public Series is a recurring Series/Cup Happening; an occurrence is
-an Edition Happening; each competitive category is a Tournament Happening; and
-each game is a Contest Happening. Standard Sneat Linkage reciprocal
+tree. The public Series is a recurring Series/Cup Happening; every edition that
+registers, prices, routes or contains children is a durable Edition Happening,
+not merely a recurrence occurrence; each competitive category is a Tournament
+Happening; and each game is a Contest Happening. Standard Sneat Linkage reciprocal
 parent/child roles are the sole authority for this hierarchy. The series profile
 may project the tree for catalogue, totals and routes, but it persists no
 authoritative parent field/table, cannot infer ancestry from a slug/route, and
@@ -95,6 +99,12 @@ unlink commands are rejected. Every Happening has its own canonical Calendarius
 pricing. The creator programme, catalogue and registration views may display a
 resolved price/reference, but Competios stores neither an amount nor currency
 and checkout/entry fail closed on unverifiable pricing.
+
+Eventius RSVP and Bookius target the exact selected node. Eventius receives
+`{spaceID, happeningID}`; Bookius resolves
+`{spaceID, happeningID, priceID, happeningVersion}`. Neither may substitute a
+parent node or parent price. RSVP, booking and payment facts never create
+Competios eligibility, qualification, seeding or progression.
 
 The Competition relation is an extension profile: a Tournament Happening maps
 once to one Competition, and a Contest Happening maps to the authoritative
@@ -110,17 +120,18 @@ entry count. A bye is an explicit immutable generated contest/advance fact,
 never a fabricated battle or result. It must pass through the existing graph,
 seeding, entry-lock and audit rules. Exact-capacity formats retain their
 published behaviour. Unsupported format versions fail closed. Format work does
-not bypass or duplicate the Event/Tournament reader/writer fence, migration
+not bypass or duplicate the Happening/Linkage reader/writer fence, migration
 receipts or permanent public aliases.
 
 After cutover, this Feature uses “edition” only as the human-facing role of an
-Event attached to a Series. It does not create or address a legacy Edition
-aggregate. Series-wide creator applications remain Series-scoped; commitments,
-eligibility, capacity, qualifier targets, rosters, operations and completion
-facts are keyed by Event ID and, where competitive state is needed, exact
-Tournament ID. Migration retains the prior Edition ID only in an internal
-immutable Edition→Event receipt. Public and bot contracts carry typed Event/
-Tournament navigation, never that migration identifier.
+Edition Happening linked to a Series/Cup Happening. It does not create or
+address a legacy Edition aggregate. Series-wide creator applications are keyed
+by `SeriesHappeningID`; commitments, eligibility, capacity, qualifier targets,
+rosters, operations and completion facts are keyed by `EditionHappeningID` and,
+where competitive state is needed, exact `TournamentHappeningID`. Migration
+retains the prior Edition ID only in an internal immutable
+legacy-EditionID→EditionHappeningID receipt. Public and bot contracts carry
+typed Happening navigation, never that migration identifier.
 
 ### Series catalogue and configured CRCC reference
 
@@ -320,7 +331,8 @@ Chess Raiders battle only through the configured game adapter; Competios stores
 the returned opaque battle/launch reference and accepts results only from the
 authenticated adapter. A manual organiser result uses the existing
 adjudication boundary and cannot masquerade as a battle result. Results advance
-the mapped party and leave the completed Event/Tournament history and champion immutable.
+the mapped party and leave the completed Edition/Tournament Happening history
+and champion immutable.
 
 ### Surfaces, operations and observability
 
@@ -351,7 +363,7 @@ reference/catalogue, official association, Season 1 Event bootstrap, application
 commitment state machines, consented/moderated public directory and metrics,
 qualifier relation/manual evidence, event-local duo roster, 8–16 bye-capable
 knockout, battle adapter links, authorised web/Telegram flows, analytics,
-Event/Tournament migration and cutover tests, and an end-to-end thin slice.
+Happening/Linkage migration and cutover tests, and an end-to-end thin slice.
 
 It defers creator payouts, sponsor and paid-promotion marketplaces, automatic
 social API verification or cross-platform audience de-duplication, automatic
@@ -366,6 +378,9 @@ implemented as speculative parallel models.
 - competitions
 - competition-drafts-and-presentation
 - external-competition-coordination
+- Backstage Calendarius [hierarchical happenings](https://github.com/sneat-co/backstage/blob/main/spec/features/calendarius/hierarchical-happenings/README.md)
+- Eventius RSVP.express [competition event attendance](https://github.com/sneat-co/backstage/blob/main/spec/features/eventius/mini-products/rsvp-express/competition-events/README.md)
+- Bookius [competition entry booking](https://github.com/sneat-co/backstage/blob/main/spec/features/bookius/competition-entry-booking/README.md)
 
 ## Acceptance Criteria
 
@@ -375,10 +390,29 @@ implemented as speculative parallel models.
 one takes an action<br>
 **When** it resolves the trusted Series Space association and publishes the
 catalogue projection<br>
-**Then** exactly one official CRCC Series Space and one Season 1 Event with a
-primary Tournament are visible, CRCC is the configured first Competios listing,
-and a similarly named or slugged community Series receives neither official
-status nor elevated rank.
+**Then** exactly one official root Series/Cup Happening keyed by
+`SeriesHappeningID`, owned by the CRCC `SeriesSpaceID`, and one reciprocally
+linked durable Season 1 Edition Happening with a primary Tournament Happening
+are visible; CRCC is the configured first Competios listing; and a similarly
+named or slugged community Series receives neither official status nor elevated
+rank.
+
+### AC: exact-node-rsvp-booking-and-recurrence-boundaries
+
+**Given** CRCC has a recurring root, a routed/priced Season 1 Edition, two
+Tournament Happenings and independently priced Contests<br>
+**When** a participant selects RSVP or Book Online on one exact Tournament<br>
+**Then** Eventius receives exactly `{spaceID, happeningID}` and Bookius resolves
+exactly `{spaceID, happeningID, priceID, happeningVersion}` for that Tournament;
+no parent price substitutes; and RSVP/booking/payment alone changes no Entry,
+eligibility, seeding, qualification, progression or standing.
+
+**Given** the recurring root creates a later edition that registers, prices,
+routes or contains Tournaments<br>
+**When** the public series and creator workflows address it<br>
+**Then** it is a durable Edition Happening with reciprocal standard Linkage,
+not only a generated recurrence occurrence, and all programme facts use its
+`EditionHappeningID`.
 
 ### AC: full-creator-to-champion-journey
 
@@ -451,22 +485,25 @@ or bracket entry exists.
 
 ### AC: completed-and-divergent-epilogues
 
-**Given** a completed CRCC Season 1 and, separately, a community series that
-closes its Event then configures another Event edition<br>
+**Given** a completed CRCC Season 1 and, separately, a community Series/Cup
+Happening that closes its Edition Happening then configures another durable
+Edition child<br>
 **When** public visitors and participating actors revisit each series<br>
 **Then** every actor sees the terminal bracket/champion and immutable history;
-the closed CRCC Event/Tournament remains visible; and the reusable community Series
-reuses the same capability for its next Event without inheriting CRCC
+the closed CRCC Edition/Tournament Happenings remain visible; and the reusable
+community Series/Cup Happening reuses the same capability for its next Edition
+without inheriting CRCC
 official association, branding or creator data.
 
 ### AC: event-tournament-contract-cutover
 
 **Given** shipped Series/Edition/Competition records and consumers, a complete
-Event-model migration inventory and the provider-first contract<br>
-**When** the Event/Tournament writer fence, migration, host/Telegram switch and
+Happening-model migration inventory and the provider-first contract<br>
+**When** the Happening/Linkage writer fence, migration, host/Telegram switch and
 public route cutover land in their coordinated order<br>
-**Then** all creator-programme guarantees resolve through Event/Tournament
-identity, unsupported persisted envelopes fail closed, old paths remain only as
+**Then** all creator-programme guarantees resolve through Series/Edition/
+Tournament Happening identities and standard Linkage, unsupported persisted
+envelopes fail closed, old paths remain only as
 visibility-safe `308` aliases, and no Edition writer or non-alias reader remains.
 
 ### AC: competios-route-and-cache-contract
@@ -493,7 +530,7 @@ deep link opens the same web surface without leaking trusted context.
   Event/Tournament route and DTO cutover still belongs to the coordinated
   migration. The founder approved all five proposal decisions:
   1. reuse the existing `integration4spaces`/`sneat-core-modules` adapters for
-     every Space, role, association, Event/Tournament and bootstrap port rather than
+     every Space, role, association, Happening/Linkage and bootstrap port rather than
      writing new host-side adapters — these need configuration values only;
   2. ship the first production cut with `Associations` returning "not
      official" (empty configuration) rather than blocking on a Core Linkage

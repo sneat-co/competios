@@ -32,8 +32,9 @@ profile migration, route registry, writer fence and aliases. Every hierarchy
 node is a Happening: Series/Cup root → Edition → Tournament → Contest; standard
 Sneat Linkage reciprocal roles are sole parent/child authority, while
 Competios owns only Competition/Contest-Battle execution profiles. Each node
-resolves its canonical Calendarius price and no task may add a Competios parent
-field/table or price amount/currency. This Plan retains
+resolves its canonical Calendarius price. `SeriesHappeningID` keys the root
+profile/scoring/totals and `SeriesSpaceID` is owning Space only; no task may add
+a Competios parent field/table or price amount/currency. This Plan retains
 already-valid creator programme, consent, qualification, roster and battle
 scope, but its canonical route and final end-to-end work cannot complete until
 that Feature's cutover gate is satisfied.
@@ -47,22 +48,26 @@ that Feature's cutover gate is satisfied.
 **Depends-On:** —
 **Status:** in_progress
 
-Define typed `SeriesSpaceID` (wire field `seriesSpaceID`) as the validated
-trusted Space reference and stable Series key, with no separately allocated
-Series identity; add trusted capability/link/trust ports, catalogue rank and
+Define typed `SeriesHappeningID` as the canonical root Series/Cup Happening
+identity and key for profile/scoring/totals, with `SeriesSpaceID` (wire field
+`seriesSpaceID`) retained only as the validated owning Space; add trusted
+Happening/capability/link/trust ports, catalogue rank and
 typed qualifier relation reference. Verify the null journey: an empty catalogue
 is safely readable and spoofed CRCC name/slug is never official.
 
 ### Task 2: Deliver competios.com public routes
 
 **Id:** task-2
-**Verifies:** tournament-series-and-creator-programme#ac:competios-route-and-cache-contract
+**Verifies:** tournament-series-and-creator-programme#ac:competios-route-and-cache-contract, tournament-series-and-creator-programme#ac:exact-node-rsvp-booking-and-recurrence-boundaries
 **Depends-On:** 1, 9
 **Status:** planning
 
 Implement catalogue and Series/Cup, Edition and nested Tournament Happening
 routes from redacted projections in the Cloudflare root mount. Resolve
-hierarchy only from Linkage and price only from the target Happening boundary.
+hierarchy only from Linkage and price only from the exact target Happening
+boundary. Verify Eventius receives `{spaceID, happeningID}` and Bookius resolves
+`{spaceID, happeningID, priceID, happeningVersion}`, never a parent price; prove
+RSVP/booking/payment cannot create eligibility or progression.
 Register shipped
 Edition/Competition paths as visibility-safe permanent aliases. Verify the
 global route grammar/registry, revision-safe public cache, no-store protected
@@ -147,7 +152,7 @@ operations. Verify current authorisation precedes replay detail.
 ### Task 9: Prove and execute the Event/Tournament contract cutover
 
 **Id:** task-9
-**Verifies:** tournament-series-and-creator-programme#ac:event-tournament-contract-cutover
+**Verifies:** tournament-series-and-creator-programme#ac:event-tournament-contract-cutover, tournament-series-and-creator-programme#ac:exact-node-rsvp-booking-and-recurrence-boundaries
 **Depends-On:** 1
 **Status:** planning
 
@@ -173,11 +178,15 @@ or changing totals/redaction; then switch domain, application, host, Telegram
 and route consumers in order. Conformance must prove same-Space, one-parent,
 acyclic reciprocal Linkage, immutable first-release attachment, derived
 projection non-authority, independent canonical price resolution, and rejection
-of every Competios parent or price store. The inventory must also name
+of every Competios parent or price store. It must also prove that any edition
+which registers, prices, routes or contains child Tournaments is a durable
+Edition Happening with reciprocal Linkage and never only a recurrence
+occurrence. The inventory must also name
 `chessraiders/server-go/series4chess/{config.go,series_test.go}`, whose current
 `ReferenceBootstrapConfig.EditionSpec` and card `EditionSlug` are pre-cutover
 consumers. After the provider release, its bootstrap must emit the validated
-`SeriesSpaceID`, Series/Cup, Edition and Tournament Happenings, reciprocal
+owning `SeriesSpaceID`, canonical `SeriesHappeningID`, Edition and Tournament
+Happenings, reciprocal
 Linkage receipts, Competition, immutable Tournament-Happening↔Competition
 mapping and season descriptor, and its card/navigation must target Happening
 routes. Keep permanent public aliases, and require

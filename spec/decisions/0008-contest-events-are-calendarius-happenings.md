@@ -60,6 +60,13 @@ first release has immutable attachment: no move, re-parenting or parent removal
 after creation. Retrying the original durable command returns the original
 Happening and Linkage receipt; a conflicting parent target fails closed.
 
+Recurrence and hierarchy are orthogonal. A recurrence rule can generate or
+describe dates, but an edition that is independently routed, priced, registered
+against or contains child Happenings is always its own durable Edition Happening
+with reciprocal Linkage to the Series/Cup Happening. It is never represented
+only by an ephemeral recurrence occurrence. Recurrence cannot supply identity,
+parentage, pricing, RSVP, registration or Competition authority.
+
 Each Happening owns its own canonical Calendarius pricing. A Series, Edition,
 Tournament and Contest may each have a different price, including no price.
 Competios can display a resolved Happening price and include its immutable
@@ -67,6 +74,15 @@ Happening-price reference/revision in a registration or execution receipt, but
 never copies or independently calculates an amount/currency. A checkout,
 entry or booking resolves the current applicable price through the Happening
 boundary and fails closed if the required price/version cannot be verified.
+
+Cross-product actions always target the exact node. Eventius RSVP reads/writes
+attendance for the exact `{spaceID, happeningID}` selected by the participant.
+Bookius checkout resolves the exact
+`{spaceID, happeningID, priceID, happeningVersion}` and may not substitute a
+parent Series/Cup, Edition or Tournament price when the selected child price is
+absent, stale or unavailable. RSVP, booking and payment are external facts;
+none grants a Competios Entry, eligibility, qualification, seeding,
+progression, result or standing.
 
 Competios attaches extension profiles rather than owning another hierarchy:
 
@@ -78,7 +94,9 @@ Competios attaches extension profiles rather than owning another hierarchy:
   Competios-owned; and
 - Series/Cup and Edition Happenings may carry Competios presentation,
   registration and cumulative-series projections, but their hierarchy, calendar
-  identity, visibility and pricing remain Happenings/Linkage authority.
+  identity, visibility and pricing remain Happenings/Linkage authority. The
+  Series/Cup profile and cumulative scoring are keyed by `SeriesHappeningID`;
+  `SeriesSpaceID` identifies only the owning Space and is never Series identity.
 
 The terms **Series**, **Edition**, **Event** and **Tournament** remain useful
 product labels and route vocabulary. They do not imply a separate aggregate or
@@ -135,6 +153,8 @@ represent membership, permissions or historic identity.
 - Existing Series/Edition/Competition migration preserves competition state,
   totals, public aliases and redaction while creating/binding the corresponding
   Happening profiles and Linkage receipts exactly once.
+- Eventius and Bookius integrations bind the exact selected Happening; their
+  RSVP/booking/payment facts never become Competios participation authority.
 - Cross-repository coordination depends on the Backstage Calendarius hierarchy
   contract: [hierarchical happenings](https://github.com/sneat-co/backstage/blob/main/spec/features/calendarius/hierarchical-happenings/README.md).
 
