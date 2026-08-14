@@ -15,6 +15,7 @@ Canonical index of all plans in this repository. Each plan is a single Markdown 
 | [chess-raiders-bots-cup-platform](chess-raiders-bots-cup-platform.md) | Approved | none | 2026-08-11 | alex |
 | [crcc-tournament-series-mvp](crcc-tournament-series-mvp.md) | Executing | tournament-series-and-creator-programme | 2026-08-05 | codex |
 | [games-catalogue](games-catalogue.md) | Draft | automated-competitions | 2026-08-12 | alex |
+| [landing-site-foundation](landing-site-foundation.md) | Approved | landing-site-foundation | 2026-08-14 | alex |
 | [offline-tournaments-outreach-mvp](offline-tournaments-outreach-mvp.md) | Executing | none | 2026-08-13 | alex |
 | [prizes-and-sponsorship](prizes-and-sponsorship.md) | Draft | automated-competitions/prizes-and-sponsorship | 2026-08-11 | alex |
 | [provider-security-and-federated-identity](provider-security-and-federated-identity.md) | Draft | automated-competitions/provider-security-and-federated-identity | 2026-08-11 | alex |
