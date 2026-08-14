@@ -141,7 +141,7 @@ in `landings/public/` also lands at the dist root.
 **Id:** task-7
 **Verifies:** landing-site-foundation#ac:one-worker-one-artifact, landing-site-foundation#ac:kept-routes-unchanged
 **Depends-On:** 1, 6
-**Status:** planning
+**Status:** complete
 
 Add the assemble step that merges `web/public` into `landings/dist/`, and give
 `web/scripts/size-budget.mjs` an optional path argument — it currently hardcodes

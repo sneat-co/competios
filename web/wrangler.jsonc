@@ -19,9 +19,20 @@
     { "pattern": "www.competios.com", "custom_domain": true }
   ],
   "assets": {
-    "directory": "./public",
+    // The merged distribution: the landing build plus `web/public` copied over
+    // it (`landings/scripts/assemble.mjs`). `main` and `run_worker_first` are
+    // unchanged — one Worker, one artifact, one `wrangler deploy`, one
+    // rollback. `pnpm build` in this package produces the directory, so a
+    // checkout that has not built cannot deploy a half-empty one.
+    "directory": "../landings/dist",
     "binding": "ASSETS",
-    "run_worker_first": true
+    "run_worker_first": true,
+    // Canonical landing URLs carry no trailing slash, matching the Worker's
+    // own 308 normalisation. This makes asset resolution agree with that
+    // rather than fight it: `/en/pricing` resolves `en/pricing/index.html`,
+    // and `/en/pricing/` redirects to the slashless form instead of serving a
+    // second URL for the same document.
+    "html_handling": "drop-trailing-slash"
   },
   "observability": {
     "enabled": true,

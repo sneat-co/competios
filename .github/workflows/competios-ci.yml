@@ -35,8 +35,14 @@ jobs:
             backend:
               - 'backend/**'
               - '.github/workflows/**'
+            # `landings/**` selects the web stack, not a stack of its own:
+            # `web`'s build now builds the landing and merges it into the
+            # single distribution the Worker deploys, so a landing change is a
+            # web change. Backend-only changes still skip it entirely — a Go PR
+            # must not pay for an Astro build.
             web:
               - 'web/**'
+              - 'landings/**'
               - '.github/workflows/**'
 
   architecture:
@@ -153,9 +159,28 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
+          cache-dependency-path: |
+            web/pnpm-lock.yaml
+            landings/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # `pnpm verify` runs the Worker tests and coverage floor, then `pnpm
+      # build`, which installs and builds `landings/`, merges `web/public` over
+      # it and measures the size budget against the MERGED distribution before
+      # `wrangler check startup` and `wrangler deploy --dry-run` read it.
       - run: pnpm verify
+      # The landing's own suites: the i18n strictness gate, the reserved-prefix
+      # guard and the built-output assertions (no inline style or script,
+      # slashless canonicals, noindex where the flags say). They run here rather
+      # than in a job of their own because they need the build `pnpm verify`
+      # just produced, and because the landing ships inside the web artifact.
+      - name: Verify the landing build steps and output
+        working-directory: landings
+        run: pnpm run test
+      # The committed route manifest is what the Worker compiles against, so it
+      # must still match what the build emits.
+      - name: Check the committed route manifest is current
+        working-directory: landings
+        run: node scripts/route-manifest.mjs --check
 
   ci:
     name: CI
