@@ -14,6 +14,7 @@ import type {
   PublicSeriesSummary,
 } from "./contracts";
 import { PublicApi, PublicNotFoundError, PublicProjectionUnavailableError, type ApiBinding, validSlug } from "./public-api";
+import routeInventory from "../../landings/src/routing/worker-route-inventory.json";
 import { competitionOverviewMarkup } from "./views/competition-overview";
 import { competitionEntrantsMarkup } from "./views/competition-entrants";
 import { competitionFixturesMarkup } from "./views/competition-fixtures";
@@ -50,6 +51,22 @@ const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "x-frame-options": "DENY",
 } as const;
+/**
+ * Single-segment path prefixes this Worker owns, read from the same file the
+ * landing build's reserved-prefix guard reads. Restating the set here as a
+ * literal is exactly what that shared file exists to prevent: the guard and
+ * the router would then be two lists that agree only by review.
+ */
+const WORKER_PREFIXES: ReadonlySet<string> = new Set(routeInventory.reservedPrefixes);
+
+/**
+ * Kept from the historical alias catch-all. `favicon.ico` is here because it
+ * is a landing root entry, not a competition slug — the accident that made it
+ * work becomes deliberate in task 9, where the route manifest claims every
+ * root entry the build emits.
+ */
+const ALIAS_EXCLUSIONS: ReadonlySet<string> = new Set(["favicon.ico"]);
+
 const OPAQUE_VALUE = /^[A-Za-z0-9_-]{1,128}$/;
 const DEFAULT_PRODUCT_NAME = "Competios.com";
 const MAX_PROXY_BODY_BYTES = 64 * 1024;
@@ -435,6 +452,37 @@ async function proxyApi(request: Request, env: WorkerEnv, url: URL): Promise<Res
   return new Response(response.body, { status: response.status, headers: responseHeaders });
 }
 
+/** `/series/x/y` → `"series"`; `/` → `""`. */
+function firstSegment(path: string): string {
+  return path.split("/")[1] ?? "";
+}
+
+/**
+ * A path the Worker keeps, as opposed to one the landing may claim. `/` is
+ * kept until the root is released; everything else is decided by the shared
+ * prefix inventory.
+ */
+function keptByWorker(path: string): boolean {
+  return path === "/" || WORKER_PREFIXES.has(firstSegment(path));
+}
+
+/**
+ * Serve a landing document from static assets.
+ *
+ * `run_worker_first: true` means the Worker sees every request before the
+ * asset router does, so nothing the landing build emits resolves unless the
+ * Worker asks for it explicitly. Returns `undefined` when the asset router has
+ * nothing at that path, which is what lets the caller fall through to a 404 it
+ * composes itself.
+ */
+async function landingAsset(request: Request, env: WorkerEnv): Promise<Response | undefined> {
+  const asset = await env.ASSETS.fetch(request);
+  if (asset.status === 404) return undefined;
+  const headers = new Headers(asset.headers);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
+  return new Response(request.method === "HEAD" ? null : asset.body, { status: asset.status, headers });
+}
+
 async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
   const binding = competiosApi(env);
   const head = request.method === "HEAD";
@@ -447,6 +495,31 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise
     if (!game) return notFound(env, head);
     return publicResponse(request, { path, projection: { revision: GAMES_CATALOGUE_REVISION, game } }, context, hostedGamePage(env, game));
   }
+  if (keptByWorker(path)) return handleKeptRoute(request, env, url, binding, path, context, head);
+  return handleLandingNamespace(request, env, url, binding, path, head);
+}
+
+/**
+ * Everything the Worker keeps, unchanged — including how it fails.
+ *
+ * The `!binding` guard used to short-circuit the whole of `handlePublic`,
+ * returning 503 for every path that was neither `/` nor `/games`. That cannot
+ * distinguish a kept route from a landing document, so it would have taken
+ * every landing page to 503 whenever `COMPETIOS_API` was absent. Moving it
+ * behind the kept-route match fixes that without the opposite error: a blanket
+ * fallthrough would turn each of these 503s into a landing 404, and would
+ * resolve `/` from `index.html` — releasing the root three tasks before the
+ * task that is allowed to.
+ */
+async function handleKeptRoute(
+  request: Request,
+  env: WorkerEnv,
+  url: URL,
+  binding: ApiBinding | undefined,
+  path: string,
+  context: URLSearchParams,
+  head: boolean,
+): Promise<Response> {
   if (!binding) {
     if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
     return unavailable(env, head);
@@ -514,11 +587,6 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise
       const competition = await api.competition(request, competitionMatch[1]);
       return publicResponse(request, { path, projection: competition }, context, competitionPage(env, competition));
     }
-    const legacyMatch = /^\/([^/]+)$/.exec(path);
-    if (legacyMatch?.[1] && !new Set(["series", "competitions", "api", "assets", "favicon.ico"]).has(legacyMatch[1])) {
-      const canonicalSlug = await api.alias(request, legacyMatch[1]);
-      return canonicalRedirect(url, `/competitions/${encodeURIComponent(canonicalSlug)}`);
-    }
   } catch (error) {
     if (error instanceof PublicNotFoundError) {
       if (path === "/") return publicResponse(request, { path, projection: { revision: LANDING_REVISION } }, context, landingPage(env));
@@ -531,6 +599,40 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise
     return unavailable(env, head);
   }
   return notFound(env, head);
+}
+
+/**
+ * The single-segment namespace the historical alias catch-all owns, then the
+ * landing's own documents.
+ *
+ * Order is the whole contract. The alias runs first and unchanged; task 9 puts
+ * the route manifest's locale, section and root-entry rules in front of it.
+ * The asset fallthrough runs LAST — after the kept application routes and
+ * after the single-segment rules — so it cannot serve a document at a path
+ * some earlier rule was supposed to own.
+ */
+async function handleLandingNamespace(
+  request: Request,
+  env: WorkerEnv,
+  url: URL,
+  binding: ApiBinding | undefined,
+  path: string,
+  head: boolean,
+): Promise<Response> {
+  const legacyMatch = /^\/([^/]+)$/.exec(path);
+  if (legacyMatch?.[1] && !ALIAS_EXCLUSIONS.has(legacyMatch[1])) {
+    // A single segment is a competition alias until proved otherwise, and an
+    // alias needs the projection. With no binding this fails as it does today.
+    if (!binding) return unavailable(env, head);
+    try {
+      const canonicalSlug = await new PublicApi(binding).alias(request, legacyMatch[1]);
+      return canonicalRedirect(url, `/competitions/${encodeURIComponent(canonicalSlug)}`);
+    } catch (error) {
+      if (error instanceof PublicNotFoundError) return notFound(env, head);
+      return unavailable(env, head);
+    }
+  }
+  return (await landingAsset(request, env)) ?? notFound(env, head);
 }
 
 export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {

@@ -157,7 +157,7 @@ size-budget clause; task 12 proves its route clauses.
 **Id:** task-8
 **Verifies:** landing-site-foundation#ac:english-home-single-url
 **Depends-On:** 7
-**Status:** planning
+**Status:** complete
 
 `handlePublic` has no `ASSETS.fetch` path today — it ends at
 `return notFound(env, head)` — and `handleRequest` touches `ASSETS` only under
