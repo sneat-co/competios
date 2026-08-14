@@ -6,7 +6,7 @@
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
 import { copyFor } from '../../i18n/copy.ts';
-import { localeParams } from '../../i18n/config.ts';
+import { localeHref, localeParams } from '../../i18n/config.ts';
 
 export function getStaticPaths() {
   return localeParams();
@@ -16,9 +16,24 @@ const { locale } = Astro.params as { locale: string };
 const copy = copyFor(locale);
 ---
 
-<LandingLayout locale={locale} title={copy.notFound.title} description={copy.notFound.description} noindex>
-  <p class="eyebrow">{copy.notFound.eyebrow}</p>
-  <h1>{copy.notFound.heading}</h1>
-  <p class="lede">{copy.notFound.lede}</p>
-  <p><a class="btn" href={`/${locale}`}>{copy.notFound.back}</a></p>
+<LandingLayout
+  locale={locale}
+  title={copy.notFound.title}
+  description={copy.notFound.description}
+  ogSlug="not-found"
+  noindex
+>
+  <section class="page-hero">
+    <div class="container">
+      <p class="eyebrow">{copy.notFound.eyebrow}</p>
+      <h1>{copy.notFound.heading}</h1>
+      <p class="lede">{copy.notFound.lede}</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href={localeHref(locale, '/')}>{copy.notFound.back}</a>
+        <a class="btn btn-ghost" href={localeHref(locale, '/seasons')}>{copy.chrome.nav.seasons} →</a>
+        <a class="btn btn-ghost" href={localeHref(locale, '/one-night')}>{copy.chrome.nav.oneNight} →</a>
+        <a class="btn btn-ghost" href={localeHref(locale, '/online')}>{copy.chrome.nav.online} →</a>
+      </div>
+    </div>
+  </section>
 </LandingLayout>

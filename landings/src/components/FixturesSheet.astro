@@ -1,0 +1,49 @@
+---
+/**
+ * The fixture list artifact.
+ *
+ * The whole round-robin generates at once at lock time (shipped), and one
+ * match's time can be changed afterwards (shipped: the schedule request /
+ * confirm pair). What the mockup called a "postponed round 9" is written here
+ * as a single rescheduled match, because bulk rescheduling and a season-wide
+ * calendar do not exist (`landing-copy-reconciliation-2026-08-14.md`,
+ * `/seasons/` row 2).
+ */
+import { copyFor } from '../i18n/copy.ts';
+
+interface Props {
+  locale: string;
+}
+const { locale } = Astro.props;
+const copy = copyFor(locale).seasons.fixtures;
+
+const fixtures = [
+  { when: 'SAT 11:00', home: 'Northside Rovers', away: 'Eastvale', result: '3 – 1', pending: false },
+  { when: 'SAT 14:30', home: 'Millwood', away: 'Bridge Quays', result: '2 – 2', pending: false },
+  { when: 'SUN 10:00', home: 'Harbour Club', away: 'St. Peters', result: copy.toPlay, pending: true },
+  { when: 'SUN 13:00', home: 'Millwood', away: 'Harbour Club', result: copy.rescheduled, pending: true },
+];
+---
+
+<div>
+  <div class="sheet sheet-tilt-right">
+    <div class="sheet-head">
+      <div class="sheet-title">{copy.title}</div>
+      <div class="sheet-meta num">{copy.meta}</div>
+    </div>
+    <div class="fixtures">
+      {
+        fixtures.map((fixture) => (
+          <div class="fx">
+            <span class="when num">{fixture.when}</span>
+            <span>{fixture.home}</span>
+            <span class="vs">v</span>
+            <span>{fixture.away}</span>
+            <span class:list={['res', fixture.pending && 'pending']}>{fixture.result}</span>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+  <p class="photo-caption">{copy.caption}</p>
+</div>

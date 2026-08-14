@@ -1,0 +1,46 @@
+---
+/**
+ * `/about` — who builds this, and where it honestly is.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
+import WaitlistBand from '../../components/WaitlistBand.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const page = copyFor(locale).about;
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="about">
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+  />
+
+  <section class="section-tight">
+    <div class="container">
+      <div class="prose">
+        <h2>{page.story.heading}</h2>
+        <p>{page.story.body1}</p>
+        <p>{page.story.body2}</p>
+
+        <h2>{page.story.heading2}</h2>
+        <p>{page.story.body3}</p>
+        <p>{page.story.body4}</p>
+
+        <h2>{page.story.heading3}</h2>
+        <p>{page.story.body5}</p>
+      </div>
+    </div>
+  </section>
+
+  <WaitlistBand locale={locale} heading={page.closing.heading} body={page.closing.body} />
+</LandingLayout>

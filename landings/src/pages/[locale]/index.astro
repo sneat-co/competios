@@ -17,6 +17,6 @@ const { locale } = Astro.params as { locale: string };
 const copy = copyFor(locale);
 ---
 
-<LandingLayout locale={locale} title={copy.home.title} description={copy.home.description}>
+<LandingLayout locale={locale} title={copy.home.title} description={copy.home.description} ogSlug="home">
   <HomeBody locale={locale} />
 </LandingLayout>

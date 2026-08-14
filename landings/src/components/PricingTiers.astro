@@ -1,0 +1,45 @@
+---
+/**
+ * The four tiers, as a price list.
+ *
+ * Pricing is `unverified` in the reconciliation — a real founder decision with
+ * no billing or metering code behind it — so it may appear only as stated
+ * policy, never as a working mechanism (`REQ: pricing-stated-as-policy`).
+ * Nothing here is a checkout: there are no per-tier "choose this" buttons,
+ * because there is nothing to choose. The page that renders this component
+ * carries the policy caveat beside it.
+ */
+import { copyFor } from '../i18n/copy.ts';
+
+interface Props {
+  locale: string;
+  /** The home's teaser drops the per-tier feature lines. */
+  compact?: boolean;
+}
+const { locale, compact = false } = Astro.props;
+const copy = copyFor(locale).pricing;
+const tiers = copy.tiers;
+
+const list = [
+  { who: tiers.freeWho, price: tiers.freePrice, cap: tiers.freeCap, note: tiers.freeNote, free: true },
+  { who: tiers.growingWho, price: tiers.growingPrice, cap: tiers.growingCap, note: '', free: false },
+  { who: tiers.studioWho, price: tiers.studioPrice, cap: tiers.studioCap, note: '', free: false },
+  { who: tiers.platformWho, price: tiers.platformPrice, cap: tiers.platformCap, note: '', free: false },
+];
+---
+
+<div class="tiers">
+  {
+    list.map((tier) => (
+      <div class:list={['tier', tier.free && 'tier-free']}>
+        <div class="who">{tier.who}</div>
+        <div class="price num">
+          {tier.price}
+          {!tier.free && <span class="per"> {tiers.per}</span>}
+        </div>
+        <div class="cap num">{tier.cap}</div>
+        {!compact && tier.note && <p class="field-note">{tier.note}</p>}
+      </div>
+    ))
+  }
+</div>

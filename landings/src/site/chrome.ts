@@ -39,7 +39,7 @@ export function chromeFor(locale: string): SiteChrome {
   return {
     brand: 'Competios',
     tld: '.com',
-    nav: NAV.map((section) => ({ href: `/${section.slug}`, label: copy.chrome.nav[section.copyKey] })),
+    nav: NAV.map((link) => ({ href: link.href, label: copy.chrome.nav[link.copyKey] })),
     cta: { href: CTA_HREF, label: copy.chrome.cta, labelShort: copy.chrome.ctaShort },
     footer: {
       tagline: copy.chrome.tagline,

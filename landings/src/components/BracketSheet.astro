@@ -1,0 +1,102 @@
+---
+/**
+ * The hero's broadsheet artifact: an eight-player knockout, mid-tournament.
+ *
+ * It is a SAMPLE, captioned as one. What it illustrates is a real, shipped
+ * rendering capability — the public competition page renders per-fixture state,
+ * explicit byes and a champion — so it claims nothing the product does not do
+ * (`landing-copy-reconciliation-2026-08-14.md`, Home/Hero, "bracket visual",
+ * verdict `shipped`). The names and scores are invented, which is why the
+ * caption says so rather than implying a live competition.
+ *
+ * Two gold marks and no more, per the design's celebration budget: the
+ * advancing cell and the champion plate. Everything inside the sheet keeps
+ * hairline radii — it is printed paper, not a widget.
+ */
+import { copyFor } from '../i18n/copy.ts';
+
+interface Props {
+  locale: string;
+}
+const { locale } = Astro.props;
+const sample = copyFor(locale).home.sample;
+---
+
+<div class="hero-art">
+  <div class="sheet-stack">
+    <div class="sheet sheet-tilt">
+    <div class="sheet-head">
+      <div class="sheet-title">{sample.title}</div>
+      <div class="sheet-meta num">{sample.meta}</div>
+    </div>
+
+    <div class="bracket">
+      <div class="round">
+        <div class="round-label">{sample.quarters}</div>
+
+        <div class="match">
+          <div class="slot won"><span class="av av-1">KM</span><span class="nm">Kate M.</span><span class="sc">3</span></div>
+          <div class="slot lost"><span class="av av-2">DR</span><span class="nm">Dario R.</span><span class="sc">1</span></div>
+          <div class="match-state final">{sample.finalLabel}</div>
+        </div>
+
+        <div class="match">
+          <div class="slot won"><span class="av av-3">IO</span><span class="nm">Ines O.</span><span class="sc">3</span></div>
+          <div class="slot lost"><span class="av av-4">TL</span><span class="nm">Tom L.</span><span class="sc">2</span></div>
+          <div class="match-state final">{sample.finalLabel}</div>
+        </div>
+
+        <div class="match">
+          <div class="slot won"><span class="av av-5">SB</span><span class="nm">Sam B.</span><span class="sc">—</span></div>
+          <div class="slot lost"><span class="av av-empty">··</span><span class="nm">{sample.byePlaceholder}</span><span class="sc">—</span></div>
+          <div class="match-state">{sample.byeState}</div>
+        </div>
+
+        <div class="match">
+          <div class="slot won"><span class="av av-6">AN</span><span class="nm">Ana N.</span><span class="sc">3</span></div>
+          <div class="slot lost"><span class="av av-2">PV</span><span class="nm">Pavel V.</span><span class="sc">0</span></div>
+          <div class="match-state final">{sample.finalLabel}</div>
+        </div>
+      </div>
+
+      <div class="round">
+        <div class="round-label">{sample.semis}</div>
+
+        <div class="match">
+          <div class="slot won advanced">
+            <span class="av av-1">KM</span><span class="nm">Kate M.</span>
+            <span class="gold-tick" aria-hidden="true">✦</span><span class="sc">3</span>
+          </div>
+          <div class="slot lost"><span class="av av-3">IO</span><span class="nm">Ines O.</span><span class="sc">2</span></div>
+          <div class="match-state final">{sample.decidedLabel}</div>
+        </div>
+
+        <div class="match">
+          <div class="slot"><span class="av av-5">SB</span><span class="nm">Sam B.</span><span class="sc">1</span></div>
+          <div class="slot"><span class="av av-6">AN</span><span class="nm">Ana N.</span><span class="sc">1</span></div>
+          <div class="match-state running"><span class="live-dot"></span> {sample.playingLabel}</div>
+        </div>
+      </div>
+
+      <div class="round">
+        <div class="round-label">{sample.final}</div>
+        <div class="match">
+          <div class="slot"><span class="av av-1">KM</span><span class="nm">Kate M.</span><span class="sc">—</span></div>
+          <div class="slot"><span class="av av-empty">?</span><span class="nm">{sample.winnerPlaceholder}</span><span class="sc">—</span></div>
+          <div class="match-state num">{sample.finalState}</div>
+        </div>
+      </div>
+    </div>
+
+      <div class="champ">
+        <span class="lbl">{sample.champLabel}</span>
+        <span class="val">{sample.champName}</span>
+      </div>
+    </div>
+
+    <div class="reaction r1"><span aria-hidden="true">🔥</span> <span>{sample.reactionOne}</span></div>
+    <div class="reaction r2"><span aria-hidden="true">◆</span> <span class="who">{sample.reactionTwo}</span></div>
+  </div>
+
+  <p class="photo-caption">{sample.caption}</p>
+</div>

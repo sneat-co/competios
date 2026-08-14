@@ -1,0 +1,53 @@
+---
+/**
+ * The opening block every page behind the home shares: a breadcrumb back to
+ * the home, the eyebrow, the heading, the lede, and at most two calls to
+ * action.
+ *
+ * The primary CTA always resolves to the waitlist form on the same page
+ * (`AC: no-self-service-claim`) — a page that renders one must render the
+ * `WaitlistBand` too, which every page here does.
+ */
+import { localeHref } from '../i18n/config.ts';
+import { WAITLIST_ANCHOR } from '../site/structure.ts';
+
+interface Props {
+  locale: string;
+  crumb: string;
+  eyebrow: string;
+  heading: string;
+  lede: string;
+  /** Label for the waitlist CTA. Omit for pages that only carry the band. */
+  ctaPrimary?: string;
+  /** A quiet second link: label plus a locale-independent route. */
+  ctaSecondary?: { label: string; route: string };
+}
+
+const { locale, crumb, eyebrow, heading, lede, ctaPrimary, ctaSecondary } = Astro.props;
+const home = localeHref(locale, '/');
+---
+
+<section class="page-hero">
+  <div class="container">
+    <p class="crumb"><a href={home}>Competios</a> → {crumb}</p>
+    <p class="eyebrow">{eyebrow}</p>
+    <h1>{heading}</h1>
+    <p class="lede">{lede}</p>
+    {
+      (ctaPrimary || ctaSecondary) && (
+        <div class="cta-row">
+          {ctaPrimary && (
+            <a class="btn btn-primary" href={WAITLIST_ANCHOR}>
+              {ctaPrimary}
+            </a>
+          )}
+          {ctaSecondary && (
+            <a class="btn btn-ghost" href={localeHref(locale, ctaSecondary.route)}>
+              {ctaSecondary.label} →
+            </a>
+          )}
+        </div>
+      )
+    }
+  </div>
+</section>

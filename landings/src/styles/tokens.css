@@ -1,0 +1,79 @@
+/**
+ * Competios landing tokens — Direction A, "Tournament Broadsheet", on warm
+ * paper, taken from the founder-approved visual gate
+ * (`spec/research/landing-visual-gate/*.html`) and the design document
+ * (`spec/research/landing-design-2026-08-13.md` §4).
+ *
+ * Three rules this file exists to keep honest:
+ *
+ *  1. **The landing is paper throughout.** Dark is the application's console,
+ *     reached through the "enter the arena" handoff; it never appears in
+ *     marketing. There is no dark register anywhere in this file.
+ *  2. **Gold is celebration semantics only** — an advancing cell, a champion's
+ *     plate, a winner's tick. Never chrome, never a link, never a button,
+ *     never a background wash. At most two gold marks in a viewport.
+ *  3. **Geometry splits by what the object is.** Broadsheet artifacts (the
+ *     bracket, the standings table, the fixture list) keep `--radius-none` /
+ *     `--radius-hair`, because they are printed paper and rounding them makes
+ *     them look like widgets. Marketing chrome (buttons, photo cards, tiers,
+ *     the CTA band) takes the soft radii.
+ *
+ * `global.css` maps these onto the `@sneat/astro` `--color-*` contract so the
+ * shared Header, Footer and LangSwitcher are themed by the same values.
+ */
+
+:root {
+  /* type ------------------------------------------------------------------ */
+  --font-serif: Georgia, Cambria, 'Times New Roman', Times, serif;
+  --font-sans-own: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* spacing --------------------------------------------------------------- */
+  --space-px-1: 4px;
+  --space-px-2: 8px;
+  --space-px-3: 12px;
+  --space-px-4: 16px;
+  --space-px-5: 20px;
+  --space-px-6: 24px;
+  --space-px-8: 32px;
+  --space-px-10: 40px;
+  --space-px-12: 48px;
+  --space-px-16: 64px;
+
+  /* radius — square for broadsheet artifacts, soft for marketing chrome ---- */
+  --radius-none: 0px;
+  --radius-hair: 2px;
+  --radius-soft: 22px;
+  --radius-softer: 34px;
+
+  /* accent ---------------------------------------------------------------- */
+  --accent: #a81f3a;
+  --accent-strong: #7a1626;
+
+  /* paper surface --------------------------------------------------------- */
+  --paper-bg: #faf7f0;
+  --paper-bg-alt: #f2ede0;
+  --paper-card: #ffffff;
+  --paper-ink: #1c1a17;
+  --paper-ink-soft: #4a453d;
+  --paper-ink-faint: #6c6556;
+  --paper-rule: #d9d2c0;
+  --paper-rule-strong: #1c1a17;
+  --tint-final-paper: #dfe9de;
+
+  /* celebration only ------------------------------------------------------ */
+  --gold: #f0a830;
+  --gold-deep: #9a6410;
+  --gold-soft: #f8d59a;
+
+  /* status ---------------------------------------------------------------- */
+  --status-scheduled-paper: #6c6556;
+  --status-running-paper: var(--accent);
+  --status-final-paper: #29552f;
+
+  /* ToGethered's shadow language, retuned to the paper ink ----------------- */
+  --shadow-paper-sm: 0 2px 8px rgba(28, 26, 23, 0.08);
+  --shadow-paper-md: 0 14px 40px -12px rgba(28, 26, 23, 0.26);
+  --shadow-paper-lg: 0 30px 80px -24px rgba(28, 26, 23, 0.4);
+  --ease-paper: cubic-bezier(0.22, 0.61, 0.36, 1);
+}

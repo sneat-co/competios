@@ -1,11 +1,19 @@
 ---
 /**
- * The pricing section. Copy is a placeholder: page composition is the
- * dependent Feature's work. What this page proves here is the route shape —
- * `/en/pricing` is the canonical URL, `/pricing` 308s to it, and the section
- * name reaches `manifest.sections` with no hand-edited list.
+ * `/pricing` — four tiers, stated as the founder policy they are.
+ *
+ * Four of the reconciliation's five `unverified` rows are on this page: no
+ * billing or metering code exists anywhere in the product, so every line here
+ * is a commitment rather than a mechanism. Nothing on the page may imply a
+ * live meter, a usage counter or a billing dashboard
+ * (`REQ: pricing-stated-as-policy`) — which is why the unit table is written
+ * in the conditional ("would count") and the first question answered is
+ * whether anything is billed at all.
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
+import PricingTiers from '../../components/PricingTiers.astro';
+import WaitlistBand from '../../components/WaitlistBand.astro';
 import { copyFor } from '../../i18n/copy.ts';
 import { localeParams } from '../../i18n/config.ts';
 
@@ -14,11 +22,131 @@ export function getStaticPaths() {
 }
 
 const { locale } = Astro.params as { locale: string };
-const copy = copyFor(locale);
+const page = copyFor(locale).pricing;
+
+const meterRows = [
+  { text: page.meter.row1, counts: true, verdict: page.meter.counts },
+  { text: page.meter.row2, counts: true, verdict: page.meter.counts },
+  { text: page.meter.row3, counts: false, verdict: page.meter.free },
+  { text: page.meter.row4, counts: false, verdict: page.meter.free },
+  { text: page.meter.row5, counts: false, verdict: page.meter.free },
+  { text: page.meter.row6, counts: false, verdict: page.meter.row6Verdict },
+];
+
+const examples = [
+  {
+    title: page.examples.chessTitle,
+    body: page.examples.chessBody,
+    math: page.examples.chessMath,
+    verdict: page.examples.chessVerdict,
+  },
+  {
+    title: page.examples.leagueTitle,
+    body: page.examples.leagueBody,
+    math: page.examples.leagueMath,
+    verdict: page.examples.leagueVerdict,
+  },
+  {
+    title: page.examples.studioTitle,
+    body: page.examples.studioBody,
+    math: page.examples.studioMath,
+    verdict: page.examples.studioVerdict,
+  },
+];
+
+const questions = [
+  { q: page.questions.q1, a: page.questions.a1 },
+  { q: page.questions.q2, a: page.questions.a2 },
+  { q: page.questions.q3, a: page.questions.a3 },
+  { q: page.questions.q4, a: page.questions.a4 },
+];
 ---
 
-<LandingLayout locale={locale} title={copy.pricing.title} description={copy.pricing.description}>
-  <p class="eyebrow">{copy.pricing.eyebrow}</p>
-  <h1>{copy.pricing.heading}</h1>
-  <p class="lede">{copy.pricing.lede}</p>
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="pricing">
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+  />
+
+  <section class="section-tight">
+    <div class="container">
+      <p class="note note-strong">{page.policyNote}</p>
+      <PricingTiers locale={locale} />
+      <p class="note">{page.tiers.footnote}</p>
+    </div>
+  </section>
+
+  <!-- The unit, in the conditional ---------------------------------------- -->
+  <section class="section section-alt">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.meter.eyebrow}</p>
+        <h2>{page.meter.heading}</h2>
+        <p class="lede">{page.meter.lede}</p>
+      </div>
+      <div class="meter">
+        {
+          meterRows.map((row) => (
+            <div class:list={['meter-row', row.counts ? 'counts' : 'free']}>
+              <span class="mark" aria-hidden="true">
+                {row.counts ? '✓' : '—'}
+              </span>
+              <span>{row.text}</span>
+              <span class="verdict">{row.verdict}</span>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Worked examples ------------------------------------------------------ -->
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.examples.eyebrow}</p>
+        <h2>{page.examples.heading}</h2>
+        <p class="lede">{page.examples.lede}</p>
+      </div>
+      <div class="examples">
+        {
+          examples.map((example) => (
+            <div class="example">
+              <h3>{example.title}</h3>
+              <p>{example.body}</p>
+              <div class="math">
+                {example.math.split('\n').map((line) => (
+                  <div>{line}</div>
+                ))}
+              </div>
+              <div class="verdict">{example.verdict}</div>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Questions ------------------------------------------------------------ -->
+  <section class="section section-alt">
+    <div class="container narrow">
+      <p class="eyebrow">{page.questions.eyebrow}</p>
+      <h2>{page.questions.heading}</h2>
+      <div class="qa">
+        {
+          questions.map((item) => (
+            <div>
+              <h3>{item.q}</h3>
+              <p>{item.a}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <WaitlistBand locale={locale} heading={page.closing.heading} body={page.closing.body} />
 </LandingLayout>

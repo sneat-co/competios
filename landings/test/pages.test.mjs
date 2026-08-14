@@ -1,0 +1,258 @@
+/**
+ * Assertions about the PUBLISHED PAGES, read out of the real `dist/`.
+ *
+ * These cover the mechanically checkable half of `landing-pages-and-copy`. The
+ * other half — whether a sentence overclaims — is a review against
+ * `spec/research/landing-copy-reconciliation-2026-08-14.md`, which no test can
+ * do. What a test CAN do is pin the things that would silently regress:
+ *
+ *  - the page inventory, including `/for-games` being absent and unlinked;
+ *  - that no call to action reads as self-service creation;
+ *  - that every page carries the waitlist form, posting to the exact path with
+ *    exactly the fields `landing-waitlist-capture` expects;
+ *  - that the Proof block claims no liveness;
+ *  - that the pricing page reads as policy rather than as a meter;
+ *  - that every page owns an OG card that exists in the build;
+ *  - that every referenced photograph is credited.
+ *
+ * Run `pnpm run build` first; `pnpm run verify` does.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { LOCALE_CODES } from '../src/i18n/languages.ts';
+import { SECTIONS, WAITLIST_ACTION } from '../src/site/structure.ts';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const dist = join(root, 'dist');
+
+if (!existsSync(dist)) {
+  throw new Error(`no build output at ${dist} — run \`pnpm run build\` before the tests (\`pnpm run verify\` does)`);
+}
+
+function documents(directory = dist, found = []) {
+  for (const entry of readdirSync(directory)) {
+    const path = join(directory, entry);
+    if (statSync(path).isDirectory()) documents(path, found);
+    else if (path.endsWith('.html')) found.push(path);
+  }
+  return found;
+}
+
+const HTML = documents();
+/** The published pages: everything except the OG card render routes. */
+const PAGES = HTML.filter((path) => !path.includes(`${join('dist', 'og-card')}`) && !path.includes('/og-card/'));
+const read = (relative) => readFileSync(join(dist, relative), 'utf8');
+/** Tags stripped, entities decoded, whitespace collapsed — the visible words. */
+const text = (html) =>
+  html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#8217;|&rsquo;/g, '’')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ');
+
+const INVENTORY = ['seasons', 'one-night', 'online', 'pricing', 'how-it-works', 'about', 'faq', 'privacy', 'terms'];
+
+test('the page inventory is published, in every locale, plus the 404 documents', () => {
+  assert.ok(existsSync(join(dist, 'index.html')), 'the English home at /');
+  assert.ok(existsSync(join(dist, '404.html')), 'the English 404 document');
+  for (const locale of LOCALE_CODES) {
+    assert.ok(existsSync(join(dist, locale, 'index.html')), `${locale} home`);
+    assert.ok(existsSync(join(dist, locale, '404', 'index.html')), `${locale} 404`);
+    for (const section of INVENTORY) {
+      assert.ok(existsSync(join(dist, locale, section, 'index.html')), `${locale}/${section}`);
+    }
+  }
+});
+
+test('the declared sections and the built inventory are the same set', () => {
+  assert.deepEqual([...SECTIONS.map((section) => section.slug)].sort(), [...INVENTORY].sort());
+});
+
+test('/for-games is neither built nor linked from anywhere', () => {
+  assert.ok(!existsSync(join(dist, 'en', 'for-games')), 'no /for-games page');
+  const linking = PAGES.filter((path) => readFileSync(path, 'utf8').includes('for-games'));
+  assert.deepEqual(linking, [], 'no page links to /for-games');
+});
+
+/**
+ * The imperatives that imply a visitor can create a competition themselves.
+ * None may appear anywhere until a self-service creation route exists
+ * (`REQ: no-self-service-cta`).
+ */
+const SELF_SERVICE = [
+  /start a competition/i,
+  /start a season/i,
+  /start a tournament/i,
+  /start free/i,
+  /create (a|your) (competition|season|tournament|bracket)/i,
+  /set up your (first )?competition/i,
+  /sign up/i,
+  /get started/i,
+  /try it free/i,
+  /in about four minutes/i,
+];
+
+test('no page carries a call to action implying self-service creation', () => {
+  const findings = [];
+  for (const path of PAGES) {
+    const words = text(readFileSync(path, 'utf8'));
+    for (const pattern of SELF_SERVICE) {
+      const match = pattern.exec(words);
+      if (match) findings.push(`${path.replace(dist, '')}: ${match[0]}`);
+    }
+  }
+  assert.deepEqual(findings, []);
+});
+
+test('every page carries the waitlist form, posting to the exact route', () => {
+  for (const path of PAGES) {
+    if (path.endsWith('404.html') || path.includes(`${join('404', 'index.html')}`)) continue;
+    if (path.includes(`${join('privacy', 'index.html')}`) || path.includes(`${join('terms', 'index.html')}`)) continue;
+    const html = readFileSync(path, 'utf8');
+    assert.ok(html.includes(`action="${WAITLIST_ACTION}"`), `${path.replace(dist, '')} posts to the waitlist route`);
+    assert.ok(/method="post"/i.test(html), `${path.replace(dist, '')} uses a POST navigation`);
+    assert.ok(html.includes('id="waitlist"'), `${path.replace(dist, '')} anchors the form`);
+  }
+});
+
+test('the form collects an address, one optional line and a hidden honeypot — nothing else', () => {
+  const html = read('index.html');
+  const form = /<form[^>]*class="waitlist-form"[\s\S]*?<\/form>/.exec(html)?.[0];
+  assert.ok(form, 'the home renders the waitlist form');
+  const names = [...form.matchAll(/<input\b[^>]*\bname="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(names, ['email', 'about', 'company']);
+  assert.match(form, /name="email"[^>]*required|required[^>]*name="email"/);
+  assert.match(form, /class="field honeypot"/, 'the honeypot is hidden by the stylesheet, not by an inline style');
+  assert.ok(!/style="/.test(form), 'no inline style anywhere in the form');
+});
+
+test('the honeypot is hidden by the stylesheet', () => {
+  const css = readdirSync(join(dist, '_astro'))
+    .filter((name) => name.endsWith('.css'))
+    .map((name) => readFileSync(join(dist, '_astro', name), 'utf8'))
+    .join('\n');
+  assert.match(css, /\.honeypot\{display:none\}|\.honeypot\s*\{\s*display:\s*none/);
+});
+
+test('every primary call to action resolves to the waitlist form', () => {
+  for (const path of PAGES) {
+    const html = readFileSync(path, 'utf8');
+    for (const match of html.matchAll(/<a\b[^>]*class="[^"]*btn-primary[^"]*"[^>]*href="([^"]+)"/g)) {
+      const href = match[1];
+      const ok = href === '#waitlist' || href.endsWith('/#waitlist') || href === '/' || /^\/[a-z]{2}$/.test(href);
+      assert.ok(ok, `${path.replace(dist, '')}: primary CTA points at ${href}`);
+    }
+  }
+});
+
+test('the Proof block claims no liveness while none is verified', () => {
+  const words = text(read('index.html'));
+  assert.ok(!/running now/i.test(words));
+  assert.ok(!/live now/i.test(words));
+  assert.ok(!/accepting applications/i.test(words));
+  assert.match(words, /not running yet/i, 'the Creators Cup is described as not running');
+  assert.ok(!read('index.html').includes('live-chip'), 'no live-status chip is rendered');
+});
+
+test('the pricing page reads as policy, never as a working meter', () => {
+  const words = text(read('en/pricing/index.html'));
+  for (const pattern of [/your usage/i, /usage dashboard/i, /billing dashboard/i, /current usage/i, /you have used/i]) {
+    assert.ok(!pattern.test(words), `pricing implies a meter: ${pattern}`);
+  }
+  assert.match(words, /no billing (and|or) no metering|no billing or metering/i);
+  assert.match(words, /\$0/);
+  assert.match(words, /\$10/);
+  assert.match(words, /\$33/);
+  assert.match(words, /\$99/);
+});
+
+test('the shipped strengths the reconciliation found unclaimed all appear', () => {
+  const words = PAGES.map((path) => text(readFileSync(path, 'utf8'))).join(' ');
+  assert.match(words, /immutable/i, 'immutable results');
+  assert.match(words, /adjudication/i, 'recorded adjudication');
+  assert.match(words, /idempotency/i, 'idempotency-safe retries');
+  assert.match(words, /version-fenced/i, 'version-fenced concurrent writes');
+  assert.match(words, /no account/i, 'the public page needs no account');
+});
+
+test('every published page points at an OG card that exists in the build', () => {
+  for (const path of PAGES) {
+    const html = readFileSync(path, 'utf8');
+    const card = /<meta property="og:image" content="([^"]+)"/.exec(html)?.[1];
+    assert.ok(card, `${path.replace(dist, '')} has an og:image`);
+    const file = card.replace(/^https?:\/\/[^/]+/, '').replace(/^\//, '');
+    assert.ok(existsSync(join(dist, file)), `${path.replace(dist, '')} → ${card} exists`);
+  }
+});
+
+test('each inventory page owns its own card rather than falling back to one', () => {
+  const slugFor = (relative) => /<meta property="og:image" content="[^"]*\/og\/([^"]+)\.jpg"/.exec(read(relative))?.[1];
+  assert.equal(slugFor('index.html'), 'home');
+  assert.equal(slugFor('404.html'), 'not-found');
+  for (const section of INVENTORY) {
+    assert.equal(slugFor(`en/${section}/index.html`), section, `${section} card`);
+  }
+});
+
+test('every photograph a page references is present and credited', () => {
+  const credits = readFileSync(join(root, 'PHOTO_CREDITS.md'), 'utf8');
+  const referenced = new Set();
+  for (const path of PAGES) {
+    for (const match of readFileSync(path, 'utf8').matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)) {
+      if (match[1].startsWith('/') && !match[1].startsWith('/_astro/')) referenced.add(match[1]);
+    }
+  }
+  assert.ok(referenced.size >= 9, 'the pages reference the photography');
+  for (const src of referenced) {
+    assert.ok(existsSync(join(dist, src.replace(/^\//, ''))), `${src} is in the build`);
+    assert.ok(credits.includes(src), `${src} has a row in PHOTO_CREDITS.md`);
+  }
+});
+
+test('every photograph carries an alt text and intrinsic dimensions', () => {
+  const findings = [];
+  for (const path of PAGES) {
+    for (const match of readFileSync(path, 'utf8').matchAll(/<img\b([^>]*)>/g)) {
+      const attributes = match[1];
+      if (!/\balt="[^"]{5,}"/.test(attributes)) findings.push(`${path.replace(dist, '')}: ${attributes.trim()}`);
+      if (!/\bwidth="\d+"/.test(attributes) || !/\bheight="\d+"/.test(attributes)) {
+        findings.push(`${path.replace(dist, '')}: no intrinsic size`);
+      }
+    }
+  }
+  assert.deepEqual(findings, []);
+});
+
+/**
+ * The Worker serves `/competitions/<slug>` but has no index at
+ * `/competitions`, which answers 404 in production. Delete this test in the
+ * change that adds the catalogue index — and put the nav entry back at the
+ * same time, since the design asks for it (§7).
+ */
+test('nothing links to the competition catalogue while it does not exist', () => {
+  const linking = PAGES.filter((path) => /href="\/competitions"/.test(readFileSync(path, 'utf8')));
+  assert.deepEqual(linking, []);
+});
+
+test('the door grid leads with /seasons, per the founder decision', () => {
+  const html = read('index.html');
+  const doors = [...html.matchAll(/<a class="door[^"]*" href="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(doors, ['/en/seasons', '/en/one-night', '/en/online']);
+});
+
+test('/seasons keeps its season material in the development half only', () => {
+  const html = read('en/seasons/index.html');
+  const soon = /<div class="half half-soon">([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/.exec(html)?.[1] ?? '';
+  const words = text(html);
+  const soonWords = text(soon);
+  for (const term of ['promotion', 'home and away', 'playoff']) {
+    const total = [...words.matchAll(new RegExp(term, 'gi'))].length;
+    const inSoon = [...soonWords.matchAll(new RegExp(term, 'gi'))].length;
+    assert.equal(total, inSoon, `"${term}" appears outside the in-development half`);
+  }
+});

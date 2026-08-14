@@ -1,0 +1,90 @@
+---
+/**
+ * `/online` — the door for competitions whose players never share a room.
+ *
+ * Two claims from the design are corrected here rather than repeated:
+ * "invite by link" does not exist in any surface, so the flow says the
+ * organiser adds every player by name; and "schedule across time zones" is
+ * only half true — the data is time-zone correct, the public page's rendering
+ * is not — so the caveat gets its own block rather than a footnote
+ * (`landing-copy-reconciliation-2026-08-14.md`, `/online/`).
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
+import WaitlistBand from '../../components/WaitlistBand.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+import { IMAGES } from '../../site/structure.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const page = copyFor(locale).online;
+
+const steps = [
+  { title: page.flow.step1Title, body: page.flow.step1Body },
+  { title: page.flow.step2Title, body: page.flow.step2Body },
+  { title: page.flow.step3Title, body: page.flow.step3Body },
+  { title: page.flow.step4Title, body: page.flow.step4Body },
+];
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="online">
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+    ctaPrimary={page.ctaPrimary}
+    ctaSecondary={{ label: page.ctaSecondary, route: '/pricing' }}
+  />
+
+  <section class="section section-alt">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.flow.eyebrow}</p>
+        <h2>{page.flow.heading}</h2>
+      </div>
+      <div class="glossary">
+        {
+          steps.map((step, index) => (
+            <div class="term">
+              <span class="tag num">{`0${index + 1}`}</span>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- The time-zone caveat, given its own block rather than a footnote ----- -->
+  <section class="section">
+    <div class="container band">
+      <div>
+        <p class="eyebrow">{page.clocks.eyebrow}</p>
+        <h2>{page.clocks.heading}</h2>
+        <p class="lede">{page.clocks.lede}</p>
+        <p class="note">{page.clocks.note}</p>
+      </div>
+      <div class="band-media">
+        <figure class="photo">
+          <img
+            src={IMAGES.esportsBand}
+            alt={page.clocks.imageAlt}
+            width="1600"
+            height="900"
+            loading="lazy"
+            decoding="async"
+          />
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <WaitlistBand locale={locale} heading={page.closing.heading} body={page.closing.body} />
+</LandingLayout>

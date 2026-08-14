@@ -1,0 +1,45 @@
+---
+/**
+ * The four capabilities the reconciliation found shipped, tested and entirely
+ * unclaimed by the design — immutable results with a recorded adjudication
+ * path, idempotency-key-safe retries, version-fenced concurrent organiser
+ * writes, and a public competition page that needs no account
+ * (`REQ: shipped-strengths-surfaced`).
+ *
+ * Every one is present tense on purpose: all four are `shipped` rows.
+ */
+import { copyFor } from '../i18n/copy.ts';
+
+interface Props {
+  locale: string;
+}
+const { locale } = Astro.props;
+const copy = copyFor(locale).common.strengths;
+
+const items = [
+  { title: copy.immutableTitle, body: copy.immutableBody },
+  { title: copy.idempotentTitle, body: copy.idempotentBody },
+  { title: copy.fencedTitle, body: copy.fencedBody },
+  { title: copy.publicTitle, body: copy.publicBody },
+];
+---
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">{copy.eyebrow}</p>
+      <h2>{copy.heading}</h2>
+      <p class="lede">{copy.lede}</p>
+    </div>
+    <div class="glossary">
+      {
+        items.map((item) => (
+          <div class="term">
+            <h3>{item.title}</h3>
+            <p>{item.body}</p>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

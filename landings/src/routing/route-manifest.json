@@ -11,14 +11,25 @@
     "tr"
   ],
   "sections": [
-    "pricing"
+    "about",
+    "faq",
+    "how-it-works",
+    "one-night",
+    "online",
+    "pricing",
+    "privacy",
+    "seasons",
+    "terms"
   ],
   "rootEntries": [
     "404.html",
     "_astro",
     "favicon.ico",
     "favicon.svg",
+    "img",
     "manifest.webmanifest",
+    "og",
+    "og-card",
     "robots.txt",
     "sitemap-0.xml",
     "sitemap-index.xml"
