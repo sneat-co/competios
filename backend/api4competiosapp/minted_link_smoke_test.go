@@ -14,6 +14,7 @@ package api4competiosapp
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -262,23 +263,16 @@ func TestMintedLinkSmokeKnockout(t *testing.T) {
 	}
 }
 
-// TestMintedLinkSmokeRoundRobin drives a 3-player round-robin through enroll
-// and lock, then asserts the production projection carries typed DisplayNames in
-// both standings rows and the entrant list.
+// TestMintedLinkSmokeRoundRobin drives a 3-player round-robin all the way through
+// enroll → lock → schedule/confirm/record EVERY contest, then asserts the
+// production projection reflects the recorded outcome: typed DisplayNames in the
+// entrant list and standings, non-zero points for the winner, and a champion on
+// completion. Alice wins every match she plays, so she is the deterministic
+// champion.
 //
-// Note: recording results via Service for round-robin triggers a pre-existing
-// validation bug in validateStoredResultOutcome (validation.go:1174): the check
-//
-//	result.Outcome.CompetitionEnded == (contest.StageIndex == len(c.Stages)-1)
-//
-// evaluates to (false == true) for every RR contest in a single-stage RR because
-// stageIndex(0)==len(stages)-1(0) is always true, but CompetitionEnded is only
-// true after all contests complete. This bug is orthogonal to the fix in this PR
-// and is NOT modified here. Scope: assert the locked state only.
-//
-// Guard: FAILS against pre-fix code because:
-//   - DisplayName was never set in StandingRow (no entryNameMap call in mapStandings).
-//   - CompetitionPresentation.Entrants was always nil (buildCompetitionProjection not called).
+// Recording round-robin results incrementally depends on the multi-contest
+// final-stage fix in validateStoredResultOutcome; the domain-level regression
+// guard is TestRoundRobinIncrementalResultRecording.
 func TestMintedLinkSmokeRoundRobin(t *testing.T) {
 	ctx := context.Background()
 	now := smokeTestNow
@@ -344,29 +338,80 @@ func TestMintedLinkSmokeRoundRobin(t *testing.T) {
 		t.Fatalf("LockEnrollment: %v", err)
 	}
 
-	// Assert via the production presentation adapter — same repo, locked state.
+	// Schedule, confirm, and record EVERY round-robin contest through the
+	// Service — the full production path. Alice wins every match she plays.
+	comp, err := svc.GetCompetition(ctx, compID)
+	if err != nil || len(comp.Stages) == 0 {
+		t.Fatalf("no stages after lock: %v", err)
+	}
+	stage := comp.Stages[len(comp.Stages)-1]
+	if len(stage.Contests) <= 1 {
+		t.Fatalf("round-robin must have a multi-contest final stage; got %d", len(stage.Contests))
+	}
+	for i, contest := range stage.Contests {
+		suffix := fmt.Sprintf("-%d", i)
+		windowStart := now.Add(time.Duration(24+i*3) * time.Hour)
+		windowEnd := windowStart.Add(2 * time.Hour)
+		deadline := windowStart.Add(time.Hour)
+		if _, err := svc.RequestScheduling(ctx, compID, "sched-req"+suffix, contest.ID, windowStart, windowEnd, deadline, now); err != nil {
+			t.Fatalf("RequestScheduling %d: %v", i, err)
+		}
+		confirmedAt := windowStart.Add(30 * time.Minute)
+		if _, err := svc.ConfirmSchedule(ctx, compID, "sched-confirm"+suffix, contest.ID, confirmedAt, now); err != nil {
+			t.Fatalf("ConfirmSchedule %d: %v", i, err)
+		}
+		// Alice wins whenever she is a participant; otherwise slot 0 wins.
+		winner, loser := contest.Slots[0].EntryID, contest.Slots[1].EntryID
+		if loser == "alice" {
+			winner, loser = loser, winner
+		}
+		if _, err := svc.RecordOrganiserResult(ctx, compID, "result"+suffix,
+			competios.OrganiserContestResult{
+				ID:          competios.OrganiserResultID("res" + suffix),
+				ContestID:   contest.ID,
+				ActorUserID: "organiser",
+				Placements: []competios.Placement{
+					{EntryID: winner, Rank: 1, Status: competios.PlacementStatusFinished},
+					{EntryID: loser, Rank: 2, Status: competios.PlacementStatusFinished},
+				},
+				RecordedAt: now,
+			}, now); err != nil {
+			t.Fatalf("RecordOrganiserResult %d (contest %s): %v", i, contest.ID, err)
+		}
+	}
+
+	// Assert via the production presentation adapter — recorded state.
 	pres := buildSmokePresentation(t, repo, compID, compSlug)
 	compView, err := pres.CompetitionPresentation(ctx, compSlug)
 	if err != nil {
 		t.Fatalf("CompetitionPresentation: %v", err)
 	}
 
-	// Standings must be present for a locked round-robin (0-points rows but typed names).
-	if len(compView.Standings) == 0 {
-		t.Fatal("Standings is empty for locked round-robin")
+	// Standings: 3 rows, all with typed DisplayNames, and points must have
+	// accrued (fails pre-fix on both the DisplayName field and — now — because
+	// results could not be recorded at all).
+	if len(compView.Standings) != 3 {
+		t.Fatalf("Standings rows = %d, want 3", len(compView.Standings))
 	}
-
-	// Every standings row must carry a typed DisplayName
-	// (fails pre-fix: DisplayName was always "" since StandingRow had no such field).
-	for _, row := range compView.Standings {
-		if row.DisplayName == "" {
-			t.Errorf("standing row EntryID=%q has empty DisplayName (pre-fix regression)", row.EntryID)
-		}
-	}
-	// Verify the specific typed names appear in standings.
+	var alicePoints, maxPoints int
 	standingNames := make(map[string]bool)
 	for _, row := range compView.Standings {
+		if row.DisplayName == "" {
+			t.Errorf("standing row EntryID=%q has empty DisplayName", row.EntryID)
+		}
 		standingNames[row.DisplayName] = true
+		if row.Points > maxPoints {
+			maxPoints = row.Points
+		}
+		if row.DisplayName == "Alice" {
+			alicePoints = row.Points
+		}
+	}
+	if maxPoints == 0 {
+		t.Fatal("no points accrued after recording every round-robin result")
+	}
+	if alicePoints != maxPoints {
+		t.Errorf("Alice should top the table: alicePoints=%d, maxPoints=%d", alicePoints, maxPoints)
 	}
 	for _, p := range players {
 		if !standingNames[p.name] {
@@ -374,9 +419,17 @@ func TestMintedLinkSmokeRoundRobin(t *testing.T) {
 		}
 	}
 
-	// Entrants must carry typed names (fails pre-fix: Entrants was always nil).
+	// Completion + champion (round-robin champion = standings leader).
+	if compView.Status != string(competios.CompetitionStatusCompleted) {
+		t.Errorf("Status = %q, want completed", compView.Status)
+	}
+	if compView.Champion != "Alice" {
+		t.Errorf("Champion = %q, want Alice", compView.Champion)
+	}
+
+	// Entrants must carry typed names.
 	if len(compView.Entrants) == 0 {
-		t.Fatal("Entrants is empty for round-robin (pre-fix regression: buildCompetitionProjection not called)")
+		t.Fatal("Entrants is empty for round-robin")
 	}
 	entrantNames := make(map[string]bool)
 	for _, e := range compView.Entrants {
