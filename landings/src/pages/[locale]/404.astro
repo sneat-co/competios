@@ -1,0 +1,24 @@
+---
+/**
+ * One 404 document per locale, so a dead link under a locale prefix answers in
+ * the language the visitor was reading. The Worker selects between these and
+ * the English default (REQ: locale-aware-not-found).
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const copy = copyFor(locale);
+---
+
+<LandingLayout locale={locale} title={copy.notFound.title} description={copy.notFound.description} noindex>
+  <p class="eyebrow">{copy.notFound.eyebrow}</p>
+  <h1>{copy.notFound.heading}</h1>
+  <p class="lede">{copy.notFound.lede}</p>
+  <p><a class="btn" href={`/${locale}`}>{copy.notFound.back}</a></p>
+</LandingLayout>

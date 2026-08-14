@@ -1,0 +1,21 @@
+---
+/**
+ * The landing's English 404 document.
+ *
+ * The Worker serves this for a single-segment path that no alias resolves, so
+ * a mistyped URL lands on a page with the site's own navigation rather than
+ * the Worker's bare `document()` shell (REQ: locale-aware-not-found).
+ */
+import LandingLayout from '../layouts/LandingLayout.astro';
+import { copyFor } from '../i18n/copy.ts';
+import { DEFAULT_LOCALE } from '../i18n/languages.ts';
+
+const copy = copyFor(DEFAULT_LOCALE);
+---
+
+<LandingLayout locale={DEFAULT_LOCALE} title={copy.notFound.title} description={copy.notFound.description} noindex>
+  <p class="eyebrow">{copy.notFound.eyebrow}</p>
+  <h1>{copy.notFound.heading}</h1>
+  <p class="lede">{copy.notFound.lede}</p>
+  <p><a class="btn" href="/">{copy.notFound.back}</a></p>
+</LandingLayout>
