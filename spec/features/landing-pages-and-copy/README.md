@@ -388,18 +388,34 @@ capability.
 
 ## Open Questions
 
-1. Which specific competition URL the Proof block links to. It must be verified
-   populated before the block can claim liveness at all; until then the block
-   ships without a live chip.
-2. Whether `/for-games` ships at launch at all. Its entire flow is `not built`
-   and, unlike the other doors, it has no shipped half to describe honestly.
-   `REQ: page-inventory` treats it as conditional on this answer. If it resolves
-   in favour, the page is governed by the generic claim test and nothing more —
-   deliberately, since every claim on it would be forward-looking anyway.
-3. The club-night scene has no verified wide-room photograph — every candidate
-   is a single table, which undersells "several tables, tight room". The photo
-   shortlist escalated this; it needs a founder call between shipping a
-   single-table image and sourcing again.
+**All four were answered by the founder on 2026-08-14, and the site was built
+to those answers. They are kept here with their resolutions rather than deleted,
+because each one is a decision somebody will want the reasoning for later.**
+
+1. **Which specific competition URL the Proof block links to.** *Resolved: no
+   link until one is verified populated.* It must be verified populated before
+   the block can claim liveness at all, and `/competitions` — which now exists
+   and says honestly that nothing has been published yet — was rejected as a
+   substitute: an empty catalogue undercuts the sentence beside it. The Proof
+   block and the `/seasons` handoff ship with no live link and say why.
+2. **Whether `/for-games` ships at launch at all.** *Resolved: yes, published
+   forward-looking.* Its entire flow is `not built` and, unlike the other doors,
+   it has no shipped half to describe honestly, so it ships under exactly the
+   condition `REQ: page-inventory` sets: a waitlist CTA and no present-tense
+   capability claim. Its door card in the home grid carries an "in development"
+   tag, and `landings/test/pages.test.mjs` fails the build on present-tense
+   capability phrasing. The design's paper code card and full tier table are
+   deliberately not on it — a code sample of an endpoint that does not exist is
+   a present-tense claim however it is framed.
+3. **The club-night scene has no verified wide-room photograph.** *Resolved:
+   ship the single-table image.* Every candidate is a single table, which
+   undersells "several tables, tight room"; the founder accepted the honest
+   substitute rather than funding another sourcing pass or buying paid stock.
+   The shortfall stays recorded in `landings/PHOTO_CREDITS.md`.
+4. **The moments strip's board-games and chess photographs are not literal
+   wins.** *Resolved: ship both substitutes.* The strip's job is the emotional
+   payload rather than evidence, and both shortfalls stay recorded in
+   `landings/PHOTO_CREDITS.md` rather than being papered over.
 
 ---
 *This document follows the https://specscore.md/feature-specification*

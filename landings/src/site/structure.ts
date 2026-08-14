@@ -22,6 +22,7 @@ export type NavKey =
   | 'faq'
   | 'privacy'
   | 'terms'
+  | 'forGames'
   | 'competitions'
   | 'games';
 
@@ -45,16 +46,16 @@ export const FAVICON = '/favicon.svg';
  * only hand-edit a new section needs: the route manifest enumerates the built
  * output, so the bare-URL redirect wires itself.
  *
- * `/for-games` is deliberately absent. Every claim in its flow is `not built`
- * in `spec/research/landing-copy-reconciliation-2026-08-14.md` and, unlike the
- * other three doors, it has no shipped half to describe honestly, so
- * `REQ: page-inventory` holds it back until the founder resolves the Feature's
- * Open Question 2. Nothing on this site links to it.
+ * `/for-games` publishes under the condition `REQ: page-inventory` sets for it:
+ * the founder resolved the Feature's Open Question 2 in its favour, so it ships
+ * as a forward-looking page with a waitlist CTA and no present-tense capability
+ * claim. Its door card carries an "in development" tag for the same reason.
  */
 export const SECTIONS: readonly Section[] = [
   { slug: 'seasons', copyKey: 'seasons' },
   { slug: 'one-night', copyKey: 'oneNight' },
   { slug: 'online', copyKey: 'online' },
+  { slug: 'for-games', copyKey: 'forGames' },
   { slug: 'how-it-works', copyKey: 'howItWorks' },
   { slug: 'pricing', copyKey: 'pricing' },
   { slug: 'about', copyKey: 'about' },
@@ -83,7 +84,7 @@ export const NAV: readonly ChromeLink[] = [
   { href: '/seasons', copyKey: 'seasons' },
   { href: '/one-night', copyKey: 'oneNight' },
   { href: '/online', copyKey: 'online' },
-  { href: '/how-it-works', copyKey: 'howItWorks' },
+  { href: '/for-games', copyKey: 'forGames' },
   { href: '/pricing', copyKey: 'pricing' },
   { href: '/competitions', copyKey: 'competitions' },
 ];
@@ -99,6 +100,7 @@ export const FOOTER_GROUPS: readonly {
       { href: '/seasons', copyKey: 'seasons' },
       { href: '/one-night', copyKey: 'oneNight' },
       { href: '/online', copyKey: 'online' },
+      { href: '/for-games', copyKey: 'forGames' },
       { href: '/pricing', copyKey: 'pricing' },
     ],
   },
@@ -168,6 +170,8 @@ export const IMAGES = {
   leagueCard: '/img/scenes/league-800.jpg',
   esportsBand: '/img/scenes/esports-1600.jpg',
   esportsCard: '/img/scenes/esports-800.jpg',
+  inGameBand: '/img/scenes/in-game-1600.jpg',
+  inGameCard: '/img/scenes/in-game-800.jpg',
   chessHall: '/img/scenes/chess-hall-1600.jpg',
   momentBoardGames: '/img/moments/board-games-600.jpg',
   momentSoccer: '/img/moments/soccer-600.jpg',
@@ -190,6 +194,7 @@ export const OG_CARDS: readonly { slug: string; copyKey: OgCopyKey }[] = [
   { slug: 'seasons', copyKey: 'seasons' },
   { slug: 'one-night', copyKey: 'oneNight' },
   { slug: 'online', copyKey: 'online' },
+  { slug: 'for-games', copyKey: 'forGames' },
   { slug: 'how-it-works', copyKey: 'howItWorks' },
   { slug: 'pricing', copyKey: 'pricing' },
   { slug: 'about', copyKey: 'about' },
@@ -211,6 +216,7 @@ export type OgCopyKey =
   | 'faq'
   | 'privacy'
   | 'terms'
+  | 'forGames'
   | 'notFound';
 
 /** `/og/<slug>.jpg` — the card a page points `og:image` at. */

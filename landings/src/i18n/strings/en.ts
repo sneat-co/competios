@@ -56,6 +56,7 @@ export const en = {
       faq: 'Questions',
       privacy: 'Privacy',
       terms: 'Terms',
+      forGames: 'For games',
       competitions: 'Competitions',
       games: 'Games',
     },
@@ -154,9 +155,9 @@ export const en = {
     },
 
     doors: {
-      eyebrow: 'Three shapes, one engine',
+      eyebrow: 'Four shapes, one engine',
       heading: 'Which one are you running?',
-      lede: 'All three use the same model underneath — competition, stage, contest, enrolment, standings. Only the pace and the room change.',
+      lede: 'The first three use the same model underneath — competition, stage, contest, enrolment, standings. Only the pace and the room change. The fourth is the one we are building next, and it is marked as such.',
       seasonsTitle: 'A season',
       seasonsBody:
         'Leagues and multi-day cups. One round-robin runs end to end today, with a table that recalculates itself; seasons across weeks are what we are building next.',
@@ -169,6 +170,12 @@ export const en = {
       onlineBody:
         'Players who never meet in a room. The organiser records each result and the bracket advances itself the moment the last one lands.',
       onlineGo: 'How online runs',
+      forGamesTag: 'In development',
+      forGamesTitle: 'Inside your game',
+      forGamesBody:
+        'Tournaments and leaderboards run by Competios inside your own game. Nothing of this is built yet — we are designing it with one studio first, in the open.',
+      forGamesGo: 'What we are building',
+      forGamesImageAlt: 'A row of players at a lit tournament stage, monitors facing away, under a GAME TIME banner.',
     },
 
     seasonBand: {
@@ -717,6 +724,67 @@ export const en = {
 
     contactHeading: 'Contact',
     contactBody: 'Anything here that reads unclearly is worth telling us about:',
+  },
+
+  forGames: {
+    title: 'For games — tournaments inside your own game',
+    description:
+      'The integration path for game studios: what we are designing, what exists today (an accepted execution contract and nothing else), and how to be the studio we build it with.',
+    crumb: 'For games',
+    eyebrow: 'For games',
+    tag: 'In development',
+    heading: 'Not built yet. Being built with one studio.',
+    lede: 'This is the page for a studio that wants tournaments and leaderboards inside its own game, run by somebody else. Every capability described below is something we are building, not something that exists to call today — there is no SDK, no endpoint and no dashboard behind this page, and we would rather say so than publish a gallery of integrations that do not exist.',
+    ctaPrimary: 'Talk to us about your game',
+    ctaSecondary: 'See the pricing policy',
+    heroImageAlt: 'A row of players at a lit tournament stage, monitors facing away, under a GAME TIME banner.',
+
+    state: {
+      eyebrow: 'What exists today',
+      heading: 'One accepted contract, and nothing else.',
+      lede: 'Being precise about this is the whole point of the page.',
+      existsTag: 'Exists',
+      existsTitle: 'An execution contract, agreed with the first studio.',
+      existsBody:
+        'The shape of how an external system reports what happened in a match — the contract itself — is written and accepted, as one milestone of the Chess Raiders work. It is a document two teams agreed on, not a running endpoint.',
+      missingTag: 'Does not exist',
+      missing1: 'No public integration surface: no SDK, no client library, no sandbox, no keys to issue.',
+      missing2: 'No provider result-report endpoint. The only result route that ships is the organiser one, authenticated as a person rather than as a game server.',
+      missing3: 'No leaderboard of any kind, anywhere in the product.',
+      missing4: 'No embed and no widget: nothing to drop into your game’s UI.',
+      missing5: 'No provider-executed contest has run in production.',
+    },
+
+    shape: {
+      eyebrow: 'What we are building',
+      heading: 'The shape we are aiming at.',
+      lede: 'Written in the future tense because that is where all of it lives. If a line here matters to you, that is the most useful thing you can tell us.',
+      step1Title: 'You will report a result',
+      step1Body:
+        'Your game finishes a match and tells Competios who played and how it went. That is intended to be the whole integration — one call, from your backend, when a match ends.',
+      step2Title: 'We will own the competition',
+      step2Body:
+        'Pairings, stages, standings, progression and the correction path stay ours: the parts you would otherwise rebuild, and the parts that are already built and tested for organisers today.',
+      step3Title: 'You will read it back',
+      step3Body:
+        'Standings, brackets and leaderboards, returned in a shape you can render inside your own game so your players never leave it.',
+      step4Title: 'We will do it with one studio first',
+      step4Body:
+        'Chess Raiders is that studio. A path proven with one real game beats a published SDK nobody has used, and it is why this page has a form on it rather than documentation.',
+    },
+
+    pricing: {
+      eyebrow: 'What it would cost',
+      heading: 'This is the reader the pricing is designed around.',
+      lede: 'The community organiser stays free because a club never reaches a thousand players a month. A game does — which is why the tiers exist and where the revenue is meant to come from.',
+      note: 'Stated policy, like everywhere else on this site: there is no billing or metering in the product, so nothing is counted and nothing is charged today.',
+      link: 'The full pricing policy',
+    },
+
+    closing: {
+      heading: 'Is your game the second one?',
+      body: 'Tell us what you run, how many people play it, and what you would want Competios to take off your hands. If we are years from fitting, we will say that.',
+    },
   },
 
   notFound: {

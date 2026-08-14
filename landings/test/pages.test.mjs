@@ -55,7 +55,18 @@ const text = (html) =>
     .replace(/&nbsp;/g, ' ')
     .replace(/\s+/g, ' ');
 
-const INVENTORY = ['seasons', 'one-night', 'online', 'pricing', 'how-it-works', 'about', 'faq', 'privacy', 'terms'];
+const INVENTORY = [
+  'seasons',
+  'one-night',
+  'online',
+  'for-games',
+  'pricing',
+  'how-it-works',
+  'about',
+  'faq',
+  'privacy',
+  'terms',
+];
 
 test('the page inventory is published, in every locale, plus the 404 documents', () => {
   assert.ok(existsSync(join(dist, 'index.html')), 'the English home at /');
@@ -73,10 +84,37 @@ test('the declared sections and the built inventory are the same set', () => {
   assert.deepEqual([...SECTIONS.map((section) => section.slug)].sort(), [...INVENTORY].sort());
 });
 
-test('/for-games is neither built nor linked from anywhere', () => {
-  assert.ok(!existsSync(join(dist, 'en', 'for-games')), 'no /for-games page');
-  const linking = PAGES.filter((path) => readFileSync(path, 'utf8').includes('for-games'));
-  assert.deepEqual(linking, [], 'no page links to /for-games');
+/**
+ * The founder resolved the Feature's Open Question 2 in favour of publishing,
+ * on the condition `REQ: page-inventory` names: forward-looking only. Every
+ * capability claim in this door's flow is `not built`, so the page may not put
+ * one in the present tense, and the honesty is what this test guards — not the
+ * page's existence, which the inventory test already covers.
+ *
+ * The patterns are deliberately blunt: they fire on a negated phrasing too
+ * ("not something you can call today"), because a reader skimming the page
+ * sees the capability and misses the negation exactly as the regex does. The
+ * fix is to reword, not to loosen the pattern.
+ */
+test('/for-games claims no present-tense capability', () => {
+  const words = text(read('en/for-games/index.html'));
+  for (const pattern of [
+    /\bour (SDK|API|integration)\b/i,
+    /\bwe (provide|offer|expose|support)\b/i,
+    /\byou can (call|integrate|embed|report)\b/i,
+    /\bleaderboards? (is|are) (live|available)\b/i,
+    /\bavailable today\b/i,
+  ]) {
+    assert.ok(!pattern.test(words), `/for-games reads as present-tense capability: ${pattern}`);
+  }
+  assert.match(words, /not built yet|does not exist|being built|we are building/i);
+});
+
+test('/for-games shows no code sample for an endpoint that does not exist', () => {
+  const html = read('en/for-games/index.html');
+  assert.ok(!/<code[\s>]/i.test(html));
+  assert.ok(!/<pre[\s>]/i.test(html));
+  assert.ok(!/POST \/v1\//.test(text(html)));
 });
 
 /**
@@ -231,7 +269,7 @@ test('every photograph carries an alt text and intrinsic dimensions', () => {
 test('the door grid leads with /seasons, per the founder decision', () => {
   const html = read('index.html');
   const doors = [...html.matchAll(/<a class="door[^"]*" href="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(doors, ['/en/seasons', '/en/one-night', '/en/online']);
+  assert.deepEqual(doors, ['/en/seasons', '/en/one-night', '/en/online', '/en/for-games']);
 });
 
 test('/seasons keeps its season material in the development half only', () => {

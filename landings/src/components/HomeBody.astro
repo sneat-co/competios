@@ -61,6 +61,18 @@ const doors = [
     body: home.doors.onlineBody,
     go: home.doors.onlineGo,
   },
+  // The fourth door has no shipped half, so its card says so on its face
+  // rather than only on the page behind it (`REQ: page-inventory`).
+  {
+    route: '/for-games',
+    lead: false,
+    image: IMAGES.inGameCard,
+    alt: home.doors.forGamesImageAlt,
+    title: home.doors.forGamesTitle,
+    body: home.doors.forGamesBody,
+    go: home.doors.forGamesGo,
+    tag: home.doors.forGamesTag,
+  },
 ];
 
 const moments = [
@@ -106,6 +118,7 @@ const moments = [
               <img src={door.image} alt={door.alt} width="800" height="450" loading="lazy" decoding="async" />
             </figure>
             <h3>{door.title}</h3>
+            {door.tag && <span class="tag">{door.tag}</span>}
             <p>{door.body}</p>
             <span class="go">{door.go} →</span>
           </a>
