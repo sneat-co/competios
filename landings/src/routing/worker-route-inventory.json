@@ -5,6 +5,7 @@
     "assets",
     "competitions",
     "games",
-    "series"
+    "series",
+    "tournament-formats"
   ]
 }

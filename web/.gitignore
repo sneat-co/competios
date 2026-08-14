@@ -5,4 +5,5 @@ dist/
 worker-startup.cpuprofile
 public/assets/site.js
 public/assets/firebase-*.js
+public/assets/angular/
 worker-configuration.d.ts

@@ -99,6 +99,7 @@ function env(observation: Observation = { requests: [] }, overrides: Partial<Wor
         return Response.json({ error: { code: "not_found" } }, { status: 404 });
       },
     },
+    ANGULAR_FORMAT_RENDERER: async () => new Response('<app-root ngh="0"><h1>Tournament formats</h1></app-root>'),
     ...overrides,
   };
 }
@@ -115,6 +116,7 @@ const SECURITY_HEADERS = [
 ] as const;
 
 const PUBLIC_ROUTES = [
+  "/tournament-formats",
   "/competitions",
   "/games",
   "/games/chess-raiders",
@@ -162,7 +164,7 @@ describe("kept routes are not redirected by this Feature", () => {
     // The build guard refuses these names; this is the runtime half of the
     // same promise, asserted against the manifest the Worker actually loaded.
     const claimed = new Set([...routeManifest.sections, ...routeManifest.locales, ...routeManifest.rootEntries]);
-    for (const reserved of ["api", "assets", "games", "series", "competitions"]) {
+    for (const reserved of ["api", "assets", "games", "series", "competitions", "tournament-formats"]) {
       expect(claimed.has(reserved), reserved).toBe(false);
     }
   });
