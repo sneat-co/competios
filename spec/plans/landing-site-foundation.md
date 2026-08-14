@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: In Review
+status: Approved
 ---
 # Plan: Landing Site Foundation
 
-**Status:** In Review
+**Status:** Approved
 **Source Feature:** landing-site-foundation
 **Date:** 2026-08-14
 **Owner:** alex
