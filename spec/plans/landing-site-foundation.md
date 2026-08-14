@@ -61,7 +61,7 @@ kept route moves, so each stays deployable.
 **Id:** task-1
 **Verifies:** landing-site-foundation#ac:slashless-canonical-preserved
 **Depends-On:** —
-**Status:** planning
+**Status:** complete
 
 Create `landings/` on Astro 7 with `@sneat/astro`: tokens, base layout, nav and
 footer shell, and `src/i18n/languages.ts` declaring the eight locales with
@@ -79,7 +79,7 @@ is served.
 **Id:** task-2
 **Verifies:** landing-site-foundation#ac:missing-translation-falls-back
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
 
 Put every translatable string in one English source and give each non-default
 locale a partial overlay typed to permit any subset of keys. A key absent from
@@ -91,7 +91,7 @@ references, ordering — lives once and is never duplicated per locale.
 **Id:** task-3
 **Verifies:** landing-site-foundation#ac:strictness-gates-the-build, landing-site-foundation#ac:coverage-reported
 **Depends-On:** 2
-**Status:** planning
+**Status:** complete
 
 Add the build step that computes per-locale coverage: a `strict: true` locale
 missing any key fails the build naming locale and keys; a non-strict locale logs
@@ -103,7 +103,7 @@ the per-locale coverage report so silent fallback is visible to maintainers.
 **Id:** task-4
 **Verifies:** landing-site-foundation#ac:indexing-explicit-flag
 **Depends-On:** 1, 3
-**Status:** planning
+**Status:** complete
 
 Honour the declared `indexed` flag: `false` serves `noindex` and omits the
 locale from the sitemap while leaving it reachable by URL and from the switcher;
@@ -115,7 +115,7 @@ locale from the sitemap while leaving it reachable by URL and from the switcher;
 **Id:** task-5
 **Verifies:** landing-site-foundation#ac:locale-preserving-404
 **Depends-On:** 1, 2
-**Status:** planning
+**Status:** complete
 
 Author a 404 document per locale, plus the English default, so a dead link can
 answer in the language the visitor was reading. These are inert files until task
@@ -127,7 +127,7 @@ supplies what it selects between.
 **Id:** task-6
 **Verifies:** landing-site-foundation#ac:reserved-prefix-collision-refused
 **Depends-On:** 1
-**Status:** planning
+**Status:** complete
 
 Emit `{defaultLocale, locales, sections, rootEntries}` at build time —
 `sections` being the route names under the default locale, `rootEntries`

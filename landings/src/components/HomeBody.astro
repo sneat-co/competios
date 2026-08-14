@@ -1,0 +1,22 @@
+---
+/**
+ * The home page body, composed once.
+ *
+ * REQ: locale-url-shape requires the English home at `/` and every other
+ * locale's home at `/<locale>` to share one body rather than duplicate it, so
+ * both routes render this component and neither owns the markup.
+ */
+import { copyFor } from '../i18n/copy.ts';
+import { CTA_HREF } from '../site/structure.ts';
+
+interface Props {
+  locale: string;
+}
+const { locale } = Astro.props;
+const copy = copyFor(locale);
+---
+
+<p class="eyebrow">{copy.home.eyebrow}</p>
+<h1>{copy.home.heading}</h1>
+<p class="lede">{copy.home.lede}</p>
+<p><a class="btn" href={CTA_HREF}>{copy.chrome.cta}</a></p>
