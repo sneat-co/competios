@@ -487,8 +487,39 @@ async function landingAsset(request: Request, env: WorkerEnv): Promise<Response 
   const asset = await env.ASSETS.fetch(request);
   if (asset.status === 404) return undefined;
   const headers = new Headers(asset.headers);
+  // The Worker's own header set, verbatim — including the Content-Security-
+  // Policy exactly as shipped. It is not narrowed to the directives a static
+  // page happens to need: the same constant is stamped on the application
+  // routes, where `script-src`'s reCAPTCHA origins, `connect-src`'s Firebase
+  // identity and App Check endpoints and `frame-src`'s auth popups are all
+  // load-bearing. One constant, one policy, no drift.
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
+  headers.set("cache-control", landingCacheControl(new URL(request.url).pathname, headers.get("content-type")));
   return new Response(request.method === "HEAD" ? null : asset.body, { status: asset.status, headers });
+}
+
+/**
+ * Cache lifetime by asset class.
+ *
+ * The Worker's `/assets/*` branch hardcodes `public, max-age=3600`, which is
+ * wrong for both of the landing's classes in opposite directions: build output
+ * is content-hashed and can be cached forever, while an HTML document is the
+ * thing a copy fix has to reach quickly.
+ *
+ * `/assets/*` keeps its existing hour — it is the application's bundle, served
+ * by its own branch, and this Feature does not touch it.
+ */
+function landingCacheControl(path: string, contentType: string | null): string {
+  // Content-hashed build output: the name changes when the bytes do.
+  if (path.startsWith("/_astro/")) return "public, max-age=31536000, immutable";
+  // Documents. Short, because copy changes must be able to land.
+  if (contentType?.includes("text/html")) return "public, max-age=300";
+  // Images, fonts and OG cards — and, at the same cadence, the small root
+  // documents (`robots.txt`, the sitemaps, the web manifest, the favicons)
+  // that are neither hashed nor HTML. A day is the Feature's figure for the
+  // named classes and the honest default for the rest: they are rewritten by a
+  // deploy, not by an editor.
+  return "public, max-age=86400";
 }
 
 async function handlePublic(request: Request, env: WorkerEnv, url: URL, waitUntil: WaitUntil): Promise<Response> {

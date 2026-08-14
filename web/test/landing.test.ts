@@ -400,3 +400,57 @@ describe("locale-preserving 404s", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 });
+
+describe("landing response headers and cache policy", () => {
+  it("stamps the Worker's security headers byte for byte, CSP included", async () => {
+    const landing = await handleRequest(new Request("https://competios.com/es/pricing"), boundEnv());
+    const kept = await handleRequest(new Request("https://competios.com/games"), boundEnv());
+    for (const header of [
+      "content-security-policy",
+      "cross-origin-opener-policy",
+      "cross-origin-resource-policy",
+      "permissions-policy",
+      "referrer-policy",
+      "x-content-type-options",
+      "x-frame-options",
+    ]) {
+      expect(landing.headers.get(header), header).toBe(kept.headers.get(header));
+      expect(landing.headers.get(header), header).not.toBeNull();
+    }
+  });
+
+  it("keeps the shipped policy unrelaxed — no inline allowance was added for the landing", async () => {
+    const policy = (await handleRequest(new Request("https://competios.com/es/pricing"), boundEnv())).headers.get("content-security-policy") ?? "";
+    expect(policy).not.toContain("unsafe-inline");
+    expect(policy).not.toContain("unsafe-eval");
+    // The application's own directives survive: narrowing the policy to what a
+    // static page needs would break App Check and Firebase sign-in.
+    expect(policy).toContain("https://www.gstatic.com/recaptcha/");
+    expect(policy).toContain("https://content-firebaseappcheck.googleapis.com");
+    expect(policy).toContain("frame-ancestors 'none'");
+  });
+
+  it("caches content-hashed build output forever", async () => {
+    const response = await handleRequest(new Request("https://competios.com/_astro/site.CAFEBABE.css"), boundEnv());
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+
+  it("caches landing documents briefly, so a copy fix can land", async () => {
+    for (const path of ["/es/pricing", "/uk", "/en/pricing"]) {
+      const response = await handleRequest(new Request(`https://competios.com${path}`), boundEnv());
+      expect(response.headers.get("cache-control"), path).toBe("public, max-age=300");
+    }
+  });
+
+  it("caches images, icons and the small root documents for a day", async () => {
+    for (const path of ["/favicon.svg", "/favicon.ico", "/robots.txt", "/sitemap-index.xml", "/manifest.webmanifest"]) {
+      const response = await handleRequest(new Request(`https://competios.com${path}`), boundEnv());
+      expect(response.headers.get("cache-control"), path).toBe("public, max-age=86400");
+    }
+  });
+
+  it("leaves /assets/* at the hour it has always had", async () => {
+    const response = await handleRequest(new Request("https://competios.com/assets/site.css"), boundEnv());
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+  });
+});

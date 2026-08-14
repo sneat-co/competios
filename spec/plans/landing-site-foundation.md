@@ -224,7 +224,7 @@ early, which is what the phase order exists to prevent.
 **Id:** task-10
 **Verifies:** landing-site-foundation#ac:landing-headers-and-csp
 **Depends-On:** 8, 9
-**Status:** planning
+**Status:** complete
 
 Stamp the Worker's existing `SECURITY_HEADERS` — including the unrelaxed CSP —
 on landing responses, and set cache-control per asset class: immutable for
