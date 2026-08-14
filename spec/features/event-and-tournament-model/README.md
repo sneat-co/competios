@@ -310,15 +310,23 @@ field. On authorised submit the trusted Space boundary supplies the owning
 `SeriesSpaceID`. Submission fences the unchanged source
 `EditionHappeningID`/`EditionHappeningVersion`, the owning Space, absence of the
 requested Series slug in that Space and every route-registry reservation. One
-durable workflow creates a canonical root Series/Cup Happening in that Space,
-records the new `SeriesHappeningID`, writes reciprocal standard Linkage between
-that root and the unchanged Edition Happening, assigns the edition's immutable
-season/route vocabulary and commits the command, Linkage, season-key, route and
-totals receipts. Cross-module partial failure is recovered idempotently from
-those receipts and never by a Competios parent field. Every series/scoring
-receipt identifies the exact `SeriesHappeningID` and records `SeriesSpaceID`
-only as the owning Space. The organiser lands on the root Happening's Series
-page and can create or clone the next durable Edition Happening.
+atomic Calendarius transaction creates the canonical root Series/Cup Happening,
+records its `SeriesHappeningID`, writes both reciprocal standard-Linkage sides
+between that root and the unchanged Edition Happening, updates both standard
+`RelatedIDs` projections and commits one structural receipt. Any failure in
+that transaction leaves no root Happening, neither Linkage side and no
+structural receipt.
+
+Only after the structural receipt exists does the durable Competios workflow
+assign the edition's immutable season/route vocabulary and commit its profile,
+scoring-policy, season-key, route and totals receipts. A cross-module failure in
+that later phase is recovered idempotently from those receipts; until it
+completes, the structurally valid root remains draft/non-public and cannot be
+registered against or used as a command target. Recovery never introduces a
+Competios parent field. Every series/scoring receipt identifies the exact
+`SeriesHappeningID` and records `SeriesSpaceID` only as the owning Space. The
+organiser lands on the root Happening's Series page and can create or clone the
+next durable Edition Happening only after the full workflow completes.
 
 Series totals are governed by a Competios-owned immutable, versioned
 `SeriesScoringPolicy` definition. The profile keyed by `SeriesHappeningID`
@@ -679,8 +687,10 @@ for second), signs in and submits with the exact
 `SeriesSpaceID` and expected root-Series absence<br>
 **Then** one new canonical root Series/Cup Happening identified by
 `SeriesHappeningID` and its reciprocal standard-Linkage attachment to the
-unchanged Edition Happening are committed with immutable route vocabulary and
-policy reference/checksum; every series/scoring receipt binds that
+unchanged Edition Happening are committed in one atomic Calendarius transaction
+with both `RelatedIDs` projections and one structural receipt; the later
+idempotent workflow commits immutable route vocabulary and policy
+reference/checksum before making the root public; every series/scoring receipt binds that
 `SeriesHappeningID` and records `SeriesSpaceID` only as the owning Space; its
 totals
 are exactly `{Alpha: 4, Beta: 4}` and its contribution receipt records that
@@ -696,6 +706,16 @@ receipt<br>
 **Then** it returns the original Series/Cup Happening, Linkage and exact totals
 outcome, and Series totals remain unchanged rather than counting the Edition
 twice.
+
+**Given** the Calendarius transaction fails after attempting to create the root
+but before both reciprocal Linkage sides are durable<br>
+**When** the command returns or is retried<br>
+**Then** the failed attempt leaves no root Happening, Linkage side,
+`RelatedIDs` mutation or structural receipt; a retry starts from the same
+unchanged Edition Happening. A later failure after the structural receipt but
+before Competios profile/totals/route completion may leave only the valid
+draft linked root and is repaired idempotently without publishing or accepting
+registration against it.
 
 ### AC: add-existing-series-is-non-retroactive
 
