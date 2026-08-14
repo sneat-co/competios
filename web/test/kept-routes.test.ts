@@ -78,6 +78,7 @@ function env(observation: Observation = { requests: [] }, overrides: Partial<Wor
       fetch: async (request: Request) => {
         const path = new URL(request.url).pathname;
         if (path === "/assets/site.css") return new Response("body{}", { status: 200, headers: { "content-type": "text/css" } });
+        if (path === "/") return new Response("<html><body>astro home</body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
         if (path === "/404.html") return new Response("<html><body>landing 404</body></html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
         return new Response("not found", { status: 404 });
       },
@@ -114,6 +115,7 @@ const SECURITY_HEADERS = [
 ] as const;
 
 const PUBLIC_ROUTES = [
+  "/competitions",
   "/games",
   "/games/chess-raiders",
   `/series/${seriesSlug}`,
@@ -287,5 +289,6 @@ describe("trailing-slash normalisation is unchanged", () => {
   it("leaves the root alone", async () => {
     const response = await handleRequest(new Request("https://competios.com/"), env());
     expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
   });
 });

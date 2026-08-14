@@ -142,12 +142,12 @@ describe("static-asset fallthrough for landing documents", () => {
     expect(response.status).toBe(404);
   });
 
-  it("never reaches the fallthrough for the root, which is still the Worker's", async () => {
+  it("serves the Astro home at the root, which the landing now owns", async () => {
     const observed: string[] = [];
     const response = await handleRequest(new Request("https://competios.com/"), boundEnv(observed));
     expect(response.status).toBe(200);
-    expect(await response.text()).not.toContain("astro home");
-    expect(observed).toEqual([]);
+    expect(await response.text()).toContain("astro home");
+    expect(observed).toEqual(["/"]);
   });
 });
 
@@ -160,10 +160,10 @@ describe("the binding guard no longer swallows the landing", () => {
     }
   });
 
-  it("still serves the in-Worker landing at the root with no binding", async () => {
+  it("serves the home at the root with no binding, because it is a static asset", async () => {
     const response = await handleRequest(new Request("https://competios.com/"), unboundEnv());
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("Make every match matter");
+    expect(await response.text()).toContain("astro home");
   });
 
   it("serves landing documents even with no binding, because they are static", async () => {
@@ -181,10 +181,15 @@ describe("the binding guard no longer swallows the landing", () => {
 
   it("does not resolve a Worker-owned prefix from static assets", async () => {
     const observed: string[] = [];
-    for (const path of ["/series", "/competitions", "/games/not-a-game/extra"]) {
+    for (const path of ["/series", "/games/not-a-game/extra"]) {
       const response = await handleRequest(new Request(`https://competios.com${path}`), boundEnv(observed));
       expect(response.status, path).toBe(404);
     }
+    // `/competitions` is the catalogue's new mount point — a kept route now,
+    // and still never an asset lookup.
+    const catalogue = await handleRequest(new Request("https://competios.com/competitions"), boundEnv(observed));
+    expect(catalogue.status).toBe(200);
+    expect(await catalogue.text()).toContain("Find your next competition.");
     expect(observed).toEqual([]);
   });
 });
@@ -452,5 +457,89 @@ describe("landing response headers and cache policy", () => {
   it("leaves /assets/* at the hour it has always had", async () => {
     const response = await handleRequest(new Request("https://competios.com/assets/site.css"), boundEnv());
     expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+  });
+});
+
+describe("the root belongs to the landing", () => {
+  it("returns the Astro home at /, not the catalogue and not a former in-Worker page", async () => {
+    const response = await handleRequest(new Request("https://competios.com/"), boundEnv());
+    const body = await response.text();
+    expect(response.status).toBe(200);
+    expect(body).toContain("astro home");
+    expect(body).not.toContain("Find your next competition.");
+    expect(body).not.toContain("Make every match matter");
+  });
+
+  it("still returns the home when the projection is unavailable, because it is a static asset", async () => {
+    const outage: WorkerEnv = {
+      ASSETS: boundEnv().ASSETS,
+      COMPETIOS_API: { fetch: async () => Response.json({ error: { code: "unavailable" } }, { status: 503 }) },
+    };
+    const response = await handleRequest(new Request("https://competios.com/"), outage);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("astro home");
+  });
+
+  it("never consults the projection to serve the root", async () => {
+    const aliasCalls: string[] = [];
+    const seen: string[] = [];
+    const env = boundEnv(seen, aliasCalls);
+    const spied: WorkerEnv = { ...env, COMPETIOS_API: { fetch: async (request) => { aliasCalls.push(new URL(request.url).pathname); return env.COMPETIOS_API!.fetch(request); } } };
+    await handleRequest(new Request("https://competios.com/"), spied);
+    expect(aliasCalls).toEqual([]);
+  });
+
+  it("caches the home like any other landing document", async () => {
+    const response = await handleRequest(new Request("https://competios.com/"), boundEnv());
+    expect(response.headers.get("cache-control")).toBe("public, max-age=300");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+  });
+
+  it("keeps HEAD on the root body-free", async () => {
+    const response = await handleRequest(new Request("https://competios.com/", { method: "HEAD" }), boundEnv());
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("");
+  });
+});
+
+describe("the catalogue at its new mount point", () => {
+  it("serves the public catalogue at /competitions", async () => {
+    const response = await handleRequest(new Request("https://competios.com/competitions"), boundEnv());
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("Find your next competition.");
+  });
+
+  it("stays origin-neutral and labelled from PRODUCT_NAME", async () => {
+    const env = { ...boundEnv(), PRODUCT_NAME: "Competios.com" };
+    const response = await handleRequest(new Request("https://preview.example/competitions"), env);
+    const body = await response.text();
+    expect(body).toContain("<title>Public competitions · Competios.com</title>");
+    // Not one absolute URL anywhere: the catalogue is served on whatever host
+    // asked for it, and moving its mount point did not change that.
+    expect(body).not.toContain("https://competios.com");
+  });
+
+  it("renders its own empty states rather than standing in for a home page", async () => {
+    const empty: WorkerEnv = {
+      ASSETS: boundEnv().ASSETS,
+      COMPETIOS_API: { fetch: async () => Response.json({ revision: "empty-r1", series: [], competitions: [] }) },
+    };
+    const response = await handleRequest(new Request("https://competios.com/competitions"), empty);
+    const body = await response.text();
+    expect(response.status).toBe(200);
+    expect(body).toContain("No public series have been published yet.");
+    expect(body).toContain("No public competitions have been published yet.");
+    expect(body).not.toContain("Make every match matter");
+  });
+
+  it("is 503 when the projection is unavailable, like every other kept route", async () => {
+    const response = await handleRequest(new Request("https://competios.com/competitions"), { ASSETS: boundEnv().ASSETS });
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain("Public listings are catching up");
+  });
+
+  it("is reachable from the Worker's own pages", async () => {
+    const games = await handleRequest(new Request("https://competios.com/games"), boundEnv());
+    expect(await games.text()).toContain('href="/competitions"');
   });
 });

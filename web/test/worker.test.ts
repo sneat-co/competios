@@ -169,7 +169,7 @@ describe("origin-neutral Competios public root mount", () => {
   });
 
   it("orders the backend-verified, explicitly ranked CRCC series before a lookalike", async () => {
-    const response = await handleRequest(new Request("https://competios.com/"), testEnv());
+    const response = await handleRequest(new Request("https://competios.com/competitions"), testEnv());
     const page = await response.text();
     expect(response.status).toBe(200);
     expect(page.indexOf("Chess Raiders Creators Cup")).toBeLessThan(page.indexOf("CRCC Community Nights"));
@@ -312,27 +312,6 @@ describe("origin-neutral Competios public root mount", () => {
     expect(config.status).toBe(200);
     expect(config.headers.get("content-type")).toContain("application/json");
     expect(await config.text()).toBe("");
-  });
-
-  it("serves the initial landing when the public catalogue is not available", async () => {
-    const absent = await handleRequest(new Request("https://competios.com/"), { ASSETS: testEnv().ASSETS });
-    const empty = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ revision: "empty-r1", series: [], competitions: [] }) }));
-    const malformed = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ series: [], competitions: [] }) }));
-    const missing = await handleRequest(new Request("https://competios.com/"), testEnv({ requests: [], response: () => Response.json({ error: { code: "not_found" } }, { status: 404 }) }));
-    const absentPage = await absent.text();
-    expect(absent.status).toBe(200);
-    expect(absent.headers.get("cache-control")).toContain("s-maxage=300");
-    expect(absentPage).toContain("Make every match matter");
-    expect(absentPage).toContain("Creators Cup");
-    expect(absentPage).toContain("Bots Cup");
-    expect(absentPage).toContain('href="/games">Explore games</a>');
-    expect(absentPage).not.toContain("/assets/site.js");
-    expect(empty.status).toBe(200);
-    expect(await empty.text()).toContain("Make every match matter");
-    expect(malformed.status).toBe(200);
-    expect(await malformed.text()).toContain("Cup pages and entry details are being prepared");
-    expect(missing.status).toBe(200);
-    expect(await missing.text()).toContain("Make every match matter");
   });
 
   it("keeps non-root public projections unavailable when the service binding is absent", async () => {
