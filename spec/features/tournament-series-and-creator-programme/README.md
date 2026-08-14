@@ -34,6 +34,9 @@ open its battles from either web/Mini App or Telegram navigation.
 
 This Feature composes, rather than replaces:
 
+- `event-and-tournament-model` for Event/Tournament/Competition identity,
+  immutable season/route vocabulary, Series attachment, totals and canonical
+  route migration;
 - `competitions` for immutable competition terms, managed entries, ordered
   results, qualification, adjudication, schedules and game/battle launch;
 - `competition-drafts-and-presentation` for surface-neutral commands,
@@ -53,40 +56,55 @@ the configured proof for the official badge.
 Competios-owned Firestore persistence is global and lives only below
 `/ext/competios/...`, using the stable contract extension ID; this storage
 namespace is separate from public Competios routes and product copy. The
-pre-release `/ext/competios` shape receives no dual-read or migration because
-no deployed Competios data or production adapter consumer was found. See
-[Decision 0005](../../decisions/0005-competios-firestore-namespace.md).
+namespace decision remains valid, but the shipped Series/Edition/Competition
+records and consumers now require the full migration in
+`event-and-tournament-model`; the old greenfield/no-migration premise is
+superseded. See [Decision 0005](../../decisions/0005-competios-firestore-namespace.md).
 
-`TournamentSeries` is a long-lived Space-backed reference with its public
-identity and a `seriesSpaceID`; it is not a new ownership aggregate. For the
-MVP the host verifies an ordinary `space` Space with the `competios` module
-enabled, and the Competios Series record is its concrete `tournament-series`
-capability marker. It owns its public identity, rules/links, editions,
-history, hall of fame, follower-facing announcements and the public catalogue
-projection. A `Competition` is exactly one edition and records an immutable
-`seriesSpaceID` reference. A normal community-created series uses the same
-records and commands as CRCC; configured trust/link evidence makes CRCC
-official. Provisional standalone and League-hosted callers cut to the same
-current record contract together; there are no deployed records requiring an
-absent-field decoder.
+`TournamentSeries` is a long-lived Space-backed reference. Its typed
+`SeriesSpaceID` (wire field `seriesSpaceID`) is the validated trusted Space
+reference and stable Competios Series key; Competios allocates no separate
+`SeriesID` or ownership aggregate. For the MVP the host verifies an ordinary
+`space` Space with the `competios` module enabled, and the Competios Series
+record is its concrete `tournament-series` capability marker. It owns its
+public identity, rules/links, editions, history, hall of fame, follower-facing
+announcements and the public catalogue projection. In the target model, an
+edition is an Event attached once to the Series; that Event owns one or more
+distinct-ID Tournaments, each with a unique immutable 1:1 mapping to the
+Competition that remains authoritative for terms, Entries, fixtures and
+results. The current Edition→one Competition binding is pre-cutover storage
+only. A normal community-created Series uses the same records and commands as
+CRCC; configured trust/link evidence makes CRCC official. Every provisional
+and shipped caller follows the coordinated Event/Tournament migration; no
+second Edition-shaped contract is published.
 
 The existing fixed-knockout capability is extended, not copied, to generate a
 deterministic power-of-two bracket for a permitted non-power-of-two confirmed
 entry count. A bye is an explicit immutable generated contest/advance fact,
 never a fabricated battle or result. It must pass through the existing graph,
 seeding, entry-lock and audit rules. Exact-capacity formats retain their
-published behaviour but every provisional caller consumes the one current
-capability/projection revision. Unsupported format versions fail closed; no
-legacy decoder, reader-before-writer fence or migration ships.
+published behaviour. Unsupported format versions fail closed. Format work does
+not bypass or duplicate the Event/Tournament reader/writer fence, migration
+receipts or permanent public aliases.
+
+After cutover, this Feature uses “edition” only as the human-facing role of an
+Event attached to a Series. It does not create or address a legacy Edition
+aggregate. Series-wide creator applications remain Series-scoped; commitments,
+eligibility, capacity, qualifier targets, rosters, operations and completion
+facts are keyed by Event ID and, where competitive state is needed, exact
+Tournament ID. Migration retains the prior Edition ID only in an internal
+immutable Edition→Event receipt. Public and bot contracts carry typed Event/
+Tournament navigation, never that migration identifier.
 
 ### Series catalogue and configured CRCC reference
 
 The public Series Catalogue projects only public Series Spaces after trusted
 visibility and association checks. It exposes identity, approved public links,
-current edition summary, history and redacted public counts; it is not an
+current Event-edition summary, history and redacted public counts; it is not an
 authority lookup. The configured bootstrap/seed procedure creates or links the
 official CRCC Space, its trusted Chess Raiders association, public identity and
-CRCC Season 1 edition. It validates the association on every bootstrap retry,
+CRCC Season 1 Event with an immutable season descriptor and primary Tournament.
+It validates the association on every bootstrap retry,
 is idempotent by durable configuration command ID, and never relies on a
 production ID, name or slug hard-coded in a client.
 
@@ -108,17 +126,18 @@ projection endpoint. The public web contract provides these canonical routes:
 | Route | Public resource and required content |
 |---|---|
 | `https://competios.com/` | Public catalogue of discoverable competitions and series; CRCC appears first through configured editorial rank. |
-| `https://competios.com/series/<series-slug>` | Public Series page: identity, official badge derived from trusted association, rules, current edition, history, consented creator directory/metrics, qualifiers and follow/action links. |
-| `https://competios.com/series/<series-slug>/editions/<edition-slug>` | Public edition page: overview, capacity/status, entrants, fixtures/bracket, results, battle links and final champion. |
-| `https://competios.com/competitions/<competition-slug>` | General public Competition page for standalone, League-hosted and series editions: overview, permitted entries, fixtures, standings/bracket, results and venues/links where configured. |
+| `https://competios.com/series/<series-slug>` | Public Series page: identity, official badge derived from trusted association, rules, current Event, history, consented creator directory/metrics, qualifiers and follow/action links. |
+| `https://competios.com/events/<series-slug>/<immutable-season-path>` | Canonical CRCC Event page: overview, capacity/status, entrants and embedded primary Tournament. |
+| the Event path plus `/tournaments/<tournament-slug>` | Canonical Tournament page: fixtures/bracket, standings/results, battle links and final champion from its mapped Competition. |
 
-The historical short competition URL `https://competios.com/<competition-slug>`
-remains a safe canonical redirect or alias to the general competition page,
-preserving the approved competios.com public-page promise. Slugs are public
-identifiers only: lookup additionally checks visibility and series association,
-returns the same not-found result for absent/unlisted/unauthorised resources,
-and validates collision-free aliases. The series route must not infer official
-status from `crcc` or any other slug.
+The shipped `/series/<series>/editions/<edition>`,
+`/competitions/<competition>` and historical short Competition paths become
+visibility-preserving permanent `308` aliases registered by the Event model's
+global route registry. Slugs are public identifiers only: lookup additionally
+checks visibility and Series/Event association, returns the same not-found
+result for absent/private/unauthorised resources, and never exposes alias
+inventory. The Series route must not infer official status from `crcc` or any
+other slug.
 
 Pages consume the existing redacted Competios presentation contract and expose
 only public projections. Authenticated application/review actions use the same
@@ -136,7 +155,7 @@ raw Telegram identifiers or authority proof.
 
 A Series may enable a reusable Creator Programme. An application belongs to a
 creator principal plus series-programme scope and has one current record under
-an atomic uniqueness key; edition participation is a separate commitment that
+an atomic uniqueness key; Event-edition participation is a separate commitment that
 references that reusable application. Its immutable history records durable
 command ID, actor/authority snapshot, prior/new state, timestamp and optional
 private data. Replaying the same command returns the original outcome;
@@ -156,7 +175,7 @@ Participation commitment is a distinct state machine: `none` → `invited` →
 authorised revocation/correction path. Approval permits an invitation but
 consumes no tournament capacity. Invitation records terms/version and recipient;
 only that creator can accept. Confirmation checks current approved/accepted
-status, edition eligibility and capacity atomically. Only `confirmed` creators
+status, Event eligibility and capacity atomically. Only `confirmed` creators
 occupy one of CRCC's 16 creator slots. The capacity configuration supports 8
 minimum, 16 target and 16 maximum without presenting 8 as a failed 16.
 
@@ -184,7 +203,7 @@ contact/free text are physically redacted no later than 90 days after the
 terminal event; authentication occurs only at submit. An invitation's exact
 participation-requirements version resolves to an immutable public document
 before acceptance. Both document kinds are
-bounded public projections supplied by trusted edition/programme configuration;
+bounded public projections supplied by trusted Event/programme configuration;
 the applicant receives an origin-neutral typed relative target for the exact
 invitation document, never a configured product hostname.
 
@@ -215,7 +234,7 @@ primary-channel subscribers/followers, primary-channel monthly views, coarse
 country/region and platform. They do not sum secondary accounts, hidden or
 withdrawn applicants, nor cross-platform audiences. Separate internal
 operational totals may exist but are not presented as public momentum. The
-aggregate receipt binds the series/edition, source projection revision and
+aggregate receipt binds the Series/Event, source projection revision and
 counting-rule version; a recomputation uses the same inputs and rules. Public
 ordering is editorial/recent/alphabetical or random within status group, never
 automatic follower ranking; selection remains an accountable editorial decision.
@@ -223,10 +242,10 @@ automatic follower ranking; selection remains an accountable editorial decision.
 ### Qualifiers, entry roster and competition/battle composition
 
 A confirmed creator receives one qualifier relationship for the relevant
-edition. The qualifier may be a newly created reusable Competios competition, a
+Event. The qualifier may be a newly created reusable Competios Competition, a
 linked existing Competios competition, or an externally managed qualifier with a
 manual evidence record. `QualifierRelation` contains the source competition or
-external evidence, target competition, creator programme record, source
+external evidence, exact target Tournament/Competition mapping, creator programme record, source
 revision/result identity, rule/version, authorised actor and immutable audit
 history. Competios owns the typed `qualifies-to` / `qualified-from` relation as
 competition truth and mirrors it through a narrow standard-Linkage host port;
@@ -254,7 +273,7 @@ for a manual/external source, verifies safe organiser evidence, consent where
 needed, reason and authority. Manual assignment/replacement is an append-only
 adjudicated correction. It cannot accept a blank source, overwrite a completed
 main-bracket contest, or make one person champion for two creator entries in
-the same edition without an authorised explicit resolution.
+the same Event without an authorised explicit resolution.
 
 CRCC's main participant is an event-local role-bearing entry roster:
 `creator: 1` and `community-champion: 1`. It snapshots the two authorised
@@ -266,15 +285,16 @@ capability validates exact role cardinality, distinct people, eligibility and
 one main-bracket slot before admitting the entry. Current Space membership is
 never reconstructed for historical CRCC rosters.
 
-CRCC Season 1 uses the existing Competition model with a fixed single-
-elimination configuration, 8–16 confirmed event-local parties and explicit
+CRCC Season 1 is one Event whose primary Tournament maps immutably to the
+existing Competition model with a fixed single-elimination configuration,
+8–16 confirmed event-local parties and explicit
 byes when needed. It reuses existing seeding, contest graph, waitlist/lock,
 ordered-result, tie/adjudication and audit semantics. Pairings request a
 Chess Raiders battle only through the configured game adapter; Competios stores
 the returned opaque battle/launch reference and accepts results only from the
 authenticated adapter. A manual organiser result uses the existing
 adjudication boundary and cannot masquerade as a battle result. Results advance
-the mapped party and leave the completed edition/history/champion immutable.
+the mapped party and leave the completed Event/Tournament history and champion immutable.
 
 ### Surfaces, operations and observability
 
@@ -293,7 +313,7 @@ existence and private-status leakage.
 Operational events include page viewed, application started/submitted,
 consent changed, reviewed/approved/invited/accepted/confirmed, qualifier
 created/linked/result corrected, champion assigned, team formed, bracket
-published, battle opened/completed, advancement and edition completed. They
+published, battle opened/completed, advancement and Event completed. They
 exclude private notes, contact data and decline reasons. Diagnostics surface
 failed transitions, authorization failures, stale callbacks, duplicate command
 replays, aggregate-recompute divergence and bracket/provenance inconsistencies.
@@ -301,11 +321,11 @@ replays, aggregate-recompute divergence and bracket/provenance inconsistencies.
 ### MVP and non-goals
 
 The MVP delivers the reusable capability and CRCC configured first: Space
-reference/catalogue, official association, Season 1 bootstrap, application and
+reference/catalogue, official association, Season 1 Event bootstrap, application and
 commitment state machines, consented/moderated public directory and metrics,
 qualifier relation/manual evidence, event-local duo roster, 8–16 bye-capable
 knockout, battle adapter links, authorised web/Telegram flows, analytics,
-greenfield full-cutover tests and an end-to-end thin slice.
+Event/Tournament migration and cutover tests, and an end-to-end thin slice.
 
 It defers creator payouts, sponsor and paid-promotion marketplaces, automatic
 social API verification or cross-platform audience de-duplication, automatic
@@ -316,6 +336,7 @@ implemented as speculative parallel models.
 
 ## Dependencies
 
+- event-and-tournament-model
 - competitions
 - competition-drafts-and-presentation
 - external-competition-coordination
@@ -328,9 +349,10 @@ implemented as speculative parallel models.
 one takes an action<br>
 **When** it resolves the trusted Series Space association and publishes the
 catalogue projection<br>
-**Then** exactly one official CRCC Series Space and one Season 1 edition are
-visible, CRCC is the configured first Competios listing, and a similarly named
-or slugged community series receives neither official status nor elevated rank.
+**Then** exactly one official CRCC Series Space and one Season 1 Event with a
+primary Tournament are visible, CRCC is the configured first Competios listing,
+and a similarly named or slugged community Series receives neither official
+status nor elevated rank.
 
 ### AC: full-creator-to-champion-journey
 
@@ -404,32 +426,32 @@ or bracket entry exists.
 ### AC: completed-and-divergent-epilogues
 
 **Given** a completed CRCC Season 1 and, separately, a community series that
-closes its edition then configures another edition<br>
+closes its Event then configures another Event edition<br>
 **When** public visitors and participating actors revisit each series<br>
 **Then** every actor sees the terminal bracket/champion and immutable history;
-the closed CRCC edition remains visible; and the reusable community Series
-reuses the same capability for its next edition without inheriting CRCC
+the closed CRCC Event/Tournament remains visible; and the reusable community Series
+reuses the same capability for its next Event without inheriting CRCC
 official association, branding or creator data.
 
-### AC: greenfield-contract-cutover
+### AC: event-tournament-contract-cutover
 
-**Given** the provisional standalone/League and presentation contracts, no
-deployed Competios records or production old clients, and a complete consumer
-inventory<br>
-**When** the series and bye-capable capability land<br>
-**Then** every reader, writer, fixture and client cuts to the one current
-contract together, unsupported persisted envelopes still fail closed, and no
-legacy decoder, migration fence or partially linked series path remains.
+**Given** shipped Series/Edition/Competition records and consumers, a complete
+Event-model migration inventory and the provider-first contract<br>
+**When** the Event/Tournament writer fence, migration, host/Telegram switch and
+public route cutover land in their coordinated order<br>
+**Then** all creator-programme guarantees resolve through Event/Tournament
+identity, unsupported persisted envelopes fail closed, old paths remain only as
+visibility-safe `308` aliases, and no Edition writer or non-alias reader remains.
 
 ### AC: competios-route-and-cache-contract
 
 **Given** an anonymous visitor opens the competios.com catalogue, a CRCC
-series route, an edition route, a generic competition route and its historical
-short alias<br>
+Series route, its canonical Event route, its nested Tournament route and a
+historical Edition/Competition alias<br>
 **When** public projection revisions change, an unlisted competition is
 requested, or a Telegram deep link is followed<br>
 **Then** the catalogue/page contract renders only the corresponding redacted
-public data; CRCC is first solely through configured rank; the short alias
+public data; CRCC is first solely through configured rank; each old alias
 resolves canonically without a slug/official-status inference; public cache
 entries are revision-safe; private command/review data is not cached; and the
 deep link opens the same web surface without leaking trusted context.
@@ -441,10 +463,11 @@ deep link opens the same web surface without leaking trusted context.
   recorded in
   [the host-binding research](../../research/competios-host-binding-2026-08-12.md);
   `/v0/api4competios` is already mounted correctly through the standard
-  module-extension pattern, so no route work remains. The founder approved all
-  five proposal decisions:
+  module-extension pattern, so that base host binding remains; canonical
+  Event/Tournament route and DTO cutover still belongs to the coordinated
+  migration. The founder approved all five proposal decisions:
   1. reuse the existing `integration4spaces`/`sneat-core-modules` adapters for
-     every Space, role, association, edition and bootstrap port rather than
+     every Space, role, association, Event/Tournament and bootstrap port rather than
      writing new host-side adapters — these need configuration values only;
   2. ship the first production cut with `Associations` returning "not
      official" (empty configuration) rather than blocking on a Core Linkage

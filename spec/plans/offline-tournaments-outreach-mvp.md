@@ -134,9 +134,13 @@ and round-robin points with a small, documented tie-break ladder
 **Note:** competios.com public page: overview/entrants/fixtures/standings/champion, fed by public projections.
 **Evidence:** a536491e2, 9eda46da9, 5ba483c12
 
-One shareable URL per competition (`competios.com/competitions/<slug>` or
-the existing worker route shape): overview, entrants, fixtures with
-organiser-set times, live bracket/standings, champion on completion. Reuse
+One shareable URL per competition uses the existing pre-cutover
+`competios.com/competitions/<slug>` Worker route for this completed pilot task.
+The coordinated Event-model migration wraps that unchanged Competition in an
+Event and exact Tournament, makes `/events/<event-slug>` plus its nested
+Tournament path canonical, and retains the current URL only as a visibility-
+safe registered `308` alias. The page shows overview, entrants, fixtures with
+organiser-set times, live bracket/standings and champion on completion. Reuse
 the already-built Cloudflare worker HTML rendering (catalogue/edition/
 competition/fixture templates exist) fed by the now-live public API
 projections. Mobile-readable — this page is what participants at a pub table
@@ -239,9 +243,6 @@ sessions). Summary binding on this plan:
   issuer/verifier implementation at all, or can the offline loop run
   entirely on organiser commands + adjudication? (task-1 answers this
   explicitly; the audit could not trace `authorizersFromEnv` to completion.)
-- Public-page slug namespace: reuse the CRCC series/edition URL shape or a
-  flat `/competitions/<slug>`? (Owner: Competios agent, at task-4; keep
-  consistent with the worker's existing routing.)
 - Where does the organiser runbook live long-term (this repo's docs vs the
   backstage engagement workspace)? Default: this repo, linked from the
   engagement.

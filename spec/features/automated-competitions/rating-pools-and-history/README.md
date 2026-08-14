@@ -55,7 +55,8 @@ pools do not imply comparable numeric scales.
 
 Cup standing has its own configured points/tie-break ledger and never reads a
 rating. Season 1 Cup results remain outside persistent ladder pools. A later
-edition may explicitly configure a result to emit a rating event to a named
+exact Event/Tournament may explicitly configure its mapped Competition result
+to emit a rating event to a named
 pool after it becomes effective; voided/superseded/adjudicated results follow
 that pool's frozen correction policy.
 
@@ -85,9 +86,9 @@ Use Glicko-2 for the first persistent two-player Chess Raiders bot ladder:
   a high-RD participant provisional;
 - process versioned pool-wide synchronous periods: fixed UTC ladder windows
   sized during simulation to target roughly ten games per active participant;
-  later explicitly rated editions may define their own named period; late
-  results enter the next open period unless an audited correction rebuilds a
-  new run; and
+  later explicitly rated Event/Tournament pairs may define their own named
+  period; late results enter the next open period unless an audited correction
+  rebuilds a new run; and
 - freeze numeric tolerance, canonical opponent/result order and inactivity
   advancement so recalculation is byte-for-byte deterministic.
 
@@ -177,7 +178,8 @@ relabelled as C.
 - Approve Glicko-2 and the proposed initial defaults/ten-game rating periods for
   the Chess Raiders ladder, subject to pool-wide window simulation and
   reference-vector review?
-- If a future explicitly rated edition enters the ladder, does each official
+- If a future explicitly rated Event/Tournament enters the ladder, does each
+  official
   battle count as one rating observation or does its two-battle pairing collapse
   into one win/draw/loss? The result unit and period boundary must freeze before
   calculation. Season 1 Cup results do not enter the ladder.

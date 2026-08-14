@@ -34,22 +34,28 @@ Detailed child-Feature delivery lives in:
 
 | Stage | Actor action or null action | Observable good result for all affected actors | Isolation proof |
 |---|---|---|---|
-| Empty discovery | A spectator opens `/cups` and both Season 1 pages before anyone configures dates, entrants or prizes. | The visitor sees both real Cups, honest unannounced/empty states and a safe preparation CTA; no organiser/private fact or auth prompt appears. | Public projection + Worker route test with an empty API fixture and no upstream mutation. |
+| Empty discovery | A spectator opens `/cups` and both canonical Season 1 Event pages before anyone configures dates, entrants or prizes. | The visitor sees both real Cups, honest unannounced/empty states and a safe preparation CTA; each registered `/cups/.../season-1` alias redirects to the same redacted Event and no organiser/private fact or auth prompt appears. | Public Event/Tournament projection + Worker canonical/alias route test with an empty API fixture and no upstream mutation. |
 | Prepare | A developer follows the template/Bot Lab path without signing in. | Competios creates no participant, entry, rating or server execution; the browser draft remains available for later submit. | Browser test asserts zero protected calls and preserved local draft. |
 | Save and submit | The developer signs in only at save/submit, links one repository and selects versions A, B, then C. | The developer resumes the draft; Competios sees one participant/entry with append-only version history; organisers see only permitted eligibility state. | Command/idempotency/API test plus cross-session browser test. |
 | Freeze and disclose | The deadline passes and the developer takes no further action. | Chess retains C as the sole immutable artifact authority; the terms permit Chess publication of its exact source closure, and the owner makes the submitted repository public before official-result finalisation; a private entry becomes safely ineligible for official Cup result/standing and prize. | Bounded-manifest-fetch/plan/exact-entry-fetch/validate-retain/disclosure-match/publication-receipt conformance, including repository deletion after snapshot and proof that Competios retains no source bytes. |
 | Automatic run | Nobody schedules a match; the worker claims each pairing. | Entrants and spectators see truthful scheduled/queued/running/failed lifecycle status only, never a live board or move feed; the game receives one exact token-bound request; the organiser sees lease/retry health without a ToGethered fact. | Worker/provider/token tests plus another-actor public-status-only assertion. |
 | Completion | Starts/results arrive. | Cup standings become final from Cup results; each accepted official game immediately has an immutable event-log digest and game-approved terminal public replay linked from its result/match page; any persistent ladder rating remains separately labelled and is unchanged by Season 1 Cup results; tied prizes derive once; failures remain adjudicable. | Result/replay public-projection test plus pure standing/prize vectors. |
-| Divergent epilogues | One entrant shares/replays, one simply leaves, and an organiser opens the next edition. | Both entrants retain identical immutable history; only the share branch emits a share event; the new edition reuses identities but not frozen versions/results. | Cross-repository E2E covers share, leave, non-disclosure, callback loss and next-season branches. |
+| Divergent epilogues | One entrant shares/replays, one simply leaves, and an organiser opens the next Event/Tournament. | Both entrants retain identical immutable history; only the share branch emits a share event; the new Event reuses participant identities but not frozen versions/results. | Cross-repository E2E covers share, leave, non-disclosure, callback loss and next-Event branches. |
 
 ## Approach
 
-Prove the greenfield premise, then cut over the domain, persistence/contracts,
-orchestration, derived ledgers and public product. With zero users/deployed
-records confirmed,
-every provisional individual/team and CRCC-shaped generic projection is replaced
-in one coordinated reader/writer/client change. Delete superseded shapes; do not
-create migrations, dual reads or compatibility flags.
+Prove the narrow greenfield premise for provisional automated Participant,
+ParticipantVersion and execution records, then cut over those domain/contracts,
+orchestration and derived ledgers. Their zero-data/zero-client evidence permits
+one coordinated replacement without dual reads or migration.
+
+Series/Edition/Competition is not greenfield. `event-and-tournament-model` owns
+its provider-first Series/Event/Tournament contract, wrapper/mapping migration,
+route registry, visibility-safe aliases and zero-caller retirement gate. The
+current Edition vocabulary in this Plan is pre-cutover storage only. Tasks 10,
+12, 14 and 15 must target Series → Event → Tournament → mapped Competition and
+cannot execute their public-contract/canonical-route work until that cutover
+gate is satisfied.
 
 The implementation keeps one list beside each authority:
 
@@ -68,17 +74,19 @@ single integration candidate and runs the complete pre-push path once.
 
 ## Tasks
 
-### Task 1: Prove greenfield and replace participant/version/entry aggregates
+### Task 1: Prove automated-record greenfield and replace participant/version/entry aggregates
 
 **Id:** task-1
-**Verifies:** automated-competitions#ac:participant-version-freeze-and-disclosure, automated-competitions#ac:greenfield-full-cutover
+**Verifies:** automated-competitions#ac:participant-version-freeze-and-disclosure, automated-competitions#ac:automated-contract-cutover-on-event-model
 **Depends-On:** —
 **Status:** planning
 
-First record deployed Firestore document counts, production readers/writers,
-route consumers and every old wire symbol across Competios, games and host
-composition. Proceed only on zero-data/zero-old-client evidence; otherwise stop
-for a founder decision. Then refactor `backend/competios` from individual/team-only references to the
+First record deployed automated Participant/version/execution document counts,
+their production readers/writers and every old automated wire symbol across
+Competios, games and host composition. Do not treat Series/Edition/Competition
+or route consumers as zero-data. Proceed with direct automated-shape replacement
+only on zero-data/zero-old-client evidence; otherwise stop for a founder
+decision. Then refactor `backend/competios` from individual/team-only references to the
 discriminated reusable `Participant` (`person`, `team`, `provider-entity`),
 immutable `ParticipantVersion`, entry selection history and frozen snapshots.
 Preserve person/team authority and roster invariants through the new shape.
@@ -146,8 +154,8 @@ retention yet, write participant repositories or log tokens/private source.
 **Depends-On:** 1, 3, 4
 **Status:** planning
 
-Add idempotent edition deadline/freeze commands, bounded worker scheduling,
-latest-eligible selection semantics and separate disclosure verification.
+Add idempotent exact Tournament/Competition deadline/freeze commands, bounded
+worker scheduling, latest-eligible selection semantics and separate disclosure verification.
 Allow private development until the deadline. At freeze, use the
 validate-and-retain grant to send the transient planned candidate to Chess
 Raiders and store only its artifact digest/receipt. Use the participation terms
@@ -236,16 +244,19 @@ privacy, sponsor-authority and fulfilment acceptance coverage.
 ### Task 10: Replace CRCC-shaped generic public projections
 
 **Id:** task-10
-**Verifies:** automated-competitions#ac:truthful-public-projections, automated-competitions#ac:greenfield-full-cutover
+**Verifies:** automated-competitions#ac:truthful-public-projections, automated-competitions#ac:automated-contract-cutover-on-event-model
 **Depends-On:** 1, 2, 5, 7, 8, 9
 **Status:** planning
 
-Refactor `backend/api4competiosapp`, `backend/series` presentation contracts and
-TypeScript mirrors into generic Series/edition/participant/version/execution/
-standing/rating/prize projections. Keep creator-program role-pair fields only in
-the Creators Cup extension. Define canonical cup/participant/match/badge targets,
-revision-safe ETags and strict public/private redaction in one source of truth;
-delete old generic creator-shaped fields.
+After the Event-model provider and migration contracts are published, refactor
+`backend/api4competiosapp`, `backend/series` presentation contracts and
+TypeScript mirrors into generic Series/Event/Tournament/participant/version/
+execution/standing/rating/prize projections. Resolve every entry and execution
+through the exact immutable Tournament→Competition mapping. Keep creator-program
+role-pair fields only in the Creators Cup extension. Define canonical Event,
+Tournament, participant, match and badge targets, revision-safe ETags and strict
+public/private redaction in one source of truth; delete old generic creator-
+shaped fields only after the Event migration's zero-Edition-caller gate.
 
 ### Task 11: Add participant/submission/organiser application APIs
 
@@ -261,7 +272,7 @@ Use Firebase/shared identity by default and OIDC-linked canonical subjects for
 approved independent games. Draft forms remain client-local until submit;
 current authority is checked before idempotent receipt detail.
 
-### Task 12: Build `/cups` and both Season 1 pages from real data
+### Task 12: Build `/cups` and both canonical Season 1 Event pages from real data
 
 **Id:** task-12
 **Verifies:** automated-competitions#ac:anonymous-discovery-with-no-activity, automated-competitions#ac:truthful-public-projections, automated-competitions#ac:beautiful-accessible-cup-pages, automated-competitions#ac:bots-cup-status-only-until-terminal-replay
@@ -269,10 +280,13 @@ current authority is checked before idempotent receipt detail.
 **Status:** planning
 
 Refactor `web/src/worker.ts` into reusable server-rendered view modules and
-implement `/cups`, `/cups/creators-cup/season-1` and
-`/cups/bots-cup/season-1`. Do not implement or redirect
-`/cups/competitors-cup/season-1`; apply only the existing trailing-slash
-canonicalisation policy. Render truthful empty/configured/live/final states, registration,
+implement `/cups`, `/events/creators-cup/season-1` and
+`/events/bots-cup/season-1` from Event/Tournament projections. Register
+`/cups/creators-cup/season-1` and `/cups/bots-cup/season-1` as public `308`
+aliases under the global route registry. Do not implement or redirect
+`/cups/competitors-cup/season-1` or a corresponding Event route; apply the Event
+model's complete normalisation, collision and visibility policy. Render truthful
+empty/configured/live/final states, registration,
 entrants, source/disclosure, schedule and result/match replay links, standings,
 separate rating, prizes/sponsors/history and cross-promotion. A running Bots
 Cup match renders lifecycle status only—never a live board or move feed. The accepted-game
@@ -310,13 +324,14 @@ wrong issuer/audience/type/scope, cross-contest token swap, key-rotation overlap
 source disappearance after retained snapshot, callback outage/operator replay,
 late result after cancel, result-to-replay publication/materialisation fault and
 durable retry without result mutation, tie/shared-prize, creator cross-link and
-leave-without-action branches. Assert the durable commands/receipts and what
-the other actor sees.
+leave-without-action branches, then create the next Event/Tournament without
+reusing frozen versions or results. Assert canonical Event/Tournament routes,
+durable commands/receipts and what the other actor sees.
 
 ### Task 15: Publish Competios releases and accept host deployment
 
 **Id:** task-15
-**Verifies:** automated-competitions#ac:greenfield-full-cutover, automated-competitions#ac:complete-and-divergent-epilogues
+**Verifies:** automated-competitions#ac:automated-contract-cutover-on-event-model, automated-competitions#ac:complete-and-divergent-epilogues
 **Depends-On:** 14
 **Status:** planning
 
@@ -324,9 +339,11 @@ Publish the Competios contract/module revisions and its product-owned
 Cloudflare/API surfaces in dependency order, plus the exact provider metadata,
 issuer/verifier/JWKS, secret-reference and job requirements consumed by the
 Sneat Go child. Accept that child's remote receipt for host files and deployed
-configuration; this task authors none of them. Prove no old schema/route caller
-or compatibility path remains, run the complete WB/pre-push/CI and live safe
-probes, merge/push, observe post-merge CI and clean every task worktree/branch.
+configuration; this task authors none of them. Prove no superseded automated
+schema caller remains, no Edition writer/non-alias reader remains, and old
+public paths survive only as visibility-safe registered aliases. Run the
+complete WB/pre-push/CI and live safe probes, merge/push, observe post-merge CI
+and clean every task worktree/branch.
 
 ## Open Questions
 
