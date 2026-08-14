@@ -3,7 +3,7 @@ format: https://specscore.md/decision-specification
 status: Draft
 ---
 
-# Decision: Competios Events and Contests bind distinct Calendarius Happenings
+# Decision: Calendar-enabled Competios projections use distinct Happenings
 
 **Status:** Draft
 **Date:** 2026-08-12
@@ -15,100 +15,76 @@ status: Draft
 
 ## Context
 
-The platform's composition law is "compose, never fork": no extension may
-absorb or fork a capability another extension owns, and the crisp test is
-"does an owning extension already model it?". Competios currently carries its
-own contest time-negotiation state machine (`Contest.Scheduling`:
-not-requested → negotiating → confirmed, window/deadline/confirmed start) —
-a third parallel model of "propose a time, negotiate, confirm" beside
-ToGethered's Outing flow (draft → voting → selected) and Calendarius'
-Happening. Meanwhile the approved Eventius MVP names the **unscheduled**
-Happening state, and the ToGethered spec's formal-event bridge creates "one
-unscheduled Calendarius Happening" — but that bridge is unbuilt, Competios
-references neither module, and Calendarius' validator today rejects a
-Happening without a date/slot, contradicting the approved spec.
+The platform's composition law is "compose, never fork": calendar identity and
+visibility belong to Calendarius, while Competios owns competition structure.
+Competios also carries contest time-negotiation facts, and the approved
+Eventius MVP anticipates an explicitly unscheduled Happening even though the
+current Calendarius validator rejects a Happening without a date/slot.
 
-Decision 0014 (chessraiders) already settled the recurring container: a
-long-lived Series brand is an ordinary `space` Space with the `competios`
-module enabled, and Spaces/Linkage own membership and roles. The Event/
-Tournament model now separates the participant-facing Event umbrella from its
-one or more Tournaments, and each Tournament maps 1:1 to the Competition that
-owns entries, fixtures and results. The calendar boundary must preserve those
-identities and must also work for a one-off Event with no Series.
+The Event/Tournament model separates the participant-facing Event umbrella
+from its one or more Tournaments, with each Tournament mapped 1:1 to the
+Competition that owns entries, fixtures and results. Those core records must
+work for one-off and recurring Events without requiring Calendarius. Calendar
+projection may be useful in a calendar-enabled host, but creation coordination,
+partial failure, retries and orphan repair are not yet designed or owned by an
+implementation Plan.
 
 ## Decision
 
-Every Competios Event and every Contest has its own write-once binding to a
-distinct Calendarius Happening (`kind=event`). An Event Happening and a Contest
-Happening never reuse or imply each other's typed identity. A Tournament maps
-immutably 1:1 to a Competition; neither Tournament nor Competition ID is a
-Happening ID, and the mapping does not create a second calendar authority.
+Calendarius projection is an explicit optional, host-bound capability. Core
+Event/Tournament/Competition and Contest creation succeeds when it is absent;
+an unbound aggregate stores no fabricated Happening reference and carries no
+calendar repair obligation.
 
-The binding stores an opaque Calendarius Space/Happening reference validated by
-the calendar boundary. For a recurring Event that calendar Space may be the
-Series Space. A one-off Event has no Series assignment and therefore resolves
-its calendar Space from its authorised Event owner/host context; it never
-manufactures or presumes a Series Space. Later Series attachment preserves the
-Event and Happening IDs and records only the new Series association.
+If the capability binds a projection, the following invariants apply:
 
-- **Happening-level extension record.** The Competios-specific event data
-  lives under the Happening at
-  `…/happenings/{happeningID}/ext/competios` — an item-level extension
-  subcollection mirroring the Space-level
-  `/spaces/{spaceID}/ext/{moduleID}/…` convention. It carries the binding
-  (`eventID` for an Event Happening; exact `tournamentID`, `competitionID` and
-  `contestID` for a Contest Happening) plus projection facts, never competition
-  or registration authority. Mixed binding kinds fail closed.
-- **Competios keeps its own aggregates.** The module keyspace
-  (`/ext/competios/…` — Events, Tournaments, Competitions, entries, standings)
-  remains the Competios authority store. Event is the participant-facing
-  registration umbrella; each mapped Competition remains the Tournament's
-  entry/fixture/result authority. Happening records and Competios aggregates
-  coexist; neither replaces the other.
-- **Unscheduled is an explicit state.** A Happening may exist with no date
-  or time; that state is marked by an explicit schedule-state flag/type,
-  never by sentinel values, per the approved Eventius MVP requirement.
-  Calendarius' validator changes to accept it.
-- **One authority per fact.** Competition semantics — windows, deadlines,
-  forfeit, adjudication, ordered results, standings — are judged by
-  Competios and recorded in its aggregates. Whether both sides genuinely
-  agreed a time is ToGethered's truth (`scheduling4togd.Authority`,
-  implemented on the Outing agreement flow). Calendar identity and
-  visibility are the Happening. A confirmed start stored by Competios is a
-  receipt of ToGethered's agreement, not an independent source.
+- an Event-Happening reference and a Contest-Happening reference are different
+  typed fields, are write-once, and never reuse or imply each other's identity;
+- a Tournament maps immutably 1:1 to a Competition, but neither ID is a
+  Happening ID and neither mapping creates another calendar authority;
+- the binding is an opaque Calendarius Space/Happening reference validated by
+  the calendar boundary. Mixed binding kinds and typed-ID coercion fail closed;
+- a one-off Event does not manufacture or presume a Series Space. If it already
+  has an Event-Happening binding, later attachment to the exact
+  `SeriesSpaceID` preserves that binding byte-for-byte;
+- Competios remains the authority for Event registration, Tournament
+  composition and Competition entries/fixtures/results. Calendarius remains
+  the authority for the bound Happening's calendar identity and visibility.
+
+Whether calendar-enabled mode must project every Event or Contest, whether an
+unscheduled Happening is created synchronously or asynchronously, the exact
+extension-record location, and how coordination, idempotency, partial failure,
+retry and orphan repair work are deliberately unresolved. They require a later
+revision of this Decision and an owning journey-first Plan before becoming a
+mandatory capability.
 
 ## Rationale
 
-Events and Contests appear on their authorised Space calendars through the
-same event model every other extension uses; game developers and future
-verticals get calendar projection without a Competios-specific calendar. The
-split keeps each module owning only what it can truthfully judge, which is the
-same argument Decision 0014 made for the Space boundary. Sequencing stays safe:
-provider-executed contests (the Bots Cup) structurally never enter the
-scheduling path — `validateExecutionRequest` requires
-`SchedulingStatusNotRequested` — so this integration lands with CRCC's
-human-scheduled matches and blocks nothing in Season 1.
+The conditional boundary permits shared calendar projection without turning a
+Draft integration design into a prerequisite for Event registration or
+Tournament execution. Typed, write-once references preserve authority and
+history if projection is later enabled, while the unresolved operational
+lifecycle stays visible rather than being silently assigned to an unrelated
+Series or automated-competition Plan.
 
-**Mechanic:** the Event and each Contest's diary entry live in the shared
-calendar, the referee's ledger stays with the referee, and a match time counts
-only when the meeting-arranger says both sides agreed. **Real-world analogy:** a
-club noticeboard shows the fixtures; the league keeps the results book; the
-captains' agreed kick-off time comes from their exchange, not from either
-book.
+**Mechanic:** when a host enables the calendar projection, the diary pointer is
+typed and stable while the referee's ledger stays with Competios. Without that
+capability, the competition still runs.
 
 ## Declined Alternatives
 
-### Contest.Scheduling becomes only a Happening pointer
+### Require a Happening for every Event and Contest now
 
-Purest single-model reading, but competition adjudication would depend on
-another module's aggregate for its own deadline/forfeit judgments, and it is
-blocked until Calendarius accepts unscheduled Happenings. Rejected in favor
-of receipt-plus-projection.
+Rejected for the current scope because Calendarius does not yet accept the
+required unscheduled state and no owned contract covers cross-module atomicity,
+partial failure or repair. A future approved capability may choose mandatory
+projection with those semantics proved end to end.
 
-### Status quo with a pass-through scheduling authority
+### Make Contest scheduling only a Happening pointer
 
-Fastest, but keeps three parallel event models, never surfaces matches on
-calendars, and violates the documented composition law. Rejected.
+Rejected because Competition adjudication would depend on another module's
+aggregate for deadline/forfeit judgments. Projection does not transfer
+competition authority.
 
 ### A Competios-owned calendar surface
 
@@ -117,18 +93,16 @@ hospitality architecture forbids. Rejected.
 
 ## Consequences at Decision Time
 
-- Calendarius must support explicitly-unscheduled Happenings (validator +
-  schedule-state flag); required independently by the approved Eventius MVP.
-- `sneat-core-modules` needs an item-level extension-subcollection key
-  helper (`…/{itemID}/ext/{extID}/…`); today's helpers stop at the item.
-- ToGethered needs the `scheduling4togd.Authority` implementation backed by
-  its Outing agreement flow; Competios' `SchedulingPort` wiring is already
-  in place and fails closed until then.
-- Competios gains a projection port that creates/updates the Happenings and
-  writes typed Event or Contest `ext/competios` bindings; real/fake conformance
-  rejects shared Happening IDs, mixed binding kinds and a one-off Event that
-  requires a Series Space. The CRCC plan absorbs these tasks.
-- The Bots Cup master plan is unaffected in Season 1.
+- Active Event/Tournament, Series and automated-competition Features and Plans
+  must not require Happening creation for their core journeys.
+- An optional implementation must reject shared/replaced/mixed-kind bindings
+  and preserve an Event binding on Series attachment, but this Draft does not
+  authorise shipping it without the missing coordination lifecycle.
+- Mandatory projection, unscheduled-state support, storage location,
+  coordination, retry and orphan repair remain future scope with no current
+  Plan owner.
+- This Decision remains Draft until those choices and their observable journeys
+  are reviewed; it is not an approval dependency for the core Event model.
 
 ## Observed Consequences
 

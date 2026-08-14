@@ -61,20 +61,22 @@ records and consumers now require the full migration in
 `event-and-tournament-model`; the old greenfield/no-migration premise is
 superseded. See [Decision 0005](../../decisions/0005-competios-firestore-namespace.md).
 
-`TournamentSeries` is a long-lived Space-backed reference with its public
-identity and a `seriesSpaceID`; it is not a new ownership aggregate. For the
-MVP the host verifies an ordinary `space` Space with the `competios` module
-enabled, and the Competios Series record is its concrete `tournament-series`
-capability marker. It owns its public identity, rules/links, editions,
-history, hall of fame, follower-facing announcements and the public catalogue
-projection. In the target model, an edition is an Event attached once to the
-Series; that Event owns one or more distinct-ID Tournaments, each with a unique
-immutable 1:1 mapping to the Competition that remains authoritative for terms,
-Entries, fixtures and results. The current Edition→one Competition binding is
-pre-cutover storage only. A normal community-created Series uses the same
-records and commands as CRCC; configured trust/link evidence makes CRCC
-official. Every provisional and shipped caller follows the coordinated
-Event/Tournament migration; no second Edition-shaped contract is published.
+`TournamentSeries` is a long-lived Space-backed reference. Its typed
+`SeriesSpaceID` (wire field `seriesSpaceID`) is the validated trusted Space
+reference and stable Competios Series key; Competios allocates no separate
+`SeriesID` or ownership aggregate. For the MVP the host verifies an ordinary
+`space` Space with the `competios` module enabled, and the Competios Series
+record is its concrete `tournament-series` capability marker. It owns its
+public identity, rules/links, editions, history, hall of fame, follower-facing
+announcements and the public catalogue projection. In the target model, an
+edition is an Event attached once to the Series; that Event owns one or more
+distinct-ID Tournaments, each with a unique immutable 1:1 mapping to the
+Competition that remains authoritative for terms, Entries, fixtures and
+results. The current Edition→one Competition binding is pre-cutover storage
+only. A normal community-created Series uses the same records and commands as
+CRCC; configured trust/link evidence makes CRCC official. Every provisional
+and shipped caller follows the coordinated Event/Tournament migration; no
+second Edition-shaped contract is published.
 
 The existing fixed-knockout capability is extended, not copied, to generate a
 deterministic power-of-two bracket for a permitted non-power-of-two confirmed
