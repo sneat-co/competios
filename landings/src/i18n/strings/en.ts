@@ -58,6 +58,7 @@ export const en = {
       terms: 'Terms',
       forGames: 'For games',
       competitions: 'Competitions',
+      tournamentFormats: 'Tournament formats',
       games: 'Games',
     },
     footerGroups: {

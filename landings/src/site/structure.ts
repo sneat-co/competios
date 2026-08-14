@@ -24,6 +24,7 @@ export type NavKey =
   | 'terms'
   | 'forGames'
   | 'competitions'
+  | 'tournamentFormats'
   | 'games';
 
 /** A landing page that owns a name in the single-segment namespace. */
@@ -109,6 +110,7 @@ export const FOOTER_GROUPS: readonly {
     links: [
       { href: '/how-it-works', copyKey: 'howItWorks' },
       { href: '/competitions', copyKey: 'competitions' },
+      { href: '/tournament-formats', copyKey: 'tournamentFormats' },
       { href: '/games', copyKey: 'games' },
     ],
   },
@@ -127,7 +129,7 @@ export const FOOTER_GROUPS: readonly {
  * Paths served by the Worker rather than the landing, so the per-locale href
  * resolver must leave them alone instead of prefixing them with a locale.
  */
-export const APP_ROUTES: readonly string[] = ['/competitions', '/games'];
+export const APP_ROUTES: readonly string[] = ['/competitions', '/games', '/tournament-formats'];
 
 /**
  * The header call to action. There is no self-service creation route anywhere

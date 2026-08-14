@@ -4,6 +4,9 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-08-05",
   "compatibility_flags": ["nodejs_compat"],
+  "alias": {
+    "xhr2": "./src/angular-xhr-not-supported.ts"
+  },
   "vars": {
     "PRODUCT_NAME": "Competios.com",
     "COMPETIOS_API_BASE_PATH": "/v0/api4competios"

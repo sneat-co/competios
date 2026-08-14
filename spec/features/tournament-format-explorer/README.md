@@ -91,7 +91,8 @@ stages retain round/standings representations rather than a fabricated tree.
 **Given** the gallery or any format detail page renders
 **When** a visitor reads its availability badge or the gallery legend
 **Then** each status comes from the one typed registry and is stated in words as
-Supported, Coming soon, On roadmap or Educational only, rather than colour alone.
+Supported, Coming soon, On roadmap or Unsupported, rather than colour alone.
+Unsupported may use “Educational only” in its explanation, never as the badge.
 The gallery explains all four meanings. Single elimination and Competios's
 two-sided round robin are Supported; double elimination, Swiss and group stage
 plus playoffs are On roadmap. No listed format is labelled Coming soon without

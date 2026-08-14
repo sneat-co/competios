@@ -4,6 +4,9 @@ import { PLATFORM_ID } from '@angular/core';
 import { FormatScenario, ScenarioSnapshot, snapshotAt } from './format-scenarios';
 import { OrganizationChart } from 'primeng/organizationchart';
 import { singleEliminationTree } from './single-elimination-tree.adapter';
+import { configurePrimeNgOrganizationChartForCsp } from '../primeng-organization-chart-csp';
+
+configurePrimeNgOrganizationChartForCsp();
 
 @Component({
   selector: 'app-scenario-player', imports: [OrganizationChart],

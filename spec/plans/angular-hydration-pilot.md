@@ -62,8 +62,9 @@ Feature reaches Stable; each subsequent route slice names its own replacement
 task. The 30 KiB legacy script budget remains until its final caller is removed.
 
 The build uses the repository-standard Angular v21.2 line with TypeScript
-v5.9, PrimeNG v21 and `@primeuix/themes`. Angular browser and server bundles
-join the existing single Worker artifact. Public projection data is supplied
+v5.9 and PrimeNG v21 in unstyled mode; CSP-required PrimeNG base rules live in
+the external application stylesheet. Angular browser and server bundles join
+the existing single Worker artifact. Public projection data is supplied
 as request context and an inert escaped bootstrap value; Angular never fetches
 the same projection a second time merely to hydrate.
 

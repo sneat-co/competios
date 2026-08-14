@@ -5,7 +5,7 @@ import type {
   PublicEditionProjection,
   PublicSeriesProjection,
 } from "../src/contracts";
-import { handleRequest, type WorkerEnv } from "../src/worker";
+import { formatExplorerEtag, handleRequest, type WorkerEnv } from "../src/worker";
 
 const seriesSlug = "chess-raiders-creators-cup";
 const editionSlug = "season-1";
@@ -98,6 +98,12 @@ function testEnv(observation: ApiObservation = { requests: [] }, overrides: Part
 }
 
 describe("origin-neutral Competios public root mount", () => {
+  it("couples format explorer ETags to the built Angular revision", async () => {
+    const context = new URLSearchParams();
+    await expect(formatExplorerEtag("/tournament-formats/swiss", context, "build-a")).resolves.not.toBe(
+      await formatExplorerEtag("/tournament-formats/swiss", context, "build-b"),
+    );
+  });
   it("mounts the Angular tournament-format SSR slice with Worker cache, headers, HEAD, and explicit unknown-slug behavior", async () => {
     const rendered: Request[] = [];
     const env = testEnv({ requests: [] }, {
@@ -126,6 +132,26 @@ describe("origin-neutral Competios public root mount", () => {
     expect(unknown.status).toBe(404);
     expect(rendered).toHaveLength(2);
   });
+
+  it("serves content-hashed Angular assets immutably while retaining the legacy asset cache", async () => {
+    const env = testEnv({ requests: [] });
+    const angular = await handleRequest(new Request("https://competios.com/assets/angular/main-ABCDEFGH.js"), env);
+    const legacy = await handleRequest(new Request("https://competios.com/assets/site.css"), env);
+    expect(angular.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(legacy.headers.get("cache-control")).toBe("public, max-age=3600");
+  });
+
+  it("never makes a missing content-hashed Angular asset immutable", async () => {
+    const env = testEnv(
+      { requests: [] },
+      { ASSETS: { fetch: async () => new Response("missing", { status: 404 }) } },
+    );
+    const response = await handleRequest(new Request("https://competios.com/assets/angular/main-ABCDEFGH.js"), env);
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("publishes a static, truthful hosted-games catalogue without consulting the competition API", async () => {
     const observation: ApiObservation = { requests: [] };
     const response = await handleRequest(new Request("https://competios.com/games"), testEnv(observation));
