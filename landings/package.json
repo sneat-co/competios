@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Competios.com marketing landing site (Astro), served by the competios-com Worker",
   "scripts": {
-    "build": "astro build && node scripts/i18n-coverage.mjs && node scripts/sitemap.mjs && node scripts/route-manifest.mjs",
+    "build": "astro build && node scripts/photo-credits.mjs && node node_modules/@sneat/astro/src/scripts/check-og.mjs && node scripts/i18n-coverage.mjs && node scripts/sitemap.mjs && node scripts/route-manifest.mjs",
+    "og:make": "node node_modules/@sneat/astro/src/scripts/make-og.mjs",
     "assemble": "node scripts/assemble.mjs",
     "check:types": "astro check",
     "test": "node --test 'test/**/*.test.mjs'",
@@ -17,6 +18,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.10",
+    "playwright": "^1.62.1",
+    "sharp": "^0.35.3",
     "typescript": "5.9.3"
   }
 }

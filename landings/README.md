@@ -6,32 +6,87 @@ own. `competios.com` and `www.competios.com` are Custom Domains on that Worker,
 which takes the whole hostname, so a second Worker cannot take a path route on
 it — the landing has to be part of the same artifact.
 
-Spec: [`spec/features/landing-site-foundation`](../spec/features/landing-site-foundation/README.md).
+Specs: [`landing-site-foundation`](../spec/features/landing-site-foundation/README.md)
+(the package, routing and i18n) and
+[`landing-pages-and-copy`](../spec/features/landing-pages-and-copy/README.md)
+(the pages, the copy, the photography and the OG cards).
 
 ## Commands
 
 ```sh
 pnpm install
-pnpm run build       # astro build → i18n gate → sitemap → route manifest
-pnpm run test        # build-step and built-output tests
+pnpm run build       # astro build → photos → OG cards → i18n gate → sitemap → route manifest
+pnpm run test        # build-step, built-output and published-page tests
 pnpm run check:types # astro check
 pnpm run verify      # build, then test, then check:types
+pnpm run og:make     # regenerate public/og/*.jpg (needs Playwright + a browser)
 ```
 
-`pnpm run build` is four steps, and their order is load-bearing:
+`pnpm run build` is six steps, and their order is load-bearing:
 
 1. `astro build` renders eight locales to `dist/`.
-2. `scripts/i18n-coverage.mjs` measures each locale against the English source,
+2. `scripts/photo-credits.mjs` fails the build if a page references an image
+   that is missing from the build, or missing a row in `PHOTO_CREDITS.md`.
+3. `@sneat/astro`'s `check-og.mjs` fails the build if a page points at an Open
+   Graph card that does not exist.
+4. `scripts/i18n-coverage.mjs` measures each locale against the English source,
    fails the build for a strict locale with gaps, and writes
    `.reports/i18n-coverage.json`.
-3. `scripts/sitemap.mjs` writes `dist/sitemap-0.xml` and
+5. `scripts/sitemap.mjs` writes `dist/sitemap-0.xml` and
    `dist/sitemap-index.xml` from the per-locale `indexed` flags — **before**
-   step 4, so those two documents are present when root entries are enumerated.
-4. `scripts/route-manifest.mjs` enumerates the build output into
+   step 6, so those two documents are present when root entries are enumerated.
+6. `scripts/route-manifest.mjs` enumerates the build output into
    `src/routing/route-manifest.json` and refuses a reserved-prefix collision.
 
-A failed gate in step 2 or 4 removes `dist/`, because "the build fails" has to
+A failed gate in step 4 or 6 removes `dist/`, because "the build fails" has to
 mean no artifact survives to be deployed.
+
+## Adding a page
+
+Three edits, and the URL wires itself:
+
+1. the `.astro` file under `src/pages/[locale]/`;
+2. an entry in `SECTIONS` in `src/site/structure.ts` (that is also the nav);
+3. its words in `src/i18n/strings/en.ts`, under a key matching the section's
+   `copyKey`.
+
+Then add its OG card slug to `OG_CARDS`, run `pnpm run build && pnpm run og:make`,
+and commit the regenerated `src/routing/route-manifest.json` and the new
+`public/og/<slug>.jpg`. CI runs `node scripts/route-manifest.mjs --check` and
+fails on drift.
+
+## Copy discipline
+
+Every product claim on these pages traces to a row in
+[`landing-copy-reconciliation-2026-08-14.md`](../spec/research/landing-copy-reconciliation-2026-08-14.md)
+and is treated by that row's verdict: `shipped` may be present tense, `partial`
+carries its caveat in the adjacent sentence, `not built` appears only in
+forward-looking form, and `unverified` — which is all four pricing tiers —
+appears only as policy, never as a working mechanism.
+
+Two consequences worth knowing before editing a sentence:
+
+- **No call to action may imply self-service creation.** There is no
+  create-competition route in the product, so "Start a competition" and every
+  equivalent imperative are banned; the primary CTA is the waitlist form.
+  `test/pages.test.mjs` fails the build if one appears.
+- **The pricing page is a price list, not a meter.** No billing or metering
+  code exists.
+
+## Photography and OG cards
+
+Photographs live in `public/img/`, are credited in `PHOTO_CREDITS.md`, and come
+from the vetted picks in
+[`landing-photo-shortlist-2026-08-14.md`](../spec/research/landing-photo-shortlist-2026-08-14.md).
+Unsplash candidates are checked for Unsplash+ status before use; the check and
+its result are recorded in the credits file.
+
+Open Graph cards are rendered from real pages at `/og-card/<slug>/`, so a card
+uses the site's own tokens and cannot drift from the brand. Generation is
+deliberately not part of `astro build` — it needs a browser download, which is
+infrastructure risk on the deploy path — so the JPEGs are committed and only the
+check runs on every build. The eight locales share one card per page for as long
+as no locale is translated.
 
 ## URL scheme
 
@@ -75,9 +130,12 @@ Two per-locale flags in `src/i18n/languages.ts` govern the rest:
   locale ships `false`, because no translations exist yet. A locale graduates by
   being translated and then having this flag flipped.
 - `indexed` — an indexed locale is crawlable and appears in the sitemap.
-  **Every locale, English included, ships `false`.** These pages are a
-  foundation, not finished content; flipping English to `true` is part of going
-  live with the pages Feature.
+  **Every locale, English included, ships `false`.** English stays `false`
+  while the waitlist route it posts to is not live: every primary CTA on the
+  site posts to `/api/v1/public/waitlist`, and until
+  [`landing-waitlist-capture`](../spec/features/landing-waitlist-capture/README.md)
+  ships that route, a submission answers `405`. Flipping English to `true` is a
+  single reviewable edit made once that route is live.
 
 Structure — slugs, routes, ordering, image references — lives once in
 `src/site/structure.ts` and is never duplicated per locale. Only words are

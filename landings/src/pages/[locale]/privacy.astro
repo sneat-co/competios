@@ -1,0 +1,58 @@
+---
+/**
+ * `/privacy` — what these pages collect, which is the waitlist form and
+ * nothing else.
+ *
+ * `landing-waitlist-capture`'s `REQ: consent-and-minimal-collection` requires
+ * this page to name the waitlist as a purpose and state a retention position;
+ * both are in the first two sections.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+import { CONTACT_EMAIL } from '../../site/structure.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const page = copyFor(locale).privacy;
+
+const sections = [
+  { title: page.s1Title, body: page.s1Body },
+  { title: page.s2Title, body: page.s2Body },
+  { title: page.s3Title, body: page.s3Body },
+  { title: page.s4Title, body: page.s4Body },
+  { title: page.s5Title, body: page.s5Body },
+];
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="privacy">
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+  />
+
+  <section class="section-tight">
+    <div class="container">
+      <div class="prose">
+        <p class="note">{page.updated}</p>
+        {
+          sections.map((section) => (
+            <div>
+              <h2>{section.title}</h2>
+              <p>{section.body}</p>
+            </div>
+          ))
+        }
+        <h2>{page.contactHeading}</h2>
+        <p>{page.contactBody} <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</p>
+      </div>
+    </div>
+  </section>
+</LandingLayout>

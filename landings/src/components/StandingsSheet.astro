@@ -1,0 +1,81 @@
+---
+/**
+ * The standings artifact: a sample points table in the shape the shipped
+ * public page renders.
+ *
+ * Deliberately NOT the mockup's table. Two columns from
+ * `spec/research/landing-visual-gate/seasons.html` are dropped because the
+ * product does not compute them — goal difference and a form streak are not
+ * fields on `PublicStandingRow` — and so is the mockup's playoff cutline,
+ * because no format hands off into another
+ * (`landing-copy-reconciliation-2026-08-14.md`, `/seasons/` rows 3 and 4).
+ * The movement arrows go for the same reason: nothing tracks a position delta.
+ *
+ * What is left is exactly what ships: played, wins, draws, losses, points,
+ * tie-broken head-to-head then by wins, at three points for a win.
+ */
+import { copyFor } from '../i18n/copy.ts';
+
+interface Props {
+  locale: string;
+  /** The sheet tilts one way beside the hero and the other way in a band. */
+  tilt?: 'left' | 'right' | 'none';
+}
+const { locale, tilt = 'right' } = Astro.props;
+const table = copyFor(locale).seasons.table;
+const tiltClass = tilt === 'left' ? 'sheet-tilt' : tilt === 'right' ? 'sheet-tilt-right' : '';
+
+const rows = [
+  { rank: 1, code: 'NR', avatar: 'av-1', name: 'Northside Rovers', p: 5, w: 4, d: 1, l: 0, pts: 13 },
+  { rank: 2, code: 'HC', avatar: 'av-5', name: 'Harbour Club', p: 5, w: 3, d: 1, l: 1, pts: 10 },
+  { rank: 3, code: 'MW', avatar: 'av-3', name: 'Millwood', p: 5, w: 2, d: 2, l: 1, pts: 8 },
+  { rank: 4, code: 'EV', avatar: 'av-2', name: 'Eastvale', p: 5, w: 2, d: 0, l: 3, pts: 6 },
+  { rank: 5, code: 'SP', avatar: 'av-6', name: 'St. Peters', p: 5, w: 1, d: 1, l: 3, pts: 4 },
+  { rank: 6, code: 'BQ', avatar: 'av-4', name: 'Bridge Quays', p: 5, w: 0, d: 1, l: 4, pts: 1 },
+];
+---
+
+<div>
+  <div class:list={['sheet', 'table-sheet', tiltClass]}>
+    <div class="sheet-head">
+      <div class="sheet-title">{table.title}</div>
+      <div class="sheet-meta num">{table.meta}</div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th class="n">{table.rank}</th>
+          <th>{table.team}</th>
+          <th class="n">{table.played}</th>
+          <th class="n">{table.won}</th>
+          <th class="n">{table.drawn}</th>
+          <th class="n">{table.lost}</th>
+          <th class="n">{table.points}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          rows.map((row) => (
+            <tr>
+              <td class="n">{row.rank}</td>
+              <td>
+                <span class="team">
+                  <span class:list={['av', row.avatar]}>{row.code}</span> {row.name}
+                </span>
+              </td>
+              <td class="n">{row.p}</td>
+              <td class="n">{row.w}</td>
+              <td class="n">{row.d}</td>
+              <td class="n">{row.l}</td>
+              <td class="n">
+                <strong>{row.pts}</strong>
+              </td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+    <div class="sheet-foot">{table.foot}</div>
+  </div>
+  <p class="photo-caption">{table.caption}</p>
+</div>

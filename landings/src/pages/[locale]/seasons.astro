@@ -1,0 +1,168 @@
+---
+/**
+ * `/seasons` — the lead door, per the founder decision recorded in
+ * `REQ: seasons-keeps-flagship-slot`.
+ *
+ * The page is built from two truthful halves, and the split is the point:
+ *
+ *  - **What runs today** is only the shipped organiser loop — one complete
+ *    round-robin, immutable results with a recorded adjudication path,
+ *    idempotency-safe retries, version-fenced concurrent writes, single-match
+ *    rescheduling and a public page that needs no account.
+ *  - **What is coming** — seasons across weeks, promotion, home and away, and
+ *    playoff qualification — is written as in-development with a waitlist call
+ *    to action, because none of it exists: there is no `Season` entity, no
+ *    promotion concept, no double round-robin and no stage hand-off in the
+ *    product (`landing-copy-reconciliation-2026-08-14.md`, `/seasons/`).
+ *
+ * Nothing on this page may imply any of those four exist. That is the single
+ * easiest sentence on the site to get wrong.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import StandingsSheet from '../../components/StandingsSheet.astro';
+import FixturesSheet from '../../components/FixturesSheet.astro';
+import WaitlistBand from '../../components/WaitlistBand.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeHref, localeParams } from '../../i18n/config.ts';
+import { IMAGES, WAITLIST_ANCHOR, APP_ROUTES } from '../../site/structure.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const copy = copyFor(locale);
+const page = copy.seasons;
+const halves = page.halves;
+
+const today = [
+  { title: halves.today1Title, body: halves.today1Body },
+  { title: halves.today2Title, body: halves.today2Body },
+  { title: halves.today3Title, body: halves.today3Body },
+  { title: halves.today4Title, body: halves.today4Body },
+  { title: halves.today5Title, body: halves.today5Body },
+  { title: halves.today6Title, body: halves.today6Body },
+  { title: halves.today7Title, body: halves.today7Body },
+];
+
+const soon = [
+  { title: halves.soon1Title, body: halves.soon1Body },
+  { title: halves.soon2Title, body: halves.soon2Body },
+  { title: halves.soon3Title, body: halves.soon3Body },
+  { title: halves.soon4Title, body: halves.soon4Body },
+];
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="seasons">
+  <div class="hero">
+    <div class="container hero-grid">
+      <div>
+        <p class="crumb"><a href={localeHref(locale, '/')}>Competios</a> → {page.crumb}</p>
+        <p class="eyebrow">{page.eyebrow}</p>
+        <h1>{page.heading}</h1>
+        <p class="lede">{page.lede}</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href={WAITLIST_ANCHOR}>{page.ctaPrimary}</a>
+          <a class="btn btn-ghost" href={localeHref(locale, '/pricing')}>{page.ctaSecondary} →</a>
+        </div>
+      </div>
+      <div class="hero-art"><StandingsSheet locale={locale} tilt="left" /></div>
+    </div>
+  </div>
+
+  <!-- The two halves: what runs, and what does not ----------------------- -->
+  <section class="section section-alt">
+    <div class="container">
+      <div class="halves">
+        <div class="half">
+          <span class="tag tag-today">{halves.todayTag}</span>
+          <h3>{halves.todayHeading}</h3>
+          <p class="note note-strong">{halves.todayLede}</p>
+          <ul>
+            {
+              today.map((item) => (
+                <li>
+                  <strong>{item.title}</strong> {item.body}
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+
+        <div class="half half-soon">
+          <span class="tag">{halves.soonTag}</span>
+          <h3>{halves.soonHeading}</h3>
+          <p class="note note-strong">{halves.soonLede}</p>
+          <ul>
+            {
+              soon.map((item) => (
+                <li>
+                  <strong>{item.title}</strong> {item.body}
+                </li>
+              ))
+            }
+          </ul>
+          <div class="cta-row">
+            <a class="btn btn-ghost" href={WAITLIST_ANCHOR}>{halves.soonCta} →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Why a league is different ------------------------------------------ -->
+  <section class="section">
+    <div class="container band">
+      <div>
+        <p class="eyebrow">{page.why.eyebrow}</p>
+        <h2>{page.why.heading}</h2>
+        <p class="lede">{page.why.lede}</p>
+        <div class="ticks">
+          <div class="tick">
+            <span class="m" aria-hidden="true">◆</span><span><strong>{page.why.tick1Strong}</strong> {page.why.tick1Body}</span>
+          </div>
+          <div class="tick">
+            <span class="m" aria-hidden="true">◆</span><span><strong>{page.why.tick2Strong}</strong> {page.why.tick2Body}</span>
+          </div>
+          <div class="tick">
+            <span class="m" aria-hidden="true">◆</span><span><strong>{page.why.tick3Strong}</strong> {page.why.tick3Body}</span>
+          </div>
+          <div class="tick">
+            <span class="m" aria-hidden="true">◆</span><span><strong>{page.why.tick4Strong}</strong> {page.why.tick4Body}</span>
+          </div>
+        </div>
+      </div>
+      <div class="band-media">
+        <figure class="photo">
+          <img src={IMAGES.leagueBand} alt={page.why.imageAlt} width="1600" height="900" loading="lazy" decoding="async" />
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- Fixtures ------------------------------------------------------------ -->
+  <section class="section section-alt">
+    <div class="container band rev">
+      <div>
+        <p class="eyebrow">{page.fixtures.eyebrow}</p>
+        <h2>{page.fixtures.heading}</h2>
+        <p class="lede">{page.fixtures.lede}</p>
+      </div>
+      <div class="band-media"><FixturesSheet locale={locale} /></div>
+    </div>
+  </section>
+
+  <!-- The public page ----------------------------------------------------- -->
+  <section class="section">
+    <div class="container narrow">
+      <p class="eyebrow">{page.handoff.eyebrow}</p>
+      <h2>{page.handoff.heading}</h2>
+      <p class="lede">{page.handoff.lede}</p>
+      <div class="cta-row">
+        <a class="btn btn-ghost" href={APP_ROUTES[0]}>{page.handoff.cta} →</a>
+      </div>
+    </div>
+  </section>
+
+  <WaitlistBand locale={locale} heading={page.ctaPrimary} />
+</LandingLayout>

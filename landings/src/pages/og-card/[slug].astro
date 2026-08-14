@@ -1,0 +1,94 @@
+---
+/**
+ * The Open Graph card RENDER routes — `/og-card/<slug>/`, one per published
+ * page.
+ *
+ * These are real pages rather than an image template, so a card is drawn with
+ * the site's own tokens and type and cannot drift from the brand.
+ * `@sneat/astro`'s make-og.mjs screenshots the `#og-card` element at 1200×630
+ * and writes `public/og/<slug>.jpg`; check-og.mjs then fails the build if a
+ * page points at a card that is not there (`REQ: og-cards-per-page`).
+ *
+ * Generation is deliberately NOT part of `astro build` — it needs a browser
+ * download, which is infrastructure risk on the deploy path. The cards are
+ * committed; the check runs every build. Regenerate with:
+ *
+ *   pnpm run build && pnpm run og:make
+ *
+ * The eight locales share one card per page for as long as no locale is
+ * translated: a card carries words, and there are no other words yet. A
+ * translated locale earns its own `/og-card/<locale>/<slug>/` routes, and
+ * check-og.mjs will then demand the matching cards.
+ */
+import '../../styles/global.css';
+import { copyFor } from '../../i18n/copy.ts';
+import { DEFAULT_LOCALE } from '../../i18n/languages.ts';
+import { OG_CARDS, SITE_NAME } from '../../site/structure.ts';
+
+export function getStaticPaths() {
+  return OG_CARDS.map((card) => ({ params: { slug: card.slug }, props: { copyKey: card.copyKey } }));
+}
+
+const { copyKey } = Astro.props as { copyKey: string };
+const copy = copyFor(DEFAULT_LOCALE);
+
+/** The card's own words: the page's heading and its opening line. */
+function cardCopy(key: string): { eyebrow: string; title: string; lede: string } {
+  switch (key) {
+    case 'home':
+      return {
+        eyebrow: copy.home.eyebrow,
+        title: `${copy.home.headingLead} ${copy.home.headingRest}${copy.home.headingAccent}.`,
+        lede: copy.home.lede,
+      };
+    case 'seasons':
+      return { eyebrow: copy.seasons.eyebrow, title: copy.seasons.heading, lede: copy.seasons.lede };
+    case 'oneNight':
+      return { eyebrow: copy.oneNight.eyebrow, title: copy.oneNight.heading, lede: copy.oneNight.lede };
+    case 'online':
+      return { eyebrow: copy.online.eyebrow, title: copy.online.heading, lede: copy.online.lede };
+    case 'howItWorks':
+      return { eyebrow: copy.howItWorks.eyebrow, title: copy.howItWorks.heading, lede: copy.howItWorks.lede };
+    case 'pricing':
+      return { eyebrow: copy.pricing.eyebrow, title: copy.pricing.heading, lede: copy.pricing.lede };
+    case 'about':
+      return { eyebrow: copy.about.eyebrow, title: copy.about.heading, lede: copy.about.lede };
+    case 'faq':
+      return { eyebrow: copy.faq.eyebrow, title: copy.faq.heading, lede: copy.faq.lede };
+    case 'privacy':
+      return { eyebrow: copy.privacy.eyebrow, title: copy.privacy.heading, lede: copy.privacy.lede };
+    case 'terms':
+      return { eyebrow: copy.terms.eyebrow, title: copy.terms.heading, lede: copy.terms.lede };
+    default:
+      return { eyebrow: copy.notFound.eyebrow, title: copy.notFound.heading, lede: copy.notFound.lede };
+  }
+}
+
+const card = cardCopy(copyKey);
+/** Cards are 1200×630; a long lede has to be trimmed rather than overflow. */
+const lede = card.lede.length > 150 ? `${card.lede.slice(0, 147).trimEnd()}…` : card.lede;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>{`OG card — ${card.title}`}</title>
+    <meta name="robots" content="noindex, nofollow" />
+  </head>
+  <body class="og-body">
+    <div id="og-card">
+      <div>
+        <div class="og-brand">Competios<span class="tld">.com</span></div>
+      </div>
+      <div>
+        <p class="og-title">{card.title}</p>
+        <p class="og-lede">{lede}</p>
+      </div>
+      <div class="og-foot">
+        <span>{card.eyebrow}</span>
+        <span>{SITE_NAME}</span>
+      </div>
+    </div>
+  </body>
+</html>
