@@ -18,7 +18,7 @@ Feature specifications for this project.
 | [Tournament series and creator programme](tournament-series-and-creator-programme/README.md) | Implementing | Compose Competios competitions into Space-backed recurring tournament series with reusable creator-programme, qualifier and public-discovery capabilities; CRCC is the configured first listing. |
 | [Automated competitions](automated-competitions/README.md) | Draft | Run recurring game-agnostic competitions over immutable participant artifacts through authenticated execution providers, with unattended scheduling, public projections, standings, ratings and auditable results. |
 | [Landing site foundation](landing-site-foundation/README.md) | Approved | The Astro landing package, its merge into the competios-com Worker, locale routing and redirects, and the build-time i18n strictness gate. |
-| [Landing pages and copy](landing-pages-and-copy/README.md) | Approved | The landing site's pages, honest copy, photography and OG cards, built on the landing site foundation. |
+| [Landing pages and copy](landing-pages-and-copy/README.md) | Implementing | The landing site's pages, honest copy, photography and OG cards, built on the landing site foundation. |
 | [Landing waitlist capture](landing-waitlist-capture/README.md) | Approved | The Worker route that receives the landing site's waitlist form, its abuse controls, and its honest responses. |
 
 ## Open Questions
