@@ -116,13 +116,14 @@ type Fixture struct {
 
 // StandingRow is one entry's row in a round-robin standings table.
 type StandingRow struct {
-	EntryID string
-	Rank    int
-	Points  int
-	Wins    int
-	Draws   int
-	Losses  int
-	Played  int
+	EntryID     string
+	DisplayName string
+	Rank        int
+	Points      int
+	Wins        int
+	Draws       int
+	Losses      int
+	Played      int
 }
 type NavigationTarget struct{ Kind, SeriesSlug, EditionSlug, CompetitionSlug, BattleReference, DocumentVersion string }
 type Action struct {
@@ -760,6 +761,7 @@ func (a *Application) EnrollOrganiserEntry(ctx context.Context, principal api4co
 		ID:            competios.EntryID(command.EntryID),
 		ParticipantID: competios.ParticipantID(command.EntryID),
 		Kind:          competios.ParticipantKindPerson,
+		DisplayName:   command.DisplayName,
 		Acceptance: competios.EntryAcceptance{
 			ActorUserID: principal.Subject,
 			ActorRole:   "organiser",
@@ -1017,7 +1019,7 @@ func mapStandings(values []StandingRow) []api4competios.PublicStandingRowDTO {
 	}
 	result := make([]api4competios.PublicStandingRowDTO, 0, len(values))
 	for _, v := range values {
-		result = append(result, api4competios.PublicStandingRowDTO{EntryID: v.EntryID, Rank: v.Rank, Points: v.Points, Wins: v.Wins, Draws: v.Draws, Losses: v.Losses, Played: v.Played})
+		result = append(result, api4competios.PublicStandingRowDTO{EntryID: v.EntryID, DisplayName: v.DisplayName, Rank: v.Rank, Points: v.Points, Wins: v.Wins, Draws: v.Draws, Losses: v.Losses, Played: v.Played})
 	}
 	return result
 }

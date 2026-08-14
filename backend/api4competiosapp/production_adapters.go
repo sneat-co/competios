@@ -494,7 +494,10 @@ func (p *RepositoryPublicPresentation) editionPresentation(ctx context.Context, 
 	if !validPublicEditionCompetition(edition, competition) {
 		return EditionPresentation{}, series.ErrInvalidSeries
 	}
-	return EditionPresentation{EditionSummary: editionSummaryFrom(edition, competition, route.Slug)}, nil
+	entrants, fixtures, champion := buildCompetitionProjection(competition)
+	sum := editionSummaryFrom(edition, competition, route.Slug)
+	sum.Champion = champion
+	return EditionPresentation{EditionSummary: sum, Entrants: entrants, Fixtures: fixtures}, nil
 }
 
 func (p *RepositoryPublicPresentation) competitionPresentation(ctx context.Context, route competitionRoute) (CompetitionPresentation, error) {
@@ -524,12 +527,14 @@ func (p *RepositoryPublicPresentation) competitionPresentation(ctx context.Conte
 		return CompetitionPresentation{}, series.ErrInvalidSeries
 	}
 	summary := editionSummaryFrom(edition, competition, route.config.Slug)
-	presentation := CompetitionPresentation{Slug: route.config.Slug, Title: competition.Name, Revision: summary.Revision, Status: summary.Status, Dates: summary.Dates, Capacity: summary.Capacity, SeriesSlug: route.seriesSlug, LegacyAliases: append([]string(nil), route.config.LegacyAliases...), Format: string(competition.Format.Kind)}
+	entrants, fixtures, champion := buildCompetitionProjection(competition)
+	presentation := CompetitionPresentation{Slug: route.config.Slug, Title: competition.Name, Revision: summary.Revision, Status: summary.Status, Dates: summary.Dates, Capacity: summary.Capacity, SeriesSlug: route.seriesSlug, LegacyAliases: append([]string(nil), route.config.LegacyAliases...), Format: string(competition.Format.Kind), Entrants: entrants, Fixtures: fixtures, Champion: champion}
 	if competition.Format.Kind == competios.FormatKindRoundRobin {
 		if standings, err := competition.ComputeRoundRobinStandings(); err == nil {
+			names := entryNameMap(competition)
 			rows := make([]StandingRow, 0, len(standings.Rows))
 			for _, row := range standings.Rows {
-				rows = append(rows, StandingRow{EntryID: string(row.EntryID), Rank: row.Rank, Points: row.Points, Wins: row.Wins, Draws: row.Draws, Losses: row.Losses, Played: row.Played})
+				rows = append(rows, StandingRow{EntryID: string(row.EntryID), DisplayName: names[row.EntryID], Rank: row.Rank, Points: row.Points, Wins: row.Wins, Draws: row.Draws, Losses: row.Losses, Played: row.Played})
 			}
 			presentation.Standings = rows
 		}
@@ -562,6 +567,81 @@ func containsString(values []string, want string) bool {
 func validPublicEditionCompetition(edition series.Edition, competition *competios.Competition) bool {
 	return competition != nil && competition.Validate() == nil && competition.ID == edition.Target.CompetitionID &&
 		competition.OwnerSpaceID == competios.SpaceID(edition.SpaceID) && competition.Visibility == competios.VisibilityPublic
+}
+
+// entryNameMap builds an entryID→display-name lookup from the competition's
+// entries. Falls back to string(entry.ParticipantID) when DisplayName is empty.
+func entryNameMap(competition *competios.Competition) map[competios.EntryID]string {
+	m := make(map[competios.EntryID]string, len(competition.Entries))
+	for _, e := range competition.Entries {
+		name := e.DisplayName
+		if name == "" {
+			name = string(e.ParticipantID)
+		}
+		m[e.ID] = name
+	}
+	return m
+}
+
+// buildCompetitionProjection derives entrants, fixtures, and champion from the
+// competition aggregate. Voided contests are included with status "voided" so
+// the public page can show the bracket history. Byes produce no fixture entry
+// (their slots are partially empty). Only non-withdrawn entries appear in
+// the entrant list.
+func buildCompetitionProjection(competition *competios.Competition) (entrants []Entrant, fixtures []Fixture, champion string) {
+	names := entryNameMap(competition)
+
+	for _, e := range competition.Entries {
+		if !e.WithdrawnAt.IsZero() {
+			continue
+		}
+		entrants = append(entrants, Entrant{DisplayName: names[e.ID]})
+	}
+
+	for _, stage := range competition.Stages {
+		for _, contest := range stage.Contests {
+			f := Fixture{
+				Round:    contest.StageIndex,
+				Position: contest.Index,
+				Status:   string(contest.Status),
+			}
+			for _, slot := range contest.Slots {
+				if slot.EntryID != "" {
+					f.ParticipantDisplayNames = append(f.ParticipantDisplayNames, names[slot.EntryID])
+				}
+			}
+			if contest.Scheduling.Status == competios.SchedulingStatusConfirmed && !contest.Scheduling.ConfirmedStartAt.IsZero() {
+				t := contest.Scheduling.ConfirmedStartAt
+				f.ScheduledAt = &t
+			}
+			if contest.EffectiveResultID != "" {
+				for _, r := range contest.Results {
+					if r.ID == contest.EffectiveResultID {
+						for _, placement := range r.Placements {
+							if placement.Rank == 1 {
+								f.WinnerDisplayName = names[placement.EntryID]
+								break
+							}
+						}
+						break
+					}
+				}
+			}
+			fixtures = append(fixtures, f)
+		}
+	}
+
+	if competition.Status == competios.CompetitionStatusCompleted {
+		switch competition.Format.Kind {
+		case competios.FormatKindFixedKnockout, competios.FormatKindByeCapableKnockoutV1:
+			champion = names[competition.KnockoutChampion()]
+		case competios.FormatKindRoundRobin:
+			if standings, err := competition.ComputeRoundRobinStandings(); err == nil && len(standings.Rows) > 0 {
+				champion = names[standings.Rows[0].EntryID]
+			}
+		}
+	}
+	return
 }
 
 func editionSummaryFrom(edition series.Edition, competition *competios.Competition, competitionSlug string) EditionSummary {

@@ -186,7 +186,10 @@ type Entry struct {
 	Roster        []RosterMember  `json:"roster,omitempty"`
 	Acceptance    EntryAcceptance `json:"acceptance"`
 	SeedRank      int             `json:"seedRank,omitempty"`
-	WithdrawnAt   time.Time       `json:"withdrawnAt,omitempty"`
+	// DisplayName is the human-readable name for organiser-entered participants.
+	// Empty for provider-entity entries (those use their provider-managed profile).
+	DisplayName string    `json:"displayName,omitempty"`
+	WithdrawnAt time.Time `json:"withdrawnAt,omitempty"`
 	// VersionSelections is the append-only pre-deadline selection history.
 	// Non-nil only for provider-entity entries.
 	VersionSelections []VersionSelectionEntry `json:"versionSelections,omitempty"`

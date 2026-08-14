@@ -94,6 +94,7 @@ export type PublicFixture = Readonly<{
 
 export type PublicStandingRow = Readonly<{
   entryID: string;
+  displayName?: string;
   rank: number;
   points: number;
   wins: number;
