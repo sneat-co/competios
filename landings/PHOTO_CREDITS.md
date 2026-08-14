@@ -27,6 +27,7 @@ references an image that is missing from the build or missing a row here.
 | `/img/scenes/board-games-1600.jpg`, `/img/scenes/board-games-800.jpg` | Pexels | https://www.pexels.com/photo/smiling-friends-playing-board-game-on-table-8111365/ | Pavel Danilyuk | Pexels License | n/a (Pexels) |
 | `/img/scenes/league-1600.jpg`, `/img/scenes/league-800.jpg` | Unsplash | https://unsplash.com/photos/men-playing-basketball-VE2XViFNOP4 | Markus Spiske | Unsplash License (free) | **Checked — confirmed not Unsplash+** (see note below) |
 | `/img/scenes/esports-1600.jpg`, `/img/scenes/esports-800.jpg` | Pexels | https://www.pexels.com/photo/a-group-of-gamers-looking-serious-in-a-tournament-9072212/ | Yan Krukau | Pexels License | n/a (Pexels) |
+| `/img/scenes/in-game-1600.jpg`, `/img/scenes/in-game-800.jpg` | Pexels | https://www.pexels.com/photo/group-of-people-playing-online-games-9072205/ | Yan Krukau | Pexels License | n/a (Pexels) |
 | `/img/scenes/chess-hall-1600.jpg` | Pexels | https://www.pexels.com/photo/chess-tournament-hall-with-players-gathering-28397728/ | Ruslan Alekso | Pexels License | n/a (Pexels) |
 
 ## Moments strip
@@ -38,6 +39,12 @@ references an image that is missing from the build or missing a row here.
 | `/img/moments/chess-600.jpg` | Pexels | https://www.pexels.com/photo/happy-bonding-moment-between-grandmother-and-grandson-after-winning-a-chess-game-indoors-7799571/ | Kampus Production | Pexels License | n/a (Pexels) |
 | `/img/moments/esports-600.jpg` | Pexels | https://www.pexels.com/photo/a-group-of-gamers-meeting-together-9072211/ | Yan Krukau | Pexels License | n/a (Pexels) |
 | `/img/moments/basketball-600.jpg` | Pexels | https://www.pexels.com/photo/dynamic-basketball-team-victory-celebration-31788943/ | Chris Wade Ntezicimpa | Pexels License | n/a (Pexels) |
+
+**Why two e-sports scenes.** The shortlist places one e-sports scene against
+both `/online` and the `/for-games` teaser. Shipping one file in both places put
+the same photograph in two adjacent cards of the home's door grid, which reads
+as a bug rather than as a theme, so `/for-games` uses that scene's **candidate
+C** (verified in the same pass) and `/online` keeps the recommended pick.
 
 ## How each entry was verified
 

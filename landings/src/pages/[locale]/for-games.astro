@@ -1,0 +1,132 @@
+---
+/**
+ * `/for-games` — the fourth door, published under the exact condition
+ * `REQ: page-inventory` sets for it.
+ *
+ * Every claim in this door's flow is `not built` in
+ * `landing-copy-reconciliation-2026-08-14.md`: no SDK, no embed, no widget, no
+ * leaderboard anywhere in the product, no provider result-report endpoint, and
+ * no provider-executed contest ever run. Unlike the other three doors it has no
+ * shipped half. The founder resolved the Feature's Open Question 2 in its
+ * favour, so it ships forward-looking: **no sentence on this page may be in the
+ * present tense about a capability**, and the one concrete thing it states — an
+ * accepted execution contract with the first studio — is a document, said to be
+ * a document.
+ *
+ * Two things the design (§4, §7) asks for are deliberately not here:
+ *
+ *  - **The paper code card.** A code sample of an endpoint that does not exist
+ *    is a present-tense claim whatever the surrounding prose says; it is the
+ *    one element on a page like this that gets screenshotted out of context.
+ *    It ships the day the endpoint does.
+ *  - **The full tier table.** The reconciliation warns specifically against
+ *    pairing the price list with integration claims that are not built — "a
+ *    pricing page next to a non-existent product is the worst combination". The
+ *    page says who the pricing is designed around and links to it instead.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import PageHero from '../../components/PageHero.astro';
+import WaitlistBand from '../../components/WaitlistBand.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeHref, localeParams } from '../../i18n/config.ts';
+import { IMAGES } from '../../site/structure.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const page = copyFor(locale).forGames;
+
+const missing = [
+  page.state.missing1,
+  page.state.missing2,
+  page.state.missing3,
+  page.state.missing4,
+  page.state.missing5,
+];
+
+const steps = [
+  { title: page.shape.step1Title, body: page.shape.step1Body },
+  { title: page.shape.step2Title, body: page.shape.step2Body },
+  { title: page.shape.step3Title, body: page.shape.step3Body },
+  { title: page.shape.step4Title, body: page.shape.step4Body },
+];
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="for-games">
+  <PageHero
+    locale={locale}
+    crumb={page.crumb}
+    eyebrow={page.eyebrow}
+    heading={page.heading}
+    lede={page.lede}
+    ctaPrimary={page.ctaPrimary}
+    ctaSecondary={{ label: page.ctaSecondary, route: '/pricing' }}
+  >
+    <figure class="photo" slot="media">
+      <img src={IMAGES.inGameBand} alt={page.heroImageAlt} width="1600" height="900" decoding="async" />
+    </figure>
+  </PageHero>
+
+  <!-- What exists, and what does not -------------------------------------- -->
+  <section class="section section-alt">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.state.eyebrow}</p>
+        <h2>{page.state.heading}</h2>
+        <p class="lede">{page.state.lede}</p>
+      </div>
+      <div class="halves">
+        <div class="half">
+          <span class="tag tag-today">{page.state.existsTag}</span>
+          <h3>{page.state.existsTitle}</h3>
+          <p class="note note-strong">{page.state.existsBody}</p>
+        </div>
+        <div class="half half-soon">
+          <span class="tag">{page.state.missingTag}</span>
+          <ul>
+            {missing.map((item) => <li>{item}</li>)}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- The shape we are aiming at ------------------------------------------- -->
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.shape.eyebrow}</p>
+        <h2>{page.shape.heading}</h2>
+        <p class="lede">{page.shape.lede}</p>
+      </div>
+      <div class="glossary">
+        {
+          steps.map((step, index) => (
+            <div class="term">
+              <span class="tag num">{`0${index + 1}`}</span>
+              <h3>{step.title}</h3>
+              <p>{step.body}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- Who the pricing is designed around ----------------------------------- -->
+  <section class="section section-alt">
+    <div class="container narrow">
+      <p class="eyebrow">{page.pricing.eyebrow}</p>
+      <h2>{page.pricing.heading}</h2>
+      <p class="lede">{page.pricing.lede}</p>
+      <p class="note">{page.pricing.note}</p>
+      <div class="cta-row">
+        <a class="btn btn-ghost" href={localeHref(locale, '/pricing')}>{page.pricing.link} →</a>
+      </div>
+    </div>
+  </section>
+
+  <WaitlistBand locale={locale} heading={page.closing.heading} body={page.closing.body} />
+</LandingLayout>
