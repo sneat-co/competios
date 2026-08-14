@@ -435,7 +435,7 @@ and a manifest omitting root entries leaves `/robots.txt` and the sitemap to it.
   markup across four degraded-binding cases at `/`. Under
   REQ: root-released-to-landing it is **deleted**, not re-pointed — the
   cheapest way to keep it green would be to retain `landingPage()`, which
-  AC3 forbids. AC3's projection-unavailable clause replaces it.
+  `root-belongs-to-landing` forbids. the `root-belongs-to-landing` AC's projection-unavailable clause replaces it.
 
 ## Rehearse Integration
 
@@ -462,7 +462,7 @@ surface this Feature actually ships. Recorded deliberately, not by omission.
 
 ## Acceptance Criteria
 
-### AC1 — One Worker, one artifact
+### AC: one-worker-one-artifact
 
 **Given** the `landings/` package and `web/` both build
 **When** the release command runs
@@ -473,7 +473,7 @@ publishes `competios-com` with `main` set to the `web/` Worker entry point,
 
 *Verifies REQ: single-worker-distribution.*
 
-### AC2 — Kept routes behave exactly as before
+### AC: kept-routes-unchanged
 
 **Given** the landing is deployed
 **When** `/api/v1/public/client-config`, `/api/v1/...`, `/assets/site.css`,
@@ -489,7 +489,7 @@ the 30 KiB gzip budget.
 
 *Verifies REQ: application-routes-unchanged, REQ: route-inventory-and-ownership.*
 
-### AC3 — The root belongs to the landing
+### AC: root-belongs-to-landing
 
 **Given** the landing is deployed
 **When** `/` is requested
@@ -506,7 +506,7 @@ static asset.
 
 *Verifies REQ: root-released-to-landing.*
 
-### AC4 — English home has exactly one URL
+### AC: english-home-single-url
 
 **Given** all eight locales are built
 **When** `/` is requested
@@ -527,7 +527,7 @@ not `/es/es`, and `api.alias()` is never called.
 
 *Verifies REQ: locale-url-shape, REQ: single-segment-routing.*
 
-### AC5 — Slashless canonical, existing normalisation intact
+### AC: slashless-canonical-preserved
 
 **Given** the landing is deployed
 **When** `/en/pricing/` is requested
@@ -540,7 +540,7 @@ unmodified
 
 *Verifies REQ: slashless-canonical-urls.*
 
-### AC6 — Bare sections reach English; the alias yields
+### AC: bare-sections-and-alias-yield
 
 **Given** `pricing` is in `manifest.sections`
 **When** `/pricing` is requested
@@ -568,7 +568,7 @@ warning naming the shadowed slug.
 
 *Verifies REQ: route-manifest-shape, REQ: single-segment-routing, REQ: alias-yields-to-landing-sections.*
 
-### AC7 — Root entries are reachable
+### AC: root-entries-reachable
 
 **Given** the landing is deployed
 **When** `/robots.txt` and `/sitemap-index.xml` are requested
@@ -591,7 +591,7 @@ reaching the alias.
 
 *Verifies REQ: route-manifest-shape, REQ: single-segment-routing.*
 
-### AC8 — Build refuses a reserved-prefix collision
+### AC: reserved-prefix-collision-refused
 
 **Given** a landing section **or root entry** named `games`, `series`,
 `competitions`, `api` or `assets`
@@ -600,7 +600,7 @@ reaching the alias.
 
 *Verifies REQ: route-inventory-and-ownership.*
 
-### AC9 — 404s keep their locale
+### AC: locale-preserving-404
 
 **Given** the site is deployed
 **When** `/uk/does-not-exist` is requested
@@ -613,7 +613,7 @@ identifiable by the landing's own navigation and markup, not the Worker's
 
 *Verifies REQ: locale-aware-not-found.*
 
-### AC10 — A missing translation renders English
+### AC: missing-translation-falls-back
 
 **Given** a locale overlay translates some keys and omits others
 **When** a page in that locale is rendered
@@ -627,7 +627,7 @@ sibling order, ignoring text nodes
 
 *Verifies REQ: partial-overlays-with-fallback.*
 
-### AC11 — Strictness is per-locale and gates the build
+### AC: strictness-gates-the-build
 
 **Given** a locale declared `strict: true` whose overlay is missing at least
 one translatable key
@@ -646,7 +646,7 @@ logged.
 
 *Verifies REQ: per-locale-strictness-gate.*
 
-### AC12 — Coverage is reported
+### AC: coverage-reported
 
 **Given** locales with differing translation coverage
 **When** the build completes
@@ -655,7 +655,7 @@ fully-translated locale is reported as complete.
 
 *Verifies REQ: translation-coverage-report.*
 
-### AC13 — Indexing is an explicit flag
+### AC: indexing-explicit-flag
 
 **Given** a locale declared `indexed: false`
 **When** one of its pages is served
@@ -676,7 +676,7 @@ artifact.
 
 *Verifies REQ: locale-indexing-flag.*
 
-### AC14 — Landing responses carry the existing policy
+### AC: landing-headers-and-csp
 
 **Given** the landing is deployed
 **When** any landing page is requested
@@ -689,7 +689,7 @@ attribute, so the existing policy is satisfied without relaxation.
 
 *Verifies REQ: landing-response-headers.*
 
-### AC15 — The catalogue moves without losing itself
+### AC: catalogue-relocation
 
 **Given** the landing is deployed
 **When** `/competitions` is requested
