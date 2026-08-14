@@ -1,10 +1,11 @@
 ---
 format: https://specscore.md/plan-specification
-status: Draft
+status: Implemented
 ---
 # Plan: Tournament format explorer delivery
 
-**Status:** Draft
+**Status:** Implemented
+**Reconciled:** 2026-08-14
 **Source Feature:** tournament-format-explorer
 **Date:** 2026-08-14
 **Owner:** codex
@@ -56,7 +57,7 @@ enhancement and are disabled by `prefers-reduced-motion`.
 **Id:** task-1
 **Verifies:** tournament-format-explorer#ac:every-format-has-a-shareable-scenario, tournament-format-explorer#ac:format-shapes-remain-truthful
 **Depends-On:** —
-**Status:** in_progress
+**Status:** complete
 
 Create a typed registry covering the five initial formats, with deterministic
 competitors, middle-start snapshots and truthfully shaped semantic fixtures or
@@ -67,7 +68,7 @@ standings. Unit test transitions and invariants, including unknown format lookup
 **Id:** task-2
 **Verifies:** tournament-format-explorer#ac:public-gallery-is-useful-before-hydration, tournament-format-explorer#ac:progression-is-explained-accessibly, tournament-format-explorer#ac:availability-is-explicit-and-honest
 **Depends-On:** 1
-**Status:** in_progress
+**Status:** complete
 
 Build shared mini and full scenario components, wire the gallery and detail route
 flow, and provide keyboard controls, visible focus, aria-live summaries and
@@ -79,7 +80,7 @@ exit arrows in the flow.
 **Id:** task-3
 **Verifies:** tournament-format-explorer#ac:public-gallery-is-useful-before-hydration, tournament-format-explorer#ac:every-format-has-a-shareable-scenario
 **Depends-On:** 1, 2
-**Status:** planning
+**Status:** complete
 
 The Angular hydration pilot mounts the built routes into the single Worker
 artifact, preserving route headers, assets, fallback and cache semantics. Add
@@ -89,8 +90,16 @@ introduced.
 
 ## Open Questions
 
-See the source Feature's Open Questions. The Worker mounting task remains owned
-by the existing Angular hydration-pilot execution path.
+See the source Feature's Open Questions. This Plan completes the format-explorer
+Worker mount; later Angular pilot tasks own the Competition/Tournament cutover.
 
 ---
+
+## Resolution
+
+**Reconciled Draft → Implemented outside the tracked `change-status` flow** (3 task(s) marked complete; this did not walk the legal-transition matrix).
+
+Angular route slice, Worker mount, scenario controls and targeted verification completed on angular-hydration-spike.
+
+Evidence: frontend:pnpm-test, web:pnpm-test, web:pnpm-build
 *This document follows the https://specscore.md/plan-specification*

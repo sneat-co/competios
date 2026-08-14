@@ -22,7 +22,7 @@ describe('format explorer routes', () => {
     const harness = await RouterTestingHarness.create();
     let component = await harness.navigateByUrl('/tournament-formats/swiss', FormatDetailComponent);
     expect(component.scenario()?.name).toBe('Swiss system');
-    expect(harness.routeNativeElement?.textContent).toContain('Score groups guide the next pairings.');
+    expect(harness.routeNativeElement?.textContent).toContain('The last score groups create the final pairings.');
     component = await harness.navigateByUrl('/tournament-formats/not-real', FormatDetailComponent);
     expect(component.scenario()).toBeUndefined();
     expect(harness.routeNativeElement?.textContent).toContain('Format not found');

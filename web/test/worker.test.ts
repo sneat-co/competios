@@ -98,6 +98,34 @@ function testEnv(observation: ApiObservation = { requests: [] }, overrides: Part
 }
 
 describe("origin-neutral Competios public root mount", () => {
+  it("mounts the Angular tournament-format SSR slice with Worker cache, headers, HEAD, and explicit unknown-slug behavior", async () => {
+    const rendered: Request[] = [];
+    const env = testEnv({ requests: [] }, {
+      ANGULAR_FORMAT_RENDERER: async (request) => {
+        rendered.push(request);
+        return new Response('<app-root ngh="0"><h1>Swiss system</h1></app-root><script type="application/json" id="ng-state">{}</script>', { headers: { "content-type": "text/html" } });
+      },
+    });
+    const get = await handleRequest(new Request("https://competios.com/tournament-formats/swiss"), env);
+    const etag = get.headers.get("etag");
+    expect(get.status).toBe(200);
+    expect(get.headers.get("content-security-policy")).toContain("style-src 'self'");
+    expect(get.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(await get.text()).toContain("Swiss system");
+    expect(rendered).toHaveLength(1);
+
+    const head = await handleRequest(new Request("https://competios.com/tournament-formats", { method: "HEAD" }), env);
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    const cached = await handleRequest(new Request("https://competios.com/tournament-formats/swiss", { headers: { "if-none-match": etag! } }), env);
+    expect(cached.status).toBe(304);
+    const slash = await handleRequest(new Request("https://competios.com/tournament-formats/swiss/"), env);
+    expect(slash.status).toBe(308);
+    expect(slash.headers.get("location")).toBe("https://competios.com/tournament-formats/swiss");
+    const unknown = await handleRequest(new Request("https://competios.com/tournament-formats/not-real"), env);
+    expect(unknown.status).toBe(404);
+    expect(rendered).toHaveLength(2);
+  });
   it("publishes a static, truthful hosted-games catalogue without consulting the competition API", async () => {
     const observation: ApiObservation = { requests: [] };
     const response = await handleRequest(new Request("https://competios.com/games"), testEnv(observation));

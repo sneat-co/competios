@@ -21,7 +21,7 @@ Canonical index of all plans in this repository. Each plan is a single Markdown 
 | [prizes-and-sponsorship](prizes-and-sponsorship.md) | Draft | automated-competitions/prizes-and-sponsorship | 2026-08-11 | alex |
 | [provider-security-and-federated-identity](provider-security-and-federated-identity.md) | Draft | automated-competitions/provider-security-and-federated-identity | 2026-08-11 | alex |
 | [rating-pools-and-history](rating-pools-and-history.md) | Draft | automated-competitions/rating-pools-and-history | 2026-08-11 | alex |
-| [tournament-format-explorer](tournament-format-explorer.md) | Draft | tournament-format-explorer | 2026-08-14 | codex |
+| [tournament-format-explorer](tournament-format-explorer.md) | Implemented | tournament-format-explorer | 2026-08-14 | codex |
 
 ## Recently Closed
 

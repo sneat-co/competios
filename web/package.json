@@ -4,7 +4,8 @@
   "private": true,
   "description": "Competios.com public Cloudflare Worker root mount",
   "scripts": {
-    "build": "wrangler types && tsc --noEmit && pnpm run build:client && pnpm run build:landing && node scripts/size-budget.mjs ../landings/dist/assets/site.js",
+    "build": "pnpm run build:angular && wrangler types && tsc --noEmit && pnpm run build:client && pnpm run build:landing && node scripts/size-budget.mjs ../landings/dist/assets/site.js",
+    "build:angular": "pnpm --dir ../frontend build && node scripts/copy-angular-assets.mjs",
     "check:types": "wrangler types --check",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
