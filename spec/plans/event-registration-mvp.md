@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: In Review
+status: Approved
 ---
 # Plan: Event Creation and Registration MVP
 
-**Status:** In Review
+**Status:** Approved
 **Source Feature:** event-and-tournament-model
 **Date:** 2026-08-14
 **Owner:** alex
