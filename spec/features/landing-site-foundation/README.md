@@ -122,11 +122,23 @@ describes the *budget and the entry point it measures* — 30 KiB gzip on
 #### REQ: landing-response-headers
 
 Landing responses carry the same `SECURITY_HEADERS` the Worker stamps on its
-own output, including the existing Content-Security-Policy
-(`default-src 'none'; style-src 'self'; script-src 'self'`). The landing build
-is therefore configured to emit **external** stylesheets and scripts only — no
-inline `<style>`, `<script>` or style attributes — so the existing policy holds
-unchanged. Relaxing the CSP to accommodate inline assets is out of scope and
+own output, including the existing Content-Security-Policy **verbatim**.
+
+That policy is longer than a summary suggests. As shipped at
+`web/src/worker.ts:45` it is `default-src 'none'; style-src 'self'` plus
+`script-src 'self'` **and Google reCAPTCHA origins**, `connect-src` for
+Firebase identity, secure-token and App Check endpoints, `frame-src` for
+Firebase auth and reCAPTCHA, `img-src 'self' https: data:`, `base-uri 'none'`,
+`form-action 'self'` and `frame-ancestors 'none'`.
+
+**"Unchanged" means the literal shipped header, byte for byte.** Narrowing it
+to the first three directives would break App Check and Firebase sign-in on the
+application routes — a real hazard, because the short form is what a summary of
+this requirement tends to quote.
+
+The landing build is therefore configured to emit **external** stylesheets and
+scripts only — no inline `<style>`, `<script>` or style attributes — so the
+policy needs no widening for the landing's own assets. Relaxing the CSP to accommodate inline assets is out of scope and
 explicitly not done.
 
 Cache-control is set per asset class, since the Worker's `/assets/*` branch
@@ -680,8 +692,9 @@ artifact.
 
 **Given** the landing is deployed
 **When** any landing page is requested
-**Then** the response carries the Worker's `SECURITY_HEADERS`, including the
-unchanged Content-Security-Policy.
+**Then** the response carries the Worker's `SECURITY_HEADERS`, and the
+Content-Security-Policy is byte-identical to the shipped header — every
+directive present, none removed or narrowed.
 
 **When** the built landing markup is inspected
 **Then** it contains no inline `<style>`, no inline `<script>` and no style
