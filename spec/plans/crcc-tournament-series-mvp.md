@@ -144,13 +144,26 @@ operations. Verify current authorisation precedes replay detail.
 **Depends-On:** 1
 **Status:** planning
 
-Regenerate the complete Series/Edition and Competition create/enrollment
-consumer inventory. Provider-first rename the execution-lifecycle contract
-`EventID` to `ExecutionEventID` and cut over its transports/consumers before
-publishing aggregate Event/Tournament contracts; add wrapper/mapping/route/
-migration conformance; fence old writers; migrate shipped records without
-copying results or changing totals/redaction; then switch domain, application,
-host, Telegram and route consumers in order. The inventory must name
+Regenerate the complete Series/Edition, Competition create/enrollment and
+execution-event consumer inventory. Execute this provider-first release order:
+
+1. in `ext-competios`, rename execution-lifecycle `EventID` to
+   `ExecutionEventID`, update `contract4competios` package tests and
+   `contract4competiostest/{fixtures.go,event_conformance.go,canonical_fixtures_test.go}`,
+   then publish the provider contract without aggregate `EventID`;
+2. update Competios execution consumers/tests and
+   `chessraiders/server-go/facade4chess/{competition.go,types.go,competios_execution_e2e_test.go}`
+   plus `chessraiders/server-go/dal4chess/store.go` to consume that release;
+3. update `sneat-go/pkg/modules/competios/{execution_grants_test.go,production_composition_test.go}`
+   and prove host grant/ingress/composition wiring against the consumed release;
+4. require a fleet-wide zero-result search for the exact reference
+   `contract4competios.EventID`; only then may `ext-competios` publish aggregate
+   `EventID` and the additive Event/Tournament contracts.
+
+After that gate, add wrapper/mapping/route/migration conformance; fence old
+writers; migrate shipped records without copying results or changing totals/
+redaction; then switch domain, application, host, Telegram and route consumers
+in order. The inventory must also name
 `chessraiders/server-go/series4chess/{config.go,series_test.go}`, whose current
 `ReferenceBootstrapConfig.EditionSpec` and card `EditionSlug` are pre-cutover
 consumers. After the provider release, its bootstrap must emit the validated
