@@ -124,7 +124,7 @@ export function competitionStandingsMarkup(
   if (format === "round-robin" && standings && standings.length > 0) {
     const rows = [...standings]
       .sort((a, b) => a.rank - b.rank)
-      .map((s) => ({ rank: s.rank, name: s.entryID, played: s.played, wins: s.wins, draws: s.draws, losses: s.losses, points: s.points }));
+      .map((s) => ({ rank: s.rank, name: s.displayName ?? s.entryID, played: s.played, wins: s.wins, draws: s.draws, losses: s.losses, points: s.points }));
     return tableFromRows(rows, "Points table · Server-authoritative standings", escapeHtml);
   }
 
