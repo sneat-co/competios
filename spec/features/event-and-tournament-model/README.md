@@ -1,12 +1,12 @@
 ---
 format: https://specscore.md/feature-specification
-status: Approved
+status: Amending
 ---
 
 # Feature: Event and Tournament model
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/event-and-tournament-model?op=request-change) |
-**Status:** Approved
+**Status:** Amending
 **Source Ideas:** —
 
 ## Summary
@@ -70,8 +70,9 @@ type name, be assigned to each other's fields or be converted implicitly.
 
 Competition remains the sole authority for immutable terms, participant/Entry
 kind, format, Entries, fixtures, progression, standings, results and audit
-history. Tournament owns Event membership, its parent-scoped public slug and
-the immutable Competition mapping; it does not copy Competition state. A
+history. Tournament owns Event membership, its parent-scoped public slug, its
+participation-offer history and the immutable Competition mapping; it does not
+copy Competition state. A
 single-Tournament Event stores `primaryTournamentId` and embeds the mapped
 Competition projection on the Event page, but the Event, Tournament and
 Competition remain independently addressable. Creation may atomically create
@@ -79,6 +80,28 @@ all three records and their mapping. Repository conformance must reject an Event
 record written through a Tournament key, a Tournament mapped twice, a
 Competition adopted twice, a primary Tournament outside its Event, or any
 attempted remap.
+
+Every Tournament has one current **ParticipationPrice** offer, including an
+explicit free offer. An offer contains a separately allocated opaque `offerID`,
+a positive version, non-negative integer `amountMinor`, uppercase ISO 4217
+`currency`, `chargeBasis=per_entry`, and a checksum over the canonical server
+representation. `amountMinor=0` means free; one amount applies once to the
+individual, pair or team Entry and is never multiplied by roster size. Event
+has no common price, so one Event may contain free and paid Tournaments.
+
+The server is the only price authority. A browser never submits trusted amount,
+currency, version or checksum. Before publication, the organiser may replace
+the draft offer. After registration opens, changing amount or currency creates
+a new offer ID/version for future attempts; every existing application,
+Bookius request, hold, booking, refund and Entry receipt retains the accepted
+offer snapshot. An already accepted offer is never edited in place.
+
+A Tournament chooses one immutable registration fulfilment mode when
+registration opens: `direct` or `book-online`. A positive-price Tournament
+MUST use `book-online`; an explicit free offer MAY use either. In direct mode,
+Competition remains the capacity authority. In Book Online mode, Bookius is
+the sole waitlist/hold/confirmed-reservation capacity authority and Competios
+MUST NOT repeat the last-place decision when consuming its trusted confirmation.
 
 A **Series** is the long-lived recurring identity. Its `SeriesSpaceID` is the
 validated trusted Space reference and stable key of the Competios Series
@@ -174,21 +197,31 @@ For a valid selection, the service writes one small bounded umbrella
 coordination receipt. It binds the Event/version, the one or two Tournament IDs
 in ascending opaque-ID byte order, resolved Competition IDs/versions,
 child command IDs derived from the umbrella command ID plus exact Tournament ID,
-payload fingerprints, and a bounded per-child state/outcome. It copies neither
-child payload nor Competition aggregate, does not contain an Entry and does not
-make Event an Entry authority. The service then invokes each selected
-Tournament's mapped existing Competition entry-application/attempt command in
-that stable order. Each child performs its own current authority, eligibility
-and capacity checks and commits in its own existing single-Competition
-transaction. After each child returns, only the small coordination receipt is
-updated with that outcome.
+accepted ParticipationPrice offer IDs/versions/checksums, registration
+fulfilment modes, payload fingerprints, and a bounded per-child state/outcome.
+It copies neither child payload nor Competition aggregate, does not contain an
+Entry and does not make Event an Entry authority. The service then invokes each
+selected Tournament's registered fulfilment adapter in that stable order. A
+direct child invokes the mapped existing Competition entry-application/attempt
+command; its Competition performs current authority, eligibility and capacity
+checks in its own transaction. A Book Online child creates or resumes one
+Bookius request using server-resolved eligibility, invite, payer and accepted-
+offer evidence. It creates no Entry until Bookius reports an idempotent
+confirmed booking. The confirmed-booking consumer verifies the bound IDs and
+offer receipt, then creates or returns the mapped Competition Entry without a
+second capacity decision. After each child transition, only the small
+coordination receipt is updated with that outcome.
 
 A successful first child remains committed if the second child fails or is
-left pending. The receipt exposes per-Tournament `pending`, `succeeded` or
-`failed` state and the UI shows each outcome plus a retry action while retaining
-Event-level registration language. If a child commits but its receipt update is
-lost, replay of its deterministic command ID recovers the existing idempotent
-outcome before advancing the receipt.
+left pending. The receipt exposes per-Tournament `pending`, `in_progress`,
+`succeeded` or `failed` disposition plus a typed public phase. Book Online
+phases include `approval_pending`, `waitlisted`, `held`, `checkout_open`,
+`confirmed`, `expired`, `cancelled`, `refund_pending` and `refunded`; those
+facts remain Bookius-owned projections and do not become Entry state. The UI
+shows each outcome plus the valid next/retry action while retaining Event-level
+registration language. If a child commits but its receipt update is lost,
+replay of its deterministic command ID recovers the existing idempotent outcome
+before advancing the receipt.
 
 The umbrella command is durable-ID idempotent. An identical retry verifies the
 same selection and fingerprints, skips or idempotently replays succeeded child
@@ -199,7 +232,9 @@ participant kind: one draft may apply the authenticated person to an individual
 Tournament and an actor-authorised Team to a team Tournament, but no common
 Event-level participant kind or Entry is invented. Team membership/rosters
 remain Space/Sportius authority, and contest attendance RSVP remains outside
-Competios.
+Competios. After an Entry is enrolled, Competios may project an independent
+attendance invitation through the approved Eventius/RSVP integration; that
+projection never creates, pays, withdraws or advances the Entry.
 
 The registration form and every Tournament-specific field are fillable before
 authentication. An unauthenticated submit writes no domain record, preserves
@@ -502,9 +537,10 @@ Related Draft Decision 0008, `contest-events-are-calendarius-happenings`, owns
 possible optional calendar projection. It is not a dependency of core creation,
 registration, Series attachment or this Feature's approval.
 
-This Feature remains Amending until independent rereview confirms the bounded
-resumable registration coordination, provider-first identity/consumer cutover
-and `SeriesSpaceID` boundary. Draft Decision 0008 cannot make Calendarius
+Approval requires independent rereview of the bounded resumable registration
+coordination, ParticipationPrice/Book Online boundary, provider-first
+identity/consumer cutover and `SeriesSpaceID` boundary. Draft Decision 0008
+cannot make Calendarius
 mandatory for this Feature; optional projection may be implemented only through
 a later approved capability contract.
 
@@ -513,15 +549,34 @@ a later approved capability contract.
 ### AC: one-off-event-creation-and-auth-boundary
 
 **Given** an organiser opens a blank Event form while nobody else acts<br>
-**When** they fill Event details and a primary Tournament/Competition draft,
+**When** they fill Event details and a primary Tournament/Competition draft
+with an explicit ParticipationPrice and fulfilment mode,
 sign in only on submit and submit the creation command<br>
 **Then** one Event, one separately allocated Tournament and one Competition are
 created atomically; the bidirectional Tournament↔Competition mapping is unique
 and immutable; the Event embeds `primaryTournamentId`; `seriesSpaceID`, `season`
 and `editionPathSegments` are absent; no recurring-route vocabulary was
 collected; no Calendarius capability is required and no Happening reference is
-synthesized; and the completed draft survives sign-in without anonymous
-authentication.
+synthesized; the server persists the exact price offer and compatible mode; and
+the completed draft survives sign-in without anonymous authentication.
+
+### AC: event-mixes-free-and-paid-tournament-offers
+
+**Given** one Event whose primary individual Tournament is explicitly free and
+whose team Tournament costs EUR 25.00 per Entry<br>
+**When** the organiser publishes registration and participants load the Event,
+Tournament and Book Online projections<br>
+**Then** both Tournaments expose separate typed offer IDs, versions and exact
+server-owned prices; the team price is charged once regardless of roster size;
+the Event has no aggregate price; and a browser-supplied amount, currency,
+version or checksum cannot change either accepted offer.
+
+**Given** registration has opened and one participant accepted the EUR 25.00
+offer<br>
+**When** the organiser changes the future price and the original participant
+reloads or cancels<br>
+**Then** a new offer version is used only for new attempts while the original
+application, booking, Entry receipt and any refund retain exactly EUR 25.00.
 
 ### AC: optional-calendar-bindings-remain-distinct
 
@@ -549,20 +604,29 @@ same Event, including an actor-authorised Team payload<br>
 sign-in starts, and the complete Tournament selection and typed payloads remain
 restorable without anonymous authentication.
 
-**Given** successful sign-in restores that unchanged draft and both Tournament
-mappings, Competition versions and participant authorities remain current<br>
+**Given** successful sign-in restores that unchanged draft, the individual
+Tournament is free/direct, the team Tournament is paid/Book Online, and both
+Tournament mappings, offers, Competition versions and participant authorities
+remain current<br>
 **When** the participant submits one durable Event registration command<br>
 **Then** one small umbrella coordination receipt records the Event version, both
 exact Tournament IDs in ascending opaque-ID byte order, their immutable
-Competition mappings/versions and deterministic child IDs/fingerprints; the
-individual and team application/attempt commands each run in their own existing
-Competition transaction; the receipt reaches two per-Tournament `succeeded`
-outcomes; the UI shows both successes under Event registration; the participant
-kinds remain distinct; and neither Event nor Tournament becomes an Entry
-authority.
+Competition mappings/versions, accepted offers/modes and deterministic child
+IDs/fingerprints; the individual application runs in its own Competition
+transaction; the team child becomes a Bookius request without an Entry or
+charge before approval; and the UI shows the individual `succeeded` outcome and
+team `approval_pending` in-progress outcome under Event registration while
+participant kinds and authorities remain distinct.
+
+**Given** that paid team request is approved and receives an active hold<br>
+**When** one matching verified settlement and Bookius confirmation are each
+delivered twice<br>
+**Then** the same one booking and team Entry are returned; Competios performs no
+second last-place check; the team child becomes `succeeded/confirmed`; the
+receipt retains its accepted price; and neither retry charges or enrolls twice.
 
 **Given** the same stable order dispatches the individual child successfully
-but the team child returns a retryable failure<br>
+but creating or resuming the Bookius team child returns a retryable failure<br>
 **When** the first attempt finishes<br>
 **Then** the individual Competition application/attempt remains committed, the
 umbrella receipt is a partial outcome with individual `succeeded` and team
@@ -571,10 +635,11 @@ cross-Competition rollback or all-or-nothing result is claimed.
 
 **Given** that partial receipt and the unchanged preserved draft<br>
 **When** the participant retries the identical umbrella command and the team
-child can now succeed<br>
+child can now reach its next Bookius phase<br>
 **Then** the coordinator skips or idempotently replays the individual child,
 dispatches the team child with its original deterministic command ID, records
-both outcomes as `succeeded`, and never duplicates the first application. Reuse
+its recovered phase without duplicating the first application, and eventually
+records both as `succeeded` only after paid confirmation. Reuse
 of the umbrella command ID with a changed selection or payload fails without
 dispatching another child or altering either prior outcome.
 
@@ -585,6 +650,22 @@ mapping<br>
 **Then** selection prevalidation rejects the command before any umbrella
 receipt, external authority reservation, child dispatch or repository/domain
 write; no Competition application/attempt or coordination receipt exists.
+
+### AC: enrolled-entry-projects-attendance-without-authority-drift
+
+**Given** a scheduled Event with one enrolled Entry, one paid-but-unconfirmed
+request, one waitlisted request and one display-name-only offline Entry<br>
+**When** attendance projection runs and retries concurrently<br>
+**Then** only the inviteable enrolled Entry produces one Eventius attendance
+invitation; no raw token or payment/contact detail is retained in Competios;
+and changing RSVP yes/no/maybe alters no Entry, booking, payment, eligibility,
+roster, fixture, result or rank fact.
+
+**Given** the enrolled Entry later withdraws or the organiser cancels the Event<br>
+**When** revocation and any Bookius refund workflow replay<br>
+**Then** attendance is revoked idempotently, refund remains Bookius/Paymentus
+policy, Entry history remains Competios-owned, and neither workflow commands the
+other.
 
 ### AC: create-series-seeds-exact-totals-once
 
