@@ -1,0 +1,105 @@
+---
+/**
+ * The landing's page shell.
+ *
+ * Deliberately NOT `@sneat/astro/layouts/BaseLayout.astro`: that layout's
+ * `SeoHead` emits the Organization/WebSite JSON-LD through an `is:inline`
+ * `<script type="application/ld+json">`, and the Competios Worker stamps a
+ * Content-Security-Policy of `script-src 'self'` on every response it serves.
+ * REQ: landing-response-headers keeps that policy unrelaxed and requires the
+ * build to emit external stylesheets and scripts only, so the head is composed
+ * here instead. The shared Header, Footer, LangSwitcher and token contract are
+ * used unchanged — only the head machinery is local.
+ *
+ * Everything else it does — canonical, the whole hreflang cluster plus
+ * x-default, Open Graph, Twitter, theme-colour, favicon and the sitemap link —
+ * matches the shared component, minus the parts this site does not ship
+ * (analytics, structured data).
+ */
+import '@sneat/astro/styles/contract.css';
+import '../styles/global.css';
+import Header from '@sneat/astro/components/Header.astro';
+import Footer from '@sneat/astro/components/Footer.astro';
+import { i18n, slashless } from '../i18n/config.ts';
+import { copyFor } from '../i18n/copy.ts';
+import { languageByCode } from '../i18n/languages.ts';
+import { chromeFor, siteMeta } from '../site/chrome.ts';
+
+interface Props {
+  locale: string;
+  title: string;
+  description: string;
+  /** Force `noindex` regardless of the locale flag (the 404 documents do). */
+  noindex?: boolean;
+}
+
+const { locale, title, description, noindex = false } = Astro.props;
+
+const lang = languageByCode(locale);
+const chrome = chromeFor(locale);
+const copy = copyFor(locale);
+
+// Indexing is governed by the locale's declared `indexed` flag, never derived
+// from how much of that locale is translated (REQ: locale-indexing-flag).
+const robotsNoindex = noindex || !lang.indexed;
+
+const route = i18n.routeFromPath(slashless(Astro.url.pathname));
+const canonical = new URL(slashless(Astro.url.pathname), Astro.site);
+const alternates = i18n.langs.map((entry) => ({
+  tag: languageByCode(entry.code).tag,
+  href: new URL(i18n.localeHref(entry.code, route), Astro.site),
+}));
+const xDefault = new URL(i18n.localeHref(i18n.defaultLocale, route), Astro.site);
+---
+
+<!doctype html>
+<html lang={lang.tag}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {robotsNoindex && <meta name="robots" content="noindex, nofollow" />}
+
+    {alternates.map((alternate) => <link rel="alternate" hreflang={alternate.tag} href={alternate.href} />)}
+    <link rel="alternate" hreflang="x-default" href={xDefault} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={siteMeta.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content={lang.ogLocale} />
+    {
+      i18n.langs
+        .filter((entry) => entry.code !== locale)
+        .map((entry) => <meta property="og:locale:alternate" content={entry.ogLocale} />)
+    }
+
+    {/* OG card art is a separate Feature; no `og:image` is claimed until it
+        exists, so no crawler is pointed at a card that is not there. */}
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+
+    <meta name="theme-color" content={siteMeta.themeColor} />
+    <link rel="icon" href={siteMeta.favicon} type="image/svg+xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">{copy.chrome.a11y.skipToContent}</a>
+    <Header
+      i18n={i18n}
+      site={siteMeta}
+      chrome={chrome}
+      locale={locale}
+      langLabel={copy.chrome.a11y.langSwitcher}
+    />
+    <main id="main" class="container">
+      <slot />
+    </main>
+    <Footer i18n={i18n} site={siteMeta} chrome={chrome} locale={locale} year={2026} />
+  </body>
+</html>

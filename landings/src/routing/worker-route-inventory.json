@@ -1,0 +1,10 @@
+{
+  "note": "Single-segment path prefixes the competios-com Worker owns. This file is the ONE place the set is written down: the landing build fails when a section or root entry equals one of these (scripts/route-manifest.mjs), and web/src/worker.ts reads the same file so its alias catch-all excludes exactly the same names. Restating the set anywhere else is what this file exists to prevent.",
+  "reservedPrefixes": [
+    "api",
+    "assets",
+    "competitions",
+    "games",
+    "series"
+  ]
+}

@@ -1,0 +1,8 @@
+# Per-page indexing is governed by the per-locale `indexed` flag in
+# src/i18n/languages.ts, which serves `noindex` on every page of a locale that
+# has not been released for indexing. Crawlers are allowed in so they can read
+# that directive; this file never contradicts it.
+User-agent: *
+Allow: /
+
+Sitemap: https://competios.com/sitemap-index.xml
