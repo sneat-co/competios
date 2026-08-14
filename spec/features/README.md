@@ -20,6 +20,8 @@ Feature specifications for this project.
 | [Landing site foundation](landing-site-foundation/README.md) | Approved | The Astro landing package, its merge into the competios-com Worker, locale routing and redirects, and the build-time i18n strictness gate. |
 | [Landing pages and copy](landing-pages-and-copy/README.md) | Implementing | The landing site's pages, honest copy, photography and OG cards, built on the landing site foundation. |
 | [Landing waitlist capture](landing-waitlist-capture/README.md) | Approved | The Worker route that receives the landing site's waitlist form, its abuse controls, and its honest responses. |
+| [Angular web application](angular-web-application/README.md) | Approved | Replace every Competios.com presentation surface with one Angular and PrimeNG application using route-appropriate SSR, prerendering, hydration and client rendering on the existing Cloudflare Worker. |
+| [Tournament format explorer](tournament-format-explorer/README.md) | In Review | A public, shareable, interactive guide to tournament formats and their progression. |
 
 ## Open Questions
 
