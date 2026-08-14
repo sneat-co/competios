@@ -141,7 +141,7 @@ in `landings/public/` also lands at the dist root.
 **Id:** task-7
 **Verifies:** landing-site-foundation#ac:one-worker-one-artifact, landing-site-foundation#ac:kept-routes-unchanged
 **Depends-On:** 1, 6
-**Status:** planning
+**Status:** complete
 
 Add the assemble step that merges `web/public` into `landings/dist/`, and give
 `web/scripts/size-budget.mjs` an optional path argument — it currently hardcodes
@@ -157,7 +157,7 @@ size-budget clause; task 12 proves its route clauses.
 **Id:** task-8
 **Verifies:** landing-site-foundation#ac:english-home-single-url
 **Depends-On:** 7
-**Status:** planning
+**Status:** complete
 
 `handlePublic` has no `ASSETS.fetch` path today — it ends at
 `return notFound(env, head)` — and `handleRequest` touches `ASSETS` only under
@@ -203,7 +203,7 @@ where the AC discharges.
 **Id:** task-9
 **Verifies:** landing-site-foundation#ac:bare-sections-and-alias-yield, landing-site-foundation#ac:locale-preserving-404, landing-site-foundation#ac:root-entries-reachable
 **Depends-On:** 6, 8
-**Status:** planning
+**Status:** complete
 
 Implement the four single-segment rules, reading the manifest and sitting
 between the kept application routes and the alias catch-all: locale code
@@ -224,7 +224,7 @@ early, which is what the phase order exists to prevent.
 **Id:** task-10
 **Verifies:** landing-site-foundation#ac:landing-headers-and-csp
 **Depends-On:** 8, 9
-**Status:** planning
+**Status:** complete
 
 Stamp the Worker's existing `SECURITY_HEADERS` — including the unrelaxed CSP —
 on landing responses, and set cache-control per asset class: immutable for
@@ -253,7 +253,7 @@ covered, and the net direction is not obvious.
 **Id:** task-12
 **Verifies:** landing-site-foundation#ac:kept-routes-unchanged, landing-site-foundation#ac:slashless-canonical-preserved
 **Depends-On:** 11
-**Status:** planning
+**Status:** complete
 
 Author the request-pipeline regression suite the Feature's testing strategy
 names — new tests, not merely a re-run — proving `/api/*`,

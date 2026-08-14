@@ -4,14 +4,16 @@
   "private": true,
   "description": "Competios.com public Cloudflare Worker root mount",
   "scripts": {
-    "build": "wrangler types && tsc --noEmit && esbuild src/client.ts --bundle --format=esm --platform=browser --target=es2023 --outdir=public/assets --entry-names=site --chunk-names=firebase-[hash] --splitting && node scripts/size-budget.mjs",
+    "build": "wrangler types && tsc --noEmit && pnpm run build:client && pnpm run build:landing && node scripts/size-budget.mjs ../landings/dist/assets/site.js",
     "check:types": "wrangler types --check",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "verify": "pnpm run test:coverage && pnpm run build && pnpm run check:types && pnpm run startup && pnpm run dry-run",
     "test:watch": "vitest",
     "dry-run": "wrangler deploy --dry-run",
-    "startup": "wrangler check startup"
+    "startup": "wrangler check startup",
+    "build:client": "esbuild src/client.ts --bundle --format=esm --platform=browser --target=es2023 --outdir=public/assets --entry-names=site --chunk-names=firebase-[hash] --splitting && node scripts/size-budget.mjs",
+    "build:landing": "pnpm --dir ../landings install --frozen-lockfile && pnpm --dir ../landings run build && node ../landings/scripts/assemble.mjs"
   },
   "dependencies": {
     "firebase": "12.2.1"
