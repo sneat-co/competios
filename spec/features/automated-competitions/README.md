@@ -27,8 +27,9 @@ Competios can already freeze entrants, launch games and accept immutable
 ordered results, but every normal contest is gated by human scheduling and a
 confirmed start time. It has no reusable participant artifact, immutable
 version, source freeze, unattended executor, rating ledger or generic bot-like
-entrant projection. The current public edition projection also assumes the
-Creators Cup's creator-plus-community-champion pair.
+entrant projection. The current pre-cutover Edition projection also assumes the
+Creators Cup's creator-plus-community-champion pair; it is deployed storage to
+migrate, not the target automated-Cup vocabulary.
 
 Reusing human scheduling for automated participants would manufacture false
 ToGethered facts and weaken an intentional safety gate. Implementing the Bots
@@ -37,12 +38,12 @@ the next game repeat it. The platform needs one explicit automated lifecycle
 that still leaves gameplay, legality, resource semantics and game-specific
 manifest validation to the provider.
 
-**Mechanic:** Competios freezes versioned participants into an edition,
-authorises a provider to execute immutable N-slot requests, and derives public
-standings from authenticated results. **Real-world analogy:** Competios is the
-tournament director who checks sealed entries, publishes the draw and records
-scores; the game provider is the arbiter and venue that actually runs each
-contest.
+**Mechanic:** Competios freezes versioned participants into the Competition
+mapped by an exact Tournament inside an Event, authorises a provider to execute
+immutable N-slot requests, and derives public standings from authenticated
+results. **Real-world analogy:** Competios is the tournament director who checks
+sealed entries, publishes the draw and records scores; the game provider is the
+arbiter and venue that actually runs each contest.
 
 ## Behavior
 
@@ -76,7 +77,8 @@ The complete Season 1 participant journey is:
    standing; while a Bots Cup game runs, spectators see only truthful lifecycle
    status, never a live board or move feed; as soon as it finishes, they can
    open its permanent public terminal replay from the result or match page;
-9. the edition closes with immutable standings, source/version links, prize
+9. the Tournament's Competition and containing Event close with immutable
+   standings, source/version links, prize
    entitlements and season history; the participant remains reusable for a
    later Cup or continuous ladder.
 
@@ -88,19 +90,25 @@ failed/pending adjudication rather than inventing a score. A completed entrant
 may share its profile/replay while another simply leaves; both retain the same
 immutable official history.
 
-The organiser journey configures a Series and edition, freezes published terms,
-monitors eligibility and bounded execution, adjudicates only through append-only
-actions, closes the edition and records manual fulfilment. No production step
-requires a database edit. The spectator journey needs no account.
+The organiser journey configures a Series, seasonal Event and exact Tournament,
+freezes the mapped Competition's published terms, monitors eligibility and
+bounded execution, adjudicates only through append-only actions, closes the
+Tournament/Event and records manual fulfilment. No production step requires a
+database edit. The spectator journey needs no account.
 
-### Series, editions and cross-game reuse
+### Series, Events, Tournaments and cross-game reuse
 
-Use the existing Series and edition relationship for recurring Cups. Cadence and
-display label are data: Competios does not hard-code quarters, northern seasons
-or game names. The approved inaugural label is `Season 1`; an optional campaign
-label may be added only with approved UTC dates. Historical editions
-retain entrants, frozen versions, executions, standings, champions, prizes and
-public artifacts.
+The target model is Series → Event → one or more Tournaments, with each
+Tournament immutably mapped 1:1 to the Competition that owns terms, Entries,
+contests and results. `Edition` names only the current pre-cutover storage and
+migration mapping; after cutover, product prose may call an attached Event an
+edition, but there is no Edition aggregate, Edition ID or Edition canonical
+route. Cadence and display label are data: Competios does not hard-code
+quarters, northern seasons or game names. The approved inaugural Event season
+descriptor label is `Season 1`; an optional campaign label may be added only
+with approved UTC dates. Historical Events retain their exact Tournaments,
+entrants, frozen versions, executions, standings, champions, prizes and public
+artifacts.
 
 Chess Raiders is the first execution provider. A Bidding Tic-Tac-Toe fake must
 pass the provider conformance suite using bids, its own runtime configuration
@@ -120,8 +128,8 @@ greenfield discriminated participant model:
   carries a provider/version reference, canonical artifact digest, manifest
   schema identifier, generic capability/source attributes and provenance
   receipt, but no game mechanics;
-- a **CompetitionEntry** belongs to one edition/competition and points to one
-  participant plus its currently selected version;
+- a **CompetitionEntry** belongs to the Competition mapped by one exact
+  Tournament and points to one participant plus its currently selected version;
 - every pre-deadline version selection is append-only; the freeze command
   atomically fixes one `FrozenEntrySnapshot`; and
 - the snapshot stores the public presentation facts and eligibility evidence
@@ -212,7 +220,8 @@ Every competition chooses one immutable execution policy:
   digest. It never fabricates a scheduling request or confirmed human time.
 
 The Competios automated execution contract v1 contains only generic concepts:
-provider and request identities, competition/contest IDs, idempotency command,
+provider and request identities, Tournament/Competition/contest IDs,
+idempotency command,
 ordered participant-version slots, opaque provider configuration, not-before
 and deadline, callback target/grant, and requested public artifact kinds. The
 provider returns one execution receipt with its immutable game instance ID and
@@ -256,7 +265,7 @@ outbox boundary; it never calls a rating service inside an open aggregate
 transaction.
 
 The provider retains each immutable start/result delivery in its own outbox and
-retries until Competios acknowledges it or the edition's evidence-retention
+retries until Competios acknowledges it or the Tournament's evidence-retention
 window expires. A watchdog exposes prolonged callback/auth/key failure as
 `awaiting-adjudication`; an authorised operator may replay the same command/body
 from that outbox. A late event after cancel/void is retained as rejected evidence
@@ -288,16 +297,18 @@ versioned competition configuration and are frozen before registration opens.
 
 Cup standing never reads persistent rating. Season 1 Cup results do not enter a
 persistent ladder rating pool. A later product decision may configure a future
-edition or ladder result to feed a named pool through
+Event/Tournament or ladder result to feed a named pool through
 [rating-pools-and-history](rating-pools-and-history/README.md), but never to
 affect Cup placement.
 
 ### Public projections and cup routes
 
-Authoritative pages consume generic Series/edition/participant/execution/
-standing projections. They do not hard-code static entrants or reuse the
-Creators Cup's role-pair fields. Public projections are revisioned, redacted and
-edge-cacheable; protected submission/organiser responses are private/no-store.
+Authoritative pages consume generic Series/Event/Tournament/participant/
+execution/standing projections. They do not hard-code static entrants or reuse
+the Creators Cup's role-pair fields. Public projections are revisioned,
+redacted and edge-cacheable; protected submission/organiser responses are
+private/no-store. Each entry/execution/standing resolves through the exact
+Tournament→Competition mapping rather than an Edition ID.
 
 The public information architecture contains:
 
@@ -307,10 +318,15 @@ The public information architecture contains:
   authoritative public projection. Planned or in-preparation games never imply
   that entries, matches, replays or a Cup are available. `/games/{slug}` may
   explain the same bounded readiness without exposing provider internals;
-- `/cups` — both Cups, current editions, honest status and cross-promotion;
-- `/cups/creators-cup/season-1` — the only Creators Cup Season 1 route; no
-  `/cups/competitors-cup/season-1` route or redirect exists;
-- `/cups/bots-cup/season-1` — how it works, dates/deadline, create/submit CTA,
+- `/cups` — both Cups, current Events, honest status and cross-promotion;
+- `/events/creators-cup/season-1` — the canonical Creators Cup Season 1 Event;
+  `/cups/creators-cup/season-1` is a registered public `308` alias, while no
+  `/cups/competitors-cup/season-1` or corresponding Event route/redirect exists;
+- `/events/bots-cup/season-1` — the canonical Bots Cup Season 1 Event;
+  `/cups/bots-cup/season-1` is a registered public `308` alias. The Event page
+  embeds its primary Tournament and may link the same Event path plus
+  `/tournaments/:tournamentSlug` for exact Tournament navigation. It shows how
+  it works, dates/deadline, create/submit CTA,
   entrant count/cards, runtime/source/state attributes, disclosure status,
   schedule/live/result/replay links, Cup standing, separate ladder rating,
   prizes, sponsors and history; and
@@ -367,23 +383,35 @@ rounds and rating failures each have typed outcomes. Game-specific illegal-actio
 and runtime-forfeit policy belongs to the provider configuration; Competios
 records the generic result/failure and never reverse-engineers it.
 
-One competing participant per user for Chess Raiders Bots Cup Season 1 is an
-edition eligibility policy enforced at entry/freeze, not a global Competios
-constraint. Withdrawals and corrections are append-only. An execution failure
+One competing participant per user for Chess Raiders Bots Cup Season 1 is a
+Tournament/Competition eligibility policy enforced at entry/freeze, not a
+global Competios constraint. Withdrawals and corrections are append-only. An execution failure
 never silently becomes a loss unless the published provider policy explicitly
 attests that outcome.
 
-### Greenfield cutover and MVP boundary
+### Automated-record cutover and Event-model boundary
 
-There are no production users or data. Implementation replaces provisional
-schemas/contracts/routes directly, updates every caller and deletes superseded
-shapes in the same change. There are no dual reads, migration jobs, feature
-flags for legacy behavior or compatibility shims.
+The provisional automated Participant/ParticipantVersion/execution shapes have
+no deployed records. Those automated-specific shapes may be replaced directly
+only after a read-only zero-data/zero-client gate, updating every caller and
+deleting their superseded forms in one change; they need no dual read or data
+migration.
+
+That greenfield evidence does not apply to Series/Edition/Competition storage,
+bootstrap, projections or public routes. Those are current pre-cutover consumers
+and must follow `event-and-tournament-model`: publish Event/Tournament contracts
+provider-first, migrate wrappers and immutable mappings with receipts, switch
+all readers/writers/navigation, preserve visibility-safe aliases, and prove zero
+Edition writers/non-alias readers before retirement. No automated-competition
+task may publish an Edition-shaped target contract or delete Edition storage
+ahead of that cutover.
 
 Before destructive cutover, a read-only launch gate records zero deployed
-Competios documents, zero production old clients/writers and every old symbol/
-route consumer. If that evidence contradicts the greenfield premise, work stops
-for an explicit cutover decision; it does not quietly invent a migration.
+automated Participant/version/execution documents, zero production clients for
+those provisional shapes and every old symbol consumer. If that evidence
+contradicts the narrow automated-record premise, work stops for an explicit
+cutover decision. Independently, existing Edition records always use the
+Event/Tournament migration contract rather than this zero-data shortcut.
 
 MVP includes the end-to-end Chess Raiders Season 1 journey, generic provider
 conformance, GitHub source binding, public pages, official standings, a
@@ -402,6 +430,7 @@ sponsor marketplaces.
 
 - competitions
 - competition-drafts-and-presentation
+- event-and-tournament-model
 - automated-competitions/provider-security-and-federated-identity
 - automated-competitions/rating-pools-and-history
 - automated-competitions/prizes-and-sponsorship
@@ -414,10 +443,11 @@ sponsor marketplaces.
 
 **Given** configured Cup series with no published dates, entrants, sponsors or
 matches and nobody takes another action<br>
-**When** an anonymous visitor opens `/cups` and both Season 1 pages<br>
-**Then** every route renders the correct Cup, truthful not-yet-announced states,
-cross-links and safe preparation CTA without an API error, fabricated fact or
-authentication prompt.
+**When** an anonymous visitor opens `/cups`, both canonical Season 1 Event pages
+and either registered `/cups/.../season-1` alias<br>
+**Then** the aliases `308` to the correct canonical Event, every canonical route
+renders truthful not-yet-announced states, cross-links and a safe preparation
+CTA without an API error, fabricated fact or authentication prompt.
 
 ### AC: participant-version-freeze-and-disclosure
 
@@ -508,8 +538,8 @@ private source data never enters a public response.
 
 **Given** selected desktop/mobile reference screenshots and
 empty, registration, frozen, live, failed and final fixture states<br>
-**When** `/cups` and both Season 1 routes render with JavaScript enabled or
-disabled, keyboard/screen-reader input and reduced motion<br>
+**When** `/cups` and both canonical Season 1 Event routes render with JavaScript
+enabled or disabled, keyboard/screen-reader input and reduced motion<br>
 **Then** state and primary actions match the references; contrast/focus/order/
 labels are accessible; standings scroll or reflow without hiding identity or
 score; no horizontal page overflow or layout shift obscures content; and every
@@ -529,17 +559,23 @@ converges, and a late event after cancel/void remains rejected evidence.
 **Given** one completed entrant who shares a result, another who simply revisits
 history, and an organiser who records tied prize fulfilment<br>
 **When** Season 1 closes and Season 2 is later configured<br>
-**Then** the completed edition, frozen artifacts, standings, champion/shared
-places and entitlements remain immutable; share/replay links remain stable; and
-the same participants may enter the new edition with new versions.
+**Then** the completed Event and exact Tournament/Competition, frozen artifacts,
+standings, champion/shared places and entitlements remain immutable; share/
+replay links remain stable; and the same participants may enter the new Event's
+Tournament with new versions.
 
-### AC: greenfield-full-cutover
+### AC: automated-contract-cutover-on-event-model
 
-**Given** provisional individual/team/public contracts in the current tree<br>
-**When** automated competitions land<br>
-**Then** every caller and test uses the new participant/version/execution and
-generic public projection contracts, the superseded shapes are removed, and no
-dual-read, migration or compatibility path remains.
+**Given** zero deployed provisional automated Participant/version/execution
+records but current Series/Edition/Competition records and route consumers<br>
+**When** automated competitions land after the provider-first Event/Tournament
+cutover<br>
+**Then** every caller and test uses the new automated shapes plus generic
+Series/Event/Tournament projections; automated-only superseded shapes have no
+dual-read or migration; existing records retain identity, result history,
+redaction and registered aliases through Event/Tournament migration receipts;
+and a zero-caller proof finds no Edition writer or non-alias reader before
+Edition storage is retired.
 
 ## Open Questions
 - Which desktop and mobile reference screenshots for empty, registration, live,

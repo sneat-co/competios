@@ -146,9 +146,15 @@ Regenerate the complete Series/Edition consumer inventory; publish the additive
 Event/Tournament contract provider-first; add wrapper/mapping/route/migration
 conformance; fence old writers; migrate shipped records without copying results
 or changing totals/redaction; then switch domain, application, host, Telegram
-and route consumers in order. Keep permanent public aliases, and require a
-zero-caller scan before retiring Edition storage or indexes. Prove both
-pre-switch and post-switch rollback branches.
+and route consumers in order. The inventory must name
+`chessraiders/server-go/series4chess/{config.go,series_test.go}`, whose current
+`ReferenceBootstrapConfig.EditionSpec` and card `EditionSlug` are pre-cutover
+consumers. After the provider release, its bootstrap must emit Series, Event,
+Tournament, Competition, immutable Tournament↔Competition mapping and season
+descriptor, and its card/navigation must target Event/Tournament routes. Keep permanent
+public aliases, and require a zero-caller scan before retiring Edition storage
+or indexes. Prove provider-first ordering plus both pre-switch and post-switch
+rollback branches.
 
 ### Task 10: Configure CRCC and run both epilogues end to end
 

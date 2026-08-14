@@ -261,7 +261,10 @@ names — new tests, not merely a re-run — proving `/api/*`,
 `/series/*` and `/competitions/:slug` serve exactly as before with their
 existing statuses, security headers and cache-control; that protected responses
 stay `private, no-store`; and that the existing trailing-slash normalisation
-test passes unmodified.
+test passes unmodified. This proves isolation of the landing rollout at its
+pre-Event-cutover baseline; it does not make Edition/Competition routes the
+target model or prevent their later conversion to visibility-safe aliases under
+`event-and-tournament-model`.
 
 ## Open Questions
 

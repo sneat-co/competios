@@ -69,7 +69,7 @@ promise.
   `automated-competitions-mvp` tasks 7, 9 and 14.
 - automated-competitions#ac:fixed-round-robin-standing — owned by
   `automated-competitions-mvp` tasks 2 and 7.
-- automated-competitions#ac:greenfield-full-cutover — owned by
+- automated-competitions#ac:automated-contract-cutover-on-event-model — owned by
   `automated-competitions-mvp` tasks 1 and 15.
 - automated-competitions#ac:non-disclosure-epilogue — owned by
   `automated-competitions-mvp` tasks 5, 13 and 14.

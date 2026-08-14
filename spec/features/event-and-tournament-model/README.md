@@ -48,12 +48,17 @@ Tournament to share them.
 Event, Tournament and Competition are three explicit identities:
 
 - `EventID` is an opaque Event identity.
-- `TournamentID` is a separately allocated opaque Tournament identity and is
-  never an Event ID.
+- `TournamentID` is a separately allocated opaque Tournament identity.
 - In the first slice, every Tournament has one immutable `CompetitionID`, and
   every Competition ID maps to at most one Tournament ID. The mapping is
-  globally unique in both directions and write-once. Neither side derives its
-  ID from the other or relies on string equality.
+  globally unique in both directions and write-once.
+
+These are distinct typed namespaces, not string-disjoint value sets. Equal raw
+bytes such as `EventID("x")`, `TournamentID("x")` and `CompetitionID("x")`
+are harmless and are never compared across kinds. Code and persistence keys
+must retain the kind; unsafe coercion, use of one typed ID in another kind's
+field/key, or deriving one ID from another is rejected. Conformance checks typed
+key/binding misuse, not cross-kind raw-string inequality.
 
 Competition remains the sole authority for immutable terms, participant/Entry
 kind, format, Entries, fixtures, progression, standings, results and audit
@@ -63,19 +68,28 @@ single-Tournament Event stores `primaryTournamentId` and embeds the mapped
 Competition projection on the Event page, but the Event, Tournament and
 Competition remain independently addressable. Creation may atomically create
 all three records and their mapping. Repository conformance must reject an Event
-ID reused as a Tournament ID, a Tournament mapped twice, a Competition adopted
-twice, a primary Tournament outside its Event, or any attempted remap.
+record written through a Tournament key, a Tournament mapped twice, a
+Competition adopted twice, a primary Tournament outside its Event, or any
+attempted remap.
 
 A **Series** is the long-lived recurring identity. An Event belongs to zero or
 one Series, and that assignment is write-once. Series cadence (annual,
 quarterly or another organiser label) is optional metadata and is not required
 to create a Series.
 
+An unattached one-off Event has `seriesID`, `season` and
+`editionPathSegments` all absent. Event creation cannot reserve or preselect a
+future Series season/path. The first successful Series attachment—whether it
+creates the Series or selects an existing one—commits the one immutable
+season/no-season and route assignment.
+
 An attached Event has exactly one of these immutable route vocabularies:
 
 - `season` is present as `{key, label, pathSegments}`. Its stable key, display
   label and route segments are committed once with Series attachment. The key
-  and path are each unique within the Series.
+  and path are each unique within the Series. `key` is 1–64 lowercase ASCII
+  slug bytes; `label` is 1–120 trimmed UTF-8 bytes; and route segments follow
+  the finite route grammar below.
 - `season` is absent. Absence is the sole non-seasonal representation: there is
   no `hasSeason` boolean, empty Season object or Season aggregate. The Event
   instead stores separate non-empty immutable `editionPathSegments`.
@@ -87,11 +101,15 @@ atomically and cannot later be reassigned. A future aggregate that owns
 multiple Events or cumulative standings is outside this Feature; the optional
 Event descriptor does not create such an aggregate.
 
-Competios Event identity remains distinct from Calendarius identity. An Event
-may hold a write-once opaque Happening binding for calendar projection, while
-Calendarius continues to own calendar identity/visibility and Competios owns
-registration and Tournament composition. Event, Tournament, Competition,
-Contest and Happening IDs are never interchangeable.
+Competios Event identity remains distinct from Calendarius identity. Every
+Event has a write-once opaque Event-Happening binding, and every Contest has a
+separate Contest-Happening binding; the two may not share a typed Happening
+reference. Tournament maps to Competition and is not a substitute Happening.
+Calendarius continues to own calendar identity/visibility while Competios owns
+Event registration and Tournament composition. A one-off Event resolves its
+calendar owner/host context without a Series Space, and later Series attachment
+preserves the Event/Happening binding. Event, Tournament, Competition, Contest
+and Happening typed IDs are never interchangeable.
 
 ### Event classification and descriptor boundary
 
@@ -107,12 +125,55 @@ boundary; a browser may render or cache choices but must not be the authority
 that decides what is a sport, accepts `Other sport`, or normalises persisted
 data.
 
+The first-release descriptor bounds are finite: a sport descriptor key is
+1–64 lowercase ASCII slug bytes; an `Other sport` name is 1–80 trimmed UTF-8
+bytes; a non-sport Event has 1–16 distinct tags, each 1–32 trimmed UTF-8 bytes,
+with comparison performed on the descriptor boundary's documented Unicode
+normalisation. Over-limit, empty-after-normalisation and duplicate values fail
+without truncation.
+
 Sport classification describes the Event. Each Tournament still pins its own
 game, ruleset and participant/Entry configuration through the Competition
 ruleset boundary. This preserves the PlayHex research distinction between
 generic Tournament structure and game-owned pacing, rules and result shape:
 Competios continues to accept ordered, N-participant results and adapters rather
 than adopting a two-player/no-draw game model.
+
+### Event registration and Entry dispatch
+
+Event is the participant-facing registration umbrella, not a second Entry
+authority. One restored Event registration draft selects 1–32 distinct exact
+Tournament IDs from that Event and carries one Tournament-specific application/
+attempt payload for each selection. The server resolves every Tournament's
+immutable Competition mapping and current Competition version; a browser never
+supplies or substitutes the mapped Competition ID.
+
+On authenticated submit, the Event registration service dispatches the
+existing Competition entry-application/attempt commands as one atomic unit.
+The Event receipt binds the Event version, sorted Tournament IDs, resolved
+Tournament→Competition mappings and versions, child command IDs/fingerprints,
+authority reservations and semantic outcomes. All child writes and the umbrella
+receipt commit together in the shared Competios transaction. If any Tournament
+does not belong to the Event, mapping/version changed, payload conflicts,
+authority/eligibility/capacity check fails, or a selection is duplicated, no
+Competition Entry application/attempt and no Event receipt is committed.
+
+The command is durable-ID idempotent. An identical retry returns the original
+per-Tournament outcomes; reuse with another selection or payload fails closed.
+External person/team authority is reserved before the transaction and
+revalidated at commit without making the reservation itself an Entry. Each
+mapped Competition retains its own participant kind: one draft may apply the
+authenticated person to an individual Tournament and an actor-authorised Team
+to a team Tournament, but no common Event-level participant kind or Entry is
+invented. Team membership/rosters remain Space/Sportius authority, and contest
+attendance RSVP remains outside Competios.
+
+The registration form and every Tournament-specific field are fillable before
+authentication. An unauthenticated submit writes no domain record, preserves
+the complete typed draft and starts sign-in. Successful sign-in restores the
+same selection/payloads and submits only after current mapping, version and
+authority validation; cancelled/failed sign-in leaves the draft resumable.
+There is no anonymous authentication.
 
 ### Identity, public routes and aliases
 
@@ -193,8 +254,27 @@ as edition one, assigns its immutable season/route vocabulary and writes the
 command, attachment, season-key, route and totals receipts. The organiser lands
 on the Series page and can create or clone the next Event.
 
+Series totals are governed by a Competios-owned immutable, versioned
+`SeriesScoringPolicy` definition. A Series stores one write-once
+`SeriesScoringPolicyRef{policyID,version,checksum}`; even a Series that does not
+score stores Competios `SeriesScoringPolicy` `none` version 1 rather than
+relying on absence. The
+`Create a series from this event` input selects a published policy ID and
+version. The server resolves that exact immutable policy before the transaction,
+and the creation receipt binds the reference, checksum, canonical calculation
+rules and every source Competition/result revision. `Add to existing series`
+uses the target Series's already-bound policy and cannot select or change it.
+
+In the first release both attachment flows accept only a terminal `completed`
+source Event: every mapped Competition is completed and has no pending result,
+adjudication or external operation. An active, cancelled, partially completed
+or otherwise non-terminal Event is rejected without attachment, route or totals
+mutation. This intentionally removes ambiguity about results arriving after
+conversion.
+
 For `Create a series from this event`, the new Series begins with exact totals
-seeded once from the Event's eligible existing immutable Competition results.
+seeded once from all of the completed Event's results eligible under the bound
+policy.
 The totals contribution receipt is unique by `(SeriesID, EventID)`, binds the
 Event and Competition/result revisions, scoring-policy version, exact delta and
 checksum, and is committed atomically with attachment. An identical command
@@ -208,8 +288,9 @@ route vocabulary. Submission fences both `expectedEventVersion` and
 uniqueness. It attaches the Event as a historical edition but leaves the
 Series's pre-existing totals byte-for-byte unchanged. The attachment records an
 immutable `excluded-historical` totals disposition; the first release does not
-retroactively import, recompute or later apply that Event's existing results to
-Series totals.
+retroactively import, recompute or later apply any result from that Event to
+Series totals. The exclusion covers the Event's whole contribution forever,
+not only the results visible at attachment.
 
 Both commands are authorised, durable-ID idempotent and fail closed on stale
 versions, changed payload, incompatibility or uniqueness conflict. Before
@@ -230,16 +311,22 @@ to point at a replacement aggregate.
 
 ### Authentication and form continuity
 
-Create-Event, `Create a series from this event` and `Add to existing series`
-forms are fully fillable without authentication, including sport/tag,
-season/no-season and route vocabulary choices. Sign-in is required only on
-submit. Each surface persists its completed typed draft before handoff and
-restores that same draft after sign-in; a cancelled or failed sign-in leaves it
-resumable. The authenticated submit revalidates current descriptors, both
-aggregate versions, authority, compatibility, totals policy and route
-uniqueness. There is no anonymous authentication and an unauthenticated browser
-cannot assert organiser authority, Series eligibility, visibility or descriptor
-validity.
+The Create-Event form is fully fillable without authentication, including its
+sport/tag classification and Tournament drafts, but it has no Series,
+season/no-season or recurring-route control. A successful Create-Event command
+persists an unattached one-off Event with `seriesID`, `season` and
+`editionPathSegments` absent.
+
+The `Create a series from this event` and `Add to existing series` forms are
+also fully fillable without authentication; only these attachment forms collect
+the first immutable season-or-explicit-no-season choice and corresponding route
+vocabulary. Sign-in is required only on submit. Each surface persists its
+completed typed draft before handoff and restores that same draft after sign-in;
+a cancelled or failed sign-in leaves it resumable. The authenticated submit
+revalidates current descriptors, both aggregate versions, authority,
+compatibility, completion, bound totals policy and route uniqueness. There is no
+anonymous authentication and an unauthenticated browser cannot assert organiser
+authority, Series eligibility, visibility or descriptor validity.
 
 ### Current-state migration, cutover and rollback
 
@@ -274,7 +361,8 @@ account for every result. The known retained consumers are:
 | Published `ext-competios/contract4competios` tournament-series card/interaction DTOs | Provider-first replace `TournamentNavigationTarget.SeriesSlug/EditionSlug`, `PublicTournamentEditionProjection`, completion fields and operation/binding semantics with additive Event/Tournament route targets before consumers switch. |
 | `sneat-bots/extensions/competios/tournamentseriesbot`, its Telegram Feature/tests, and deep-link adapters | Consume the published Event/Tournament projections and opaque bindings; never derive an Event/Tournament from Telegram identity or preserve old slugs as authority. |
 | `sneat-go/pkg/modules/competios` environment/composition/tests | Wire new providers/configuration only; remove `CurrentEditionSlug`/`HistoryEditionSlugs` after dependent package releases without placing domain logic in the host. |
-| `spec/features/tournament-series-and-creator-programme`, `spec/plans/crcc-tournament-series-mvp`, automated-competition material and Decisions 0001/0008 | Order the Event/Tournament cutover before further Series-edition route work; retain Series-as-Space authority and Calendarius Happening boundaries while removing Edition==Competition claims. |
+| `chessraiders/server-go/series4chess/{config.go,series_test.go}` | Today emits `ReferenceBootstrapConfig.EditionSpec` and card `EditionSlug`. After a provider-first contract release, bootstrap Series plus Event, Tournament, Competition, immutable Tournament↔Competition mapping and season descriptor, then emit Event/Tournament navigation; tests must reject a fallback to Edition-only bootstrap or `EditionSlug` cards. |
+| `spec/features/tournament-series-and-creator-programme`, `spec/plans/crcc-tournament-series-mvp`, automated-competition material and Decisions 0001/0008 | Order the Event/Tournament cutover before further Series-edition route work; retain Series-as-Space authority and Calendarius Happening boundaries while removing claims that an Edition is a Competition. |
 
 For every legacy one-off Competition, migration allocates a new Event ID and a
 new Tournament ID, creates only those wrappers plus the immutable bidirectional
@@ -350,6 +438,13 @@ rules, anonymous auth, or a second Event implementation in a client.
 - competitions
 - competition-drafts-and-presentation
 - external-competition-coordination
+- Decision 0001, `tournament-series-is-a-space-reference` (In Review)
+- Decision 0008, `contest-events-are-calendarius-happenings` (Draft)
+
+This Feature remains Amending. It cannot return to Approved while its
+Series-as-Space authority rests on unapproved Decision 0001 or its mandatory
+calendar binding rests on unapproved Decision 0008; review must approve those
+compatible boundaries or revise this Feature to remove the dependency.
 
 ## Acceptance Criteria
 
@@ -360,22 +455,54 @@ rules, anonymous auth, or a second Event implementation in a client.
 sign in only on submit and submit the creation command<br>
 **Then** one Event, one separately allocated Tournament and one Competition are
 created atomically; the bidirectional Tournament↔Competition mapping is unique
-and immutable; the Event embeds `primaryTournamentId`; and the completed draft
-survives sign-in without anonymous authentication.
+and immutable; the Event embeds `primaryTournamentId`; `seriesID`, `season` and
+`editionPathSegments` are absent; no recurring-route vocabulary was collected;
+and the completed draft survives sign-in without anonymous authentication.
+
+### AC: event-registration-is-atomic-across-tournaments
+
+**Given** an unauthenticated participant fills one restored Event registration
+draft for an exact individual Tournament and an exact team Tournament in the
+same Event, including an actor-authorised Team payload<br>
+**When** they submit before sign-in<br>
+**Then** no Event receipt or Competition Entry application/attempt is written,
+sign-in starts, and the complete Tournament selection and typed payloads remain
+restorable without anonymous authentication.
+
+**Given** successful sign-in restores that unchanged draft and both Tournament
+mappings, Competition versions and participant authorities remain current<br>
+**When** the participant submits one durable Event registration command<br>
+**Then** one umbrella receipt records the Event version, both exact Tournament
+IDs, their immutable Competition mappings/versions, child fingerprints,
+reservations and outcomes; both mapped Competition application/attempt commands
+commit atomically; the individual and team participant kinds remain distinct;
+and neither Event nor Tournament becomes an Entry authority.
+
+**Given** either selected Tournament belongs to another Event, its mapping or
+Competition version is stale, or its payload/eligibility/authority fails<br>
+**When** the restored multi-Tournament draft is submitted or retried<br>
+**Then** neither Competition nor the umbrella receipt changes; an identical
+retry of a successful command returns both original outcomes, while conflicting
+command-ID reuse fails closed.
 
 ### AC: create-series-seeds-exact-totals-once
 
-**Given** a one-off Event with existing immutable results and no Series, and a
-completed unauthenticated `Create a series from this event` draft showing `Use
-this event as the first edition and organise future editions together.`<br>
+**Given** a completed one-off Event with no pending adjudication or operation,
+no Series, and two eligible terminal results—Alpha first/Beta second, then Beta
+first/Alpha second—and a completed unauthenticated `Create a series from this
+event` draft showing `Use this event as the first edition and organise future
+editions together.`<br>
 **When** the organiser chooses either a complete season descriptor or explicit
-no-season plus edition path segments, signs in and submits with the expected
-Event version and expected Series absence<br>
+no-season plus edition path segments, selects immutable Competios
+`SeriesScoringPolicy` `placement-3-1` version 1 (three points for first and one
+for second), signs in and submits with the expected Event version and expected
+Series absence<br>
 **Then** one new Series and edition-one attachment are committed with immutable
-route vocabulary; Series totals equal exactly the eligible existing result
-contribution under the bound scoring policy; the Event/Tournament/Competition
-identities and history are unchanged; its old URL is a permanent visibility-safe
-`308`; and the organiser lands on the Series page able to create the next Event.
+route vocabulary and policy reference/checksum; its totals are exactly
+`{Alpha: 4, Beta: 4}` and its contribution receipt records that delta and the
+two result revisions exactly once; the Event/Tournament/Competition identities
+and history are unchanged; its old URL is a permanent visibility-safe `308`;
+and the organiser lands on the Series page able to create the next Event.
 
 **Given** the response is lost and that identical command is delivered again<br>
 **When** the service resolves the durable command and unique Event contribution
@@ -385,14 +512,22 @@ and Series totals remain unchanged rather than counting the Event twice.
 
 ### AC: add-existing-series-is-non-retroactive
 
-**Given** an Event with historical results, an existing Series with established
-totals, and a filled unauthenticated `Add to existing series` draft<br>
+**Given** the same completed Event fixture has the derivable
+`{Alpha: 4, Beta: 4}` delta, an existing Series bound to that policy has totals
+`{Alpha: 9, Beta: 6}`, and an unauthenticated `Add to existing series` draft is
+filled<br>
 **When** the organiser selects season or explicit no-season route vocabulary,
 signs in and submits with matching Event and Series expected versions<br>
 **Then** the Event becomes an attached historical edition with
-`excluded-historical` totals disposition, the Series's prior totals are
-byte-for-byte unchanged, and no past or later replay imports or recomputes that
-Event's existing results in the first release.
+`excluded-historical` totals disposition for its whole contribution, the
+Series totals remain exactly `{Alpha: 9, Beta: 6}`, and no past or later replay
+imports or recomputes the excluded `{Alpha: 4, Beta: 4}` in the first release.
+
+**Given** a source Event is active, cancelled, partly complete or has a pending
+result, adjudication or external operation<br>
+**When** either attachment action is submitted<br>
+**Then** it is rejected without Series, attachment, route, policy or totals
+mutation.
 
 ### AC: assignment-and-reattachment-are-final
 
@@ -420,9 +555,16 @@ write-once Competition ID mapping, while the unchanged Competitions remain the
 only authority for terms, Entry kind, format, Entries, fixtures, progression,
 standings, results and audit.
 
-**Given** repository attempts to reuse Event ID as Tournament ID, map either ID
-twice, adopt one Competition into two Tournaments, remap a Tournament, or point
-`primaryTournamentId` outside its Event<br>
+**Given** separately allocated typed Event, Tournament and Competition IDs have
+the same harmless raw bytes<br>
+**When** the real and fake repositories store and read each value through its
+own typed key<br>
+**Then** all three are accepted without a cross-kind equality check or identity
+derivation.
+
+**Given** repository code coerces an Event ID into a Tournament field/key, maps
+either side twice, adopts one Competition into two Tournaments, remaps a
+Tournament, or points `primaryTournamentId` outside its Event<br>
 **When** the real and fake repository conformance suites run<br>
 **Then** every attempt fails without mutation, and a negative fake proves the
 suite fails an implementation that permits any one of those states.
@@ -436,6 +578,7 @@ classification payloads are submitted<br>
 **Then** the stable server descriptor boundary rejects missing `Other sport`
 text, mixed and missing classifications; accepts the complete Sport descriptor
 or non-sport tags exclusively; preserves each completed draft through sign-in;
+enforces the documented key/name/tag count and byte bounds without truncation;
 and no browser normalisation can bypass the same validation.
 
 ### AC: finite-canonical-routing-and-collision-registry
@@ -497,8 +640,8 @@ battles and completed CRCC history currently keyed by Edition<br>
 cutover gate<br>
 **Then** each fact resolves through its stable Event/Tournament mapping without
 changing subject, terms, capacity, consent, result or audit; CRCC uses canonical
-Event/Tournament routes; and no incompatible Edition==Competition contract is
-published in parallel.
+Event/Tournament routes; and no incompatible one-Competition Edition contract
+is published in parallel.
 
 ## Open Questions
 

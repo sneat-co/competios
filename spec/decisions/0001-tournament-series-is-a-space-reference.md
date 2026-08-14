@@ -1,11 +1,11 @@
 ---
 format: https://specscore.md/decision-specification
-status: Draft
+status: In Review
 ---
 
 # Decision: Represent tournament series by a trusted Space reference
 
-**Status:** Draft
+**Status:** In Review
 **Date:** 2026-08-05
 **Owner:** codex
 **Tags:** architecture,spaces,trust

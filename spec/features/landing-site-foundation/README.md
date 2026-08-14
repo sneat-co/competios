@@ -1,12 +1,12 @@
 ---
 format: https://specscore.md/feature-specification
-status: Approved
+status: Amending
 ---
 
 # Feature: Landing site foundation
 
 > [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=request-change) |
-**Status:** Approved
+**Status:** Amending
 **Source Ideas:** —
 **Grade:** B
 
@@ -64,20 +64,25 @@ photography are a separate Feature that depends on this one.
 #### REQ: route-inventory-and-ownership
 
 The Feature is defined against the Worker's complete current route inventory.
-Each route is explicitly **kept** by the Worker or **released** to the landing:
+Each route is explicitly **kept** by the Worker or **released** to the landing.
+“After landing” describes this Feature's deployed isolation boundary, not a
+permanent freeze on later application-domain routes. The coordinated
+`event-and-tournament-model` cutover owns the next transition:
 
-| Route | Today | After |
-|---|---|---|
-| `www.competios.com/*` | 308 to apex (`worker.ts:538-543`) | kept |
-| `/assets/*` | Worker-stamped asset passthrough (`worker.ts:545`) | kept |
-| `/api/v1/public/client-config` | Worker JSON (`worker.ts:553`) | kept |
-| `/api/*` | proxied to `COMPETIOS_API` | kept |
-| `/games`, `/games/:slug` | Worker-rendered HTML (`worker.ts:443-449`) | kept, unchanged |
-| `/series/:slug`, `/series/:slug/editions/:edition` | Worker-rendered | kept |
-| `/competitions/:slug` | Worker-rendered | kept |
-| `/:competition` (single-segment alias) | catch-all minus 5 names (`worker.ts:517-521`) | kept, but **narrowed** — see REQ: alias-yields-to-landing-sections |
-| `/competitions` | does not exist | new — the catalogue's new home |
-| `/` | Worker catalogue + `landingPage()` fallback | **released to the landing** |
+| Route | Today | After landing | After Event/Tournament cutover |
+|---|---|---|---|
+| `www.competios.com/*` | 308 to apex (`worker.ts:538-543`) | kept | kept |
+| `/assets/*` | Worker-stamped asset passthrough (`worker.ts:545`) | kept | kept |
+| `/api/v1/public/client-config` | Worker JSON (`worker.ts:553`) | kept | kept |
+| `/api/*` | proxied to `COMPETIOS_API` | kept | kept with protected Event/Tournament commands |
+| `/games`, `/games/:slug` | Worker-rendered HTML (`worker.ts:443-449`) | kept, unchanged | kept |
+| `/series/:slug` | Worker-rendered | kept | canonical Series route |
+| `/series/:slug/editions/:edition` | Worker-rendered | kept | visibility-safe registered `308` alias only |
+| `/competitions/:slug` | Worker-rendered | kept | visibility-safe registered `308` alias only |
+| `/events/:eventSlug`, `/events/:seriesSlug/<edition path>` and nested `/tournaments/:tournamentSlug` | absent | reserved for application use | canonical Event/Tournament routes |
+| `/:competition` (single-segment alias) | catch-all minus 5 names (`worker.ts:517-521`) | kept, but **narrowed** — see REQ: alias-yields-to-landing-sections | registered aliases only; never identity or authority |
+| `/competitions` | does not exist | new — the catalogue's new home | kept |
+| `/` | Worker catalogue + `landingPage()` fallback | **released to the landing** | kept by landing |
 
 The reserved-prefix set the landing must not claim is **derived from this
 inventory in code**, not restated as a literal list in a second place. A
@@ -111,6 +116,12 @@ responses, the `SECURITY_HEADERS` stamp, and the 30 KiB gzip budget on
 Landing pages ship no application JavaScript and make no API calls, so they do
 not consume that budget — but the merged distribution must not drop or
 overwrite the entry point the budget check measures.
+
+This unchanged guarantee isolates the landing release only. Once the
+Event/Tournament writer-and-route cutover gate passes, the same Worker keeps the
+transport, header, privacy and asset guarantees while serving canonical Event/
+Tournament routes and resolving former Edition/Competition paths solely through
+the visibility-preserving global alias registry.
 
 `web/scripts/size-budget.mjs` currently hardcodes
 `new URL("../public/assets/site.js", import.meta.url)` and runs inside `web`'s
@@ -272,7 +283,9 @@ REQ: single-segment-routing have all missed. A segment in `manifest.locales`,
 Because alias slugs are backend data resolved at request time, a live alias can
 collide with a landing locale or section after deploy. When that happens the
 **landing wins** — the marketing URL is stable and public, while the
-competition remains reachable at its canonical `/competitions/:slug`. The
+Competition remains reachable at its current pre-cutover canonical
+`/competitions/:slug`; after Event/Tournament cutover its nested Tournament path
+is canonical and that old path is a registered alias. The
 collision is not silent: the Worker emits a structured warning naming the
 shadowed slug, which surfaces through the observability already enabled at
 `head_sampling_rate: 1` in `web/wrangler.jsonc`, so an organiser's alias can be
@@ -378,8 +391,11 @@ The Worker's request order is the load-bearing contract:
 3. `/api/v1/public/client-config`, then `/api/*`
 4. method guard
 5. trailing-slash 308
-6. kept application routes — `/games`, `/games/:slug`, `/series/*`,
-   `/competitions` (the catalogue) and `/competitions/:slug`
+6. kept application routes — before Event/Tournament cutover, `/games`,
+   `/games/:slug`, `/series/*`, `/competitions` (the catalogue) and
+   `/competitions/:slug`; after cutover, the same application slot adds
+   canonical `/events/*` and nested Tournament routes while old Edition/
+   Competition paths are registry-backed aliases
 7. **single-segment rules, in order** (REQ: single-segment-routing):
    a. segment ∈ `manifest.locales` → default locale 308s to `/`; any other
       locale serves that locale's home
@@ -417,7 +433,7 @@ and a manifest omitting root entries leaves `/robots.txt` and the sitemap to it.
 | A non-strict locale is missing keys | Build succeeds; English renders; gap logged and reported. |
 | A locale is `indexed: true` below 100% coverage | Build warns, naming untranslated keys; deploy proceeds. |
 | A landing route equals a reserved Worker prefix | Build fails before deploy. |
-| A runtime alias slug equals a landing section, locale code or root entry | Landing wins; competition stays reachable at `/competitions/:slug`; the Worker emits a structured warning naming the shadowed slug. |
+| A runtime alias slug equals a landing section, locale code or root entry | Landing wins; before Event cutover the Competition stays reachable at `/competitions/:slug`; after cutover its canonical nested Tournament path remains reachable and the old path is registry-resolved. The Worker emits a structured warning naming the shadowed slug. |
 | The merged build drops the size-budget entry point | The budget check fails; nothing deploys. |
 | A page is missing under a locale | That locale's 404, status 404. |
 | The upstream API is unavailable | Landing pages are unaffected — static, no API calls. Kept routes fail exactly as they do today. |
@@ -460,8 +476,10 @@ surface this Feature actually ships. Recorded deliberately, not by omission.
 
 - Page composition, copy, artifacts, photography and OG card art — a separate
   Feature that depends on this one.
-- Any change to `/games`, `/games/:slug`, or the application's tournament,
-  series and bracket pages.
+- Any change to `/games` or `/games/:slug`. This Feature also does not implement
+  the later Event/Tournament application cutover: it only reserves/yields those
+  Worker routes and records that `event-and-tournament-model`, not the landing,
+  changes their canonical/alias behavior.
 - Relaxing the Content-Security-Policy to permit inline styles or scripts.
 - Any translation. Eight locales ship with English copy by design.
 - Pricing, checkout or billing surfaces; analytics, consent banners, embeds.
@@ -471,6 +489,8 @@ surface this Feature actually ships. Recorded deliberately, not by omission.
 - `@sneat/astro` — i18n plumbing, worker helpers, OG pipeline.
 - The existing `competios-com` Worker and its `sneat-api-proxy` service binding.
 - Cloudflare Workers static assets with `run_worker_first`.
+- `event-and-tournament-model` for the later application-route transition; it is
+  not a prerequisite for the already-delivered landing isolation work.
 
 ## Acceptance Criteria
 
@@ -487,7 +507,7 @@ publishes `competios-com` with `main` set to the `web/` Worker entry point,
 
 ### AC: kept-routes-unchanged
 
-**Given** the landing is deployed
+**Given** the landing is deployed before the Event/Tournament domain cutover
 **When** `/api/v1/public/client-config`, `/api/v1/...`, `/assets/site.css`,
 `/games`, `/games/chess-raiders`, `/series/crcc` and
 `/competitions/season-1` are requested
@@ -563,9 +583,10 @@ called.
 **When** it is requested
 **Then** the alias catch-all resolves it exactly as it does today.
 
-**Given** a live competition alias whose slug equals a landing section name
+**Given** before Event/Tournament cutover a live Competition alias whose slug
+equals a landing section name
 **When** that path is requested
-**Then** the response is the section's 308 to `/en/<segment>`, the competition
+**Then** the response is the section's 308 to `/en/<segment>`, the Competition
 remains reachable at `/competitions/:slug`, and the Worker emits a structured
 warning naming the shadowed slug.
 
