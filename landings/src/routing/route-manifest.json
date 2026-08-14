@@ -1,0 +1,26 @@
+{
+  "defaultLocale": "en",
+  "locales": [
+    "en",
+    "ru",
+    "es",
+    "pt",
+    "de",
+    "fr",
+    "uk",
+    "tr"
+  ],
+  "sections": [
+    "pricing"
+  ],
+  "rootEntries": [
+    "404.html",
+    "_astro",
+    "favicon.ico",
+    "favicon.svg",
+    "manifest.webmanifest",
+    "robots.txt",
+    "sitemap-0.xml",
+    "sitemap-index.xml"
+  ]
+}

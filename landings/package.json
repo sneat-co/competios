@@ -1,0 +1,22 @@
+{
+  "name": "@competios/landings",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Competios.com marketing landing site (Astro), served by the competios-com Worker",
+  "scripts": {
+    "build": "astro build && node scripts/i18n-coverage.mjs && node scripts/sitemap.mjs && node scripts/route-manifest.mjs",
+    "assemble": "node scripts/assemble.mjs",
+    "check:types": "astro check",
+    "test": "node --test 'test/**/*.test.mjs'",
+    "verify": "pnpm run build && pnpm run test && pnpm run check:types"
+  },
+  "dependencies": {
+    "@sneat/astro": "0.2.1",
+    "astro": "7.2.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.10",
+    "typescript": "5.9.3"
+  }
+}

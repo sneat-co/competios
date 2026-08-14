@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Competios">
+  <rect width="64" height="64" rx="14" fill="#0b0f1a"/>
+  <path d="M32 12a20 20 0 1 0 14.14 34.14l-5.66-5.66A12 12 0 1 1 32 20a11.94 11.94 0 0 1 8.49 3.51l5.65-5.65A19.94 19.94 0 0 0 32 12z" fill="#4f8cff"/>
+</svg>

@@ -1,0 +1,17 @@
+---
+/**
+ * The English home at the bare root — its one canonical URL.
+ * `/en` permanently redirects here (the Worker's single-segment rule 1), so
+ * this route and `[locale]/index.astro` share one body rather than two.
+ */
+import LandingLayout from '../layouts/LandingLayout.astro';
+import HomeBody from '../components/HomeBody.astro';
+import { copyFor } from '../i18n/copy.ts';
+import { DEFAULT_LOCALE } from '../i18n/languages.ts';
+
+const copy = copyFor(DEFAULT_LOCALE);
+---
+
+<LandingLayout locale={DEFAULT_LOCALE} title={copy.home.title} description={copy.home.description}>
+  <HomeBody locale={DEFAULT_LOCALE} />
+</LandingLayout>

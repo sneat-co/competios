@@ -1,0 +1,22 @@
+---
+/**
+ * Every locale's home. The default locale's copy of this route is built too
+ * but is never served: the Worker 308s `/en` to `/` so the English home keeps
+ * exactly one URL.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import HomeBody from '../../components/HomeBody.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const copy = copyFor(locale);
+---
+
+<LandingLayout locale={locale} title={copy.home.title} description={copy.home.description}>
+  <HomeBody locale={locale} />
+</LandingLayout>

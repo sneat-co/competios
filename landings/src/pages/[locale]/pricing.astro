@@ -1,0 +1,24 @@
+---
+/**
+ * The pricing section. Copy is a placeholder: page composition is the
+ * dependent Feature's work. What this page proves here is the route shape —
+ * `/en/pricing` is the canonical URL, `/pricing` 308s to it, and the section
+ * name reaches `manifest.sections` with no hand-edited list.
+ */
+import LandingLayout from '../../layouts/LandingLayout.astro';
+import { copyFor } from '../../i18n/copy.ts';
+import { localeParams } from '../../i18n/config.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const copy = copyFor(locale);
+---
+
+<LandingLayout locale={locale} title={copy.pricing.title} description={copy.pricing.description}>
+  <p class="eyebrow">{copy.pricing.eyebrow}</p>
+  <h1>{copy.pricing.heading}</h1>
+  <p class="lede">{copy.pricing.lede}</p>
+</LandingLayout>
