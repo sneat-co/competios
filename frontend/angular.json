@@ -65,6 +65,12 @@
                   "type": "anyComponentStyle",
                   "maximumWarning": "6kB",
                   "maximumError": "8kB"
+                },
+                {
+                  "type": "bundle",
+                  "name": "event-form-component",
+                  "maximumWarning": "30kB",
+                  "maximumError": "40kB"
                 }
               ],
               "outputHashing": "all"

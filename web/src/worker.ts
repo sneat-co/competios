@@ -537,6 +537,9 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL, waitUnti
     if (slug && !FORMAT_EXPLORER_SLUGS.has(slug)) return notFound(env, head);
     return angularFormatExplorerResponse(request, env, path, context);
   }
+  if (path === "/events" || path === "/events/new" || /^\/events\/[^/]+$/.test(path)) {
+    return angularFormatExplorerResponse(request, env, path, context);
+  }
   if (path === "/games") return publicResponse(request, { path, projection: { revision: GAMES_CATALOGUE_REVISION, games: HOSTED_GAMES } }, context, gamesCataloguePage(env));
   const hostedGameMatch = /^\/games\/([^/]+)$/.exec(path);
   if (hostedGameMatch?.[1]) {
