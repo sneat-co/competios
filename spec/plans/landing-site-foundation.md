@@ -203,7 +203,7 @@ where the AC discharges.
 **Id:** task-9
 **Verifies:** landing-site-foundation#ac:bare-sections-and-alias-yield, landing-site-foundation#ac:locale-preserving-404, landing-site-foundation#ac:root-entries-reachable
 **Depends-On:** 6, 8
-**Status:** planning
+**Status:** complete
 
 Implement the four single-segment rules, reading the manifest and sitting
 between the kept application routes and the alias catch-all: locale code

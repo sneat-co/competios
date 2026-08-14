@@ -15,6 +15,7 @@ import type {
 } from "./contracts";
 import { PublicApi, PublicNotFoundError, PublicProjectionUnavailableError, type ApiBinding, validSlug } from "./public-api";
 import routeInventory from "../../landings/src/routing/worker-route-inventory.json";
+import routeManifest from "../../landings/src/routing/route-manifest.json";
 import { competitionOverviewMarkup } from "./views/competition-overview";
 import { competitionEntrantsMarkup } from "./views/competition-entrants";
 import { competitionFixturesMarkup } from "./views/competition-fixtures";
@@ -60,12 +61,19 @@ const SECURITY_HEADERS = {
 const WORKER_PREFIXES: ReadonlySet<string> = new Set(routeInventory.reservedPrefixes);
 
 /**
- * Kept from the historical alias catch-all. `favicon.ico` is here because it
- * is a landing root entry, not a competition slug — the accident that made it
- * work becomes deliberate in task 9, where the route manifest claims every
- * root entry the build emits.
+ * What the landing claims in the single-segment namespace, emitted by its
+ * build. Three sets, because the build produces three and they need different
+ * rules — and because a fourth slice appearing later must show up here rather
+ * than as a new special case in this file.
+ *
+ * `favicon.ico` used to survive only because it was one of five names
+ * hardcoded in the alias exclusion set. It is now a root entry like any other,
+ * so the next root file the build adds does not silently 404.
  */
-const ALIAS_EXCLUSIONS: ReadonlySet<string> = new Set(["favicon.ico"]);
+const LANDING_LOCALES: ReadonlySet<string> = new Set(routeManifest.locales);
+const LANDING_SECTIONS: ReadonlySet<string> = new Set(routeManifest.sections);
+const LANDING_ROOT_ENTRIES: ReadonlySet<string> = new Set(routeManifest.rootEntries);
+const LANDING_DEFAULT_LOCALE = routeManifest.defaultLocale;
 
 const OPAQUE_VALUE = /^[A-Za-z0-9_-]{1,128}$/;
 const DEFAULT_PRODUCT_NAME = "Competios.com";
@@ -483,7 +491,7 @@ async function landingAsset(request: Request, env: WorkerEnv): Promise<Response 
   return new Response(request.method === "HEAD" ? null : asset.body, { status: asset.status, headers });
 }
 
-async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise<Response> {
+async function handlePublic(request: Request, env: WorkerEnv, url: URL, waitUntil: WaitUntil): Promise<Response> {
   const binding = competiosApi(env);
   const head = request.method === "HEAD";
   const path = url.pathname;
@@ -496,7 +504,7 @@ async function handlePublic(request: Request, env: WorkerEnv, url: URL): Promise
     return publicResponse(request, { path, projection: { revision: GAMES_CATALOGUE_REVISION, game } }, context, hostedGamePage(env, game));
   }
   if (keptByWorker(path)) return handleKeptRoute(request, env, url, binding, path, context, head);
-  return handleLandingNamespace(request, env, url, binding, path, head);
+  return handleLandingNamespace(request, env, url, binding, path, head, waitUntil);
 }
 
 /**
@@ -602,14 +610,78 @@ async function handleKeptRoute(
 }
 
 /**
- * The single-segment namespace the historical alias catch-all owns, then the
- * landing's own documents.
+ * A landing locale, section or root entry can collide with a competition alias
+ * created after the deploy, because alias slugs are backend data resolved at
+ * request time. The landing wins — a marketing URL is stable and public, and
+ * the competition stays reachable at its canonical `/competitions/:slug` — but
+ * the collision must not be silent, or the organiser never learns to rename.
  *
- * Order is the whole contract. The alias runs first and unchanged; task 9 puts
- * the route manifest's locale, section and root-entry rules in front of it.
- * The asset fallthrough runs LAST — after the kept application routes and
- * after the single-segment rules — so it cannot serve a document at a path
- * some earlier rule was supposed to own.
+ * The check runs on `waitUntil`, off the response path: proving a slug is
+ * shadowed costs an API round-trip, and paying it on every `/es` would be a
+ * latency tax on the common case to report the rare one.
+ */
+function reportShadowedAlias(
+  request: Request,
+  binding: ApiBinding | undefined,
+  segment: string,
+  rule: "locale" | "section" | "root entry",
+  waitUntil: WaitUntil,
+): void {
+  if (!binding || !waitUntil) return;
+  waitUntil(
+    (async () => {
+      try {
+        const canonicalSlug = await new PublicApi(binding).alias(request, segment);
+        console.warn(
+          JSON.stringify({
+            event: "landing-shadows-alias",
+            segment,
+            rule,
+            canonicalPath: `/competitions/${encodeURIComponent(canonicalSlug)}`,
+            message: `the landing ${rule} "${segment}" shadows a live competition alias; the competition is still reachable at its canonical path`,
+          }),
+        );
+      } catch {
+        // No alias by that name: nothing is shadowed, and a projection outage
+        // must never turn into noise on a static page's request path.
+      }
+    })(),
+  );
+}
+
+/**
+ * The landing's own 404, in the language the visitor was reading.
+ *
+ * A dead link under `/uk/` answering in English is a worse answer than a 404,
+ * and a mistyped single segment is overwhelmingly a visitor rather than an API
+ * caller — so both get a page with the site's own navigation instead of the
+ * Worker's `document()` shell. Every route the Worker keeps still gets that
+ * shell, unchanged.
+ */
+async function landingNotFound(request: Request, env: WorkerEnv, path: string, head: boolean): Promise<Response> {
+  const segment = firstSegment(path);
+  const localised = LANDING_LOCALES.has(segment) && segment !== LANDING_DEFAULT_LOCALE;
+  const documentPath = localised ? `/${segment}/404` : "/404.html";
+  const asset = await env.ASSETS.fetch(new Request(new URL(documentPath, request.url), { method: "GET" }));
+  if (asset.status !== 200) return notFound(env, head);
+  const headers = new Headers(asset.headers);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
+  headers.set("cache-control", "no-store");
+  return new Response(head ? null : asset.body, { status: 404, headers });
+}
+
+/**
+ * The single-segment rules, then the alias catch-all, then the landing's own
+ * documents, then the locale-aware 404.
+ *
+ * Order is the whole contract, and it is the reason this Feature exists:
+ * ordering alone was never enough, because the alias catch-all owns the ENTIRE
+ * single-segment namespace. A manifest carrying only section names leaves
+ * `/es` … `/tr` to the alias; one carrying only the built top level leaves
+ * `/pricing` to it; one omitting root entries leaves `/robots.txt` and the
+ * sitemap to it — and with the sitemap, the whole delivery mechanism the
+ * indexing flag depends on. Rules 1-3 together partition everything the build
+ * emits at the root, so nothing it produces reaches rule 4 by omission.
  */
 async function handleLandingNamespace(
   request: Request,
@@ -618,24 +690,58 @@ async function handleLandingNamespace(
   binding: ApiBinding | undefined,
   path: string,
   head: boolean,
+  waitUntil: WaitUntil,
 ): Promise<Response> {
-  const legacyMatch = /^\/([^/]+)$/.exec(path);
-  if (legacyMatch?.[1] && !ALIAS_EXCLUSIONS.has(legacyMatch[1])) {
-    // A single segment is a competition alias until proved otherwise, and an
-    // alias needs the projection. With no binding this fails as it does today.
+  const singleSegment = /^\/([^/]+)$/.exec(path)?.[1];
+  if (singleSegment) {
+    // Rule 1 — a locale code. The default locale redirects to the bare root so
+    // the English home keeps exactly one URL; every other locale SERVES its
+    // own home, and is never redirected to `/es/es`.
+    if (LANDING_LOCALES.has(singleSegment)) {
+      reportShadowedAlias(request, binding, singleSegment, "locale", waitUntil);
+      if (singleSegment === LANDING_DEFAULT_LOCALE) return pathCanonicalRedirect(url, "/");
+      return (await landingAsset(request, env)) ?? landingNotFound(request, env, path, head);
+    }
+
+    // Rule 2 — a section name. Every single-segment landing path is by
+    // construction a bare section, so a redirect is always the behaviour here;
+    // the document itself is served from the locale-prefixed URL.
+    if (LANDING_SECTIONS.has(singleSegment)) {
+      reportShadowedAlias(request, binding, singleSegment, "section", waitUntil);
+      return pathCanonicalRedirect(url, `/${LANDING_DEFAULT_LOCALE}/${singleSegment}`);
+    }
+
+    // Rule 3 — a root entry: `robots.txt`, the sitemaps, the favicons, the web
+    // manifest. Served with its own content type. No redirect.
+    if (LANDING_ROOT_ENTRIES.has(singleSegment)) {
+      reportShadowedAlias(request, binding, singleSegment, "root entry", waitUntil);
+      return (await landingAsset(request, env)) ?? landingNotFound(request, env, path, head);
+    }
+
+    // Rule 4 — the alias catch-all, exactly as it behaves today. A single
+    // segment is a competition alias until proved otherwise, and an alias
+    // needs the projection, so with no binding this fails as it does today.
     if (!binding) return unavailable(env, head);
     try {
-      const canonicalSlug = await new PublicApi(binding).alias(request, legacyMatch[1]);
+      const canonicalSlug = await new PublicApi(binding).alias(request, singleSegment);
       return canonicalRedirect(url, `/competitions/${encodeURIComponent(canonicalSlug)}`);
     } catch (error) {
-      if (error instanceof PublicNotFoundError) return notFound(env, head);
+      if (error instanceof PublicNotFoundError) return landingNotFound(request, env, path, head);
       return unavailable(env, head);
     }
   }
-  return (await landingAsset(request, env)) ?? notFound(env, head);
+  return (await landingAsset(request, env)) ?? landingNotFound(request, env, path, head);
 }
 
-export async function handleRequest(request: Request, env: WorkerEnv): Promise<Response> {
+/**
+ * `ExecutionContext.waitUntil`, or `undefined` when there is none. Optional so
+ * the exported handler stays callable as `handleRequest(request, env)` — every
+ * existing test does, and the only thing it buys is the off-response-path
+ * shadowed-alias report.
+ */
+export type WaitUntil = ((promise: Promise<unknown>) => void) | undefined;
+
+export async function handleRequest(request: Request, env: WorkerEnv, waitUntil?: WaitUntil): Promise<Response> {
   const url = new URL(request.url);
   if (url.hostname === "www.competios.com") {
     url.protocol = "https:";
@@ -660,7 +766,9 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
   if (path.startsWith("/api/")) return proxyApi(request, env, url);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { ...SECURITY_HEADERS, allow: "GET, HEAD", "cache-control": "no-store" } });
   if (path.length > 1 && path.endsWith("/")) return pathCanonicalRedirect(url, path.slice(0, -1));
-  return handlePublic(request, env, url);
+  return handlePublic(request, env, url, waitUntil);
 }
 
-export default { fetch: handleRequest } satisfies ExportedHandler<WorkerEnv>;
+export default {
+  fetch: (request, env, ctx) => handleRequest(request, env, (promise) => ctx.waitUntil(promise)),
+} satisfies ExportedHandler<WorkerEnv>;
