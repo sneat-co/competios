@@ -809,7 +809,11 @@ export async function handleRequest(request: Request, env: WorkerEnv, waitUntil?
     const asset = await env.ASSETS.fetch(request);
     const headers = new Headers(asset.headers);
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
-    headers.set("cache-control", asset.ok ? applicationAssetCacheControl(path) : "no-store");
+    // A successful conditional request is 304, for which Response.ok is false.
+    // It still represents the same valid content-hashed asset and must retain
+    // the immutable policy advertised by its preceding 200 response.
+    const successfulAssetResponse = asset.ok || asset.status === 304;
+    headers.set("cache-control", successfulAssetResponse ? applicationAssetCacheControl(path) : "no-store");
     return new Response(request.method === "HEAD" ? null : asset.body, { status: asset.status, headers });
   }
   if (path === "/api/v1/public/client-config") {

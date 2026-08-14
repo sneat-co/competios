@@ -141,6 +141,20 @@ describe("origin-neutral Competios public root mount", () => {
     expect(legacy.headers.get("cache-control")).toBe("public, max-age=3600");
   });
 
+  it("keeps a valid conditionally cached Angular asset immutable on 304", async () => {
+    const env = testEnv(
+      { requests: [] },
+      { ASSETS: { fetch: async () => new Response(null, { status: 304, headers: { etag: '"angular-asset"' } }) } },
+    );
+    const response = await handleRequest(new Request("https://competios.com/assets/angular/main-ABCDEFGH.js", {
+      headers: { "if-none-match": '"angular-asset"' },
+    }), env);
+
+    expect(response.status).toBe(304);
+    expect(response.headers.get("etag")).toBe('"angular-asset"');
+    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+
   it("never makes a missing content-hashed Angular asset immutable", async () => {
     const env = testEnv(
       { requests: [] },

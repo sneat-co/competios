@@ -22,6 +22,8 @@ describe('Angular CI and deploy policy', () => {
     expect(scripts.scripts['build:angular']).toContain('install --frozen-lockfile');
     expect(scripts.scripts['build:angular']).toContain('verify-angular-ssr.mjs');
     expect(workflow).toContain('build-command: pnpm build');
+    expect(workflow).toContain('curl -fsS https://competios.com/ > /dev/null');
+    expect(workflow).toContain('curl -fsS https://competios.com/tournament-formats > /dev/null');
   });
 
   it('keeps the SSR artifact Worker-neutral and makes server HTTP fail closed onto fetch', () => {
