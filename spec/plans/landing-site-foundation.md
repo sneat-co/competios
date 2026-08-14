@@ -253,7 +253,7 @@ covered, and the net direction is not obvious.
 **Id:** task-12
 **Verifies:** landing-site-foundation#ac:kept-routes-unchanged, landing-site-foundation#ac:slashless-canonical-preserved
 **Depends-On:** 11
-**Status:** planning
+**Status:** complete
 
 Author the request-pipeline regression suite the Feature's testing strategy
 names — new tests, not merely a re-run — proving `/api/*`,
