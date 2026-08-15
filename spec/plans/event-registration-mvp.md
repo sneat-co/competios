@@ -85,7 +85,9 @@ zero search for the obsolete execution identifier.
 **Id:** task-2
 **Verifies:** event-and-tournament-model#ac:one-off-event-creation-and-auth-boundary, event-and-tournament-model#ac:event-mixes-free-and-paid-tournament-offers, event-and-tournament-model#ac:sport-and-non-sport-descriptors-are-exclusive, event-and-tournament-model#ac:legacy-wrapper-migration-preserves-history-and-redaction
 **Depends-On:** 1
-**Status:** in_progress
+**Status:** complete
+**Implemented-by:** 980f8f4267a92d7c21d7b5103b10f6c7cd2a2e05
+**Note:** Competios-owned Event/Tournament aggregates replace the Happening-required desk: atomic CreateEvent, AddTournament, PublishEvent, legacy wrapper migration, server-authored participation offers with fulfilment modes, memory+DAL repositories under one conformance suite, organiser and public HTTP routes, and production wiring with no calendar provider.
 
 Implement real/fake repository conformance, atomic Event+Tournament+Competition
 creation, sport/Other/tags validation, immutable offers and registration mode,
