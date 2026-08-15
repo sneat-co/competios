@@ -229,7 +229,7 @@ func (s *EventSeriesService) AddEventToSeries(ctx context.Context, caller contra
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	stored, err := s.series.GetSeries(ctx, command.SeriesSpaceID)
+	stored, err := s.series.GetEventSeries(ctx, command.SeriesSpaceID)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
@@ -309,7 +309,7 @@ func (s *EventSeriesService) OrganiserSeries(ctx context.Context, caller contrac
 	if _, err := authenticatedActor(caller); err != nil {
 		return SeriesWorkspace{}, contract4competios.ErrNotFound
 	}
-	record, err := s.series.GetSeries(ctx, id)
+	record, err := s.series.GetEventSeries(ctx, id)
 	if err != nil {
 		return SeriesWorkspace{}, err
 	}
@@ -325,7 +325,7 @@ func (s *EventSeriesService) PublicSeries(ctx context.Context, path string) (Ser
 	if !validCanonicalSeriesPath(path) {
 		return SeriesWorkspace{}, ErrSeriesNotFound
 	}
-	record, err := s.series.GetSeriesBySlug(ctx, strings.TrimPrefix(path, "/series/"))
+	record, err := s.series.GetEventSeriesBySlug(ctx, strings.TrimPrefix(path, "/series/"))
 	if err != nil || record.Series.Visibility != VisibilityPublic {
 		return SeriesWorkspace{}, ErrSeriesNotFound
 	}
@@ -336,7 +336,7 @@ func (s *EventSeriesService) workspace(ctx context.Context, record EventSeriesRe
 	if ValidateEventSeriesReceipt(record.Receipt, record.Series) != nil {
 		return SeriesWorkspace{}, ErrInvalidSeriesRecord
 	}
-	editions, err := s.series.ListSeriesEditions(ctx, record.Series.SeriesSpaceID)
+	editions, err := s.series.ListEventSeriesEditions(ctx, record.Series.SeriesSpaceID)
 	if err != nil {
 		return SeriesWorkspace{}, err
 	}
@@ -389,7 +389,7 @@ func (s *EventSeriesService) replayedAttachment(
 	if attachment.Kind != kind || attachment.CommandID != commandID || attachment.PayloadHash != payloadHash {
 		return SeriesMutationOutcome{}, false, ErrSeriesAssignmentFinal
 	}
-	series, err := s.series.GetSeries(ctx, attachment.SeriesSpaceID)
+	series, err := s.series.GetEventSeries(ctx, attachment.SeriesSpaceID)
 	if err != nil {
 		return SeriesMutationOutcome{}, false, err
 	}

@@ -58,12 +58,16 @@ type persistedTournamentRecord struct {
 	SHA256        string                  `json:"sha256" firestore:"sha256"`
 }
 
-// persistedEventSlug reserves one public Event slug. Its presence is what makes
-// a second Event with the same slug impossible.
+// persistedEventSlug reserves one public slug. Its presence is what makes a
+// second claim on that slug impossible. Exactly one of EventID and
+// SeriesSpaceID names the claimant: Events and Series share this one
+// collection because they share the /events/ URL space, and a slug claimed by
+// a Series must not also be claimable by a one-off Event.
 type persistedEventSlug struct {
-	SchemaVersion int               `json:"schemaVersion" firestore:"schemaVersion"`
-	Slug          string            `json:"slug" firestore:"slug"`
-	EventID       competios.EventID `json:"eventID" firestore:"eventID"`
+	SchemaVersion int                     `json:"schemaVersion" firestore:"schemaVersion"`
+	Slug          string                  `json:"slug" firestore:"slug"`
+	EventID       competios.EventID       `json:"eventID,omitempty" firestore:"eventID,omitempty"`
+	SeriesSpaceID competios.SeriesSpaceID `json:"seriesSpaceID,omitempty" firestore:"seriesSpaceID,omitempty"`
 }
 
 // persistedTournamentMapping is the reverse half of the immutable 1:1
@@ -563,6 +567,11 @@ func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result co
 		}
 		if entry.Data.SchemaVersion != eventSchemaVersion || entry.Data.Slug != slug {
 			return competios.ErrInvalidEventRecord
+		}
+		// A slug claimed by a Series is not an Event, and saying so is what
+		// keeps /series/summer-cup from resolving as /events/summer-cup.
+		if entry.Data.EventID == "" {
+			return competios.ErrEventNotFound
 		}
 		loaded, loadErr := loadEventInTransaction(txCtx, tx, entry.Data.EventID)
 		if loadErr != nil {

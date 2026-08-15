@@ -109,20 +109,20 @@ type SeriesEditionAddition struct {
 type EventSeriesRepository interface {
 	CreateSeriesFromEvent(context.Context, SeriesCreationFromEvent) (EventSeriesRecord, EventRecord, SeriesEditionAttachment, bool, error)
 	AttachEventToSeries(context.Context, SeriesEditionAddition) (EventSeriesRecord, EventRecord, SeriesEditionAttachment, bool, error)
-	GetSeries(context.Context, SeriesSpaceID) (EventSeriesRecord, error)
-	GetSeriesBySlug(context.Context, string) (EventSeriesRecord, error)
+	GetEventSeries(context.Context, SeriesSpaceID) (EventSeriesRecord, error)
+	GetEventSeriesBySlug(context.Context, string) (EventSeriesRecord, error)
 	// GetEventSeriesAttachment is what makes reattachment a durable audited
 	// rejection rather than a race: the answer exists before any command runs.
 	GetEventSeriesAttachment(context.Context, EventID) (SeriesEditionAttachment, error)
-	GetSeriesEditionByPath(context.Context, string) (SeriesEditionAttachment, error)
-	ListSeriesEditions(context.Context, SeriesSpaceID) ([]SeriesEditionAttachment, error)
+	GetEventSeriesEditionByPath(context.Context, string) (SeriesEditionAttachment, error)
+	ListEventSeriesEditions(context.Context, SeriesSpaceID) ([]SeriesEditionAttachment, error)
 }
 
 // SeriesEditionRouteResolver is the narrow read the Event desk needs to serve a
 // recurring edition URL. It is deliberately smaller than the whole Series
 // repository: resolving a public path may not reach totals or receipts.
 type SeriesEditionRouteResolver interface {
-	GetSeriesEditionByPath(context.Context, string) (SeriesEditionAttachment, error)
+	GetEventSeriesEditionByPath(context.Context, string) (SeriesEditionAttachment, error)
 }
 
 func NewEventSeriesReceipt(kind EventCommandKind, commandID, payloadHash string, series *EventSeries, committedAt time.Time) (EventSeriesReceipt, error) {

@@ -474,7 +474,7 @@ func (r *Repository) reserveEventLocked(event *competios.Event) error {
 	if _, exists := r.events.events[event.ID]; exists {
 		return competios.ErrEventMappingConflict
 	}
-	if _, exists := r.events.eventsBySlug[event.Slug]; exists {
+	if r.slugTakenLocked(event.Slug) {
 		return competios.ErrEventMappingConflict
 	}
 	return nil

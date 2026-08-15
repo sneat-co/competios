@@ -13,6 +13,7 @@ import (
 // answer exists before any command runs.
 type seriesState struct {
 	series             map[competios.SeriesSpaceID]competios.EventSeriesRecord
+	seriesBySlug       map[string]competios.SeriesSpaceID
 	attachmentsByEvent map[competios.EventID]competios.SeriesEditionAttachment
 	editionsByPath     map[string]competios.EventID
 	seasonKeys         map[seriesScopedKey]competios.EventID
@@ -30,6 +31,7 @@ type seriesScopedKey struct {
 func newSeriesState() seriesState {
 	return seriesState{
 		series:             make(map[competios.SeriesSpaceID]competios.EventSeriesRecord),
+		seriesBySlug:       make(map[string]competios.SeriesSpaceID),
 		attachmentsByEvent: make(map[competios.EventID]competios.SeriesEditionAttachment),
 		editionsByPath:     make(map[string]competios.EventID),
 		seasonKeys:         make(map[seriesScopedKey]competios.EventID),
@@ -57,8 +59,8 @@ func (r *Repository) CreateSeriesFromEvent(
 	if _, exists := r.series.series[creation.Series.SeriesSpaceID]; exists {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, competios.ErrSeriesAlreadyExists
 	}
-	if err := r.reserveSeriesSlugLocked(creation.Series); err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
+	if r.slugTakenLocked(creation.Series.Slug) {
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, competios.ErrSeriesRouteConflict
 	}
 	series, event, attachment, err := r.commitAttachmentLocked(creation.Series, creation.Event, creation.EventReceipt,
 		creation.SeriesReceipt, creation.Attachment, creation.ExpectedEventVersion)
@@ -101,21 +103,20 @@ func (r *Repository) AttachEventToSeries(
 	return series, event, attachment, true, nil
 }
 
-func (r *Repository) GetSeries(_ context.Context, id competios.SeriesSpaceID) (competios.EventSeriesRecord, error) {
+func (r *Repository) GetEventSeries(_ context.Context, id competios.SeriesSpaceID) (competios.EventSeriesRecord, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.loadSeriesLocked(id)
 }
 
-func (r *Repository) GetSeriesBySlug(_ context.Context, slug string) (competios.EventSeriesRecord, error) {
+func (r *Repository) GetEventSeriesBySlug(_ context.Context, slug string) (competios.EventSeriesRecord, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for id, stored := range r.series.series {
-		if stored.Series.Slug == slug {
-			return r.loadSeriesLocked(id)
-		}
+	id, exists := r.series.seriesBySlug[slug]
+	if !exists {
+		return competios.EventSeriesRecord{}, competios.ErrSeriesNotFound
 	}
-	return competios.EventSeriesRecord{}, competios.ErrSeriesNotFound
+	return r.loadSeriesLocked(id)
 }
 
 func (r *Repository) GetEventSeriesAttachment(_ context.Context, id competios.EventID) (competios.SeriesEditionAttachment, error) {
@@ -131,7 +132,7 @@ func (r *Repository) GetEventSeriesAttachment(_ context.Context, id competios.Ev
 	return competios.CloneSeriesEditionAttachment(stored), nil
 }
 
-func (r *Repository) GetSeriesEditionByPath(_ context.Context, path string) (competios.SeriesEditionAttachment, error) {
+func (r *Repository) GetEventSeriesEditionByPath(_ context.Context, path string) (competios.SeriesEditionAttachment, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	eventID, exists := r.series.editionsByPath[path]
@@ -145,7 +146,7 @@ func (r *Repository) GetSeriesEditionByPath(_ context.Context, path string) (com
 	return competios.CloneSeriesEditionAttachment(stored), nil
 }
 
-func (r *Repository) ListSeriesEditions(_ context.Context, id competios.SeriesSpaceID) ([]competios.SeriesEditionAttachment, error) {
+func (r *Repository) ListEventSeriesEditions(_ context.Context, id competios.SeriesSpaceID) ([]competios.SeriesEditionAttachment, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	stored, exists := r.series.series[id]
@@ -205,20 +206,17 @@ func (r *Repository) replaySeriesAttachmentLocked(
 	return series, event, competios.CloneSeriesEditionAttachment(stored), true, nil
 }
 
-// reserveSeriesSlugLocked keeps Series slugs and one-off Event slugs in one
-// namespace. They address different resources, but an organiser reading
-// /events/spring-open beside /events/spring-open/2026 cannot tell which
-// resource owns which, so the collision is refused rather than explained.
-func (r *Repository) reserveSeriesSlugLocked(series *competios.EventSeries) error {
-	for _, stored := range r.series.series {
-		if stored.Series.Slug == series.Slug {
-			return competios.ErrSeriesRouteConflict
-		}
+// slugTakenLocked answers the one shared /events/ slug namespace. Events and
+// Series address different resources, but a reader of /events/spring-open
+// beside /events/spring-open/2026 cannot tell which resource owns which, so
+// both reservation paths ask this one question rather than each keeping its
+// own list of what a slug might collide with.
+func (r *Repository) slugTakenLocked(slug string) bool {
+	if _, taken := r.events.eventsBySlug[slug]; taken {
+		return true
 	}
-	if _, taken := r.events.eventsBySlug[series.Slug]; taken {
-		return competios.ErrSeriesRouteConflict
-	}
-	return nil
+	_, claimed := r.series.seriesBySlug[slug]
+	return claimed
 }
 
 // commitAttachmentLocked writes the Series revision, the attached Event
@@ -259,6 +257,7 @@ func (r *Repository) commitAttachmentLocked(
 	}
 	r.events.events[storedEvent.Event.ID] = storedEvent
 	r.series.series[storedSeries.Series.SeriesSpaceID] = storedSeries
+	r.series.seriesBySlug[storedSeries.Series.Slug] = storedSeries.Series.SeriesSpaceID
 	r.series.attachmentsByEvent[attachment.EventID] = competios.CloneSeriesEditionAttachment(attachment)
 	r.series.editionsByPath[attachment.CanonicalPath] = attachment.EventID
 	r.series.editionRoutes[editionRouteKey(attachment)] = attachment.EventID

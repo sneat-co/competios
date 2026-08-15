@@ -595,7 +595,7 @@ func (s *EventService) eventAtCanonicalPath(ctx context.Context, path string) (E
 		if s.editions == nil {
 			return EventRecord{}, ErrEventNotFound
 		}
-		attachment, err := s.editions.GetSeriesEditionByPath(ctx, path)
+		attachment, err := s.editions.GetEventSeriesEditionByPath(ctx, path)
 		if err != nil {
 			return EventRecord{}, ErrEventNotFound
 		}
