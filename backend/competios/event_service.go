@@ -75,7 +75,7 @@ type MigrateLegacyCompetitionCommand struct {
 	LegacyAliases              []LegacyRouteAlias
 }
 
-type tournamentDeskCommand struct {
+type TournamentDeskRef struct {
 	CommandID                  string
 	EventID                    EventID
 	TournamentID               TournamentID
@@ -83,7 +83,7 @@ type tournamentDeskCommand struct {
 }
 
 type EnrollTournamentCommand struct {
-	tournamentDeskCommand
+	TournamentDeskRef
 	EntryID           EntryID
 	ParticipantID     ParticipantID
 	DisplayName       string
@@ -92,7 +92,7 @@ type EnrollTournamentCommand struct {
 }
 
 type LockTournamentEnrollmentCommand struct {
-	tournamentDeskCommand
+	TournamentDeskRef
 	Policy            SeedPolicy
 	RandomSeed        int64
 	AdminOrder        []EntryID
@@ -100,7 +100,7 @@ type LockTournamentEnrollmentCommand struct {
 }
 
 type ScheduleTournamentContestCommand struct {
-	tournamentDeskCommand
+	TournamentDeskRef
 	ContestID      ContestID
 	WindowStartsAt time.Time
 	WindowEndsAt   time.Time
@@ -108,13 +108,13 @@ type ScheduleTournamentContestCommand struct {
 }
 
 type ConfirmTournamentScheduleCommand struct {
-	tournamentDeskCommand
+	TournamentDeskRef
 	ContestID ContestID
 	StartsAt  time.Time
 }
 
 type RecordTournamentResultCommand struct {
-	tournamentDeskCommand
+	TournamentDeskRef
 	ResultID   OrganiserResultID
 	ContestID  ContestID
 	Placements []Placement
@@ -123,12 +123,16 @@ type RecordTournamentResultCommand struct {
 // NewTournamentDeskCommand builds the exact Tournament reference every desk
 // operation requires. A browser supplies the Event and Tournament identities;
 // the mapped Competition ID is always resolved by the server.
-func NewTournamentDeskCommand(commandID string, eventID EventID, tournamentID TournamentID, expectedCompetitionVersion int64) tournamentDeskCommand {
-	return tournamentDeskCommand{CommandID: commandID, EventID: eventID, TournamentID: tournamentID, ExpectedCompetitionVersion: expectedCompetitionVersion}
+func NewTournamentDeskRef(commandID string, eventID EventID, tournamentID TournamentID, expectedCompetitionVersion int64) TournamentDeskRef {
+	return TournamentDeskRef{CommandID: commandID, EventID: eventID, TournamentID: tournamentID, ExpectedCompetitionVersion: expectedCompetitionVersion}
 }
 
+// TournamentWorkspace carries the parent Event slug because a Tournament slug
+// is unique only inside its Event, so no caller can spell the Tournament's
+// canonical public path from the Tournament alone.
 type TournamentWorkspace struct {
 	Tournament  Tournament
+	EventSlug   string
 	Competition *Competition
 }
 
@@ -718,7 +722,7 @@ func (s *EventService) workspace(ctx context.Context, record EventRecord, organi
 		if getErr != nil || competition == nil || competition.OwnerSpaceID != record.Event.OwnerSpaceID {
 			return EventWorkspace{}, ErrEventMappingConflict
 		}
-		result.Tournaments = append(result.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament, Competition: competition})
+		result.Tournaments = append(result.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament, EventSlug: record.Event.Slug, Competition: competition})
 	}
 	sort.Slice(result.Tournaments, func(i, j int) bool {
 		return result.Tournaments[i].Tournament.Slug < result.Tournaments[j].Tournament.Slug
@@ -752,7 +756,7 @@ func (s *EventService) organiserTournament(ctx context.Context, caller contract4
 	if err != nil || competition == nil || competition.OwnerSpaceID != event.Event.OwnerSpaceID {
 		return TournamentWorkspace{}, "", ErrEventMappingConflict
 	}
-	return TournamentWorkspace{Tournament: *record.Tournament, Competition: competition}, actor, nil
+	return TournamentWorkspace{Tournament: *record.Tournament, EventSlug: event.Event.Slug, Competition: competition}, actor, nil
 }
 
 func (s *EventService) reloadTournament(ctx context.Context, workspace TournamentWorkspace) (TournamentWorkspace, error) {

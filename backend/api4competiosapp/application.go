@@ -24,6 +24,7 @@ import (
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 var (
@@ -132,11 +133,13 @@ type Action struct {
 }
 
 type Config struct {
-	Service      *series.Service
-	Competitions *competios.Service
-	Editions     EditionSlugResolver
-	Public       PublicPresentationPort
-	Operations   OrganiserOperations
+	Service          *series.Service
+	Competitions     *competios.Service
+	Events           *competios.EventService
+	EventOwnerSpaces EventOwnerSpaceDirectory
+	Editions         EditionSlugResolver
+	Public           PublicPresentationPort
+	Operations       OrganiserOperations
 	// Offline is the authority+edition resolver for offline-tournament mutations.
 	// If nil, offline mutation routes will fail with ErrInvalid (fail closed).
 	Offline OfflineTournamentPort
@@ -148,14 +151,16 @@ type Config struct {
 
 // Application is the concrete Competios-owned api facade.
 type Application struct {
-	service      *series.Service
-	competitions *competios.Service
-	editions     EditionSlugResolver
-	public       PublicPresentationPort
-	operations   OrganiserOperations
-	offline      OfflineTournamentPort
-	now          func() time.Time
-	cursor       cipher.AEAD
+	service          *series.Service
+	competitions     *competios.Service
+	events           *competios.EventService
+	eventOwnerSpaces EventOwnerSpaceDirectory
+	editions         EditionSlugResolver
+	public           PublicPresentationPort
+	operations       OrganiserOperations
+	offline          OfflineTournamentPort
+	now              func() time.Time
+	cursor           cipher.AEAD
 }
 
 // OrganiserOperationContext is assembled only after public series and edition
@@ -200,7 +205,7 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Application{service: config.Service, competitions: config.Competitions, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
+	return &Application{service: config.Service, competitions: config.Competitions, events: config.Events, eventOwnerSpaces: config.EventOwnerSpaces, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
 }
 
 func (a *Application) PublicCatalogue(ctx context.Context) (api4competios.PublicCatalogueDTO, error) {
@@ -1106,9 +1111,15 @@ func mapError(err error) error {
 		return api4competios.ErrStale
 	case errors.Is(err, competios.ErrCompetitionStaleVersion):
 		return api4competios.ErrStale
+	case errors.Is(err, competios.ErrEventStaleVersion):
+		return api4competios.ErrStale
+	case errors.Is(err, competios.ErrEventNotFound), errors.Is(err, competios.ErrTournamentNotFound), errors.Is(err, competios.ErrCompetitionNotFound), errors.Is(err, contract4competios.ErrNotFound):
+		return api4competios.ErrNotFound
+	case errors.Is(err, competios.ErrEventMappingConflict):
+		return api4competios.ErrConflict
 	case errors.Is(err, competios.ErrCommandConflict), errors.Is(err, competios.ErrCompetitionFull), errors.Is(err, competios.ErrCompetitionNotEnrolling), errors.Is(err, competios.ErrEventRosterAlreadyLocked), errors.Is(err, competios.ErrExternalOperationPending):
 		return api4competios.ErrConflict
-	case errors.Is(err, competios.ErrInvalidCompetition), errors.Is(err, competios.ErrInvalidQualification), errors.Is(err, competios.ErrInvalidEventRoster), errors.Is(err, competios.ErrInvalidCommand), errors.Is(err, competios.ErrInvalidSeeding), errors.Is(err, competios.ErrContestNotReady), errors.Is(err, competios.ErrScheduleNotConfirmed), errors.Is(err, competios.ErrInvalidLineup):
+	case errors.Is(err, competios.ErrInvalidCompetition), errors.Is(err, competios.ErrInvalidEventRecord), errors.Is(err, competios.ErrInvalidEventClassification), errors.Is(err, competios.ErrInvalidParticipationOffer), errors.Is(err, competios.ErrInvalidQualification), errors.Is(err, competios.ErrInvalidEventRoster), errors.Is(err, competios.ErrInvalidCommand), errors.Is(err, competios.ErrInvalidSeeding), errors.Is(err, competios.ErrContestNotReady), errors.Is(err, competios.ErrScheduleNotConfirmed), errors.Is(err, competios.ErrInvalidLineup):
 		return api4competios.ErrInvalid
 	case errors.Is(err, series.ErrInvalidSeries), errors.Is(err, series.ErrInvalidCommand), errors.Is(err, series.ErrPortNotConfigured):
 		return api4competios.ErrInvalid

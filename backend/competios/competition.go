@@ -1,6 +1,9 @@
 package competios
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 func NewCompetition(input NewCompetitionInput) (*Competition, error) {
 	if err := validateCompetitionInput(input); err != nil {
@@ -40,6 +43,7 @@ func validateCompetitionInput(input NewCompetitionInput) error {
 		return ErrInvalidCompetition
 	}
 	if input.ParticipantKind != ParticipantKindPerson &&
+		input.ParticipantKind != ParticipantKindPair &&
 		input.ParticipantKind != ParticipantKindTeam &&
 		input.ParticipantKind != ParticipantKindProviderEntity {
 		return ErrInvalidCompetition
@@ -55,7 +59,7 @@ func validateCompetitionInput(input NewCompetitionInput) error {
 	if _, err := input.Format.RequiredEntries(); err != nil {
 		return err
 	}
-	if input.ParticipantKind == ParticipantKindTeam &&
+	if (input.ParticipantKind == ParticipantKindPair || input.ParticipantKind == ParticipantKindTeam) &&
 		(input.RosterPolicy.MinTeamMembers < 1 ||
 			input.RosterPolicy.MaxTeamMembers < input.RosterPolicy.MinTeamMembers) {
 		return ErrInvalidCompetition
@@ -78,6 +82,7 @@ func validateCompetitionInput(input NewCompetitionInput) error {
 
 func (c *Competition) enroll(commandID string, entry Entry, now time.Time) (EnrollOutcome, error) {
 	const action = "enroll"
+	entry = c.enrollmentReplayPayload(commandID, entry)
 	hash, processed, err := c.checkCommand(commandID, action, entry)
 	if err != nil {
 		return EnrollOutcome{}, err
@@ -110,6 +115,47 @@ func (c *Competition) enroll(commandID string, entry Entry, now time.Time) (Enro
 		return EnrollOutcome{}, err
 	}
 	return outcome, nil
+}
+
+// enrollAtVersion is the protected organiser form of enrollment. Command
+// replay is resolved before the aggregate fence so a retried successful HTTP
+// request remains idempotent even after later desk mutations have advanced the
+// competition.
+func (c *Competition) enrollAtVersion(commandID string, entry Entry, expectedVersion int64, now time.Time) (EnrollOutcome, error) {
+	const action = "enroll"
+	entry = c.enrollmentReplayPayload(commandID, entry)
+	_, processed, err := c.checkCommand(commandID, action, entry)
+	if err != nil {
+		return EnrollOutcome{}, err
+	}
+	if processed != nil {
+		outcome, replayErr := replayOutcome[EnrollOutcome](processed)
+		outcome.Replayed = true
+		return outcome, replayErr
+	}
+	if expectedVersion < 1 || c.Version != expectedVersion {
+		return EnrollOutcome{}, ErrCompetitionStaleVersion
+	}
+	return c.enroll(commandID, entry, now)
+}
+
+// enrollmentReplayPayload restores only the server-generated acceptance time
+// for a retried Happening-organiser enrolment. Its immutable stored Entry is
+// the authority for that timestamp. The original command hash therefore stays
+// backward compatible, while every caller-controlled field (including public
+// display consent) must still match or the Idempotency-Key fails closed.
+func (c *Competition) enrollmentReplayPayload(commandID string, entry Entry) Entry {
+	processed, exists := c.ProcessedCommands[commandID]
+	if !exists || processed.Action != "enroll" || entry.Acceptance.ActorRole != "organiser" ||
+		!strings.HasPrefix(entry.Acceptance.EvidenceID, "happening:") {
+		return entry
+	}
+	stored := c.storedEntryByID(entry.ID)
+	if stored == nil {
+		return entry
+	}
+	entry.Acceptance.AcceptedAt = stored.Acceptance.AcceptedAt
+	return entry
 }
 
 func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time) (WithdrawalOutcome, error) {

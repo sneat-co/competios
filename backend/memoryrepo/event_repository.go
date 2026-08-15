@@ -128,7 +128,7 @@ func (r *Repository) AddTournament(
 	}
 	// The next Event revision must be the observed one plus exactly this
 	// Tournament: an addition may not smuggle a rename or a membership edit.
-	if err = eventAppendsOnly(current.Event, addition.Event, addition.Tournament.ID); err != nil {
+	if err = competios.ValidateEventAppendsOnly(current.Event, addition.Event, addition.Tournament.ID); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
 	if err = r.reserveTournamentLocked(addition.Tournament); err != nil {
@@ -174,7 +174,7 @@ func (r *Repository) PublishEvent(
 	// Publication changes lifecycle and visibility only. Comparing against the
 	// observed revision with those two fields forced back proves nothing else
 	// rode along on the transition.
-	if err := eventPublicationPreservesIdentity(current.Event, publication.Event); err != nil {
+	if err := competios.ValidateEventPublicationPreservesIdentity(current.Event, publication.Event); err != nil {
 		return competios.EventRecord{}, nil, false, err
 	}
 	for _, transition := range publication.Tournaments {
@@ -185,7 +185,7 @@ func (r *Repository) PublishEvent(
 		if storedTournament.Tournament.Version != transition.ExpectedVersion {
 			return competios.EventRecord{}, nil, false, competios.ErrEventStaleVersion
 		}
-		if err := tournamentPublicationPreservesIdentity(storedTournament.Tournament, transition.Tournament); err != nil {
+		if err := competios.ValidateTournamentPublicationPreservesIdentity(storedTournament.Tournament, transition.Tournament); err != nil {
 			return competios.EventRecord{}, nil, false, err
 		}
 	}
@@ -557,54 +557,4 @@ func competitionGenesisCandidate(
 		return nil, competios.ErrInvalidCompetition
 	}
 	return candidate, nil
-}
-
-// eventAppendsOnly proves the next Event revision differs from the observed one
-// only by the appended Tournament, its version and its timestamp.
-func eventAppendsOnly(current, next *competios.Event, added competios.TournamentID) error {
-	rebuilt, err := competios.CloneEvent(next)
-	if err != nil {
-		return err
-	}
-	remaining := make([]competios.TournamentID, 0, len(rebuilt.TournamentIDs))
-	for _, id := range rebuilt.TournamentIDs {
-		if id != added {
-			remaining = append(remaining, id)
-		}
-	}
-	if len(remaining) != len(rebuilt.TournamentIDs)-1 {
-		return competios.ErrEventMappingConflict
-	}
-	rebuilt.TournamentIDs = remaining
-	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
-	if !competios.EventsEqual(current, rebuilt) {
-		return competios.ErrEventMappingConflict
-	}
-	return nil
-}
-
-func eventPublicationPreservesIdentity(current, next *competios.Event) error {
-	rebuilt, err := competios.CloneEvent(next)
-	if err != nil {
-		return err
-	}
-	rebuilt.Lifecycle, rebuilt.Visibility = current.Lifecycle, current.Visibility
-	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
-	if !competios.EventsEqual(current, rebuilt) {
-		return competios.ErrEventMappingConflict
-	}
-	return nil
-}
-
-func tournamentPublicationPreservesIdentity(current, next *competios.Tournament) error {
-	rebuilt, err := competios.CloneTournament(next)
-	if err != nil {
-		return err
-	}
-	rebuilt.Lifecycle, rebuilt.Visibility = current.Lifecycle, current.Visibility
-	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
-	if !competios.TournamentsEqual(current, rebuilt) {
-		return competios.ErrEventMappingConflict
-	}
-	return nil
 }

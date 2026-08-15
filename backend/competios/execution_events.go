@@ -95,7 +95,7 @@ func orderedResultFromExecutionEvent(c *Competition, contest *Contest, event con
 	}, nil
 }
 
-func (c *Competition) executionEventIDExists(id contract4competios.EventID) bool {
+func (c *Competition) executionEventIDExists(id contract4competios.ExecutionEventID) bool {
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {
 			for _, attestation := range c.Stages[stageIndex].Contests[contestIndex].ExecutionEvents {

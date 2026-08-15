@@ -617,6 +617,12 @@ func servePublic(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
+	if servePublicEvents(c, w, r, p) {
+		return
+	}
+	if servePublicEventRoute(c, w, r, p) {
+		return
+	}
 	var value any
 	var err error
 	switch {
@@ -650,6 +656,12 @@ func servePublic(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 func serveProtected(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if serveOrganiserEvents(c, w, r, p) {
+		return
+	}
+	if serveEventOwnerSpaces(c, w, r, p) {
 		return
 	}
 	if c.Application == nil || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {
@@ -1542,6 +1554,14 @@ func writePrivateJSON(w http.ResponseWriter, status int, value any) {
 			w.Header().Set("Idempotency-Replayed", "true")
 		}
 	case OfflineMutationDTO:
+		if m.Replayed {
+			w.Header().Set("Idempotency-Replayed", "true")
+		}
+	case EventMutationDTO:
+		if m.Replayed {
+			w.Header().Set("Idempotency-Replayed", "true")
+		}
+	case TournamentMutationDTO:
 		if m.Replayed {
 			w.Header().Set("Idempotency-Replayed", "true")
 		}

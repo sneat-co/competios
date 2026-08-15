@@ -102,6 +102,24 @@ func (s *CompetitionCreationService) EnsureCompetitionWithDelegation(
 	return s.ensureCompetition(ctx, caller, commandID, input, &delegation, nil)
 }
 
+// EnsureCompetitionUsingRepository preserves the protected Competition
+// creation authority and immutable creation receipt while allowing another
+// Competios-owned aggregate repository to commit its wrapper and mapping in
+// the same transaction. It is the Event/Tournament equivalent of the
+// delegated bootstrap seam and never bypasses authority reservation.
+func (s *CompetitionCreationService) EnsureCompetitionUsingRepository(
+	ctx context.Context,
+	caller contract4competios.CallerContext,
+	commandID string,
+	input NewCompetitionInput,
+	repository CompetitionCreationRepository,
+) (CreateCompetitionOutcome, *Competition, error) {
+	if repository == nil {
+		return CreateCompetitionOutcome{}, nil, ErrPortNotConfigured
+	}
+	return s.ensureCompetition(ctx, caller, commandID, input, nil, repository)
+}
+
 // EnsureCompetitionWithDelegationUsingRepository lets a Competios-owned
 // transactional adapter commit the Competition together with another generic
 // Competios record, such as a Tournament Series Edition binding. The supplied
@@ -289,7 +307,8 @@ func validCompetitionCreationCommand(candidate *Competition, receipt Competition
 		LeagueSpaceID: candidate.LeagueSpaceID, GameID: candidate.GameID, RulesetVersion: candidate.RulesetVersion,
 		ParticipantKind: candidate.ParticipantKind, Visibility: candidate.Visibility, EnrollmentPolicy: candidate.EnrollmentPolicy,
 		Format: candidate.Format, RosterPolicy: candidate.RosterPolicy, PostLockWithdrawalPolicy: candidate.PostLockWithdrawalPolicy,
-		CreatedAt: candidate.CreatedAt}
+		ExecutionPolicy: candidate.ExecutionPolicy,
+		CreatedAt:       candidate.CreatedAt}
 	hash, err := commandPayloadHash("create-competition", input)
 	if err != nil {
 		return false
@@ -336,5 +355,15 @@ func SameImmutableCompetition(existing, candidate *Competition) bool {
 		existing.RulesetVersion == candidate.RulesetVersion && existing.ParticipantKind == candidate.ParticipantKind &&
 		existing.Visibility == candidate.Visibility && existing.EnrollmentPolicy == candidate.EnrollmentPolicy &&
 		existing.Format == candidate.Format && existing.RosterPolicy == candidate.RosterPolicy &&
-		existing.PostLockWithdrawalPolicy == candidate.PostLockWithdrawalPolicy && existing.CreatedAt.Equal(candidate.CreatedAt)
+		existing.PostLockWithdrawalPolicy == candidate.PostLockWithdrawalPolicy && sameExecutionPolicy(existing.ExecutionPolicy, candidate.ExecutionPolicy) && existing.CreatedAt.Equal(candidate.CreatedAt)
+}
+
+func sameExecutionPolicy(left, right ExecutionPolicy) bool {
+	if left.Kind != right.Kind || (left.ParticipantScheduled == nil) != (right.ParticipantScheduled == nil) || (left.ProviderExecuted == nil) != (right.ProviderExecuted == nil) {
+		return false
+	}
+	if left.ParticipantScheduled != nil && *left.ParticipantScheduled != *right.ParticipantScheduled {
+		return false
+	}
+	return left.ProviderExecuted == nil || *left.ProviderExecuted == *right.ProviderExecuted
 }

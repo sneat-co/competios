@@ -119,6 +119,7 @@ func (s *Service) Enroll(
 	if err != nil {
 		return EnrollOutcome{}, err
 	}
+	entry = current.enrollmentReplayPayload(commandID, entry)
 	if _, processed, err := current.checkCommand(commandID, "enroll", entry); err != nil {
 		return EnrollOutcome{}, err
 	} else if processed != nil {
@@ -149,6 +150,55 @@ func (s *Service) Enroll(
 	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var updateErr error
 		outcome, updateErr = competition.enroll(commandID, entry, now)
+		return updateErr
+	})
+	return outcome, err
+}
+
+// EnrollAtVersion is the protected organiser form of enrollment. Authority
+// and rules are checked against a current clone, while the expected aggregate
+// revision is enforced inside the repository update transaction.
+func (s *Service) EnrollAtVersion(
+	ctx context.Context,
+	competitionID CompetitionID,
+	commandID string,
+	expectedVersion int64,
+	entry Entry,
+	now time.Time,
+) (EnrollOutcome, error) {
+	if expectedVersion < 1 {
+		return EnrollOutcome{}, ErrCompetitionStaleVersion
+	}
+	current, err := s.repository.Get(ctx, competitionID)
+	if err != nil {
+		return EnrollOutcome{}, err
+	}
+	entry = current.enrollmentReplayPayload(commandID, entry)
+	if _, processed, checkErr := current.checkCommand(commandID, "enroll", entry); checkErr != nil {
+		return EnrollOutcome{}, checkErr
+	} else if processed != nil {
+		outcome, replayErr := replayOutcome[EnrollOutcome](processed)
+		outcome.Replayed = true
+		return outcome, replayErr
+	}
+	if err = s.enrollmentAuthorizer.AuthorizeEnrollment(ctx, *current, cloneEntry(entry)); err != nil {
+		return EnrollOutcome{}, err
+	}
+	if entry.Kind == ParticipantKindTeam {
+		if s.teamAuthority == nil {
+			return EnrollOutcome{}, ErrPortNotConfigured
+		}
+		if err = s.teamAuthority.ValidateTeamAcceptance(ctx, SpaceID(entry.ParticipantID), entry.Acceptance, append([]RosterMember(nil), entry.Roster...)); err != nil {
+			return EnrollOutcome{}, err
+		}
+	}
+	if err = s.rulesets.ValidateEntry(ctx, rulesetRef(*current), cloneEntry(entry)); err != nil {
+		return EnrollOutcome{}, err
+	}
+	var outcome EnrollOutcome
+	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+		var updateErr error
+		outcome, updateErr = competition.enrollAtVersion(commandID, entry, expectedVersion, now)
 		return updateErr
 	})
 	return outcome, err
@@ -327,6 +377,70 @@ func (s *Service) RequestScheduling(
 	return outcome, err
 }
 
+// RequestSchedulingAtVersion fences both sides of the external scheduling
+// request. An exact pending reservation may resume after a transient provider
+// failure; any intervening aggregate mutation makes the command stale.
+func (s *Service) RequestSchedulingAtVersion(
+	ctx context.Context,
+	competitionID CompetitionID,
+	commandID string,
+	expectedVersion int64,
+	contestID ContestID,
+	windowStartsAt time.Time,
+	windowEndsAt time.Time,
+	deadlineAt time.Time,
+	now time.Time,
+) (SchedulingOutcome, error) {
+	if expectedVersion < 1 {
+		return SchedulingOutcome{}, ErrCompetitionStaleVersion
+	}
+	intent := SchedulingIntent{ContestID: contestID, WindowStartsAt: windowStartsAt, WindowEndsAt: windowEndsAt, DeadlineAt: deadlineAt}
+	current, err := s.repository.Get(ctx, competitionID)
+	if err != nil {
+		return SchedulingOutcome{}, err
+	}
+	if err = requireParticipantScheduled(current.ExecutionPolicy); err != nil {
+		return SchedulingOutcome{}, err
+	}
+	hash, processed, err := current.checkReservedCommand(commandID, "request-scheduling", intent)
+	if err != nil {
+		return SchedulingOutcome{}, err
+	}
+	if processed != nil {
+		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
+		outcome.Replayed = true
+		return outcome, replayErr
+	}
+	if err = current.checkPendingCommand(commandID, "request-scheduling", hash, contestID); err != nil {
+		return SchedulingOutcome{}, err
+	}
+	contest := findContestInStages(current.Stages, contestID)
+	if contest == nil {
+		return SchedulingOutcome{}, ErrContestNotFound
+	}
+	var reservedOutcome SchedulingOutcome
+	var completed bool
+	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+		var reserveErr error
+		reservedOutcome, completed, reserveErr = competition.reserveSchedulingAtVersion(commandID, intent, expectedVersion, now)
+		return reserveErr
+	})
+	if err != nil || completed {
+		return reservedOutcome, err
+	}
+	requestID, err := s.scheduling.CreateSchedulingRequest(ctx, commandID, competitionID, *contest, windowStartsAt, windowEndsAt, deadlineAt)
+	if err != nil {
+		return SchedulingOutcome{}, err
+	}
+	var outcome SchedulingOutcome
+	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+		var updateErr error
+		outcome, updateErr = competition.bindSchedulingAtVersion(commandID, intent, expectedVersion, requestID, now)
+		return updateErr
+	})
+	return outcome, err
+}
+
 func (s *Service) ConfirmSchedule(
 	ctx context.Context,
 	competitionID CompetitionID,
@@ -376,6 +490,52 @@ func (s *Service) ConfirmSchedule(
 	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var updateErr error
 		outcome, updateErr = competition.confirmSchedule(commandID, contestID, startsAt, now)
+		return updateErr
+	})
+	return outcome, err
+}
+
+func (s *Service) ConfirmScheduleAtVersion(
+	ctx context.Context,
+	competitionID CompetitionID,
+	commandID string,
+	expectedVersion int64,
+	contestID ContestID,
+	startsAt time.Time,
+	now time.Time,
+) (SchedulingOutcome, error) {
+	if expectedVersion < 1 {
+		return SchedulingOutcome{}, ErrCompetitionStaleVersion
+	}
+	current, err := s.repository.Get(ctx, competitionID)
+	if err != nil {
+		return SchedulingOutcome{}, err
+	}
+	if err = requireParticipantScheduled(current.ExecutionPolicy); err != nil {
+		return SchedulingOutcome{}, err
+	}
+	payload := struct {
+		ContestID ContestID `json:"contestID"`
+		StartsAt  time.Time `json:"startsAt"`
+	}{ContestID: contestID, StartsAt: startsAt}
+	if _, processed, checkErr := current.checkCommand(commandID, "confirm-schedule", payload); checkErr != nil {
+		return SchedulingOutcome{}, checkErr
+	} else if processed != nil {
+		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
+		outcome.Replayed = true
+		return outcome, replayErr
+	}
+	contest := findContestInStages(current.Stages, contestID)
+	if contest == nil {
+		return SchedulingOutcome{}, ErrContestNotFound
+	}
+	if err = s.scheduling.AuthorizeScheduleConfirmation(ctx, commandID, competitionID, *contest, startsAt); err != nil {
+		return SchedulingOutcome{}, err
+	}
+	var outcome SchedulingOutcome
+	_, err = s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+		var updateErr error
+		outcome, updateErr = competition.confirmScheduleAtVersion(commandID, contestID, startsAt, expectedVersion, now)
 		return updateErr
 	})
 	return outcome, err

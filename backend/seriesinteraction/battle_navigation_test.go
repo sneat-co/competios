@@ -236,7 +236,7 @@ func battleExecutionEvent(t *testing.T, competitionID competios.CompetitionID, c
 	if binding == nil {
 		t.Fatal("execution binding missing")
 	}
-	payload := contract4competios.ExecutionEventPayload{ID: contract4competios.EventID("event-" + commandID), Kind: kind, CompetitionID: contract4competios.CompetitionID(competitionID), ContestID: contract4competios.ContestID(contest.ID), RequestID: binding.Request.ID, ProviderID: binding.Receipt.ProviderID, AdapterID: binding.Receipt.AdapterID, ProviderInstanceID: binding.Receipt.ProviderInstanceID, CommandID: contract4competios.CommandID(commandID), OccurredAt: occurredAt}
+	payload := contract4competios.ExecutionEventPayload{ID: contract4competios.ExecutionEventID("event-" + commandID), Kind: kind, CompetitionID: contract4competios.CompetitionID(competitionID), ContestID: contract4competios.ContestID(contest.ID), RequestID: binding.Request.ID, ProviderID: binding.Receipt.ProviderID, AdapterID: binding.Receipt.AdapterID, ProviderInstanceID: binding.Receipt.ProviderInstanceID, CommandID: contract4competios.CommandID(commandID), OccurredAt: occurredAt}
 	if kind == contract4competios.LifecycleEventCompleted {
 		resultPlacements := make([]contract4competios.Placement, len(placements))
 		for index, placement := range placements {

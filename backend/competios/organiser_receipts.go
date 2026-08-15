@@ -80,6 +80,7 @@ func (s *Service) ProbeEnrollmentReceipt(ctx context.Context, competitionID Comp
 	if err != nil {
 		return EnrollOutcome{}, 0, false, err
 	}
+	entry = competition.enrollmentReplayPayload(commandID, entry)
 	_, processed, err := competition.checkRecordedCommand(commandID, "enroll", entry)
 	if err != nil || processed == nil {
 		return EnrollOutcome{}, 0, false, err

@@ -369,3 +369,63 @@ func validFinitePublicPath(value string) bool {
 	}
 	return true
 }
+
+// ValidateEventAppendsOnly proves the next Event revision differs from the
+// observed one only by the appended Tournament, its version and its timestamp.
+// Both repositories consult this one rule rather than each deciding for itself
+// what an addition may change, so an addition cannot smuggle a rename, a
+// reclassification or a membership edit past one of them.
+func ValidateEventAppendsOnly(current, next *Event, added TournamentID) error {
+	rebuilt, err := CloneEvent(next)
+	if err != nil {
+		return err
+	}
+	remaining := make([]TournamentID, 0, len(rebuilt.TournamentIDs))
+	for _, id := range rebuilt.TournamentIDs {
+		if id != added {
+			remaining = append(remaining, id)
+		}
+	}
+	if len(remaining) != len(rebuilt.TournamentIDs)-1 {
+		return ErrEventMappingConflict
+	}
+	rebuilt.TournamentIDs = remaining
+	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
+	if !EventsEqual(current, rebuilt) {
+		return ErrEventMappingConflict
+	}
+	return nil
+}
+
+// ValidateEventPublicationPreservesIdentity proves publication changed only the
+// lifecycle, visibility, version and timestamp. Comparing the candidate with
+// those forced back to the observed values is what makes any other edit
+// riding along on the transition detectable.
+func ValidateEventPublicationPreservesIdentity(current, next *Event) error {
+	rebuilt, err := CloneEvent(next)
+	if err != nil {
+		return err
+	}
+	rebuilt.Lifecycle, rebuilt.Visibility = current.Lifecycle, current.Visibility
+	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
+	if !EventsEqual(current, rebuilt) {
+		return ErrEventMappingConflict
+	}
+	return nil
+}
+
+// ValidateTournamentPublicationPreservesIdentity is the Tournament half of the
+// same rule. In particular it refuses a publication that also rewrites the
+// participation offer, so an accepted price cannot change under a participant.
+func ValidateTournamentPublicationPreservesIdentity(current, next *Tournament) error {
+	rebuilt, err := CloneTournament(next)
+	if err != nil {
+		return err
+	}
+	rebuilt.Lifecycle, rebuilt.Visibility = current.Lifecycle, current.Visibility
+	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
+	if !TournamentsEqual(current, rebuilt) {
+		return ErrEventMappingConflict
+	}
+	return nil
+}
