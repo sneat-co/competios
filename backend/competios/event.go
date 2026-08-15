@@ -498,7 +498,7 @@ func validCanonicalEventPath(value string) bool {
 		return false
 	}
 	for _, part := range parts[1:] {
-		if !profileSlugPattern.MatchString(part) || part == "tournaments" {
+		if !profileSlugPattern.MatchString(part) || reservedEventPathSegment(part) {
 			return false
 		}
 	}
@@ -520,15 +520,28 @@ func validCanonicalTournamentPath(value string) bool {
 		return false
 	}
 	tournamentSlug := value[marker+len("/tournaments/"):]
-	return validCanonicalEventPath(value[:marker]) && profileSlugPattern.MatchString(tournamentSlug) && tournamentSlug != "tournaments"
+	return validCanonicalEventPath(value[:marker]) && validTournamentSlug(tournamentSlug)
 }
 
 func validNewEventSlug(value string) bool {
-	return profileSlugPattern.MatchString(value) && value != "new" && value != "tournaments"
+	return profileSlugPattern.MatchString(value) && value != "new" && !reservedEventPathSegment(value)
 }
 
 func validTournamentSlug(value string) bool {
-	return profileSlugPattern.MatchString(value) && value != "tournaments"
+	return profileSlugPattern.MatchString(value) && !reservedEventPathSegment(value)
+}
+
+// reservedEventPathSegment names the words the Event URL space spends on
+// nested resources rather than on an Event or a Tournament. Owning them here,
+// beside the path grammar that enforces them, is what keeps a route like the
+// public registration draft from ever colliding with a real Event slug.
+func reservedEventPathSegment(value string) bool {
+	switch value {
+	case "tournaments", "registration-draft":
+		return true
+	default:
+		return false
+	}
 }
 
 // validPublicRouteLookupPath accepts anything a browser could legitimately ask

@@ -46,7 +46,7 @@ func publicEventPathSegments(path []string) bool {
 		return false
 	}
 	for _, segment := range path[1:] {
-		if !validSlug(segment) || segment == "tournaments" {
+		if !validSlug(segment) || reservedEventPathSegment(segment) {
 			return false
 		}
 	}
@@ -54,10 +54,26 @@ func publicEventPathSegments(path []string) bool {
 }
 
 func publicTournamentPathSegments(path []string) bool {
-	if len(path) < 4 || len(path) > 7 || path[0] != "events" || path[len(path)-2] != "tournaments" || !validSlug(path[len(path)-1]) {
+	if len(path) < 4 || len(path) > 7 || path[0] != "events" || path[len(path)-2] != "tournaments" {
+		return false
+	}
+	if slug := path[len(path)-1]; !validSlug(slug) || reservedEventPathSegment(slug) {
 		return false
 	}
 	return publicEventPathSegments(path[:len(path)-2])
+}
+
+// reservedEventPathSegment mirrors the domain rule of the same name: these
+// words address nested resources, so no Event or Tournament may be named one.
+// The transport repeats it rather than importing the domain because this
+// package is deliberately free of Competios business types.
+func reservedEventPathSegment(segment string) bool {
+	switch segment {
+	case "tournaments", registrationDraftSegment:
+		return true
+	default:
+		return false
+	}
 }
 
 func servePublicEventRoute(c Config, w http.ResponseWriter, r *http.Request, p []string) bool {

@@ -278,6 +278,11 @@ func TestCreateEventRefusesUnauthorisedOrIncoherentCommands(t *testing.T) {
 		{name: "reserved slug", mutate: func(command *competios.CreateEventCommand) {
 			command.Slug = "new"
 		}, wantErr: competios.ErrInvalidCommand},
+		// The public register screen lives at this segment of the Event path,
+		// so an Event named for it would shadow every draft below it.
+		{name: "slug reserved by the register route", mutate: func(command *competios.CreateEventCommand) {
+			command.Slug = "registration-draft"
+		}, wantErr: competios.ErrInvalidCommand},
 		{name: "invented activity", mutate: func(command *competios.CreateEventCommand) {
 			command.Primary.ActivityKey = "browser-invented"
 		}, wantErr: competios.ErrInvalidEventRecord},

@@ -33,7 +33,7 @@ func servePublicRegistrationDraft(c Config, w http.ResponseWriter, r *http.Reque
 // registration may ever carry.
 func registrationDraftMarker(path []string) int {
 	for index, segment := range path {
-		if segment != "registration-draft" {
+		if segment != registrationDraftSegment {
 			continue
 		}
 		slugs := path[index+1:]
@@ -54,6 +54,10 @@ func registrationDraftMarker(path []string) int {
 // Bounding the route as well keeps an oversized selection from reaching the
 // service at all.
 const maxRegistrationDraftSlugs = 2
+
+// registrationDraftSegment is reserved: reservedEventPathSegment refuses it as
+// an Event slug, so this route can never shadow a real Event.
+const registrationDraftSegment = "registration-draft"
 
 // serveParticipantRegistrations routes the authenticated half. A registration
 // is addressed by its own umbrella idempotency key, which is what makes the
