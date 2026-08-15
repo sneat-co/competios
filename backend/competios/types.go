@@ -412,7 +412,7 @@ type OrderedResult struct {
 	AdapterID          contract4competios.AdapterID          `json:"adapterID"`
 	ProviderInstanceID contract4competios.ProviderInstanceID `json:"providerInstanceID"`
 	ExecutionCommandID contract4competios.CommandID          `json:"executionCommandID"`
-	EventID            contract4competios.ExecutionEventID   `json:"eventID"`
+	ExecutionEventID   contract4competios.ExecutionEventID   `json:"executionEventID"`
 	Evidence           contract4competios.CompletionEvidence `json:"evidence"`
 	SupersedesResultID ResultID                              `json:"supersedesResultID,omitempty"`
 	Placements         []Placement                           `json:"placements"`

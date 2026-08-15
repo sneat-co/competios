@@ -1,14 +1,11 @@
 ---
 /**
- * `/pricing` — four tiers, stated as the founder policy they are.
+ * `/pricing` — the honest recurring organiser policy and its boundaries.
  *
- * Four of the reconciliation's five `unverified` rows are on this page: no
- * billing or metering code exists anywhere in the product, so every line here
- * is a commitment rather than a mechanism. Nothing on the page may imply a
- * live meter, a usage counter or a billing dashboard
- * (`REQ: pricing-stated-as-policy`) — which is why the unit table is written
- * in the conditional ("would count") and the first question answered is
- * whether anything is billed at all.
+ * A commercial subscription can be agreed and manually invoiced after the
+ * readiness gate, but no automated checkout, renewal, card-on-file flow or
+ * usage meter exists. The page describes that human path without implying
+ * instant activation (`REQ: organiser-pricing-is-honest`).
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
 import PageHero from '../../components/PageHero.astro';
@@ -24,33 +21,33 @@ export function getStaticPaths() {
 const { locale } = Astro.params as { locale: string };
 const page = copyFor(locale).pricing;
 
-const meterRows = [
-  { text: page.meter.row1, counts: true, verdict: page.meter.counts },
-  { text: page.meter.row2, counts: true, verdict: page.meter.counts },
-  { text: page.meter.row3, counts: false, verdict: page.meter.free },
-  { text: page.meter.row4, counts: false, verdict: page.meter.free },
-  { text: page.meter.row5, counts: false, verdict: page.meter.free },
-  { text: page.meter.row6, counts: false, verdict: page.meter.row6Verdict },
+const processRows = [
+  { text: page.process.row1, verdict: page.process.verdict1 },
+  { text: page.process.row2, verdict: page.process.verdict2 },
+  { text: page.process.row3, verdict: page.process.verdict3 },
+  { text: page.process.row4, verdict: page.process.verdict4 },
 ];
 
-const examples = [
+const scaleRows = [
+  { text: page.scale.row1, verdict: page.scale.price1 },
+  { text: page.scale.row2, verdict: page.scale.price2 },
+  { text: page.scale.row3, verdict: page.scale.price3 },
+  { text: page.scale.row4, verdict: page.scale.price4 },
+  { text: page.scale.row5, verdict: page.scale.price5 },
+];
+
+const scopeCards = [
   {
-    title: page.examples.chessTitle,
-    body: page.examples.chessBody,
-    math: page.examples.chessMath,
-    verdict: page.examples.chessVerdict,
+    title: page.scope.includedTitle,
+    body: page.scope.includedBody,
   },
   {
-    title: page.examples.leagueTitle,
-    body: page.examples.leagueBody,
-    math: page.examples.leagueMath,
-    verdict: page.examples.leagueVerdict,
+    title: page.scope.organiserTitle,
+    body: page.scope.organiserBody,
   },
   {
-    title: page.examples.studioTitle,
-    body: page.examples.studioBody,
-    math: page.examples.studioMath,
-    verdict: page.examples.studioVerdict,
+    title: page.scope.missingTitle,
+    body: page.scope.missingBody,
   },
 ];
 
@@ -71,10 +68,9 @@ const questions = [
     lede={page.lede}
   />
 
-  <!-- Who pays, answered before the price list rather than after it. "The club
-       never pays" and "organisers are not counted" use two different senses of
-       free — not billed, and not metered — and the page has to separate them
-       or it reads as a contradiction. -->
+  <!-- Who pays, answered before the price list. Community eligibility, the
+       recurring Venue subscription, and separately scoped large-event work
+       have explicit boundaries. -->
   <section class="section-tight">
     <div class="container">
       <div class="prose">
@@ -87,51 +83,66 @@ const questions = [
     </div>
   </section>
 
-  <!-- The unit, in the conditional ---------------------------------------- -->
+  <!-- A one-time event is priced by its confirmed participant-capacity band.
+       The table states policy without implying that untested scale is ready. -->
   <section class="section section-alt">
     <div class="container">
       <div class="section-head">
-        <p class="eyebrow">{page.meter.eyebrow}</p>
-        <h2>{page.meter.heading}</h2>
-        <p class="lede">{page.meter.lede}</p>
+        <p class="eyebrow">{page.scale.eyebrow}</p>
+        <h2>{page.scale.heading}</h2>
+        <p class="lede">{page.scale.lede}</p>
       </div>
       <div class="meter">
         {
-          meterRows.map((row) => (
-            <div class:list={['meter-row', row.counts ? 'counts' : 'free']}>
-              <span class="mark" aria-hidden="true">
-                {row.counts ? '✓' : '—'}
-              </span>
+          scaleRows.map((row) => (
+            <div class="meter-row scale-row">
+              <span>{row.text}</span>
+              <span class="verdict num">{row.verdict}</span>
+            </div>
+          ))
+        }
+      </div>
+      <p class="note">{page.scale.note}</p>
+    </div>
+  </section>
+
+  <!-- The founder-assisted subscription path ------------------------------ -->
+  <section class="section">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.process.eyebrow}</p>
+        <h2>{page.process.heading}</h2>
+        <p class="lede">{page.process.lede}</p>
+      </div>
+      <div class="meter">
+        {
+          processRows.map((row, index) => (
+            <div class="meter-row">
+              <span class="mark num" aria-hidden="true">{index + 1}</span>
               <span>{row.text}</span>
               <span class="verdict">{row.verdict}</span>
             </div>
           ))
         }
       </div>
-      <p class="note">{page.meter.note}</p>
+      <p class="note">{page.process.note}</p>
     </div>
   </section>
 
-  <!-- Worked examples ------------------------------------------------------ -->
-  <section class="section">
+  <!-- Honest scope --------------------------------------------------------- -->
+  <section class="section section-alt">
     <div class="container">
       <div class="section-head">
-        <p class="eyebrow">{page.examples.eyebrow}</p>
-        <h2>{page.examples.heading}</h2>
-        <p class="lede">{page.examples.lede}</p>
+        <p class="eyebrow">{page.scope.eyebrow}</p>
+        <h2>{page.scope.heading}</h2>
+        <p class="lede">{page.scope.lede}</p>
       </div>
       <div class="examples">
         {
-          examples.map((example) => (
+          scopeCards.map((card) => (
             <div class="example">
-              <h3>{example.title}</h3>
-              <p>{example.body}</p>
-              <div class="math">
-                {example.math.split('\n').map((line) => (
-                  <div>{line}</div>
-                ))}
-              </div>
-              <div class="verdict">{example.verdict}</div>
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
             </div>
           ))
         }
@@ -140,7 +151,7 @@ const questions = [
   </section>
 
   <!-- Questions ------------------------------------------------------------ -->
-  <section class="section section-alt">
+  <section class="section">
     <div class="container narrow">
       <p class="eyebrow">{page.questions.eyebrow}</p>
       <h2>{page.questions.heading}</h2>

@@ -129,9 +129,9 @@ test('the shipped configuration builds: eight locales, no strict non-English loc
   }
 });
 
-test('no locale is indexed yet, English included, so no placeholder page can be crawled', () => {
+test('only the complete English source is indexed', () => {
   assert.deepEqual(
     LANGUAGES.filter((language) => language.indexed).map((language) => language.code),
-    [],
+    ['en'],
   );
 });

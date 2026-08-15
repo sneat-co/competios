@@ -15,6 +15,12 @@ Define game-agnostic, replay-safe handoffs between Competios registration,
 Bookius **Book Online** capacity/payment, Eventius/RSVP attendance, Team/League
 Spaces, Calendarius occurrences and downstream curation facts.
 
+## Contents
+
+| Child | Description |
+|---|---|
+| [gameboard-live-contest-scoring](gameboard-live-contest-scoring/README.md) | Create one pre-populated GameBoard.live game from a supported contest and submit its authenticated final result so the Competios bracket progresses exactly once. |
+
 ## Problem
 
 Competition registration crosses several authorities. Competios knows whether

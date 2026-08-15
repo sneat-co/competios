@@ -1072,7 +1072,7 @@ func (c *Competition) validateResults(contest *Contest, resultIDs map[ResultID]s
 		} else {
 			if result.RulesetVersion != c.RulesetVersion || result.ExecutionRequestID == "" ||
 				result.ProviderID == "" || result.AdapterID == "" || result.ProviderInstanceID == "" ||
-				result.ExecutionCommandID == "" || result.EventID == "" {
+				result.ExecutionCommandID == "" || result.ExecutionEventID == "" {
 				return false
 			}
 			if !c.validateResultExecutionReceipt(contest, result) ||
@@ -1135,7 +1135,7 @@ func (c *Competition) validateResultEventReceipt(result OrderedResult) bool {
 		return false
 	}
 	attestation := executionEventForCommand(c, string(result.ExecutionCommandID))
-	if attestation == nil || attestation.Event.Kind != contract4competios.LifecycleEventCompleted || attestation.Event.ID != result.EventID || !processed.ProcessedAt.Equal(attestation.Event.OccurredAt) {
+	if attestation == nil || attestation.Event.Kind != contract4competios.LifecycleEventCompleted || attestation.Event.ID != result.ExecutionEventID || !processed.ProcessedAt.Equal(attestation.Event.OccurredAt) {
 		return false
 	}
 	payloadHash, err := commandPayloadHash(executionEventAction, attestation.Event)

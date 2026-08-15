@@ -61,17 +61,22 @@ Every product claim on these pages traces to a row in
 [`landing-copy-reconciliation-2026-08-14.md`](../spec/research/landing-copy-reconciliation-2026-08-14.md)
 and is treated by that row's verdict: `shipped` may be present tense, `partial`
 carries its caveat in the adjacent sentence, `not built` appears only in
-forward-looking form, and `unverified` — which is all four pricing tiers —
-appears only as policy, never as a working mechanism.
+forward-looking form, and `unverified` appears only as policy, never as a
+working mechanism. The founder's 2026-08-15 organiser-first pricing decision
+supersedes the reconciliation's four monthly-active-participant rows; the
+amended `landing-pages-and-copy` Feature is their current source.
 
 Two consequences worth knowing before editing a sentence:
 
 - **No call to action may imply self-service creation.** There is no
   create-competition route in the product, so "Start a competition" and every
-  equivalent imperative are banned; the primary CTA is the waitlist form.
+  equivalent imperative are banned; the primary CTA opens a direct email to the
+  founder.
   `test/pages.test.mjs` fails the build if one appears.
-- **The pricing page is a price list, not a meter.** No billing or metering
-  code exists.
+- **The pricing page publishes a founder-approved subscription policy, not an
+  automated billing claim.** Founding access and any large-event/custom scope
+  are agreed and manually invoiced after the readiness gate. No checkout,
+  automatic renewal or metering code exists.
 
 ## Photography and OG cards
 
@@ -143,12 +148,8 @@ Two per-locale flags in `src/i18n/languages.ts` govern the rest:
   locale ships `false`, because no translations exist yet. A locale graduates by
   being translated and then having this flag flipped.
 - `indexed` — an indexed locale is crawlable and appears in the sitemap.
-  **Every locale, English included, ships `false`.** English stays `false`
-  while the waitlist route it posts to is not live: every primary CTA on the
-  site posts to `/api/v1/public/waitlist`, and until
-  [`landing-waitlist-capture`](../spec/features/landing-waitlist-capture/README.md)
-  ships that route, a submission answers `405`. Flipping English to `true` is a
-  single reviewable edit made once that route is live.
+  English ships `true` because its complete page inventory and direct-email
+  contact path are live. The seven untranslated overlays remain `false`.
 
 Structure — slugs, routes, ordering, image references — lives once in
 `src/site/structure.ts` and is never duplicated per locale. Only words are

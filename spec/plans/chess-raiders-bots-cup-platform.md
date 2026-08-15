@@ -38,23 +38,41 @@ master and product children do not place behavior in that repository.
 
 | Stage | Actor action or null action | Observable good result across repositories | Isolation proof |
 |---|---|---|---|
-| Discover | A visitor opens `/cups`, `/events/creators-cup/season-1` or `/events/bots-cup/season-1` before configuration. | Competios renders both real Cups and honest empty states; registered `/cups/.../season-1` aliases redirect to the same canonical Events; Chess links only after Event/Tournament targets exist; nobody is asked to sign in. `/cups/competitors-cup/season-1` and its Event counterpart do not exist or redirect. | Empty Event/Tournament projection, canonical/alias route tests in Competios and a Chess link-state test. |
+| Discover | A visitor opens `/cups`, `/events/creators-cup/season-1` or `/events/bots-cup/season-1` before configuration. | Competios renders both real Cups and honest empty states; registered `/cups/.../season-1` aliases redirect to the same canonical Edition Happenings; Chess links only after Happening/Linkage targets exist; nobody is asked to sign in. `/cups/competitors-cup/season-1` and its Edition counterpart do not exist or redirect. | Empty Happening projection, canonical/alias route tests, Linkage-authority and price-reference tests in Competios, and a Chess link-state test. |
 | Build | A developer creates from the public template or edits in Bot Lab without an account. | The bot runs both sides locally with bounded evidence; no official server call, participant, rating or result exists. | Template CI plus Chess browser/WASM test with zero protected calls. |
 | Save and submit | The developer signs in at save/submit, connects GitHub and chooses immutable versions. | Chess and Competios show one linked bot/participant; the draft survives; organisers see safe eligibility; earlier versions remain history. | Cross-repo identity/version contract test and browser sign-in-resume journey. |
 | Freeze and disclose | The deadline passes and the developer does nothing further. | Chess Raiders alone retains one content-addressed artifact; the terms authorise its publication of the exact source closure, and an unauthenticated fixed-commit candidate receives a Chess disclosure-match receipt before official results are finalised or published; an entry that misses that gate is safely ineligible for official Cup result/standing and prize. | Bounded-manifest-fetch/plan/exact-entry-fetch/validate-retain/disclosure-match/publication-receipt conformance, including repository deletion/App removal and no-Competios-source-copy proof. |
 | Execute | No participant schedules anything; Competios requests every pairing using game-issued authority. | Chess's trusted coordinator runs two isolated bots; entrants/spectators see truthful scheduled/queued/running/failed lifecycle status only—never a live board or move feed—and one start/result path converges without a human schedule. | Exact-operation token, public-status-only, sandbox-fault and durable callback-recovery tests. |
 | Terminal replay | An official game finishes and the viewer takes no further action. | Chess seals the authoritative event log; Competios immediately links its immutable digest and game-approved terminal public replay from the result/match page, without rerunning bots. A rare publication fault is visibly processing/unavailable and retries durably without changing the accepted result. | Cross-repository result-to-replay E2E proves the normal immediate path, terminal-only public projection and fault/retry invariants. |
 | Close | Results, standings and prize derivation settle. | Cup order never reads ladder rating, and Season 1 Cup results do not enter the persistent ladder; tied entitlements derive once; permanent result/replay evidence is truthful. | Pure vectors plus cross-repo E2E with other-actor projections. |
-| Diverge | One entrant shares/replays, one leaves, and an organiser creates the next Event/Tournament. | Both retain immutable Season 1 history; only the share branch publishes a share event; reusable identities may select new versions next season. | Share, leave, non-disclosure, adjudication and next-Event epilogues in the launch rehearsal. |
+| Diverge | One entrant shares/replays, one leaves, and an organiser creates the next Edition/Tournament Happening. | Both retain immutable Season 1 history; only the share branch publishes a share event; reusable identities may select new versions next season. | Share, leave, non-disclosure, adjudication and next-Edition epilogues in the launch rehearsal. |
 
 ## Approach
 
-The Competios child uses Series → Event → exact Tournament → immutable mapped
-Competition as its target model. Current Edition bootstrap/projections/routes
-are pre-cutover storage only and follow `event-and-tournament-model`'s provider-
-first migration, redaction and alias gate. No child may publish Edition-shaped
-navigation or assume automated-record greenfield evidence applies to existing
-Series/Edition/Competition records.
+The Competios child uses a Series/Cup Happening → Edition Happening → exact
+Tournament Happening → Contest Happening tree, with standard Sneat Linkage as
+the only parent/child authority. A Tournament Happening maps immutably to its
+Competition and a Contest Happening maps to the authoritative Contest/Battle;
+execution remains Competios-owned. Each node has canonical Calendarius pricing,
+which Competios only resolves and references—never copies as an amount/currency.
+`SeriesHappeningID` keys Cup profile/scoring/totals; `SeriesSpaceID` is only the
+owning Space. Any edition with routing, pricing, registration or child
+Tournaments is a durable Edition Happening with reciprocal Linkage, never only
+a recurrence occurrence. Eventius RSVP targets exact `{spaceID, happeningID}`;
+Bookius resolves exact `{spaceID, happeningID, priceID, happeningVersion}` with
+no parent-price fallback; neither RSVP nor payment grants Competios eligibility
+or progression.
+Current Edition bootstrap/projections/routes are pre-cutover storage only and
+follow `event-and-tournament-model`'s provider-first Happening/Linkage
+migration, redaction and alias gate. No child may publish an Edition-shaped
+authority, a Competios hierarchy/price store, or assume automated-record
+greenfield evidence applies to existing Series/Edition/Competition records.
+Calendarius creates or attaches Happenings and reciprocal Linkage/`RelatedIDs`
+in its structural transaction only; the receipt-keyed Competios workflow then
+commits mappings, profiles, routes, scoring and totals. The plans share no
+cross-module transaction: a newly created node or newly attached Edition stays
+draft, non-public and non-commandable until its phase-complete receipt, and an
+identical retry repairs forward without a partial public or registration state.
 
 ### Architecture
 
@@ -84,7 +102,7 @@ flowchart LR
   Runner --> Result["Authenticated start/result"]
   CompetiosIssuer["Competios OAuth issuer"] -->|"exact event token"| Result
   Result --> Orchestrator
-  Orchestrator --> Public["competios.com /cups + canonical Event/Tournament pages"]
+  Orchestrator --> Public["competios.com /cups + canonical Happening pages"]
   Events --> Public["Competios result/match page + immediate terminal replay link"]
   Identity["Shared Sneat identity / OIDC federation"] --> ChessWeb
   Identity --> Public
@@ -94,7 +112,7 @@ flowchart LR
 
 | Repository | Delivery responsibility |
 |---|---|
-| `sneat-co/competios` | Participant/version/entry model, automated policy and worker, GitHub App metadata/unauthenticated fixed-commit fetches, provider receipts/tokens, rating ledger, prize facts, generic public projections, `/cups` discovery and canonical Event/Tournament pages; never executable-source retention or public mirroring. |
+| `sneat-co/competios` | Participant/version/entry model, automated policy and worker, GitHub App metadata/unauthenticated fixed-commit fetches, provider receipts/tokens, rating ledger, prize facts, generic Happening projections, `/cups` discovery and canonical Happening pages; never executable-source retention, public mirroring, parent hierarchy or price amounts. |
 | `sneat-co/chessraiders` | My Bots/Bot Lab client, manifest-plan/validation, sole executable-artifact retention, official headless runner, deterministic limits, event/provenance, exact post-deadline artifact publication, public replay and provider adapter. |
 | `sneat-co/ext-competios` | Minimal versioned provider execution/event and integration-auth contracts plus conformance fixtures. |
 | `sneat-games/chessraiders` | Reusable public Starlark runtime/contract/corpus changes only when the private host needs a portable primitive; no host/account/competition logic. |
@@ -262,7 +280,9 @@ receipts only after the founder has selected actual desktop and mobile reference
 screenshots for empty, registration, live, failed and final states. `/cups`,
 `/events/creators-cup/season-1` and `/events/bots-cup/season-1` must render real
 empty/registration/live/final projections, standings/ladder/prizes/sponsors/history
-and cross-promotion with responsive/a11y/performance evidence; the two approved
+and cross-promotion with responsive/a11y/performance evidence. The published
+tree must resolve only through standard Linkage and verified per-Happening
+pricing, with no copied amount/currency. The two approved
 `/cups/.../season-1` aliases must `308` without weakening redaction. This is a
 cross-repository visual/data gate, not a second page implementation task.
 
