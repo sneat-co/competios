@@ -45,7 +45,7 @@ func (r *Repository) EnsureEventRegistrationReceipt(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if stored, exists := r.registrations.receipts[receipt.CommandID]; exists {
-		if !sameRegistrationCommand(stored, receipt) {
+		if !competios.SameRegistrationCommand(stored, receipt) {
 			return competios.EventRegistrationReceipt{}, false, competios.ErrCommandConflict
 		}
 		return competios.CloneEventRegistrationReceipt(stored), false, nil
@@ -106,26 +106,8 @@ func (r *Repository) RecordRegistrationChildOutcome(
 	if !exists {
 		return competios.EventRegistrationReceipt{}, competios.ErrRegistrationNotFound
 	}
-	updated := competios.CloneEventRegistrationReceipt(stored)
-	found := false
-	for index, child := range updated.Children {
-		if child.Plan.TournamentID != tournamentID {
-			continue
-		}
-		if err := competios.ValidateRegistrationOutcomeTransition(child.Outcome, outcome); err != nil {
-			return competios.EventRegistrationReceipt{}, err
-		}
-		updated.Children[index].Outcome = outcome
-		found = true
-		break
-	}
-	if !found {
-		return competios.EventRegistrationReceipt{}, competios.ErrRegistrationNotFound
-	}
-	if outcome.UpdatedAt.After(updated.UpdatedAt) {
-		updated.UpdatedAt = outcome.UpdatedAt
-	}
-	if err := competios.ValidateEventRegistrationReceipt(updated); err != nil {
+	updated, err := competios.ApplyRegistrationChildOutcome(stored, tournamentID, outcome)
+	if err != nil {
 		return competios.EventRegistrationReceipt{}, err
 	}
 	r.registrations.receipts[commandID] = competios.CloneEventRegistrationReceipt(updated)
@@ -296,21 +278,4 @@ func sortAttendanceRecords(values []competios.AttendanceProjectionRecord) {
 		}
 		return values[i].EntryID < values[j].EntryID
 	})
-}
-
-// sameRegistrationCommand compares the whole immutable half of the receipt,
-// not just the payload hash. The hash covers the participant's own selection;
-// the child plans additionally cover what the server resolved it into, so a
-// mapping that moved under a resumed command is caught here too.
-func sameRegistrationCommand(stored, candidate competios.EventRegistrationReceipt) bool {
-	if stored.PayloadHash != candidate.PayloadHash || stored.EventID != candidate.EventID ||
-		stored.ApplicantAccountID != candidate.ApplicantAccountID || len(stored.Children) != len(candidate.Children) {
-		return false
-	}
-	for index, child := range stored.Children {
-		if child.Plan.Fingerprint != candidate.Children[index].Plan.Fingerprint {
-			return false
-		}
-	}
-	return true
 }

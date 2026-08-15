@@ -319,6 +319,61 @@ func ValidateRegistrationOutcomeTransition(current, next RegistrationChildOutcom
 	return nil
 }
 
+// ApplyRegistrationChildOutcome advances exactly one child and leaves every
+// other byte-identical. Both repositories call it rather than each deciding
+// what a legal advance is: the monotonicity rule is the whole reason a resumed
+// registration cannot duplicate an Entry, and two copies of it would eventually
+// disagree about which late delivery is safe.
+func ApplyRegistrationChildOutcome(
+	current EventRegistrationReceipt,
+	tournamentID TournamentID,
+	outcome RegistrationChildOutcome,
+) (EventRegistrationReceipt, error) {
+	if err := ValidateRegistrationChildOutcome(outcome); err != nil {
+		return EventRegistrationReceipt{}, err
+	}
+	updated := CloneEventRegistrationReceipt(current)
+	found := false
+	for index, child := range updated.Children {
+		if child.Plan.TournamentID != tournamentID {
+			continue
+		}
+		if err := ValidateRegistrationOutcomeTransition(child.Outcome, outcome); err != nil {
+			return EventRegistrationReceipt{}, err
+		}
+		updated.Children[index].Outcome = outcome
+		found = true
+		break
+	}
+	if !found {
+		return EventRegistrationReceipt{}, ErrRegistrationNotFound
+	}
+	if outcome.UpdatedAt.After(updated.UpdatedAt) {
+		updated.UpdatedAt = outcome.UpdatedAt
+	}
+	if err := ValidateEventRegistrationReceipt(updated); err != nil {
+		return EventRegistrationReceipt{}, err
+	}
+	return updated, nil
+}
+
+// SameRegistrationCommand compares the whole immutable half of a receipt, not
+// just the payload hash. The hash covers the participant's own selection; the
+// child fingerprints additionally cover what the server resolved it into, so a
+// mapping that moved under a resumed command ID is caught here too.
+func SameRegistrationCommand(stored, candidate EventRegistrationReceipt) bool {
+	if stored.PayloadHash != candidate.PayloadHash || stored.EventID != candidate.EventID ||
+		stored.ApplicantAccountID != candidate.ApplicantAccountID || len(stored.Children) != len(candidate.Children) {
+		return false
+	}
+	for index, child := range stored.Children {
+		if child.Plan.Fingerprint != candidate.Children[index].Plan.Fingerprint {
+			return false
+		}
+	}
+	return true
+}
+
 // ValidatePaidParticipationAttemptProjection adds the Competios-side privacy
 // rule to the published shape: only an opaque booking reference and the offer
 // snapshot may be stored, so no checkout secret can be smuggled through a
