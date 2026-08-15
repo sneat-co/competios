@@ -178,7 +178,11 @@ type EventService struct {
 	identities   EventIdentityIssuer
 	sports       SportDescriptorLookup
 	activities   TournamentActivityCatalog
-	now          func() time.Time
+	// editions resolves recurring edition URLs. A host with no Series
+	// conversion configured leaves it nil, and every multi-segment Event path
+	// is then simply not found — never guessed at from the Event slug index.
+	editions SeriesEditionRouteResolver
+	now      func() time.Time
 }
 
 func NewEventService(events EventRepository, competitions *Service, creation *CompetitionCreationService, authorizer EventOrganiserAuthorizer, identities EventIdentityIssuer, sports SportDescriptorLookup, now func() time.Time) (*EventService, error) {
@@ -569,14 +573,42 @@ func (s *EventService) OrganiserEventAtPath(ctx context.Context, caller contract
 	if _, err := authenticatedActor(caller); err != nil {
 		return EventWorkspace{}, contract4competios.ErrNotFound
 	}
-	if !validCanonicalEventPath(path) {
-		return EventWorkspace{}, contract4competios.ErrNotFound
-	}
-	record, err := s.events.GetEventBySlug(ctx, strings.TrimPrefix(path, "/events/"))
+	record, err := s.eventAtCanonicalPath(ctx, path)
 	if err != nil {
 		return EventWorkspace{}, err
 	}
 	return s.organiserWorkspace(ctx, caller, record)
+}
+
+// eventAtCanonicalPath resolves a path an Event currently owns. One segment is
+// a one-off Event slug; more is a recurring edition, which only the Series
+// route index can answer. A path the loaded Event no longer calls canonical —
+// the one-off address of an Event since attached to a Series — resolves to
+// nothing here, because it is an alias and aliases are answered by the route
+// lookup rather than served as if they were the canonical address.
+func (s *EventService) eventAtCanonicalPath(ctx context.Context, path string) (EventRecord, error) {
+	if !validCanonicalEventPath(path) {
+		return EventRecord{}, ErrEventNotFound
+	}
+	rest := strings.TrimPrefix(path, "/events/")
+	if strings.Contains(rest, "/") {
+		if s.editions == nil {
+			return EventRecord{}, ErrEventNotFound
+		}
+		attachment, err := s.editions.GetSeriesEditionByPath(ctx, path)
+		if err != nil {
+			return EventRecord{}, ErrEventNotFound
+		}
+		return s.events.GetEvent(ctx, attachment.EventID)
+	}
+	record, err := s.events.GetEventBySlug(ctx, rest)
+	if err != nil {
+		return EventRecord{}, err
+	}
+	if record.Event.CanonicalPath() != path {
+		return EventRecord{}, ErrEventNotFound
+	}
+	return record, nil
 }
 
 func (s *EventService) OrganiserEvents(ctx context.Context, caller contract4competios.CallerContext, spaceID SpaceID) ([]EventWorkspace, error) {
@@ -631,10 +663,7 @@ func (s *EventService) PublicEvents(ctx context.Context) ([]EventWorkspace, erro
 // PublicEvent serves a cold canonical Event URL. A draft, unlisted or missing
 // Event is deliberately indistinguishable.
 func (s *EventService) PublicEvent(ctx context.Context, path string) (EventWorkspace, error) {
-	if !validCanonicalEventPath(path) {
-		return EventWorkspace{}, ErrEventNotFound
-	}
-	record, err := s.events.GetEventBySlug(ctx, strings.TrimPrefix(path, "/events/"))
+	record, err := s.eventAtCanonicalPath(ctx, path)
 	if err != nil || record.Event == nil || record.Event.Lifecycle != EventLifecyclePublished || record.Event.Visibility != VisibilityPublic {
 		return EventWorkspace{}, ErrEventNotFound
 	}
@@ -671,15 +700,45 @@ func (s *EventService) PublicEventRouteFor(ctx context.Context, path string) (Pu
 		if _, _, err := s.PublicTournament(ctx, canonical); err == nil {
 			return PublicEventRoute{CanonicalPath: canonical, Alias: canonical != path}, nil
 		}
-		return PublicEventRoute{}, ErrEventNotFound
+		return s.supersededEventRoute(ctx, canonical)
 	}
 	if !validCanonicalEventPath(canonical) {
 		return PublicEventRoute{}, ErrEventNotFound
 	}
 	if _, err := s.PublicEvent(ctx, canonical); err != nil {
-		return PublicEventRoute{}, ErrEventNotFound
+		return s.supersededEventRoute(ctx, canonical)
 	}
 	return PublicEventRoute{CanonicalPath: canonical, Alias: canonical != path}, nil
+}
+
+// supersededEventRoute answers the permanent redirect for a path an Event used
+// to own. Attaching an Event to a Series moves its canonical address, and the
+// one-off address it was shared under keeps resolving — to the new one —
+// instead of becoming a not-found for everyone who already holds the link. A
+// Tournament under that Event moves with it, so the same answer covers both.
+func (s *EventService) supersededEventRoute(ctx context.Context, path string) (PublicEventRoute, error) {
+	eventPath, suffix := path, ""
+	if marker := strings.LastIndex(path, "/tournaments/"); marker > 0 {
+		eventPath, suffix = path[:marker], path[marker:]
+	}
+	slug := strings.TrimPrefix(eventPath, "/events/")
+	if !validCanonicalEventPath(eventPath) || strings.Contains(slug, "/") {
+		return PublicEventRoute{}, ErrEventNotFound
+	}
+	record, err := s.events.GetEventBySlug(ctx, slug)
+	if err != nil || record.Event == nil || record.Event.SupersededOneOffPath() != eventPath {
+		return PublicEventRoute{}, ErrEventNotFound
+	}
+	canonical := record.Event.CanonicalPath() + suffix
+	if suffix == "" {
+		_, err = s.PublicEvent(ctx, canonical)
+	} else {
+		_, _, err = s.PublicTournament(ctx, canonical)
+	}
+	if err != nil {
+		return PublicEventRoute{}, ErrEventNotFound
+	}
+	return PublicEventRoute{CanonicalPath: canonical, Alias: true}, nil
 }
 
 func canonicalPublicRouteCandidate(path string) string {
