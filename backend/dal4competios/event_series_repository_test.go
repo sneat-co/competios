@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/dal-go/dalgo2firestore"
 	"github.com/sneat-co/competios/backend/competiostest"
 )
 
@@ -29,5 +30,19 @@ func TestEventSeriesRepositoryConformanceRejectsDefectiveStores(t *testing.T) {
 		}); len(violations) == 0 {
 			t.Errorf("conformance suite accepted the %q defect", defect)
 		}
+	}
+}
+
+// TestFirestoreEmulatorEventSeriesRepositoryConformance runs the same contract
+// against the real Firestore adapter. Conversion commits a Series, an Event
+// revision, a slug claim, a route claim and an attachment index in one
+// transaction, and only a real Firestore transaction can show that commit
+// holding — the memory adapter cannot fail the way Firestore can.
+func TestFirestoreEmulatorEventSeriesRepositoryConformance(t *testing.T) {
+	newClient := newFirestoreEmulatorClientFactory(t)
+	for _, violation := range competiostest.CheckEventSeriesRepository(func() competiostest.EventSeriesRepositoryHarness {
+		return New(dalgo2firestore.NewDatabase("competios-firestore-emulator", newClient()))
+	}) {
+		t.Error(violation)
 	}
 }

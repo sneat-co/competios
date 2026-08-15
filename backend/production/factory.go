@@ -101,6 +101,7 @@ type Application struct {
 	Events                  *competios.EventService
 	Registrations           *competios.EventRegistrationService
 	Attendance              *competios.EventAttendanceService
+	EventSeries             *competios.EventSeriesService
 	Bootstrapper            *series.ReferenceBootstrapper
 	QualificationOutboxCron *api4competiosapp.QualificationOutboxCron
 	RateLimiter             api4competios.RateLimiter
@@ -211,6 +212,13 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Series conversion is always composed. NewEventSeriesService also teaches
+	// the Event desk to resolve recurring edition URLs through the Series route
+	// index, so a host cannot offer conversion while leaving those paths dark.
+	eventSeriesService, err := competios.NewEventSeriesService(eventService, repository, nil, config.Now)
+	if err != nil {
+		return nil, err
+	}
 	executionEvents, err := competios.NewExecutionEventIngress(competitionService, config.ExecutionEventVerifier, config.ExecutionEventRoute)
 	if err != nil {
 		return nil, err
@@ -256,7 +264,7 @@ func New(config Config) (*Application, error) {
 			return nil, err
 		}
 	}
-	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Competitions: competitionService, Events: eventService, Registrations: registrationService, Attendance: attendanceService, EventOwnerSpaces: eventOwnerSpaces, Editions: editionResolver, Public: public, Operations: operations, Offline: offline, Now: config.Now, CursorKey: cursorKey})
+	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Competitions: competitionService, Events: eventService, Registrations: registrationService, Attendance: attendanceService, EventSeries: eventSeriesService, EventOwnerSpaces: eventOwnerSpaces, Editions: editionResolver, Public: public, Operations: operations, Offline: offline, Now: config.Now, CursorKey: cursorKey})
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +285,7 @@ func New(config Config) (*Application, error) {
 		return nil, err
 	}
 	return &Application{API: api, Series: seriesService, Competitions: competitionService, Events: eventService,
-		Registrations: registrationService, Attendance: attendanceService,
+		Registrations: registrationService, Attendance: attendanceService, EventSeries: eventSeriesService,
 		Qualifications: qualificationService, ExecutionEvents: executionEvents, RateLimiter: rateLimiter,
 		Bootstrapper:            bootstrapper,
 		QualificationOutboxCron: qualificationOutboxCron,
