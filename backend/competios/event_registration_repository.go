@@ -73,12 +73,34 @@ func ValidateSafeAttendanceProjection(value AttendanceProjection) error {
 	if contract4competios.ValidateAttendanceProjection(value) != nil {
 		return ErrInvalidAttendanceProjection
 	}
-	if !validStableToken(string(value.EventReference), 200) ||
-		(value.InvitationReference != "" && !validStableToken(string(value.InvitationReference), 200)) ||
+	if !validOpaqueReference(string(value.EventReference)) ||
+		(value.InvitationReference != "" && !validOpaqueReference(string(value.InvitationReference))) ||
 		!validStableToken(value.Status, 32) || value.Status != strings.ToLower(value.Status) {
 		return ErrInvalidAttendanceProjection
 	}
 	return nil
+}
+
+// validOpaqueReference is deliberately narrower than the general stable token.
+// A reference to somebody else's invitation is only ever an opaque key, so the
+// characters that make a credential dereferenceable are refused outright:
+// without a dot there is no JWT and no hostname, and without a colon or a
+// slash there is no URL. That is what makes an RSVP token structurally
+// impossible to persist rather than merely discouraged.
+func validOpaqueReference(value string) bool {
+	if value == "" || len(value) > 128 {
+		return false
+	}
+	for _, character := range []byte(value) {
+		switch {
+		case character >= 'a' && character <= 'z', character >= 'A' && character <= 'Z',
+			character >= '0' && character <= '9', character == '-', character == '_':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func ValidateAttendanceProjectionRecord(value AttendanceProjectionRecord) error {
@@ -118,10 +140,13 @@ func ValidateAttendanceProjectionTransition(current, next AttendanceProjectionRe
 		next.UpdatedAt.Before(current.UpdatedAt) {
 		return ErrInvalidAttendanceProjection
 	}
-	if current.State == AttendanceProjectionDelivered || current.State == AttendanceProjectionRevokePending ||
-		current.State == AttendanceProjectionRevoked {
+	// Once Eventius has named the invitation, that name is immutable: a later
+	// pass may only change the RSVP status. Before it has named one — a row
+	// revoked before it was ever delivered — there is nothing to hold stable.
+	if current.Projection.EventReference != "" {
 		if current.Projection.EventReference != next.Projection.EventReference ||
-			current.Projection.InvitationReference != next.Projection.InvitationReference {
+			(current.Projection.InvitationReference != "" &&
+				current.Projection.InvitationReference != next.Projection.InvitationReference) {
 			return ErrInvalidAttendanceProjection
 		}
 	}
