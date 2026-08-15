@@ -319,13 +319,13 @@ func (s *EventSeriesService) OrganiserSeries(ctx context.Context, caller contrac
 	return s.workspace(ctx, record)
 }
 
-// PublicSeries serves a cold /series/:seriesSlug URL. An unlisted or missing
+// PublicSeries serves a cold /events/:seriesSlug URL. An unlisted or missing
 // Series is deliberately indistinguishable.
 func (s *EventSeriesService) PublicSeries(ctx context.Context, path string) (SeriesWorkspace, error) {
 	if !validCanonicalSeriesPath(path) {
 		return SeriesWorkspace{}, ErrSeriesNotFound
 	}
-	record, err := s.series.GetEventSeriesBySlug(ctx, strings.TrimPrefix(path, "/series/"))
+	record, err := s.series.GetEventSeriesBySlug(ctx, strings.TrimPrefix(path, seriesPathPrefix))
 	if err != nil || record.Series.Visibility != VisibilityPublic {
 		return SeriesWorkspace{}, ErrSeriesNotFound
 	}
@@ -512,6 +512,10 @@ func appendSortedEventID(values []EventID, id EventID) []EventID {
 	return result
 }
 
+// seriesPathPrefix is spelled once because the Series landing page shares the
+// /events/ namespace with the Events and editions it indexes.
+const seriesPathPrefix = "/events/"
+
 func validCanonicalSeriesPath(value string) bool {
-	return strings.HasPrefix(value, "/series/") && validSeriesSlug(strings.TrimPrefix(value, "/series/"))
+	return strings.HasPrefix(value, seriesPathPrefix) && validSeriesSlug(strings.TrimPrefix(value, seriesPathPrefix))
 }

@@ -405,3 +405,70 @@ func TestSeriesScoringPolicyIsBoundOnceAndCannotBeReselected(t *testing.T) {
 		t.Fatal("a bound policy reference carries the checksum of the definition it bound")
 	}
 }
+
+// TestPublicSeriesPageIndexesItsEditions covers the anonymous side of
+// conversion: the Series slug becomes a page of its own that lists every
+// edition attached so far, while a slug nobody converted stays unfindable.
+func TestPublicSeriesPageIndexesItsEditions(t *testing.T) {
+	desk := newSeriesDesk(t, serviceTestNow)
+	first := desk.completedEvent(t, "summer-games", "ada")
+	created, err := desk.series.CreateSeriesFromEvent(t.Context(), eventDeskCaller(),
+		createSeriesCommand("convert-summer", first, "summer-cup", "2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := desk.completedEvent(t, "spring-games", "ada")
+	if _, err = desk.series.AddEventToSeries(t.Context(), eventDeskCaller(), competios.AddEventToSeriesCommand{
+		CommandID: "add-spring", SeriesSpaceID: created.Series.SeriesSpaceID,
+		ExpectedSeriesVersion: created.Series.Version, EventID: second.Event.ID,
+		ExpectedEventVersion: second.Event.Version,
+		Edition:              competios.SeriesEditionRouteInput{PathSegments: []string{"2025"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := desk.series.PublicSeries(t.Context(), "/events/summer-cup")
+	if err != nil || workspace.Series.SeriesSpaceID != created.Series.SeriesSpaceID ||
+		len(workspace.Editions) != 2 {
+		t.Fatalf("public Series page = (%+v, %v)", workspace, err)
+	}
+	paths := map[string]bool{}
+	for _, edition := range workspace.Editions {
+		paths[edition.CanonicalPath] = true
+	}
+	if !paths["/events/summer-cup/2026"] || !paths["/events/summer-cup/2025"] {
+		t.Fatalf("edition index = %+v", workspace.Editions)
+	}
+	// The organiser desk reaches the same Series by its Space rather than by
+	// the slug the page is served under.
+	managed, err := desk.series.OrganiserSeries(t.Context(), eventDeskCaller(), created.Series.SeriesSpaceID)
+	if err != nil || len(managed.Editions) != len(workspace.Editions) {
+		t.Fatalf("organiser Series = (%+v, %v)", managed, err)
+	}
+	for _, path := range []string{"/events/never-converted", "/events/", "/series/summer-cup", "summer-cup"} {
+		if _, err = desk.series.PublicSeries(t.Context(), path); !errors.Is(err, competios.ErrSeriesNotFound) {
+			t.Fatalf("public Series at %q = %v, want ErrSeriesNotFound", path, err)
+		}
+	}
+}
+
+// TestSeriesScoringPolicyCatalogueIsPublishedAndSelfDescribing proves the
+// conversion form has something to offer: every published definition resolves
+// back to itself, so a browser can only ever bind one that exists.
+func TestSeriesScoringPolicyCatalogueIsPublishedAndSelfDescribing(t *testing.T) {
+	desk := newSeriesDesk(t, serviceTestNow)
+	policies := desk.series.SeriesScoringPolicies()
+	if len(policies) == 0 {
+		t.Fatal("the conversion form has no scoring policy to offer")
+	}
+	offered := map[competios.SeriesScoringPolicyID]bool{}
+	for _, policy := range policies {
+		resolved, err := competios.ResolveSeriesScoringPolicy(policy.PolicyID, policy.Version)
+		if err != nil || resolved.PolicyID != policy.PolicyID || resolved.Version != policy.Version {
+			t.Fatalf("published policy %q v%d resolves to (%+v, %v)", policy.PolicyID, policy.Version, resolved, err)
+		}
+		offered[policy.PolicyID] = true
+	}
+	if !offered[competios.SeriesScoringPolicyPlacement31] || !offered[competios.SeriesScoringPolicyNone] {
+		t.Fatalf("catalogue = %+v", policies)
+	}
+}

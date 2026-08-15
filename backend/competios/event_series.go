@@ -179,11 +179,25 @@ type EventSeries struct {
 	UpdatedAt       time.Time                `json:"updatedAt"`
 }
 
+// CanonicalPath is the Series landing page, and it lives in the same /events/
+// namespace its editions hang off: /events/summer-cup beside
+// /events/summer-cup/2026. That is exactly why an Event slug and a Series slug
+// cannot both be claimed — one address, one resource.
 func (value *EventSeries) CanonicalPath() string {
-	if value == nil || !validSeriesSlug(value.Slug) {
+	if value == nil {
 		return ""
 	}
-	return "/series/" + value.Slug
+	return SeriesCanonicalPath(value.Slug)
+}
+
+// SeriesCanonicalPath spells one Series slug as its landing page. Callers that
+// hold only a slug ask here rather than concatenating a prefix of their own,
+// so the namespace stays a single fact.
+func SeriesCanonicalPath(slug string) string {
+	if !validSeriesSlug(slug) {
+		return ""
+	}
+	return seriesPathPrefix + slug
 }
 
 func (value *EventSeries) HasEdition(id EventID) bool {
