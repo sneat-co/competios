@@ -191,10 +191,14 @@ type EventMutationDTO struct {
 	Replayed bool `json:"-"`
 }
 
+func (m EventMutationDTO) IsReplayed() bool { return m.Replayed }
+
 type TournamentMutationDTO struct {
 	TournamentManageDTO
 	Replayed bool `json:"-"`
 }
+
+func (m TournamentMutationDTO) IsReplayed() bool { return m.Replayed }
 
 // ParticipationPriceInput is the organiser's price intent. Only the amount,
 // currency and requested fulfilment mode are accepted; the offer ID, version

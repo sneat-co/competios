@@ -445,6 +445,13 @@ type MutationDTO struct {
 	Replayed         bool   `json:"replayed"`
 }
 
+// replayedMutation is how a written answer tells the transport it resumed a
+// command rather than performing one. Every mutation DTO answers it beside its
+// own Replayed field, so the header cannot drift from the payload.
+type replayedMutation interface{ IsReplayed() bool }
+
+func (m MutationDTO) IsReplayed() bool { return m.Replayed }
+
 // OrganiserOperationAction names a lifecycle step. Each command is persisted
 // under IdempotencyKey by the underlying aggregate service; ExpectedVersion is
 // required for every mutation so a stale organiser console cannot overwrite a
@@ -476,6 +483,8 @@ type OrganiserOperationDTO struct {
 	Action             string `json:"action"`
 	Replayed           bool   `json:"replayed"`
 }
+
+func (m OrganiserOperationDTO) IsReplayed() bool { return m.Replayed }
 
 // OrganiserOperationsWorkspaceDTO is a protected, bounded set of sealed
 // action choices. It intentionally discloses no creator, champion, relation,
@@ -1249,6 +1258,8 @@ type OfflineMutationDTO struct {
 	Replayed           bool  `json:"replayed"`
 }
 
+func (m OfflineMutationDTO) IsReplayed() bool { return m.Replayed }
+
 // EnrollOrganiserEntryCommand enrolls a display-name person entry on behalf of
 // the organiser. The entrant has no Competios account and no Sneat principal.
 // EntryID is a caller-supplied stable opaque identifier for idempotency.
@@ -1550,27 +1561,11 @@ func writePublicJSON(w http.ResponseWriter, r *http.Request, value any, tag stri
 func writePrivateJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Cache-Control", privateCache)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	switch m := value.(type) {
-	case MutationDTO:
-		if m.Replayed {
-			w.Header().Set("Idempotency-Replayed", "true")
-		}
-	case OrganiserOperationDTO:
-		if m.Replayed {
-			w.Header().Set("Idempotency-Replayed", "true")
-		}
-	case OfflineMutationDTO:
-		if m.Replayed {
-			w.Header().Set("Idempotency-Replayed", "true")
-		}
-	case EventMutationDTO:
-		if m.Replayed {
-			w.Header().Set("Idempotency-Replayed", "true")
-		}
-	case TournamentMutationDTO:
-		if m.Replayed {
-			w.Header().Set("Idempotency-Replayed", "true")
-		}
+	// One question, asked of the answer itself. This used to be a type switch
+	// naming every mutation DTO, which meant a new one was replay-silent until
+	// somebody remembered to add a line to it.
+	if mutation, ok := value.(replayedMutation); ok && mutation.IsReplayed() {
+		w.Header().Set("Idempotency-Replayed", "true")
 	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
