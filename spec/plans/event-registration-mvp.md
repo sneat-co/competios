@@ -117,7 +117,7 @@ draft restoration, deep-link reload and mixed free/paid presentation.
 **Id:** task-4
 **Verifies:** event-and-tournament-model#ac:event-registration-resumes-per-tournament-outcomes, event-and-tournament-model#ac:enrolled-entry-projects-attendance-without-authority-drift
 **Depends-On:** 1, 2, 3
-**Status:** planning
+**Status:** in_progress
 
 Implement the capped one/two-Tournament registration receipt, direct child
 dispatch, Bookius request/approval/waitlist/atomic hold/checkout/settlement/
