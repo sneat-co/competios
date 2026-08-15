@@ -47,6 +47,20 @@ var (
 )
 
 var (
+	ErrInvalidRegistrationCommand   = errors.New("competios: invalid Event registration command")
+	ErrRegistrationSelectionInvalid = errors.New("competios: Event registration selection is not registerable")
+	ErrRegistrationNotFound         = errors.New("competios: Event registration not found")
+	ErrRegistrationOutcomeFinal     = errors.New("competios: Event registration outcome is already final")
+	ErrRegistrationAttemptNotFound  = errors.New("competios: paid participation attempt not found")
+	// ErrRegistrationPaymentExpired is the late-payment answer. It is a refund
+	// obligation for Bookius and, in Competios, the guarantee that no Entry was
+	// created for the settlement that arrived after the hold died.
+	ErrRegistrationPaymentExpired  = errors.New("competios: participation payment arrived after its hold expired")
+	ErrInvalidAttendanceProjection = errors.New("competios: invalid attendance projection")
+	ErrAttendanceProjectionMissing = errors.New("competios: attendance projection not found")
+)
+
+var (
 	ErrEntryTransitionNotAllowed    = errors.New("competios: entry transition is not allowed")
 	ErrEnrollmentInvitationRequired = errors.New("competios: enrolment requires an invitation")
 )

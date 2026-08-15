@@ -58,12 +58,22 @@ func (CommandDerivedIdentityIssuer) IssueParticipationOfferID(_ context.Context,
 	return ParticipationPriceOfferID(value), err
 }
 
-func derivedIdentity(domain, prefix, commandID string) (string, error) {
-	if !validCommandID(commandID) {
+// derivedIdentity digests a domain separator and one or more durable command
+// parts. Several parts are used where one command allocates more than one
+// identity — a registration child, for example, is keyed by its umbrella
+// command and its exact Tournament — and a single part keeps producing exactly
+// the digests the released allocators already produce.
+func derivedIdentity(domain, prefix string, parts ...string) (string, error) {
+	if len(parts) == 0 {
 		return "", ErrInvalidCommand
 	}
 	hash := sha256.New()
-	for _, part := range []string{domain, commandID} {
+	_, _ = hash.Write([]byte(domain))
+	_, _ = hash.Write([]byte{0})
+	for _, part := range parts {
+		if !validCommandID(part) {
+			return "", ErrInvalidCommand
+		}
 		_, _ = hash.Write([]byte(part))
 		_, _ = hash.Write([]byte{0})
 	}

@@ -151,6 +151,13 @@ const TournamentEnrollmentEvidencePrefix = "tournament:"
 // retries must keep replaying.
 const legacyHappeningEnrollmentEvidencePrefix = "happening:"
 
+// RegistrationEnrollmentEvidencePrefix is what a participant's own Event
+// registration cites. It joins the same replay rule rather than starting a
+// second one, because a self-service retry has exactly the moving-clock
+// problem the desk had: the acceptance time is minted by the server, so it
+// cannot be part of what a resumed command must match.
+const RegistrationEnrollmentEvidencePrefix = "event-registration:"
+
 // enrollmentReplayPayload restores only the server-generated acceptance time
 // for a retried organiser-desk enrolment. Its immutable stored Entry is the
 // authority for that timestamp. The original command hash therefore stays
@@ -158,8 +165,7 @@ const legacyHappeningEnrollmentEvidencePrefix = "happening:"
 // display consent) must still match or the Idempotency-Key fails closed.
 func (c *Competition) enrollmentReplayPayload(commandID string, entry Entry) Entry {
 	processed, exists := c.ProcessedCommands[commandID]
-	if !exists || processed.Action != "enroll" || entry.Acceptance.ActorRole != "organiser" ||
-		!organiserDeskEnrollmentEvidence(entry.Acceptance.EvidenceID) {
+	if !exists || processed.Action != "enroll" || !serverMintedEnrollmentAcceptance(entry.Acceptance) {
 		return entry
 	}
 	stored := c.storedEntryByID(entry.ID)
@@ -173,6 +179,20 @@ func (c *Competition) enrollmentReplayPayload(commandID string, entry Entry) Ent
 func organiserDeskEnrollmentEvidence(evidenceID string) bool {
 	return strings.HasPrefix(evidenceID, TournamentEnrollmentEvidencePrefix) ||
 		strings.HasPrefix(evidenceID, legacyHappeningEnrollmentEvidencePrefix)
+}
+
+// serverMintedEnrollmentAcceptance names the acceptances whose timestamp the
+// server, not the caller, produced. Only those may have their stored time
+// restored on replay; a caller-supplied acceptance must keep matching exactly.
+func serverMintedEnrollmentAcceptance(acceptance EntryAcceptance) bool {
+	switch acceptance.ActorRole {
+	case "organiser":
+		return organiserDeskEnrollmentEvidence(acceptance.EvidenceID)
+	case "self", "captain":
+		return strings.HasPrefix(acceptance.EvidenceID, RegistrationEnrollmentEvidencePrefix)
+	default:
+		return false
+	}
 }
 
 func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time) (WithdrawalOutcome, error) {
