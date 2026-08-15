@@ -1,5 +1,7 @@
 import { FormatScenario, FORMAT_SCENARIOS } from '../formats/format-scenarios';
 
+export const MAX_PARTICIPATION_AMOUNT_MINOR = 1_000_000_000_000;
+
 export const EVENT_FORMATS = FORMAT_SCENARIOS.map((scenario) => ({
   value: scenario.slug,
   label: scenario.name,
@@ -15,6 +17,12 @@ export const EVENT_FORMATS = FORMAT_SCENARIOS.map((scenario) => ({
 export function currencyMinorExponent(currency: string): number | undefined {
   if (!/^[A-Z]{3}$/.test(currency)) return undefined;
   try {
+    const supportedValuesOf = (
+      Intl as typeof Intl & {
+        supportedValuesOf?: (key: 'currency') => string[];
+      }
+    ).supportedValuesOf;
+    if (!supportedValuesOf || !supportedValuesOf('currency').includes(currency)) return undefined;
     return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
       .maximumFractionDigits;
   } catch {
@@ -72,4 +80,10 @@ export function normalizedTags(source: string): readonly string[] | undefined {
     keyed.add(key);
   }
   return tags;
+}
+
+export function newEventCommandID(prefix: string): string {
+  const random =
+    globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}-${random}`;
 }
