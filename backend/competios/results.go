@@ -97,7 +97,7 @@ func (c *Competition) validateResult(contest *Contest, result OrderedResult) err
 		result.ProviderID != contest.ExecutionBinding.Receipt.ProviderID ||
 		result.AdapterID != contest.ExecutionBinding.Receipt.AdapterID ||
 		result.ProviderInstanceID != contest.ExecutionBinding.Receipt.ProviderInstanceID ||
-		result.ExecutionCommandID == "" || result.EventID == "" ||
+		result.ExecutionCommandID == "" || result.ExecutionEventID == "" ||
 		len(result.Placements) != len(contest.Slots) ||
 		contest.AdvanceCount < 1 ||
 		contest.AdvanceCount > len(contest.Slots) {
