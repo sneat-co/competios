@@ -1,14 +1,14 @@
 # Competios commercial strategy
 
-**Decision status:** Organiser-first direction adopted; later self-service and
-platform packages remain proposals
+**Decision status:** Organiser-first Venue subscription adopted; platform
+packages and payment implementation remain future-gated
 **Prepared:** 2026-08-15
 **Scope:** The commercial path from the current founder-assisted pilot to a
-repeatable organiser business. Assisted qualification prices and enquiries are
-published with this suite, but paid bookings remain blocked until the production
-dress rehearsal and written-order, legal and support readiness checks pass.
-Target software packages remain gated proposals rather than sellable
-entitlements.
+repeatable organiser business. The €9/month or €99/year Venue policy and
+enquiries are published, but paid subscriptions remain blocked until the
+production dress rehearsal and written-order, legal and support readiness
+checks pass. Automated billing, paid participation, and platform packages stay
+gated until their named capabilities exist.
 
 ## Executive decision
 
@@ -30,53 +30,56 @@ The replacement thesis is:
 > separately priced platform market—not the subsidy engine.
 
 The immediate product is not self-service software. It is a founder-assisted
-competition operation delivered through the capabilities that exist today.
-Once the readiness gates in
-[commercial readiness and trust](./commercial-readiness-and-trust.md) pass, the
-first revenue should come from fixed-scope assisted events. Self-service event
-passes and subscriptions follow only after the organiser workflow, billing,
-metering, and support controls exist.
+onboarding path into a recurring organiser subscription delivered through the
+capabilities that exist today. Once the readiness gates in
+[commercial readiness and trust](./commercial-readiness-and-trust.md) pass, a
+commercial venue pays €9/month or €99/year for unlimited supported events with
+up to 100 participants in each event. Access is manually invoiced until billing
+exists; event operation remains with the organiser.
 
 ## The strategic choices
 
 | Choice | We will do | We will not do |
 |---|---|---|
 | First paying customer | Board-game stores, cafés, venues, conventions, and recurring tournament organisers running a supported format | Wait for a large studio contract |
-| Initial offer | Sell a bounded, assisted event outcome | Present the authenticated API workflow as self-service SaaS |
+| Initial offer | Sell low-cost recurring Venue access with bounded founder onboarding and a 100-participant per-event limit | Charge a weekly venue for every normal event or present the authenticated API workflow as self-service SaaS |
 | Free access | Reserve it for qualified schools, nonprofits, and genuine hobby use; charge separately for human assistance | Promise that every club or league is free forever |
-| Value metric | Charge for publishing/operating an event and for higher-value capabilities | Charge primarily by a deduplicated monthly-active-participant measure that the current product cannot meter |
+| Value metric | Charge one venue subscription, then separately price exceptional event size, payments, live support, and aligned custom work | Meter ordinary event count or deduplicated monthly-active people |
 | Positioning | Competition operations and results integrity | Commodity bracket generation or an all-in-one tournament suite |
 | Growth | Use completed public events, repeats, and organiser referrals | Buy broad traffic before paid-event conversion and retention are proven |
 | Trust | Earn it through truthful scope, accountable support, recovery, export, and evidence | Assume a price tag or “enterprise” language creates trust by itself |
 
-The 2026-08-15 commercial amendment replaces the public
-US$0/US$10/US$33/US$99 policy for new enquiries with bounded assisted-event
-offers. Existing organisers keep the transition protections in
+The 2026-08-15 commercial amendment replaces both the public
+US$0/US$10/US$33/US$99 policy and the brief per-event assisted-price experiment
+for new enquiries with the recurring Venue policy. Existing organisers keep the
+transition protections in
 [pricing and packaging](./pricing-and-packaging.md); no old public record is
 removed or placed behind payment.
 
 ## What business we are building
 
-### Now: assisted competition operations
+### Now: founder-assisted recurring access
 
 The board-game organiser brings a real date, entrant list, and supported format. Competios
-configures the competition, rehearses the workflow, gives the organiser a
-public page, and provides only the support window purchased. The organiser
-retains event authority and enters results. Competios supplies a retry-safe,
-concurrency-protected record with explicit adjudication rather than silent
-history edits.
+configures the first competition, rehearses the workflow, and gives the
+organiser a public page. The organiser then retains event authority and runs an
+unlimited number of fitting events under the same Venue subscription. Competios
+supplies a retry-safe, concurrency-protected record with explicit adjudication
+rather than silent history edits. An event above 100 participants, live support,
+and reusable aligned custom work receive separate scope.
 
-The first proof is not registrations or waitlist emails. It is paid events that
-complete, remain publicly readable, fit within the labour allowance, and lead
-to a repeat or referral.
+The first proof is not registrations or waitlist emails. It is subscribed
+venues running repeated completed events that remain publicly readable, fit
+within the onboarding/support allowance, and lead to renewals, referrals, paid
+large events, or ecosystem demand.
 
-### Next: event-priced organiser software
+### Next: self-service organiser software
 
 After organisers can configure and run a competition without founder
-intervention, Competios should offer a free community workspace, a paid event
-pass, and recurring organiser packages. Public viewing remains free. A free
-draft or rehearsal lets a buyer validate fit; payment is required when a
-commercial event is activated for live use.
+intervention, the same Community and Venue policies move into automated billing
+and self-service activation. Public viewing remains free. A free draft or
+rehearsal lets a buyer validate fit; payment is required for future commercial
+activation, never in the middle of a live event.
 
 ### Later: a platform product
 
@@ -93,7 +96,7 @@ self-serve tier.
 | VP Marketing | “Free forever” obscures the serious outcome and attracts users with little willingness to pay | Lead with a trusted completed competition, publish prices for commercial use, and show proof rather than feature volume |
 | VP Business Development | Studios require integrations, procurement, security evidence, and long cycles; organisers can buy a bounded event | Use founder-led organiser sales now; keep at most one bounded studio design-partner motion |
 | Growth | A public results page can distribute the product, but free signups without completed events do not compound | Optimise completion, repeat events, referrals, and “run one like this” conversion |
-| VP Finance | The current ladder produces almost no revenue even at large usage and does not pay for founder support | Invoice assisted work, cap included labour, target at least 70% contribution margin, and test willingness to pay before building billing |
+| VP Finance | €9/month is an acquisition price and cannot fund recurring founder operations | Cap included onboarding, price large events/payments/aligned custom work separately, and measure total venue economics rather than subscription margin alone |
 | Product and Operations | The core record is real, but the organiser console, registration, billing, and enterprise controls are not | Sell only the assisted workflow; make capability gates control every new package |
 | Customer Trust | Payment can signal accountability, but an unsupported paid claim destroys more trust than free software | Pair price with explicit scope, named support, incident handling, durable history, and a safe exit |
 

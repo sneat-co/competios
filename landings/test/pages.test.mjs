@@ -10,8 +10,8 @@
  *  - that no call to action reads as self-service creation;
  *  - that every page carries a working direct-email contact and no dead form;
  *  - that the Proof block claims no liveness;
- *  - that the pricing page presents assisted offers rather than a fake meter
- *    or automated checkout;
+ *  - that the pricing page presents the recurring Venue policy rather than a
+ *    fake meter, per-event core price, or automated checkout;
  *  - that every page owns an OG card that exists in the build;
  *  - that every referenced photograph is credited.
  *
@@ -197,7 +197,7 @@ test('the Proof block claims no liveness while none is verified', () => {
   assert.ok(!read('index.html').includes('live-chip'), 'no live-status chip is rendered');
 });
 
-test('the pricing page publishes assisted organiser offers without fake checkout or usage metering', () => {
+test('the pricing page publishes the bounded Venue subscription without fake checkout or usage metering', () => {
   const words = text(read('en/pricing/index.html'));
   for (const pattern of [/your usage/i, /usage dashboard/i, /billing dashboard/i, /current usage/i, /you have used/i, /monthly active participants/i]) {
     assert.ok(!pattern.test(words), `pricing implies a meter: ${pattern}`);
@@ -205,11 +205,25 @@ test('the pricing page publishes assisted organiser offers without fake checkout
   assert.match(words, /manual invoice/i);
   assert.match(words, /no online checkout/i);
   assert.match(words, /€0/);
-  assert.match(words, /€250/);
-  assert.match(words, /€1,000/);
-  assert.match(words, /from €750/i);
+  assert.match(words, /€9/);
+  assert.match(words, /€99/);
+  assert.match(words, /€199/);
+  assert.match(words, /€399/);
+  assert.match(words, /€599/);
+  assert.match(words, /€999/);
+  assert.match(words, /same Venue plan/i);
+  assert.match(words, /unlimited supported events/i);
+  assert.match(words, /up to 100 participants in each event/i);
+  assert.match(words, /101–1,000 participants/i);
+  assert.match(words, /more than 1,000,000 participants/i);
+  assert.match(words, /does not require a Venue subscription/i);
+  assert.match(words, /pricing policy, not a claim/i);
+  assert.match(words, /5% when Competios handles payment/i);
+  assert.match(words, /€1 per paid participant/i);
+  assert.match(words, /does not collect registration payments today/i);
+  assert.doesNotMatch(words, /€100|€250|€1,000|from €750/i);
   assert.match(words, /board-game store/i);
-  assert.match(words, /paid bookings begin only after/i);
+  assert.match(words, /paid subscriptions begin only after/i);
   assert.match(words, /readiness gate/i);
 });
 

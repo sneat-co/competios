@@ -43,11 +43,11 @@ each tournament or event instead:
 - Toornament limits Free to 32 participants per tournament.
 - Tournify limits each free tournament to 8 teams.
 
-This is materially different from Competios's current policy of free use up to
-1,000 monthly active participants with no expiry. That policy makes nearly every
-club, regional league and ordinary commercial organiser a permanent free user,
-even when the competition is sponsored, charges entry fees or saves its operator
-meaningful paid labour.
+This was materially different from Competios's former policy of free use up to
+1,000 monthly active participants with no expiry. That policy would have made
+nearly every club, regional league and ordinary commercial organiser a
+permanent free user, even when the competition is sponsored, charges entry
+fees or saves its operator meaningful paid labour.
 
 ### Buyers pay for professional outcomes, not raw participant volume
 
@@ -73,10 +73,10 @@ separate game-studio ladder begins at €190/month on monthly billing, rises to
 €690 for custom integration and automation, and reaches €2,990 for a dedicated
 white-label platform.
 
-Competios's current single ladder does the reverse: it gives organisers almost
-everything for free, then asks a game studio with 62,000 active competitors for
-only US$33/month. Our inference is that this disparity is both an economic risk
-and a credibility risk: it can signal that integration, production risk and
+Competios's former single ladder did the reverse: it gave organisers almost
+everything for free, then asked a game studio with 62,000 active competitors for
+only US$33/month. Our inference is that this disparity was both an economic risk
+and a credibility risk: it could signal that integration, production risk and
 support are worth less than a small professional organiser's event budget.
 
 ## Implications for Competios
@@ -90,18 +90,22 @@ support are worth less than a small professional organiser's event budget.
    Community plan can support personal hobby groups, accredited schools and
    qualifying nonprofits. Commercial, sponsored and paid-entry competitions
    should have a paid path even when they are small.
-3. **Use an event purchase as the first commercial step.** A no-card rehearsal
-   or draft lets an organiser prove fit; publishing or activating the live event
-   is the natural payment point. That fits event budgets better than a trial
-   clock that may expire weeks before competition day.
+3. **Let recurring physical events compound.** The founder chose €9/month or
+   €99/year for one venue to run unlimited supported events, with up to 100
+   participants in each event. This differs deliberately from the per-event
+   benchmark: frequency creates product distribution. A one-time event above
+   100 participants instead uses a €99–€999 capacity band, so exceptional scale
+   still has a commercial boundary without requiring a Venue subscription.
 4. **Separate organiser and platform pricing.** Self-service organiser plans can
    be transparent. Studio integration, white label, SSO, data controls, support
    commitments and operational risk belong in sales-assisted annual contracts
    with an implementation fee.
-5. **Price the product that exists.** Until Competios has a self-service
-   organiser console, it can sell a fixed-scope assisted event or design-partner
-   engagement. It should not present unbuilt studio capabilities as a cheap,
-   ready-to-buy subscription.
+5. **Price the product that exists.** Until Competios has automated onboarding
+   and billing, the Venue subscription is a manually agreed founding policy,
+   not instant self-service. Paid-participation fees—5% for Competios-handled
+   payments or €1 per paid participant with connected Stripe—remain policy
+   until registration and payment capabilities actually ship. Studio
+   capabilities remain a separate sales-assisted product.
 
 ## Sources and method
 

@@ -1,28 +1,31 @@
 # Go-to-market strategy
 
 **Decision status:** Proposed
-**Strategic role:** Turn the first ideal customer into paid, completed,
-repeatable events without pretending the current product is self-service.
+**Strategic role:** Turn the first ideal customer into a subscribed venue that
+runs repeated completed events without pretending the current product is
+self-service.
 
 ## Go-to-market decision
 
-Use a founder-led, local, assisted sales motion. Sell one real event, observe it
-end to end, and ask for the repeat. Do not launch broad performance marketing,
-a freemium acquisition funnel, or a studio campaign before the organiser motion
-works.
+Use a founder-led, local onboarding motion. Subscribe one real venue, observe
+its first event end to end, then make the second event require less founder
+work. Do not launch broad performance marketing or a studio campaign before the
+organiser motion works.
 
 The beachhead is the first-priority buyer in
 [market and ideal customer](./market-and-icp.md): a board-game store, café,
-venue, convention, or recurring tournament organiser with a dated 8–32-person
-event in a supported format.
+venue, convention, or recurring tournament organiser with a dated event of up
+to 100 participants in a supported format.
 Limerick is the first proof market. A second geography or broad online campaign
 starts only after the exit evidence in
 [the operating plan](./operating-plan-and-scorecard.md) is met.
 
 ## Offer and call to action
 
-The entry offer is a paid assisted event from
-[pricing and packaging](./pricing-and-packaging.md). The landing-page action is:
+The entry offer is the €9/month or €99/year Venue subscription from
+[pricing and packaging](./pricing-and-packaging.md): unlimited supported events
+for one business or venue, with up to 100 participants in each event. The
+landing-page action is:
 
 > Tell us about your next real competition.
 
@@ -32,7 +35,13 @@ decision maker. It must not imply that an account or competition will be
 self-served immediately.
 
 The first existing lighthouse event may be honoured as free if already
-promised. Every later commercial engagement receives a written, paid scope.
+promised. Every later commercial venue receives written subscription and
+onboarding boundaries. A one-time event above 100 participants uses the
+published €99–€999 capacity ladder and does not require a Venue subscription;
+live support and material vision-aligned custom work receive separate scope.
+Free participation carries no transaction fee. The future 5% Competios-handled
+or €1 connected-Stripe fee must not enter a proposal as working capability
+until paid registration and payment readiness pass.
 
 ## Customer journey and sales stages
 
@@ -40,12 +49,12 @@ promised. Every later commercial engagement receives a written, paid scope.
 |---|---|---|
 | Targeted | Named organiser fits a priority segment and appears to run real events | Personal introduction, walk-in, or specific outreach |
 | Discovered | Organiser describes the last event, current workflow, failure cost, event frequency, and authority | Qualify the next dated event |
-| Qualified | Date, supported format, likely entrants, operator, consequence, and budget are known | Send one recommended fixed-scope offer |
-| Committed | Scope is accepted and payment/invoice terms are agreed | Configure and schedule rehearsal |
+| Qualified | Venue, first date, supported format, likely and maximum entrants, operator, consequence, and budget are known | Recommend monthly or annual Venue access and identify any large-event/custom scope |
+| Committed | Subscription term, onboarding boundary, payment/invoice terms, and any separate scope are agreed | Configure and schedule rehearsal |
 | Ready | Public URL works on a phone; organiser completes the runbook rehearsal | Activate the real event |
 | Activated | Bracket or schedule is locked and the first real result is recorded | Support only to purchased scope |
 | Completed | Final result is public, exceptions are resolved, and the organiser receives the agreed handover/export | Debrief within two business days |
-| Retained | A second dated event is booked within 45 days | Offer the series or recurring package when eligible |
+| Retained | The subscribed venue runs a second fitting event within 45 days with lower founder effort | Keep the venue active and test the next adjacent need |
 | Referred | A named organiser introduction results in a discovery conversation | Repeat the local loop |
 
 A demo, waitlist email, draft competition, or verbal compliment is not an
@@ -77,10 +86,12 @@ wrong, how a correction was explained, and whether another event is dated. Show
 the product only after identifying a consequence Competios can truthfully
 address.
 
-The proposal should recommend one package, not a menu. Include the real event,
-format, capacity, responsibilities, support window, price, exclusions, and
-refund trigger. A no because the format or capability is missing is useful
-evidence; do not turn it into an unfunded roadmap promise.
+The proposal should recommend one billing period, not invent a bespoke
+subscription. Include the venue, first event, supported formats, 100-participant
+per-event limit, organiser responsibilities, onboarding/support boundary,
+price, exclusions, and refund trigger. Capture aligned product requests and
+quote/co-fund reusable work when appropriate; do not turn a dead-end request
+into an unfunded roadmap promise.
 
 ### Delivery and proof
 
@@ -90,10 +101,11 @@ For every accepted event:
 2. configure the competition and enrol test/sample participants;
 3. rehearse lock, schedule, result, retry, conflict, and adjudication paths;
 4. verify the public page on a participant's phone;
-5. operate only the purchased support window;
+5. observe the first event only to the agreed onboarding/support boundary;
 6. close the competition and preserve the public record;
 7. record founder time, incidents, corrections, price feedback, and outcome;
-8. ask for a dated repeat and one named introduction.
+8. schedule the next fitting event, ask for one named introduction, and record
+   the next aligned product or ecosystem need.
 
 Ask permission before publishing the organiser's name, participant data,
 testimonial, screenshots, or incident story.
@@ -123,14 +135,17 @@ Targets are learning and cash gates, not forecasts:
 - 30 carefully matched organiser contacts;
 - 15 discovery conversations;
 - 8 qualified dated opportunities;
-- 5 written paid proposals;
-- 3 paid engagements, excluding any previously promised lighthouse pilot;
-- at least €3,000 collected revenue across event and series work;
+- 5 written subscription proposals;
+- 3 paid Venue subscriptions, excluding any previously promised lighthouse pilot;
+- at least 2 annual subscriptions or an explicit reason buyers choose monthly;
 - 3 completed real events with no lost or duplicated final outcome;
-- 2 organisers booking a repeat within 45 days;
+- 2 subscribed venues running a second event within 45 days;
 - 2 warm organiser introductions;
-- actual labour recorded for every engagement and a path to at least 70%
-  contribution margin.
+- actual onboarding/support labour recorded for every venue;
+- at least 3 evidence-backed requests for aligned custom work, large events,
+  paid participation, or an adjacent Sneat Co. product;
+- a credible cash plan acknowledging that €9/month subscription revenue alone
+  does not fund founder operations.
 
 At each renewal, ask whether the organiser's next biggest problem is the
 competition itself, knowing who will attend, or coordinating casual play. Route
@@ -155,12 +170,12 @@ after the relevant readiness gate.
 
 ## Sales assets required
 
-- one-page assisted-event scope and price;
+- one-page Venue subscription, large-event, payment-policy, and onboarding boundary;
 - a five-minute workflow demonstration using fictional data;
 - the operator checklist derived from the
   [pilot runbook](../runbooks/offline-tournament-pilot.md);
 - a plain-language trust and limitation sheet;
-- a short order form and invoice process;
+- a short subscription/order form and manual invoice process;
 - after proof, one consented case study with a public result link and an honest
   operational lesson.
 

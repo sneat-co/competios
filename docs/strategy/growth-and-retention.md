@@ -13,10 +13,12 @@ event or a qualified organiser introduction.
 
 For the board-game beachhead, the near-term growth equation is:
 
-> completed paid events × repeat rate × qualified referrals per event
+> activated subscribed venues × completed events per venue × qualified
+> referrals per event
 
-Revenue and contribution margin constrain that equation. An event that creates
-more support cost than revenue is product research, not scalable growth.
+Total venue economics constrain that equation. At €9/month, recurring founder
+operation is product research rather than scalable growth; onboarding must fall
+while large-event, payment, custom-work, and ecosystem demand are measured.
 
 ## Primary loop: public result to next organiser
 
@@ -34,15 +36,15 @@ The loop is valuable only if the page is fast, stable, legible on a phone, and
 honest about the assisted journey. Do not gate viewing or sharing behind an
 account merely to inflate registrations.
 
-## Retention loop: event to series
+## Retention loop: first event to weekly habit
 
 1. Close the event with a final public record and a short organiser debrief.
 2. Record what setup or correction work was repeated.
 3. Schedule the next dated event before enthusiasm decays.
 4. Reuse the proven configuration and operating notes.
 5. Reduce founder minutes while preserving event quality.
-6. Offer the three-event series, then a recurring organiser package after
-   self-service gates pass.
+6. Keep the same subscription and use the second event to expose the next
+   aligned product or ecosystem need.
 
 The retention event is a second dated competition within 45 days, not an intent
 score. Multi-month formats may use a segment-specific window once real evidence
@@ -67,10 +69,12 @@ The future free tier is a seeding mechanism for organisers, examples, and
 product learning. It is not the entire business model.
 
 Free users must reach genuine value: one small live event and a public record.
-The boundary is buyer/use eligibility and product capacity. Commercial features
-and commercial events are paid. Human setup and live support are separately
-priced for every segment unless Competios consciously sponsors a case from a
-fixed acquisition budget.
+The boundary is buyer/use eligibility and product capacity. A commercial venue
+subscribes; event frequency remains free inside the plan and each event stays at
+or below 100 participants. Initial onboarding is included. Large events, live
+support, payment services, and material aligned custom work are separately
+priced unless Competios consciously sponsors product discovery from a fixed
+acquisition budget.
 
 Track the free cohort by completed events, public-page quality, referrals, and
 movement into a commercial use case. A large inactive free population is a
@@ -84,12 +88,13 @@ Run one decision-bearing variable at a time and record the threshold in advance.
 |---|---|---|
 | First segment | Five discovery conversations each with recurring venue/club organisers, funded university/employer events, and specialist-format organisers | A segment produces at least two qualified dated events and one paid proposal acceptance |
 | Pain message | Alternate “one trusted public result” and “corrections without rewriting history” in sequential founder conversations | One message improves qualified-event conversion, not clicks |
-| Assisted price | Quote the standard offer; when price blocks a fit buyer, offer narrower scope rather than an arbitrary discount | Three paid engagements while founder time stays within package caps |
+| Billing period | Quote the same Venue plan at €9/month or €99/year and record the buyer's choice without inventing discounts | Three paying venues and an understood reason for monthly versus annual choice |
 | Activation | Observe which rehearsal step creates the most delay or errors | The same step dominates at least three events; it becomes the first self-service automation target |
-| Repeat | Ask for and schedule the next date during the debrief | Two of the first three completed paid organisers book again within 45 days |
+| Repeat | Ask for and schedule the next date during the debrief | Two of the first three subscribed venues run again within 45 days with less founder effort |
 | Referral | Ask each successful organiser for one named introduction | At least one qualified discovery per two completed events |
 | Public-page CTA | Add source-preserving “Run one like this” attribution when an enquiry path can capture it | Qualified enquiries per completed event increase without harming viewing |
-| Community boundary | Compare eligible free organisers with commercial event-pass buyers after self-service exists | Free events create proof/referrals while support remains inside budget |
+| Community boundary | Compare eligible free organisers with commercial Venue subscribers | Free events create proof/referrals while onboarding remains inside budget and commercial venues subscribe |
+| Expansion demand | Record every request for an event above 100, paid participation, aligned custom work, or an adjacent Sneat Co. product | At least three repeated, evidence-backed needs identify the next revenue/product bet |
 
 Swiss, payments, seasons, integrations, or other major capabilities are not
 growth experiments. They require an owned product decision and a committed use
@@ -106,7 +111,8 @@ these measures after first completion:
 - qualified referrals per completed event;
 - public-page-to-qualified-enquiry rate, once privacy-safe attribution exists;
 - founder minutes per repeat event versus first event;
-- expansion from assisted launch to supported event or series;
+- events completed per subscribed venue and expansion into a large event,
+  paid participation, aligned custom work, or an adjacent product;
 - revenue and contribution margin per organiser cohort;
 - incident and auditable-correction rate as quality counter-metrics.
 
@@ -118,8 +124,8 @@ manual source field; do not invent precise conversion data.
 
 - Optimising visitors, waitlist size, accounts, drafts, or uncompleted
   brackets as the headline growth metric.
-- Running paid ads before paid-event conversion, completion, repeat, and unit
-  economics are known.
+- Running paid ads before subscription conversion, repeated completion, and
+  total venue economics are known.
 - Making the product free for commercial events to manufacture adoption.
 - Paying referral credits before billing can track and honour them.
 - Adding account gates to public results for a registration metric.
@@ -132,9 +138,10 @@ manual source field; do not invent precise conversion data.
 
 ## Scale trigger
 
-Move from founder-led growth to repeatable acquisition only after at least 20
-paid events have completed, a meaningful organiser cohort repeats, the public
-page and enquiry path are measurable, and support cost fits the target margin.
-At that point, test one additional channel at a time—partner, content/search,
-then paid acquisition—and compare it on completed profitable events rather than
+Move from founder-led growth to repeatable acquisition only after at least 10
+paying venues and 20 subscribed events have completed, a meaningful venue
+cohort repeats, the public page and enquiry path are measurable, and second-
+event support is materially lower than onboarding. At that point, test one
+additional channel at a time—partner, content/search, then paid acquisition—and
+compare it on activated, retained venues and total cohort economics rather than
 leads.

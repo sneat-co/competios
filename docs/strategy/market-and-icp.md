@@ -33,9 +33,9 @@ shortens trust, observation, and referral loops.
 
 | Priority | Segment | Why now | Offer |
 |---|---|---|---|
-| 1 | Board-game store, café, venue, convention, or recurring commercial tournament organiser; typically 8–32 participants | Regular calendar, repeat participants, direct retail/venue economics, and frequent need for a credible public result | Founding Event, Founding Series, or Managed Event |
-| 2 | Agency, brand, university society, or employer running a bounded board-game or tabletop competition | A public, credible outcome matters and there may be an event budget | Paid managed event after scope review |
-| 3 | School, registered nonprofit, student society, or genuine hobby board-game organiser | Useful product learning and public distribution, but usually weak near-term willingness to pay | One bounded Community Pilot; later free community software |
+| 1 | Board-game store, café, venue, convention, or recurring commercial tournament organiser; typically 8–100 participants per event | Regular calendar, repeat participants, direct retail/venue economics, and frequent need for a credible public result | €9/month or €99/year Venue subscription for unlimited fitting events; a one-time event above 100 uses the €99–€999 capacity ladder |
+| 2 | Agency, brand, university society, or employer running a bounded board-game or tabletop competition | A public, credible outcome matters and there may be an event budget | Venue subscription where recurring; separately scoped large event, support, or aligned product work where not |
+| 3 | School, registered nonprofit, student society, or genuine hobby board-game organiser | Useful product learning and public distribution, but usually weak near-term willingness to pay | Bounded Community access; founder-assisted onboarding subject to capacity |
 | 4 | Chess, trading-card, and wargame organiser | Strong integrity need, but Swiss, ratings, sanctions, and specialist tools often control the workflow | Discovery or a committed design partner; do not promise replacement today |
 | 5 | Game studio, publisher, federation, or platform | Large eventual contract value but long cycle and major missing integration/security capabilities | One bounded design-partner relationship at most; platform sale later |
 
@@ -84,12 +84,13 @@ A first-cohort opportunity is qualified only when all of the following are
 known:
 
 - a real event date and a decision-making organiser;
-- a supported format, or a format that can be agreed without bespoke product
-  work;
+- a supported format, or a real-event request for reusable work aligned with
+  the product direction and separately scoped before commitment;
 - a credible entrant list, normally at least eight people;
 - one organiser who will rehearse and operate the agreed workflow;
 - a reason the outcome matters beyond experimenting with software;
-- a budget for a commercial event, or documented eligibility for community
+- acceptance of the commercial Venue subscription, the applicable €99–€999
+  one-time-event capacity band, or documented eligibility for Community
   treatment;
 - acceptance that setup is assisted and that current service commitments are
   bounded.
@@ -106,8 +107,8 @@ Do not sell the current offer when the event requires:
 - Swiss pairing, ratings, sanctions, or specialist federation compliance;
 - multi-week season entities, home/away semantics, promotion, relegation, or a
   group-to-playoff handoff;
-- custom branding, embed, API, automated game result ingestion, SSO, or data
-  residency;
+- bespoke branding, embed, API, automated result ingestion, SSO, or data
+  residency that cannot become a reusable, safely scoped product capability;
 - several independent event administrators and formal enterprise permissions;
 - guaranteed uptime, recovery time, or response time;
 - high-stakes paid-entry or regulated operations without reviewed legal and
@@ -135,11 +136,11 @@ services and should be priced or deliberately sponsored from a fixed budget.
 Expand only after the board-game segment shows completion, repeat use, and
 acceptable economics:
 
-1. one local assisted event;
-2. recurring local board-game stores and organisers;
+1. one local founder-assisted subscription activation;
+2. recurring local board-game stores running repeated events;
 3. the same motion in a second city or adjacent tabletop organiser type;
-4. self-service commercial event passes;
-5. recurring organiser operations;
+4. self-service subscription activation and renewal;
+5. paid participation and accepted large-event operations;
 6. sales-assisted platform integrations.
 
 The exact evidence gates and scorecard live in

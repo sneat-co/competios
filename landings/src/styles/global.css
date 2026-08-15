@@ -1122,7 +1122,7 @@ main.container {
  * ------------------------------------------------------------------------- */
 .tiers {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 14px;
   margin-top: var(--space-px-8);
 }
@@ -1173,6 +1173,13 @@ main.container {
   color: var(--paper-ink-faint);
 }
 
+.tier .secondary-price {
+  margin-bottom: var(--space-px-2);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--paper-ink-soft);
+}
+
 .tier .cap {
   font-size: 13.5px;
   color: var(--paper-ink-soft);
@@ -1208,6 +1215,10 @@ main.container {
   padding: 11px 0;
   border-bottom: 1px solid var(--paper-rule);
   font-size: 15.5px;
+}
+
+.meter-row.scale-row {
+  grid-template-columns: 1fr auto;
 }
 
 .meter-row:last-child {
