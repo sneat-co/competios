@@ -78,6 +78,7 @@ type Repository struct {
 	hook                        DraftFailureHook
 	competitionCreationReceipts map[competios.CompetitionID]competios.CompetitionCreationReceipt
 	competitionCreationClock    func() time.Time
+	events                      eventState
 }
 
 func New() *Repository { return NewWithDraftFailureHook(nil) }
@@ -99,6 +100,7 @@ func NewWithDraftFailureHook(hook DraftFailureHook) *Repository {
 		hook:                        hook,
 		competitionCreationReceipts: make(map[competios.CompetitionID]competios.CompetitionCreationReceipt),
 		competitionCreationClock:    time.Now,
+		events:                      newEventState(),
 	}
 }
 
@@ -126,22 +128,33 @@ func (r *Repository) EnsureCompetitionCreation(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.ensureCompetitionCreationLocked(candidate, receipt)
+}
+
+// ensureCompetitionCreationLocked is the single competition-genesis write. The
+// Event operations commit a Competition through it rather than restating the
+// receipt and source-integrity rules, so a rule added here cannot be missed by
+// the Event path.
+func (r *Repository) ensureCompetitionCreationLocked(
+	candidate *competios.Competition,
+	receipt competios.CompetitionCreationReceipt,
+) (*competios.Competition, bool, error) {
 	if !competios.ValidCompetitionCreationReceiptAt(receipt, r.competitionCreationClock().UTC()) {
 		return nil, false, competios.ErrInvalidCompetition
 	}
-	if existing, exists := r.state.competitions[competition.ID]; exists {
-		if err := validateCompetitionSource(r.state, competition.ID, existing); err != nil {
+	if existing, exists := r.state.competitions[candidate.ID]; exists {
+		if err := validateCompetitionSource(r.state, candidate.ID, existing); err != nil {
 			return nil, false, err
 		}
-		persistedReceipt, receiptExists := r.competitionCreationReceipts[competition.ID]
+		persistedReceipt, receiptExists := r.competitionCreationReceipts[candidate.ID]
 		if !receiptExists || !competios.ValidLoadedCompetitionCreation(existing, persistedReceipt) {
 			return nil, false, competios.ErrInvalidCompetition
 		}
 		clone, err := competios.CloneCompetition(existing)
 		return clone, false, err
 	}
-	r.state.competitions[competition.ID] = candidate
-	r.competitionCreationReceipts[competition.ID] = competios.CloneCompetitionCreationReceipt(receipt)
+	r.state.competitions[candidate.ID] = candidate
+	r.competitionCreationReceipts[candidate.ID] = competios.CloneCompetitionCreationReceipt(receipt)
 	clone, err := competios.CloneCompetition(candidate)
 	return clone, true, err
 }

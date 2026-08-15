@@ -85,7 +85,7 @@ zero search for the obsolete execution identifier.
 **Id:** task-2
 **Verifies:** event-and-tournament-model#ac:one-off-event-creation-and-auth-boundary, event-and-tournament-model#ac:event-mixes-free-and-paid-tournament-offers, event-and-tournament-model#ac:sport-and-non-sport-descriptors-are-exclusive, event-and-tournament-model#ac:legacy-wrapper-migration-preserves-history-and-redaction
 **Depends-On:** 1
-**Status:** planning
+**Status:** in_progress
 
 Implement real/fake repository conformance, atomic Event+Tournament+Competition
 creation, sport/Other/tags validation, immutable offers and registration mode,
