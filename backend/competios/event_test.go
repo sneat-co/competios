@@ -310,12 +310,12 @@ func TestEventAndTournamentCanonicalPaths(t *testing.T) {
 	}
 	tournament := validDraftTournament(event)
 	// A Tournament slug is unique only inside its Event, so its canonical path
-	// is meaningless without the parent slug.
-	if got := tournament.CanonicalPath(event.Slug); got != "/events/spring-open/tournaments/open-singles" {
+	// is meaningless without the parent Event's own path.
+	if got := tournament.CanonicalPathUnder(event.CanonicalPath()); got != "/events/spring-open/tournaments/open-singles" {
 		t.Fatalf("Tournament canonical path = %q", got)
 	}
-	if got := tournament.CanonicalPath("new"); got != "" {
-		t.Fatal("a reserved parent slug yields no canonical Tournament path")
+	if got := tournament.CanonicalPathUnder("/events/new"); got != "" {
+		t.Fatal("a reserved parent path yields no canonical Tournament path")
 	}
 }
 

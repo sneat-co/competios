@@ -41,8 +41,8 @@ func eventApplicationWorkspace(t *testing.T) competios.EventWorkspace {
 				ParticipantKind: contract4competios.ParticipantIndividual, Price: price, FulfilmentMode: mode,
 				Lifecycle: competios.EventLifecycleDraft, Visibility: competios.VisibilityUnlisted, Version: 1,
 				CreatedAt: eventApplicationNow, UpdatedAt: eventApplicationNow},
-			EventSlug:   "summer-games",
-			Competition: competition,
+			EventCanonicalPath: "/events/summer-games",
+			Competition:        competition,
 		}},
 	}
 }

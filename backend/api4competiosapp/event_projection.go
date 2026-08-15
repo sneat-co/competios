@@ -157,7 +157,8 @@ func mapPublicTournament(value competios.TournamentWorkspace, eventCanonicalPath
 		competition.ID != tournament.CompetitionID || competition.OwnerSpaceID != tournament.OwnerSpaceID {
 		return api4competios.TournamentDTO{}, api4competios.ErrInvalid
 	}
-	if !strings.HasPrefix(eventCanonicalPath, "/events/") {
+	canonicalPath := tournament.CanonicalPathUnder(eventCanonicalPath)
+	if canonicalPath == "" {
 		return api4competios.TournamentDTO{}, api4competios.ErrInvalid
 	}
 	// The Tournament's own participant kind and its Competition's must agree;
@@ -174,7 +175,7 @@ func mapPublicTournament(value competios.TournamentWorkspace, eventCanonicalPath
 		capacity, _ = competition.Format.RequiredEntries()
 	}
 	return api4competios.TournamentDTO{Slug: tournament.Slug,
-		CanonicalPath: eventCanonicalPath + "/tournaments/" + tournament.Slug, Name: tournament.Name,
+		CanonicalPath: canonicalPath, Name: tournament.Name,
 		Description: tournament.Description, ActivityKey: tournament.ActivityKey,
 		EntryKind: string(tournament.ParticipantKind), Format: format, Capacity: capacity,
 		Admission: string(competition.EnrollmentPolicy), Lifecycle: string(tournament.Lifecycle),
@@ -242,8 +243,7 @@ func mapManageEvent(value competios.EventWorkspace) (api4competios.EventManageDT
 }
 
 func mapManageTournament(value competios.TournamentWorkspace) (api4competios.TournamentManageDTO, error) {
-	eventCanonicalPath := "/events/" + value.EventSlug
-	mapped, err := mapPublicTournament(value, eventCanonicalPath)
+	mapped, err := mapPublicTournament(value, value.EventCanonicalPath)
 	if err != nil {
 		return api4competios.TournamentManageDTO{}, err
 	}

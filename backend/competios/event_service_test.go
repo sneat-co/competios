@@ -160,7 +160,7 @@ func TestAddTournamentThenPublishMakesTheEventPubliclyAddressable(t *testing.T) 
 		t.Fatalf("publish = (%+v, %v)", published, err)
 	}
 	for _, workspace := range published.Workspace.Tournaments {
-		if workspace.Tournament.Lifecycle != competios.EventLifecyclePublished || workspace.EventSlug != "summer-games" {
+		if workspace.Tournament.Lifecycle != competios.EventLifecyclePublished || workspace.EventCanonicalPath != "/events/summer-games" {
 			t.Fatalf("published Tournament = %+v", workspace.Tournament)
 		}
 	}

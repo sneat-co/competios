@@ -272,7 +272,7 @@ func ValidateLegacyCompetitionWrapper(value LegacyCompetitionWrapper) error {
 		return ErrInvalidEventRecord
 	}
 	for _, alias := range value.Receipt.LegacyAliases {
-		if alias.CanonicalPath != value.Event.CanonicalPath() && alias.CanonicalPath != value.Tournament.CanonicalPath(value.Event.Slug) {
+		if alias.CanonicalPath != value.Event.CanonicalPath() && alias.CanonicalPath != value.Tournament.CanonicalPathUnder(value.Event.CanonicalPath()) {
 			return ErrInvalidEventRecord
 		}
 	}
@@ -346,7 +346,7 @@ func validEventCommandKind(value EventCommandKind) bool {
 	case EventCommandCreateEvent, EventCommandAddTournament, EventCommandPublishEvent, EventCommandLegacyWrapper:
 		return true
 	default:
-		return false
+		return validSeriesCommandKind(value)
 	}
 }
 

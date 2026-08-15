@@ -162,13 +162,16 @@ func (value *Event) SupersededOneOffPath() string {
 	return "/events/" + value.Slug
 }
 
-// CanonicalPath needs its parent Event slug because a Tournament slug is
-// unique only within its Event and may be reused under another Event.
-func (value *Tournament) CanonicalPath(eventSlug string) string {
-	if value == nil || !validNewEventSlug(eventSlug) {
+// CanonicalPathUnder nests a Tournament under whatever path its parent Event
+// currently owns. A Tournament slug is unique only within its Event, so the
+// Event's own canonical path is the only thing that can spell this one — and
+// asking the Event for it is what makes a Tournament follow its Event from a
+// one-off path onto a recurring edition path without a second rule to update.
+func (value *Tournament) CanonicalPathUnder(eventCanonicalPath string) string {
+	if value == nil || !validCanonicalEventPath(eventCanonicalPath) {
 		return ""
 	}
-	return "/events/" + eventSlug + "/tournaments/" + value.Slug
+	return eventCanonicalPath + "/tournaments/" + value.Slug
 }
 
 func (value *Event) HasTournament(id TournamentID) bool {

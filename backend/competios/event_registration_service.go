@@ -491,7 +491,7 @@ func (s *EventRegistrationService) registrationWorkspace(ctx context.Context, ev
 			return EventWorkspace{}, ErrEventMappingConflict
 		}
 		workspace.Tournaments = append(workspace.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament,
-			EventSlug: record.Event.Slug, Competition: competition})
+			EventCanonicalPath: record.Event.CanonicalPath(), Competition: competition})
 	}
 	return workspace, nil
 }

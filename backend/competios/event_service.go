@@ -127,13 +127,15 @@ func NewTournamentDeskRef(commandID string, eventID EventID, tournamentID Tourna
 	return TournamentDeskRef{CommandID: commandID, EventID: eventID, TournamentID: tournamentID, ExpectedCompetitionVersion: expectedCompetitionVersion}
 }
 
-// TournamentWorkspace carries the parent Event slug because a Tournament slug
-// is unique only inside its Event, so no caller can spell the Tournament's
-// canonical public path from the Tournament alone.
+// TournamentWorkspace carries the parent Event's canonical path because a
+// Tournament slug is unique only inside its Event, so no caller can spell the
+// Tournament's public path from the Tournament alone. It carries the resolved
+// path rather than the Event slug so a Tournament under an attached Series
+// edition follows its Event's recurring path without a second rule deciding.
 type TournamentWorkspace struct {
-	Tournament  Tournament
-	EventSlug   string
-	Competition *Competition
+	Tournament         Tournament
+	EventCanonicalPath string
+	Competition        *Competition
 }
 
 type EventWorkspace struct {
@@ -722,7 +724,8 @@ func (s *EventService) workspace(ctx context.Context, record EventRecord, organi
 		if getErr != nil || competition == nil || competition.OwnerSpaceID != record.Event.OwnerSpaceID {
 			return EventWorkspace{}, ErrEventMappingConflict
 		}
-		result.Tournaments = append(result.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament, EventSlug: record.Event.Slug, Competition: competition})
+		result.Tournaments = append(result.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament,
+			EventCanonicalPath: record.Event.CanonicalPath(), Competition: competition})
 	}
 	sort.Slice(result.Tournaments, func(i, j int) bool {
 		return result.Tournaments[i].Tournament.Slug < result.Tournaments[j].Tournament.Slug
@@ -756,7 +759,7 @@ func (s *EventService) organiserTournament(ctx context.Context, caller contract4
 	if err != nil || competition == nil || competition.OwnerSpaceID != event.Event.OwnerSpaceID {
 		return TournamentWorkspace{}, "", ErrEventMappingConflict
 	}
-	return TournamentWorkspace{Tournament: *record.Tournament, EventSlug: event.Event.Slug, Competition: competition}, actor, nil
+	return TournamentWorkspace{Tournament: *record.Tournament, EventCanonicalPath: event.Event.CanonicalPath(), Competition: competition}, actor, nil
 }
 
 func (s *EventService) reloadTournament(ctx context.Context, workspace TournamentWorkspace) (TournamentWorkspace, error) {
