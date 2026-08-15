@@ -95,12 +95,23 @@ jobs:
     env:
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
       FIREBASE_PROJECT_ID: competios-ci
+      GOPRIVATE: github.com/sneat-co
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - name: Authenticate private Go modules
+        env:
+          GOPRIVATE_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GOPRIVATE_TOKEN}" ]; then
+            echo "::error::SNEAT_CI_READWRITE_TOKEN is required to fetch github.com/sneat-co modules"
+            exit 1
+          fi
+          git config --global url."https://${GOPRIVATE_TOKEN}:x-oauth-basic@github.com/sneat-co".insteadOf "https://github.com/sneat-co"
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
