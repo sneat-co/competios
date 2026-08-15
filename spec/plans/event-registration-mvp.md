@@ -135,7 +135,7 @@ payment refunds/no Entry and RSVP mutates nothing outside Eventius.
 **Id:** task-5
 **Verifies:** event-and-tournament-model#ac:create-series-seeds-exact-totals-once, event-and-tournament-model#ac:add-existing-series-is-non-retroactive, event-and-tournament-model#ac:assignment-and-reattachment-are-final, event-and-tournament-model#ac:full-consumer-cutover-and-rollback-epilogues, event-and-tournament-model#ac:dependent-crcc-journey-survives-supersession
 **Depends-On:** 2, 3, 4
-**Status:** planning
+**Status:** in_progress
 
 Implement **Create a series from this event** and **Add to existing series**
 with immutable season/path assignment and exact totals semantics. Run all
