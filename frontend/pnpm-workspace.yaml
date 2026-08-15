@@ -3,3 +3,5 @@ allowBuilds:
   esbuild: true
   lmdb: false
   msgpackr-extract: false
+minimumReleaseAgeExclude:
+  - '@sneat/extension-sportius-contract@0.3.0'

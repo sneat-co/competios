@@ -78,7 +78,7 @@ test('the shipped build has no reserved-prefix collision', () => {
   assert.deepEqual(reservedCollisions(manifest, reservedPrefixes), []);
 });
 
-for (const reserved of ['games', 'series', 'competitions', 'api', 'assets', 'tournament-formats']) {
+for (const reserved of ['games', 'series', 'competitions', 'events', 'api', 'assets', 'tournament-formats']) {
   test(`a section named ${reserved} is refused`, () => {
     const manifest = buildManifest('en', LOCALES, ROOT_LISTING, [...EN_LISTING, dir(reserved)]);
     assert.deepEqual(reservedCollisions(manifest, reservedPrefixes), [`section "${reserved}"`]);
@@ -91,7 +91,7 @@ for (const reserved of ['games', 'series', 'competitions', 'api', 'assets', 'tou
 }
 
 test('the reserved set is exactly the Worker prefixes the inventory declares', () => {
-  assert.deepEqual([...reservedPrefixes].sort(), ['api', 'assets', 'competitions', 'games', 'series', 'tournament-formats']);
+  assert.deepEqual([...reservedPrefixes].sort(), ['api', 'assets', 'competitions', 'events', 'games', 'series', 'tournament-formats']);
 });
 
 test('the format explorer is a canonical application route discoverable from the Explore footer', () => {

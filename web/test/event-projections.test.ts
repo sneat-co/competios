@@ -267,7 +267,7 @@ describe("public Event projection boundary", () => {
       standings: [{ displayName: "Contestant 1", points: 9 }],
     });
     expect(JSON.stringify(detail)).not.toMatch(
-      /happeningID|competitionID|contestID|entryID|participantID|organiserCommand|providerReceipt|publicDisplayName/,
+      /eventID|tournamentID|competitionID|contestID|entryID|participantID|organiserCommand|providerReceipt|publicDisplayName/,
     );
     expect(() =>
       requireTournamentDetail({
@@ -305,7 +305,7 @@ describe("public Event projection boundary", () => {
       requireEventRoute({
         canonicalPath: "/events/summer-games",
         alias: false,
-        happeningID: "private",
+        eventID: "private",
       }),
     ).toEqual({ canonicalPath: "/events/summer-games", alias: false });
     expect(

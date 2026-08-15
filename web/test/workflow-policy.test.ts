@@ -32,6 +32,11 @@ describe('Angular CI and deploy policy', () => {
     expect(wranglerConfig).toContain('"xhr2": "./src/angular-xhr-not-supported.ts"');
   });
 
+  it('preserves dashboard-managed Firebase and reCAPTCHA v3 variables on deploy', () => {
+    expect(wranglerConfig).toContain('"keep_vars": true');
+    expect(wranglerConfig).not.toContain('turnstile');
+  });
+
   it('cleans copied Angular assets and measures an actual 120 KiB gzip budget', () => {
     expect(copyAngularAssets.indexOf('await rm(destination')).toBeLessThan(copyAngularAssets.indexOf('await cp('));
     expect(copyAngularAssets).toContain("entry.name.endsWith('.html')");

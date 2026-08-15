@@ -27,7 +27,106 @@ export const routes: Routes = [
     title: 'Create event | Competios.com',
   },
   {
-    path: 'events/:eventSlug',
+    path: 'events/:eventSlug/manage',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    data: { manage: true },
+    title: 'Manage event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/manage',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    data: { manage: true },
+    title: 'Manage event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/manage',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    data: { manage: true },
+    title: 'Manage event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/manage',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    data: { manage: true },
+    title: 'Manage event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/:eventSegment5/manage',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    data: { manage: true },
+    title: 'Manage event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/:eventSegment5/tournaments/:tournamentSlug',
+    loadComponent: () =>
+      import('./events/event-tournament.component').then(
+        (module) => module.EventTournamentComponent,
+      ),
+    title: 'Tournament | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/tournaments/:tournamentSlug',
+    loadComponent: () =>
+      import('./events/event-tournament.component').then(
+        (module) => module.EventTournamentComponent,
+      ),
+    title: 'Tournament | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/tournaments/:tournamentSlug',
+    loadComponent: () =>
+      import('./events/event-tournament.component').then(
+        (module) => module.EventTournamentComponent,
+      ),
+    title: 'Tournament | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/tournaments/:tournamentSlug',
+    loadComponent: () =>
+      import('./events/event-tournament.component').then(
+        (module) => module.EventTournamentComponent,
+      ),
+    title: 'Tournament | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/tournaments/:tournamentSlug',
+    loadComponent: () =>
+      import('./events/event-tournament.component').then(
+        (module) => module.EventTournamentComponent,
+      ),
+    title: 'Tournament | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    title: 'Event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/:eventSegment5',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    title: 'Event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    title: 'Event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2',
+    loadComponent: () =>
+      import('./events/event-detail.component').then((module) => module.EventDetailComponent),
+    title: 'Event | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1',
     loadComponent: () =>
       import('./events/event-detail.component').then((module) => module.EventDetailComponent),
     title: 'Event | Competios.com',
