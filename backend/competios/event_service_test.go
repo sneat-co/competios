@@ -1,7 +1,9 @@
 package competios_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -189,6 +191,64 @@ func TestAddTournamentThenPublishMakesTheEventPubliclyAddressable(t *testing.T) 
 	}
 }
 
+// TestOneEventMixesAFreeAndAPaidTournamentOffer is the offer-boundary AC in the
+// shape it is written: a free individual draw beside a paid team draw under one
+// Event. The prices belong to the Tournaments, so there is nothing to aggregate
+// at the Event and each draw carries its own offer identity.
+func TestOneEventMixesAFreeAndAPaidTournamentOffer(t *testing.T) {
+	now := serviceTestNow
+	service, _, _ := newEventDesk(t, now)
+	free := createEventCommand("create-mixed", "club-open")
+	free.Primary.Price = competios.ParticipationOfferInput{Currency: "EUR"}
+	created, err := service.CreateEvent(t.Context(), eventDeskCaller(), free)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := service.AddTournament(t.Context(), eventDeskCaller(), competios.AddTournamentCommand{
+		CommandID: "add-team", EventID: created.Workspace.Event.ID, ExpectedEventVersion: 1,
+		Tournament: competios.EventTournamentInput{Name: "Team", Slug: "team", ActivityKey: competios.OrganiserScoredActivityKey,
+			EntryKind: contract4competios.ParticipantTeam, Format: "round-robin", Capacity: 4, Admission: "open",
+			Price: competios.ParticipationOfferInput{AmountMinor: 2500, Currency: "EUR"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offers := map[string]competios.Tournament{}
+	for _, workspace := range added.Workspace.Tournaments {
+		offers[workspace.Tournament.Slug] = workspace.Tournament
+	}
+	singles, team := offers["singles"], offers["team"]
+	if !singles.Price.IsFree() || singles.FulfilmentMode != contract4competios.RegistrationFulfilmentDirect {
+		t.Fatalf("free draw = %+v mode=%q", singles.Price, singles.FulfilmentMode)
+	}
+	if team.Price.AmountMinor != 2500 || team.Price.Currency != "EUR" ||
+		team.FulfilmentMode != contract4competios.RegistrationFulfilmentBookOnline {
+		t.Fatalf("paid draw = %+v mode=%q", team.Price, team.FulfilmentMode)
+	}
+	// Separate offer identities, so accepting one draw's offer can never be
+	// matched against the other's.
+	if singles.Price.OfferID == team.Price.OfferID || singles.Price.OfferChecksum == team.Price.OfferChecksum {
+		t.Fatalf("offer identities collide: free=%+v paid=%+v", singles.Price, team.Price)
+	}
+	// Per Entry is what makes the team price charged once whatever the roster
+	// size: a team enrols as one Entry.
+	if team.Price.ChargeBasis != contract4competios.ChargeBasisPerEntry ||
+		team.ParticipantKind != contract4competios.ParticipantTeam {
+		t.Fatalf("team offer basis = %q kind=%q", team.Price.ChargeBasis, team.ParticipantKind)
+	}
+	// The Event itself must carry no price at all. Serialising it is the only
+	// check that stays honest if somebody later adds an aggregate field.
+	encoded, err := json.Marshal(added.Workspace.Event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, banned := range []string{"price", "amountMinor", "currency", "offerID"} {
+		if bytes.Contains(bytes.ToLower(encoded), bytes.ToLower([]byte(banned))) {
+			t.Fatalf("the Event aggregate carries %q: %s", banned, encoded)
+		}
+	}
+}
+
 // TestCreateEventRefusesUnauthorisedOrIncoherentCommands keeps the refusals at
 // the service boundary rather than leaving them to a repository to notice.
 func TestCreateEventRefusesUnauthorisedOrIncoherentCommands(t *testing.T) {
@@ -283,6 +343,106 @@ func TestRetriedDeskEnrolmentConvergesUnderAMovingClock(t *testing.T) {
 	withoutConsent.PublicDisplayName = false
 	if _, err = service.EnrollTournament(t.Context(), eventDeskCaller(), withoutConsent); !errors.Is(err, competios.ErrCommandConflict) {
 		t.Fatalf("retry dropping public-name consent = %v", err)
+	}
+}
+
+// TestMigrateLegacyCompetitionWrapsWithoutTouchingHistory covers the migration
+// AC. A Competition that already carries entries, a seeded bracket and its own
+// audit trail gains Event and Tournament wrappers over the very same record:
+// nothing is copied, re-keyed or replayed, and the legacy public path becomes an
+// alias that preserves the visibility it already had.
+func TestMigrateLegacyCompetitionWrapsWithoutTouchingHistory(t *testing.T) {
+	now := serviceTestNow
+	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
+	creation := newProtectedCompetitionCreationService(t, repository, &competitionCreationAuthority{now: now}, now)
+	base, err := competios.NewService(repository, &fakeEnrollmentAuthorizer{}, nil, &fakeAdjudicationAuthorizer{}, &fakeRulesets{}, &fakeScheduling{}, &fakeExecutionProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := competios.NewEventService(repository, base, creation, &eventOrganiserAuthorizer{}, nil, nil, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The legacy record is built through the pre-Event API, exactly as the
+	// deployed data was.
+	_, legacy, err := base.CreateCompetition(t.Context(), "create-legacy", competios.NewCompetitionInput{
+		ID: "legacy-cup", Name: "Legacy Cup", OwnerSpaceID: "owner-space", GameID: "competios-offline",
+		RulesetVersion: "organiser-scored-v1", ParticipantKind: competios.ParticipantKindPerson,
+		Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
+		Format:          competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1},
+		ExecutionPolicy: serviceTestParticipantScheduledPolicy, CreatedAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []competios.EntryID{"one", "two"} {
+		if _, err = base.Enroll(t.Context(), legacy.ID, "enrol-"+string(id), competios.Entry{ID: id,
+			ParticipantID: competios.ParticipantID("player-" + string(id)), Kind: competios.ParticipantKindPerson,
+			Acceptance: competios.EntryAcceptance{ActorUserID: "player-" + string(id), ActorRole: "self",
+				EvidenceID: string(id), AcceptedAt: now}}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = base.LockEnrollment(t.Context(), legacy.ID, "lock-legacy", competios.SeedInput{
+		Policy: competios.SeedPolicyAdmin, AdminOrder: []competios.EntryID{"one", "two"}, ActorUserID: "organiser"}, now); err != nil {
+		t.Fatal(err)
+	}
+	before, err := base.GetCompetition(t.Context(), legacy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := competios.MigrateLegacyCompetitionCommand{CommandID: "migrate-legacy-cup",
+		ExpectedCompetitionVersion: before.Version, CompetitionID: legacy.ID, EventSlug: "legacy-cup",
+		EventName: "Legacy Cup", TournamentSlug: "main", TournamentName: "Main Draw",
+		Classification: competios.EventClassificationInput{Kind: competios.EventClassificationSport, SportKey: "tennis"},
+		LegacyAliases: []competios.LegacyRouteAlias{{Path: "/competitions/legacy-cup",
+			CanonicalPath: "/events/legacy-cup", Visibility: competios.VisibilityPublic}},
+	}
+	migrated, err := service.MigrateLegacyCompetition(t.Context(), eventDeskCaller(), command)
+	if err != nil || migrated.Replayed || len(migrated.Workspace.Tournaments) != 1 {
+		t.Fatalf("migrate = (%+v, %v)", migrated, err)
+	}
+	wrapper := migrated.Workspace.Tournaments[0].Tournament
+	// The wrapper points at the original Competition rather than a copy, and
+	// the Event adopts that Tournament as its primary.
+	if wrapper.CompetitionID != legacy.ID || migrated.Workspace.Event.PrimaryTournamentID != wrapper.ID {
+		t.Fatalf("wrapper mapping = competition=%q primary=%q", wrapper.CompetitionID, migrated.Workspace.Event.PrimaryTournamentID)
+	}
+	// History is the point of the AC: same version, same entries, same audit
+	// trail after the migration as before it.
+	after, err := base.GetCompetition(t.Context(), legacy.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Version != before.Version || len(after.Entries) != len(before.Entries) ||
+		len(after.ProcessedCommands) != len(before.ProcessedCommands) || len(after.Stages) != len(before.Stages) {
+		t.Fatalf("migration mutated the Competition: before=%+v after=%+v", before, after)
+	}
+	if migrated.Receipt.TargetVisibility != competios.VisibilityPublic ||
+		len(migrated.Receipt.LegacyAliases) != 1 || migrated.Receipt.LegacyAliases[0].Path != "/competitions/legacy-cup" {
+		t.Fatalf("migration receipt = %+v", migrated.Receipt)
+	}
+	// The wrapper is born a draft, so the legacy record is not republished
+	// under its new route until an organiser says so.
+	if migrated.Workspace.Event.Lifecycle != competios.EventLifecycleDraft {
+		t.Fatalf("migrated Event lifecycle = %q", migrated.Workspace.Event.Lifecycle)
+	}
+	if _, err = service.PublicEvent(t.Context(), "/events/legacy-cup"); !errors.Is(err, competios.ErrEventNotFound) {
+		t.Fatalf("public read of a migrated draft = %v", err)
+	}
+	replay, err := service.MigrateLegacyCompetition(t.Context(), eventDeskCaller(), command)
+	if err != nil || !replay.Replayed || replay.Workspace.Event.ID != migrated.Workspace.Event.ID {
+		t.Fatalf("migration replay = (%+v, %v)", replay, err)
+	}
+	// A second, differently-named wrapper over the same Competition would break
+	// the 1:1 mapping, so it is refused rather than remapped.
+	second := command
+	second.CommandID = "migrate-legacy-cup-again"
+	second.EventSlug = "legacy-cup-two"
+	second.LegacyAliases = []competios.LegacyRouteAlias{{Path: "/competitions/legacy-cup",
+		CanonicalPath: "/events/legacy-cup-two", Visibility: competios.VisibilityPublic}}
+	if _, err = service.MigrateLegacyCompetition(t.Context(), eventDeskCaller(), second); !errors.Is(err, competios.ErrCommandConflict) {
+		t.Fatalf("second wrapper over one Competition = %v", err)
 	}
 }
 
