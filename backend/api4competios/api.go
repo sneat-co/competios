@@ -635,6 +635,9 @@ func servePublic(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 	if servePublicEventRoute(c, w, r, p) {
 		return
 	}
+	if servePublicEventSeries(c, w, r, p) {
+		return
+	}
 	var value any
 	var err error
 	switch {
@@ -668,6 +671,11 @@ func servePublic(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 func serveProtected(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	// Series conversion claims /organiser/events/{id}/series, so it is offered
+	// the request before the Event desk, which owns every other path there.
+	if serveOrganiserSeries(c, w, r, p) {
 		return
 	}
 	if serveOrganiserEvents(c, w, r, p) {

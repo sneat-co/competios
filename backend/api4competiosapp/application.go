@@ -140,8 +140,12 @@ type Config struct {
 	// without accepting participant registrations, or one with no Eventius
 	// capability, leaves them nil and the corresponding routes answer "not
 	// available" rather than half-registering somebody.
-	Registrations    *competios.EventRegistrationService
-	Attendance       *competios.EventAttendanceService
+	Registrations *competios.EventRegistrationService
+	Attendance    *competios.EventAttendanceService
+	// EventSeries is optional. A host that does not offer Series conversion
+	// leaves it nil, and the conversion routes answer "not available" rather
+	// than converting anything half-way.
+	EventSeries      *competios.EventSeriesService
 	EventOwnerSpaces EventOwnerSpaceDirectory
 	Editions         EditionSlugResolver
 	Public           PublicPresentationPort
@@ -162,6 +166,7 @@ type Application struct {
 	events           *competios.EventService
 	registrations    *competios.EventRegistrationService
 	attendance       *competios.EventAttendanceService
+	eventSeries      *competios.EventSeriesService
 	eventOwnerSpaces EventOwnerSpaceDirectory
 	editions         EditionSlugResolver
 	public           PublicPresentationPort
@@ -213,7 +218,7 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Application{service: config.Service, competitions: config.Competitions, events: config.Events, registrations: config.Registrations, attendance: config.Attendance, eventOwnerSpaces: config.EventOwnerSpaces, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
+	return &Application{service: config.Service, competitions: config.Competitions, events: config.Events, registrations: config.Registrations, attendance: config.Attendance, eventSeries: config.EventSeries, eventOwnerSpaces: config.EventOwnerSpaces, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
 }
 
 func (a *Application) PublicCatalogue(ctx context.Context) (api4competios.PublicCatalogueDTO, error) {
