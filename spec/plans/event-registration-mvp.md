@@ -101,7 +101,9 @@ authenticated create→read→publish and public cold-link reload.
 **Id:** task-3
 **Verifies:** event-and-tournament-model#ac:one-off-event-creation-and-auth-boundary, event-and-tournament-model#ac:event-mixes-free-and-paid-tournament-offers, event-and-tournament-model#ac:finite-canonical-routing-and-collision-registry
 **Depends-On:** 2
-**Status:** in_progress
+**Status:** complete
+**Implemented-by:** 019b0bd12a2fb4878c5d1fe75a14c83ec0fb1184
+**Note:** Rebound the organiser Event UX from Calendarius Happenings to the Task 2 Event/Tournament HTTP contract: eventID/tournamentID, one server-authored price per Tournament with direct/book-online fulfilment, and organiser routes at /api/v1/organiser/events/{base64url(eventID)}. Frontend 36 tests, web 137 tests, full pnpm --dir web run verify green (SSR, CSP, budgets, wrangler dry-run).
 
 Wire `/events` → `/events/new` → Event detail → add Tournament → publish using
 Angular reactive forms and PrimeNG controls. Every screen implements loading,
