@@ -47,6 +47,23 @@ var (
 )
 
 var (
+	ErrInvalidSeriesRecord        = errors.New("competios: invalid Series record")
+	ErrInvalidSeriesCommand       = errors.New("competios: invalid Series command")
+	ErrInvalidSeriesScoringPolicy = errors.New("competios: invalid Series scoring policy reference")
+	ErrSeriesNotFound             = errors.New("competios: Series not found")
+	ErrSeriesAlreadyExists        = errors.New("competios: Series already exists")
+	ErrSeriesStaleVersion         = errors.New("competios: stale Series version")
+	ErrSeriesRouteConflict        = errors.New("competios: Series season key or edition route is already taken")
+	// ErrSeriesEventNotTerminal is the first-release attachment gate: only a
+	// completed Event with no pending result, adjudication or external
+	// operation may become an edition.
+	ErrSeriesEventNotTerminal = errors.New("competios: Event is not a completed attachment source")
+	// ErrSeriesAssignmentFinal is the audited rejection every reattachment,
+	// cross-Series move, season change and route reassignment receives.
+	ErrSeriesAssignmentFinal = errors.New("competios: Series assignment and route vocabulary are final")
+)
+
+var (
 	ErrInvalidRegistrationCommand   = errors.New("competios: invalid Event registration command")
 	ErrRegistrationSelectionInvalid = errors.New("competios: Event registration selection is not registerable")
 	ErrRegistrationNotFound         = errors.New("competios: Event registration not found")

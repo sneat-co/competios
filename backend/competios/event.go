@@ -75,10 +75,13 @@ type EventClassificationInput struct {
 // Event is the Competios-owned registration and public-information umbrella.
 // It owns membership, its public slug and its publication state. It owns no
 // price: each Tournament carries its own offer, so one Event may mix free and
-// paid Tournaments. Series attachment, season descriptors and recurring route
-// vocabulary are deliberately absent in this slice: an unattached one-off Event
-// has no seriesSpaceID, season or editionPathSegments at all, and no calendar
-// Happening reference is synthesized.
+// paid Tournaments. No calendar Happening reference is synthesized.
+//
+// An Event belongs to zero or one Series and that assignment is write-once. An
+// unattached one-off Event has seriesSpaceID, season and editionPathSegments
+// all absent; creation cannot reserve or preselect any of them. The first
+// successful attachment commits the one immutable season-or-no-season choice
+// and its route vocabulary together.
 type Event struct {
 	ID                  EventID             `json:"id"`
 	OwnerSpaceID        SpaceID             `json:"ownerSpaceID"`
@@ -90,9 +93,23 @@ type Event struct {
 	Visibility          Visibility          `json:"visibility"`
 	PrimaryTournamentID TournamentID        `json:"primaryTournamentId"`
 	TournamentIDs       []TournamentID      `json:"tournamentIds"`
-	Version             int64               `json:"version"`
-	CreatedAt           time.Time           `json:"createdAt"`
-	UpdatedAt           time.Time           `json:"updatedAt"`
+	// SeriesSpaceID is the validated trusted Space reference of the Series this
+	// Event was attached to. Its absence is the whole of "one-off": there is no
+	// separate attached flag to disagree with it.
+	SeriesSpaceID SeriesSpaceID `json:"seriesSpaceID,omitempty"`
+	// SeriesSlug is the Series slug frozen into this Event's canonical route at
+	// attachment, so a recurring path can be spelled without loading the Series.
+	SeriesSlug string `json:"seriesSlug,omitempty"`
+	// Season and EditionPathSegments are mutually exclusive: an absent season is
+	// the sole non-seasonal representation and then the Event carries its own
+	// non-empty immutable segments.
+	Season                  *EventSeason            `json:"season,omitempty"`
+	EditionPathSegments     []string                `json:"editionPathSegments,omitempty"`
+	SeriesTotalsDisposition SeriesTotalsDisposition `json:"seriesTotalsDisposition,omitempty"`
+	SeriesAttachedAt        time.Time               `json:"seriesAttachedAt,omitempty"`
+	Version                 int64                   `json:"version"`
+	CreatedAt               time.Time               `json:"createdAt"`
+	UpdatedAt               time.Time               `json:"updatedAt"`
 }
 
 // Tournament wraps exactly one Competition. Competition remains the sole
@@ -118,8 +135,28 @@ type Tournament struct {
 	UpdatedAt       time.Time                          `json:"updatedAt"`
 }
 
+// CanonicalPath is the Event's own public address. A one-off Event owns
+// /events/:eventSlug; an attached edition owns /events/:seriesSlug plus its
+// immutable route vocabulary, and its former one-off path survives only as a
+// permanent alias.
 func (value *Event) CanonicalPath() string {
 	if value == nil {
+		return ""
+	}
+	if value.AttachedToSeries() {
+		segments := value.RouteSegments()
+		if !validSeriesSlug(value.SeriesSlug) || !validEditionPathSegments(segments) {
+			return ""
+		}
+		return "/events/" + value.SeriesSlug + "/" + strings.Join(segments, "/")
+	}
+	return "/events/" + value.Slug
+}
+
+// SupersededOneOffPath is the path the Event answered to before attachment. It
+// stays resolvable as a permanent redirect to the canonical recurring path.
+func (value *Event) SupersededOneOffPath() string {
+	if value == nil || !value.AttachedToSeries() {
 		return ""
 	}
 	return "/events/" + value.Slug
@@ -205,7 +242,7 @@ func ValidateEvent(value *Event) error {
 	if _, member := seen[value.PrimaryTournamentID]; !member {
 		return ErrInvalidEventRecord
 	}
-	return nil
+	return validateEventSeriesAssignment(value)
 }
 
 func ValidateTournament(value *Tournament) error {

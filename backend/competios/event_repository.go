@@ -12,10 +12,12 @@ import (
 type EventCommandKind string
 
 const (
-	EventCommandCreateEvent   EventCommandKind = "create-event"
-	EventCommandAddTournament EventCommandKind = "add-tournament"
-	EventCommandPublishEvent  EventCommandKind = "publish-event"
-	EventCommandLegacyWrapper EventCommandKind = "legacy-competition-wrapper"
+	EventCommandCreateEvent           EventCommandKind = "create-event"
+	EventCommandAddTournament         EventCommandKind = "add-tournament"
+	EventCommandPublishEvent          EventCommandKind = "publish-event"
+	EventCommandLegacyWrapper         EventCommandKind = "legacy-competition-wrapper"
+	EventCommandCreateSeriesFromEvent EventCommandKind = "create-series-from-event"
+	EventCommandAddEventToSeries      EventCommandKind = "add-event-to-series"
 )
 
 // EventReceipt is the small durable coordination receipt for one Event
