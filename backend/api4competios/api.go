@@ -617,6 +617,9 @@ func servePublic(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
+	if servePublicRegistrationDraft(c, w, r, p) {
+		return
+	}
 	if servePublicEvents(c, w, r, p) {
 		return
 	}
@@ -662,6 +665,9 @@ func serveProtected(c Config, w http.ResponseWriter, r *http.Request, p []string
 		return
 	}
 	if serveEventOwnerSpaces(c, w, r, p) {
+		return
+	}
+	if serveParticipantRegistrations(c, w, r, p) {
 		return
 	}
 	if c.Application == nil || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {

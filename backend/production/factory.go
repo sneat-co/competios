@@ -60,7 +60,15 @@ type Config struct {
 	EventOwnerSpaces contract4spaceus.ManagedSpaceDirectory
 	// EventSports is the Sportius-backed descriptor lookup when available.
 	// Nil exposes only the truthful server-owned Other sport descriptor.
-	EventSports                   competios.SportDescriptorLookup
+	EventSports competios.SportDescriptorLookup
+	// BookOnlineRegistrar is the Bookius capability. Nil is a supported
+	// deployment: free direct Tournaments still register, and a paid child
+	// fails retryably rather than enrolling somebody who never paid.
+	BookOnlineRegistrar competios.BookOnlineRegistrar
+	// AttendanceProjector is the Eventius capability. Nil leaves attendance
+	// intentions queued and undelivered, which changes no Entry, no money and
+	// no result — attendance is a projection, never an authority.
+	AttendanceProjector           competios.AttendanceProjector
 	BootstrapValidator            dal4competios.ReferenceBootstrapTransactionValidator
 	BootstrapCompetitionValidator dal4competios.CompetitionCreationTransactionValidator
 	BootstrapAuthority            series.ReferenceBootstrapAuthorizer
@@ -91,6 +99,8 @@ type Application struct {
 	Qualifications          *competios.QualificationService
 	ExecutionEvents         *competios.ExecutionEventIngress
 	Events                  *competios.EventService
+	Registrations           *competios.EventRegistrationService
+	Attendance              *competios.EventAttendanceService
 	Bootstrapper            *series.ReferenceBootstrapper
 	QualificationOutboxCron *api4competiosapp.QualificationOutboxCron
 	RateLimiter             api4competios.RateLimiter
@@ -176,6 +186,20 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Registration and attendance are composed unconditionally, but their
+	// outbound ports are not. A deployment with no Bookius fails paid children
+	// retryably instead of enrolling an unpaid one, and one with no Eventius
+	// still enrols participants and simply never delivers an invitation.
+	registrationService, err := competios.NewEventRegistrationService(repository, repository, competitionService,
+		config.BookOnlineRegistrar, productionEventOrganiserAuthorizer{authority: config.OrganiserAuthority}, config.Now)
+	if err != nil {
+		return nil, err
+	}
+	attendanceService, err := competios.NewEventAttendanceService(repository, repository, competitionService,
+		config.AttendanceProjector, productionEventOrganiserAuthorizer{authority: config.OrganiserAuthority}, config.Now)
+	if err != nil {
+		return nil, err
+	}
 	executionEvents, err := competios.NewExecutionEventIngress(competitionService, config.ExecutionEventVerifier, config.ExecutionEventRoute)
 	if err != nil {
 		return nil, err
@@ -221,7 +245,7 @@ func New(config Config) (*Application, error) {
 			return nil, err
 		}
 	}
-	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Competitions: competitionService, Events: eventService, EventOwnerSpaces: eventOwnerSpaces, Editions: editionResolver, Public: public, Operations: operations, Offline: offline, Now: config.Now, CursorKey: cursorKey})
+	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Competitions: competitionService, Events: eventService, Registrations: registrationService, Attendance: attendanceService, EventOwnerSpaces: eventOwnerSpaces, Editions: editionResolver, Public: public, Operations: operations, Offline: offline, Now: config.Now, CursorKey: cursorKey})
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +265,9 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Application{API: api, Series: seriesService, Competitions: competitionService, Events: eventService, Qualifications: qualificationService, ExecutionEvents: executionEvents, RateLimiter: rateLimiter,
+	return &Application{API: api, Series: seriesService, Competitions: competitionService, Events: eventService,
+		Registrations: registrationService, Attendance: attendanceService,
+		Qualifications: qualificationService, ExecutionEvents: executionEvents, RateLimiter: rateLimiter,
 		Bootstrapper:            bootstrapper,
 		QualificationOutboxCron: qualificationOutboxCron,
 		privateData:             seriesService.SweepExpiredPrivateData,

@@ -112,6 +112,39 @@ func (s *EventRegistrationService) PrepareEventRegistration(ctx context.Context,
 	return draft, nil
 }
 
+// PrepareEventRegistrationAtPath is the same prevalidation addressed the way a
+// cold public link addresses everything else: by canonical Event path and
+// Tournament slugs. It exists so the signed-out register screen never has to
+// hold an opaque Tournament ID before the participant has chosen anything.
+func (s *EventRegistrationService) PrepareEventRegistrationAtPath(ctx context.Context, eventPath string, tournamentSlugs []string) (EventRegistrationDraft, error) {
+	if len(tournamentSlugs) < 1 || len(tournamentSlugs) > MaxEventRegistrationTournaments {
+		return EventRegistrationDraft{}, ErrRegistrationSelectionInvalid
+	}
+	record, err := s.events.GetEventBySlug(ctx, strings.TrimPrefix(eventPath, "/events/"))
+	if err != nil || record.Event == nil {
+		return EventRegistrationDraft{}, ErrEventNotFound
+	}
+	workspace, err := s.registrationWorkspace(ctx, record.Event.ID)
+	if err != nil {
+		return EventRegistrationDraft{}, err
+	}
+	ids := make([]TournamentID, 0, len(tournamentSlugs))
+	for _, slug := range tournamentSlugs {
+		found := false
+		for _, tournament := range workspace.Tournaments {
+			if tournament.Tournament.Slug != slug {
+				continue
+			}
+			ids, found = append(ids, tournament.Tournament.ID), true
+			break
+		}
+		if !found {
+			return EventRegistrationDraft{}, ErrRegistrationSelectionInvalid
+		}
+	}
+	return s.PrepareEventRegistration(ctx, EventRegistrationDraftRequest{EventID: record.Event.ID, TournamentIDs: ids})
+}
+
 // SubmitEventRegistration is both the first submit and the retry. A first
 // submit prevalidates the whole selection, writes one umbrella receipt and
 // dispatches each child in ascending Tournament order. A retry resolves the

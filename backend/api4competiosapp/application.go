@@ -133,9 +133,15 @@ type Action struct {
 }
 
 type Config struct {
-	Service          *series.Service
-	Competitions     *competios.Service
-	Events           *competios.EventService
+	Service      *series.Service
+	Competitions *competios.Service
+	Events       *competios.EventService
+	// Registrations and Attendance are optional. A host that publishes Events
+	// without accepting participant registrations, or one with no Eventius
+	// capability, leaves them nil and the corresponding routes answer "not
+	// available" rather than half-registering somebody.
+	Registrations    *competios.EventRegistrationService
+	Attendance       *competios.EventAttendanceService
 	EventOwnerSpaces EventOwnerSpaceDirectory
 	Editions         EditionSlugResolver
 	Public           PublicPresentationPort
@@ -154,6 +160,8 @@ type Application struct {
 	service          *series.Service
 	competitions     *competios.Service
 	events           *competios.EventService
+	registrations    *competios.EventRegistrationService
+	attendance       *competios.EventAttendanceService
 	eventOwnerSpaces EventOwnerSpaceDirectory
 	editions         EditionSlugResolver
 	public           PublicPresentationPort
@@ -205,7 +213,7 @@ func New(config Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Application{service: config.Service, competitions: config.Competitions, events: config.Events, eventOwnerSpaces: config.EventOwnerSpaces, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
+	return &Application{service: config.Service, competitions: config.Competitions, events: config.Events, registrations: config.Registrations, attendance: config.Attendance, eventOwnerSpaces: config.EventOwnerSpaces, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
 }
 
 func (a *Application) PublicCatalogue(ctx context.Context) (api4competios.PublicCatalogueDTO, error) {

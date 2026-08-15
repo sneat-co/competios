@@ -146,6 +146,16 @@ func serveOrganiserEvents(c Config, w http.ResponseWriter, r *http.Request, p []
 		value, err = application.OrganiserEventAtPath(r.Context(), principal, string(decoded))
 	case r.Method == http.MethodGet && len(p) == 3 && p[1] == "events" && validOpaquePathSegment(p[2]) && r.URL.RawQuery == "":
 		value, err = application.OrganiserEvent(r.Context(), principal, decodeOpaquePathSegment(p[2]))
+	case r.Method == http.MethodGet && len(p) == 4 && p[1] == "events" && validOpaquePathSegment(p[2]) && p[3] == "attendance" && r.URL.RawQuery == "":
+		// Attendance is read-only here on purpose. Eventius owns the RSVP, so
+		// there is no organiser route that could reply to one, and none that
+		// could let a reply move a place, a payment or a result.
+		attendance, supported := c.Application.(EventRegistrationApplication)
+		if !supported {
+			writeError(w, http.StatusServiceUnavailable, "unavailable")
+			return true
+		}
+		value, err = attendance.OrganiserEventAttendance(r.Context(), principal, decodeOpaquePathSegment(p[2]))
 	case r.Method == http.MethodPost && len(p) == 2 && p[1] == "events" && r.URL.RawQuery == "":
 		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
 			writeError(w, http.StatusBadRequest, "invalid_request")
