@@ -152,7 +152,7 @@ func prepareContestForPlay(t *testing.T, competition *Competition, contest *Cont
 		t.Fatalf("bindExecution(%s) error = %v", contest.ID, err)
 	}
 	if _, err := competition.acceptExecutionEvent("start-"+prefix, mustExecutionEvent(t, contract4competios.ExecutionEventPayload{
-		ID: contract4competios.EventID("start-" + prefix), Kind: contract4competios.LifecycleEventStarted,
+		ID: contract4competios.ExecutionEventID("start-" + prefix), Kind: contract4competios.LifecycleEventStarted,
 		CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID),
 		RequestID: request.ID, ProviderID: receipt.ProviderID, AdapterID: receipt.AdapterID, ProviderInstanceID: receipt.ProviderInstanceID,
 		CommandID: contract4competios.CommandID("start-" + prefix), OccurredAt: testNow,
@@ -181,7 +181,7 @@ func ExecutionReceiptForTest(request contract4competios.ExecutionRequest, instan
 func executionStartedPayload(competition *Competition, contest *Contest, commandID string, occurredAt time.Time) contract4competios.ExecutionEventPayload {
 	binding := contest.ExecutionBinding
 	return contract4competios.ExecutionEventPayload{
-		ID: contract4competios.EventID(commandID), Kind: contract4competios.LifecycleEventStarted,
+		ID: contract4competios.ExecutionEventID(commandID), Kind: contract4competios.LifecycleEventStarted,
 		CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID),
 		RequestID: binding.Request.ID, ProviderID: binding.Receipt.ProviderID, AdapterID: binding.Receipt.AdapterID,
 		ProviderInstanceID: binding.Receipt.ProviderInstanceID, CommandID: contract4competios.CommandID(commandID), OccurredAt: occurredAt,
@@ -210,7 +210,7 @@ func submitCompletedExecutionEvent(t *testing.T, competition *Competition, comma
 		placements[index] = contract4competios.Placement{SlotOrdinal: uint16(slotOrdinal), EntryID: contract4competios.EntryID(placement.EntryID), Rank: uint16(placement.Rank), Status: contract4competios.PlacementStatus(placement.Status)}
 	}
 	event, err := contract4competios.NewExecutionEvent(contract4competios.ExecutionEventPayload{
-		ID: contract4competios.EventID(result.ID), Kind: contract4competios.LifecycleEventCompleted,
+		ID: contract4competios.ExecutionEventID(result.ID), Kind: contract4competios.LifecycleEventCompleted,
 		CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID),
 		RequestID: binding.Request.ID, ProviderID: binding.Receipt.ProviderID, AdapterID: binding.Receipt.AdapterID,
 		ProviderInstanceID: binding.Receipt.ProviderInstanceID, CommandID: contract4competios.CommandID(commandID), OccurredAt: occurredAt,

@@ -7,7 +7,7 @@ import (
 const executionEventAction = "accept-execution-event"
 
 // acceptExecutionEvent applies the one generic lifecycle machine after the
-// ingress has authenticated the opaque transport grant. EventID and canonical
+// ingress has authenticated the opaque transport grant. ExecutionEventID and canonical
 // payload are both durable: an identical redelivery replays, while changing a
 // body behind the same event identity fails closed.
 func (c *Competition) acceptExecutionEvent(commandID string, event contract4competios.ExecutionEvent) (EventAcknowledgementOutcome, error) {
@@ -88,14 +88,14 @@ func orderedResultFromExecutionEvent(c *Competition, contest *Contest, event con
 		AdapterID:          event.AdapterID,
 		ProviderInstanceID: event.ProviderInstanceID,
 		ExecutionCommandID: event.CommandID,
-		EventID:            event.ID,
+		ExecutionEventID:   event.ID,
 		Evidence:           cloneCompletionEvidence(event.Result.Evidence),
 		Placements:         placements,
 		SubmittedAt:        event.OccurredAt,
 	}, nil
 }
 
-func (c *Competition) executionEventIDExists(id contract4competios.EventID) bool {
+func (c *Competition) executionEventIDExists(id contract4competios.ExecutionEventID) bool {
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {
 			for _, attestation := range c.Stages[stageIndex].Contests[contestIndex].ExecutionEvents {
