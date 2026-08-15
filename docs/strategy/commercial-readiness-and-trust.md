@@ -12,9 +12,10 @@ itself, make the product dependable. Trust comes from a coherent stack:
 > truthful promise + clear scope + named accountability + safe operation +
 > visible recovery + durable customer access + external proof
 
-Competios should charge when it can fulfil that stack for a bounded assisted
-event. Charging before the production rehearsal, working enquiry path, legal
-seller, and service terms are ready would reduce trust rather than increase it.
+Competios should charge when it can fulfil that stack for a bounded first-event
+onboarding and repeatable Venue subscription. Charging before the production
+rehearsal, working enquiry path, legal seller, and subscription terms are ready
+would reduce trust rather than increase it.
 
 ## What is real now
 
@@ -47,7 +48,7 @@ response commitment, and no billing is implemented.
 - customer scale, a live case study, or an event status without verified
   evidence.
 
-## Gate to accept the first paid event
+## Gate to accept the first paid Venue subscription
 
 All items must pass:
 
@@ -55,34 +56,38 @@ All items must pass:
 - a fictional full event rehearsal covers enrolment, lock, schedule, first
   result, retry, conflicting update, void/replay/forfeit, final standings, and
   public viewing on a phone;
-- the public enquiry path reliably reaches the founder and has abuse/rate
-  controls appropriate to its exposure;
+- the public direct-email path reliably opens the intended recipient and its
+  privacy description matches the actual website behaviour;
 - the contracting and invoicing entity is chosen, including VAT treatment;
-- paid-service terms cover scope, organiser duties, data, cancellation, refund,
-  support window, and the absence of a service-level agreement;
+- subscription terms cover venue scope, organiser duties, data, cancellation,
+  refund, the 100-participant per-event limit, support boundary, and the absence
+  of a service-level agreement;
 - a named event owner and backup contact are assigned;
-- the event scope and capacity fit a rehearsed format;
+- the first event's scope, format, and capacity fit the rehearsed path and stay
+  at or below 100 participants;
 - an incident log, escalation contact, rollback/recovery checklist, and
   post-event review template exist;
-- the founder has capacity inside the package labour allowance.
+- the founder has capacity for initial onboarding without implying recurring
+  event operation is included in €9.
 
 If any item fails, continue discovery or an already-promised lighthouse proof;
-do not take payment for a live event that depends on it.
+do not take subscription payment for a live event that depends on it.
 
 ## Trust proof stack
 
-### Before the first paid event
+### Before the first paid subscription
 
 - named founder/operator and a direct incident channel;
-- a written event scope and support window;
+- a written venue, first-event, subscription-term, and support boundary;
 - the rehearsal record and signed operator checklist;
 - plain-language limitations;
 - stable public-page test from a participant device;
-- refund boundary if Competios cannot perform the agreed workflow.
+- refund boundary if Competios cannot perform the agreed founding workflow.
 
 ### Before broad organiser sales
 
-- three completed paid events and approved factual references;
+- three subscribed venues with completed first events, at least two completed
+  second events, and approved factual references;
 - a public status surface or equally clear incident communication path;
 - support and incident records with severity and recovery time;
 - tested export and backup/restore where those are promised;
@@ -102,6 +107,21 @@ do not take payment for a live event that depends on it.
   consistently meet;
 - tested customer data export and account closure.
 
+### Before paid participation or a large event above proven capacity
+
+- the applicable one-time-event price is accepted before activation—€99 for
+  101–1,000 participants, €199 for 1,001–10,000, €399 for
+  10,001–100,000, €599 for 100,001–1,000,000, or €999 above 1,000,000—and
+  the requested capacity has a current load/operations receipt;
+- registration, refund, tax, consent, dispute, and settlement responsibilities
+  are specified in their owning products;
+- Competios-handled payment proves the 5% platform-fee calculation end to end;
+- connected Stripe proves current account authority and the €1-per-paid-
+  participant calculation without exposing credentials;
+- processor fees and total organiser/participant charges are shown before
+  activation;
+- a failed payment or fee collection cannot alter an active competition result.
+
 ### Before a platform or studio contract
 
 - production API or SDK and a versioning/deprecation policy;
@@ -117,18 +137,23 @@ The platform gate is intentionally demanding. A studio integration creates a
 larger blast radius than an assisted local event and should be priced and
 operated accordingly.
 
-## Service promise for assisted offers
+## Service promise for founding subscriptions
 
 The scope may promise:
 
-- founder-assisted configuration for one specified competition;
+- founder-assisted initial configuration for one venue and first competition;
 - one scheduled rehearsal;
-- the purchased remote support window;
 - public pages without viewer accounts;
 - use of the runbook's retry, conflict, and adjudication controls;
-- a post-event handover and review;
-- refund of the service fee when a Competios failure prevents the agreed
+- a first-event handover and review;
+- unlimited organiser-operated fitting events under the Venue policy, each at
+  or below 100 participants;
+- refund of the affected subscription fee when a Competios failure prevents the agreed
   workflow from completing.
+
+Live coverage and material custom work receive separate scope. Competios
+welcomes reusable requests aligned with the product direction, but €9 does not
+buy unlimited engineering or priority over the agreed roadmap.
 
 The scope must state that the organiser owns participant consent, event rules,
 on-site operations, result decisions, connectivity, and timely use of the
@@ -160,7 +185,7 @@ Every high-value claim should point to a mechanism and evidence:
 | Organisers cannot silently overwrite a concurrent change | Version fence | Conflict-path test and operator demonstration |
 | Corrections do not rewrite submitted history | Appended adjudication | Public or organiser-visible example |
 | The public result is accessible | No-account public page | Device smoke and monitoring |
-| Competios will be present for a supported event | Named owner and scheduled window | Order form and support log |
+| Competios will be present for separately scoped live support | Named owner and scheduled window | Separate order form and support log |
 
 Avoid badges, security adjectives, or SLA numbers that have no receipt. A small
 specific promise kept repeatedly will create more perceived value than a large

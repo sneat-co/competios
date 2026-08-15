@@ -73,9 +73,10 @@ Two consequences worth knowing before editing a sentence:
   equivalent imperative are banned; the primary CTA opens a direct email to the
   founder.
   `test/pages.test.mjs` fails the build if one appears.
-- **The pricing page is a founder-assisted service list, not automated
-  checkout.** Commercial scope is agreed and manually invoiced. No
-  subscription or metering code exists.
+- **The pricing page publishes a founder-approved subscription policy, not an
+  automated billing claim.** Founding access and any large-event/custom scope
+  are agreed and manually invoiced after the readiness gate. No checkout,
+  automatic renewal or metering code exists.
 
 ## Photography and OG cards
 

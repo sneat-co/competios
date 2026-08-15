@@ -1,11 +1,12 @@
 ---
 /**
- * The four founder-assisted organiser offers, as a price list.
+ * The community policy, recurring Venue subscription, and separately scoped
+ * large-event boundary.
  *
- * These are real commercial offer prices, but there is no automated checkout,
- * subscription or usage meter. A person confirms fit and scope, then issues a
- * manual invoice (`REQ: organiser-pricing-is-honest`). The cards therefore
- * have no "choose" buttons and never imply instant activation.
+ * The subscription price is founder-approved policy, but there is no automated
+ * checkout, renewal or usage meter. A person confirms fit and issues a manual
+ * invoice after the readiness gate (`REQ: organiser-pricing-is-honest`). The
+ * cards therefore have no "choose" buttons and never imply instant activation.
  */
 import { copyFor } from '../i18n/copy.ts';
 
@@ -28,27 +29,20 @@ const list = [
     free: true,
   },
   {
-    who: tiers.eventWho,
-    price: tiers.eventPrice,
-    cadence: tiers.eventCadence,
-    cap: tiers.eventCap,
-    note: tiers.eventNote,
+    who: tiers.venueWho,
+    price: tiers.venuePrice,
+    cadence: tiers.venueCadence,
+    secondaryPrice: tiers.venueAnnual,
+    cap: tiers.venueCap,
+    note: tiers.venueNote,
     free: false,
   },
   {
-    who: tiers.seriesWho,
-    price: tiers.seriesPrice,
-    cadence: tiers.seriesCadence,
-    cap: tiers.seriesCap,
-    note: tiers.seriesNote,
-    free: false,
-  },
-  {
-    who: tiers.managedWho,
-    price: tiers.managedPrice,
-    cadence: tiers.managedCadence,
-    cap: tiers.managedCap,
-    note: tiers.managedNote,
+    who: tiers.largeWho,
+    price: tiers.largePrice,
+    cadence: tiers.largeCadence,
+    cap: tiers.largeCap,
+    note: tiers.largeNote,
     free: false,
   },
 ];
@@ -63,6 +57,7 @@ const list = [
           {tier.price}
           <span class="per"> {tier.cadence}</span>
         </div>
+        {tier.secondaryPrice && <div class="secondary-price num">{tier.secondaryPrice}</div>}
         <div class="cap num">{tier.cap}</div>
         {!compact && tier.note && <p class="field-note">{tier.note}</p>}
       </div>

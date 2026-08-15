@@ -26,9 +26,9 @@
  *      admin-bootstrapped. "Start a competition" and every equivalent
  *      imperative are banned until such a route exists
  *      (`REQ: no-self-service-cta`). The primary CTA asks to be contacted.
- *   2. **The organiser prices are assisted-service offers, not automated
- *      subscriptions.** No checkout, billing or metering code exists. Scope
- *      is agreed with a person and paid by manual invoice
+ *   2. **The organiser subscription is a commercial policy, not an automated
+ *      billing claim.** No checkout, renewal, billing or metering code exists.
+ *      Founding access is agreed with a person and paid by manual invoice
  *      (`REQ: organiser-pricing-is-honest`).
  *
  * When code makes a claim true, the sentence here and the reconciliation row
@@ -122,7 +122,7 @@ export const en = {
       'One honest caveat up front: there is no self-service setup yet. A competition is configured before you start, and during the pilot we do that with you.',
     ctaPrimary: 'Talk to us about your competition',
     ctaSecondary: 'How a season runs',
-    note: 'Founding commercial board-game events are priced from €250. Enquiries are open now; paid bookings begin only after the production dress rehearsal and written-order, legal and support readiness checks pass. Community pilots for qualifying schools, nonprofits and hobby groups are free and limited.',
+    note: 'A commercial board-game venue is €9/month or €99/year for unlimited supported events with up to 100 participants in each event. Enquiries are open now; paid subscriptions begin only after the production dress rehearsal and written-order, legal and support readiness checks pass.',
 
     /** The sample broadsheet artifact beside the hero. */
     sample: {
@@ -242,10 +242,10 @@ export const en = {
 
     pricingTeaser: {
       eyebrow: 'Pricing',
-      heading: 'Founding prices for commercial events. Free community pilots.',
-      lede: 'Board-game stores, venues and commercial organisers are the paying customer for a real event outcome. Qualifying schools, nonprofits and genuine hobby groups can apply for a limited free pilot. Spectators never pay to read the public result.',
+      heading: 'One low subscription for every weekly event.',
+      lede: 'A board-game store, café or venue pays €9/month or €99/year, then runs unlimited supported events with up to 100 participants in each one. Qualifying schools, nonprofits and genuine hobby groups keep a bounded free path. Spectators never pay to read the public result.',
       policyNote:
-        'These founder-assisted prices are published for qualification and enquiries are open. Paid bookings begin only after the production dress rehearsal and written-order, legal and support readiness checks pass; then we agree scope and invoice manually. There is no online checkout.',
+        'This is a founding subscription policy, not automated billing. Enquiries are open; paid subscriptions begin only after the production dress rehearsal and written-order, legal and support readiness checks pass. Until checkout exists, access and invoices are handled with a person.',
       link: 'See what each offer includes',
     },
   },
@@ -513,7 +513,7 @@ export const en = {
       missing2: 'No participant self-enrolment: the organiser adds every entrant by name.',
       missing3: 'No stage hand-off: a round-robin cannot feed a knockout playoff.',
       missing4: 'No game integration or leaderboard API: that is being built with one studio first.',
-      missing5: 'No automated billing or metering: assisted work is scoped with a person and invoiced manually.',
+      missing5: 'No automated billing or metering: founding subscriptions and any separate work are agreed with a person and invoiced manually.',
     },
 
     closing: {
@@ -525,55 +525,68 @@ export const en = {
   pricing: {
     title: 'Pricing for competition organisers',
     description:
-      'Founder-assisted pricing for board-game stores, venues, events and tournaments, with limited free community pilots for schools, nonprofits and hobby groups.',
+      'A €9 monthly or €99 annual subscription for board-game stores and venues running unlimited supported events, with up to 100 participants per event.',
     crumb: 'Pricing',
     eyebrow: 'Organiser pricing',
-    heading: 'Pay for the event outcome, not every player.',
-    lede: 'Competios is founder-assisted today. The founding prices below qualify one real competition: setup, organiser rehearsal and a public result. Enquiries are open, but paid bookings begin only after the production dress rehearsal and written-order, legal and support readiness checks pass. Qualifying community pilots are free and limited.',
+    heading: 'One venue. Unlimited events. One small subscription.',
+    lede: 'Competios is founder-assisted today, but a weekly board-game business should not receive an event-sized invoice every week. One Venue subscription covers unlimited supported events with up to 100 participants in each event. Enquiries are open; paid subscriptions begin only after the production dress rehearsal and written-order, legal and support readiness checks pass.',
     whoPaysHeading: 'The organiser with the business outcome pays.',
     whoPaysBody:
-      'A board-game store, café, venue, convention or paid tournament organiser benefits through entries, table fees, sponsorship, food and drink, game sales and repeat visits. That commercial event pays for Competios. Schools, registered nonprofits, student societies and genuine hobby groups can apply for one limited Community Pilot. Players and spectators never pay to open the public result.',
+      'A board-game store, café or venue benefits through entries, table fees, food and drink, game sales and repeat visits. The venue holds the subscription; event frequency is not the meter. Schools, registered nonprofits, student societies and genuine hobby groups retain a bounded free path. Players and spectators never pay to open a public result.',
     policyNote:
-      'These are assisted-service qualification prices, not automated subscriptions. We can check fit now. After the readiness gate passes, we confirm written scope and issue a manual invoice before a commercial event. There is no online checkout, usage meter or card-on-file flow.',
+      'The prices below are the founding commercial policy, not a claim that automated billing exists. We can check fit now. After the readiness gate passes, we confirm the venue, monthly or annual term, and boundaries in writing, then invoice manually. There is no online checkout, usage meter or card-on-file flow.',
 
     tiers: {
-      communityWho: 'Community Pilot',
+      communityWho: 'Community',
       communityPrice: '€0',
-      communityCadence: '/ one event',
-      communityCap: 'Qualifying school, nonprofit, student or genuine hobby group · up to 32 entrants',
-      communityNote: 'Limited places. One pilot per organiser. No commercial use or live event support.',
-      eventWho: 'Founding Event',
-      eventPrice: '€250',
-      eventCadence: '/ event',
-      eventCap: 'Commercial board-game event · one supported format · up to 32 entrants',
-      eventNote: 'Setup, remote rehearsal, organiser handover and public results. No live support window.',
-      seriesWho: 'Founding Series',
-      seriesPrice: '€1,000',
-      seriesCadence: '/ 90 days',
-      seriesCap: 'Up to five agreed events for one organiser',
-      seriesNote: 'Reusable setup, first-event rehearsal and scheduled office hours. No event-day staffing.',
-      managedWho: 'Managed Event',
-      managedPrice: 'from €750',
-      managedCadence: '/ event',
-      managedCap: 'A scoped event that needs a scheduled live remote support window',
-      managedNote: 'Capacity, coverage and any additional work are agreed before invoice.',
+      communityCadence: 'while eligible',
+      communityCap: 'Qualifying non-commercial school, nonprofit, student or genuine hobby organiser',
+      communityNote: 'Free product access while eligible. Founder-assisted onboarding is subject to capacity; commercial use and live support are not included.',
+      venueWho: 'Venue subscription',
+      venuePrice: '€9',
+      venueCadence: '/ month',
+      venueAnnual: 'or €99 / year',
+      venueCap: 'Unlimited supported events · up to 100 participants in each event · one business or venue',
+      venueNote: 'Initial setup and rehearsal are included. The organiser runs each event. Live support and reusable, vision-aligned custom work are welcomed and scoped separately.',
+      largeWho: 'One-time large event',
+      largePrice: 'from €99',
+      largeCadence: '/ event',
+      largeCap: '101+ participants · five published capacity bands · no Venue subscription required',
+      largeNote: 'Free participation has no transaction fee. When paid participation ships, the policy is 5% when Competios handles payment, or €1 per paid participant with the organiser’s connected Stripe account; processor fees are separate.',
       footnote:
-        'Prices are in EUR and exclude VAT where it applies. Every paid engagement has a written scope; no subscription or automatic renewal is created.',
+        'Prices are in EUR and exclude VAT where it applies. The €9 and €99 options are the same Venue plan at different billing periods. There is no automatic renewal until billing exists, and a subscription never makes a completed public result disappear.',
+    },
+
+    scale: {
+      eyebrow: 'One-time event pricing',
+      heading: 'A clear price for each capacity band.',
+      lede: 'The Venue subscription covers events up to 100 participants. A larger one-time event uses the band containing its confirmed participant capacity; it does not require a Venue subscription.',
+      row1: '101–1,000 participants',
+      price1: '€99 / event',
+      row2: '1,001–10,000 participants',
+      price2: '€199 / event',
+      row3: '10,001–100,000 participants',
+      price3: '€399 / event',
+      row4: '100,001–1,000,000 participants',
+      price4: '€599 / event',
+      row5: 'More than 1,000,000 participants',
+      price5: '€999 / event',
+      note: 'These bands are pricing policy, not a claim that every capacity is technically ready today. Format, load, operations and support must be confirmed before a large event is accepted. The agreed band is set before activation, never as a surprise charge after the event starts.',
     },
 
     process: {
       eyebrow: 'How buying works',
-      heading: 'A free fit check. A written scope. Then one real event.',
-      lede: 'Event planning does not fit a fourteen-day software trial, and the organiser dashboard does not exist yet. The useful trial is seeing the real workflow and knowing whether your format fits before either side commits.',
-      row1: 'Tell us the date, format, entrant range and what you use today',
+      heading: 'A free fit check. One rehearsal. Then every fitting event.',
+      lede: 'A subscription only works when the organiser can repeat the workflow. Before either side commits, we use fictional data to prove the current format fits and make the founder-assisted boundary explicit.',
+      row1: 'Tell us about the venue, regular formats and largest expected event',
       verdict1: 'free fit check',
       row2: 'We demonstrate the workflow with fictional data and confirm whether it fits',
       verdict2: 'free rehearsal',
-      row3: 'After the readiness gate passes, we write the commercial scope and issue the invoice',
-      verdict3: 'paid booking gate',
-      row4: 'We configure the event with you; the organiser enters results and owns event decisions',
-      verdict4: 'assisted',
-      note: 'If Competios cannot complete the agreed workflow because of a Competios failure, the service fee is refunded. A billing issue never interrupts an event already under way or removes its public history.',
+      row3: 'After the readiness gate passes, choose €9 monthly or €99 annual access',
+      verdict3: 'manual invoice',
+      row4: 'We configure the first event; you operate unlimited fitting events under the same plan',
+      verdict4: 'repeat',
+      note: 'A billing issue never interrupts an event already under way or removes its public history. If the current product cannot deliver the agreed founding workflow, the affected subscription fee is refunded.',
     },
 
     scope: {
@@ -581,29 +594,29 @@ export const en = {
       heading: 'What the price covers today.',
       lede: 'The offer is narrow because the product is early. The narrowness is what makes the promise credible.',
       includedTitle: 'Included now',
-      includedBody: 'Founder-assisted setup; a supported knockout or round-robin workflow; organiser-entered schedules and results; recorded correction, replay and forfeit actions; and a public fixtures, standings and final-result page.',
+      includedBody: 'One business or venue; unlimited supported-format events with no per-event software charge; up to 100 participants in each event; initial founder-assisted setup and rehearsal; organiser-entered schedules and results; recorded correction, replay and forfeit actions; and a public result page.',
       organiserTitle: 'The organiser owns',
       organiserBody: 'The entrant list, event rules, on-site operation, connectivity, result decisions, participant consent and timely use of the agreed workflow.',
       missingTitle: 'Not sold as ready',
-      missingBody: 'Self-service creation, participant registration or payments, Swiss pairings, custom integration, white label, automated game scoring, prizes, SSO and service-level guarantees are not included.',
+      missingBody: 'An event above 100 participants, live operational coverage, participant registration or payments, Swiss pairings, custom integration, white label, prizes, SSO and service-level guarantees are not included in €9/month. Large one-time events use the published capacity bands and still require explicit acceptance. Reusable custom work aligned with the product direction is welcome, but receives its own scope.',
     },
 
     questions: {
       eyebrow: 'Questions',
       heading: 'The four everyone asks.',
-      q1: 'Is this an online subscription?',
-      a1: 'No. There is no automated billing, card-on-file flow or usage meter. Enquiries and fit checks are open now; after the readiness gate passes, we agree a founder-assisted event scope with you and invoice paid work manually.',
-      q2: 'Who qualifies for the free Community Pilot?',
-      a2: 'A school, registered nonprofit, student society or genuine hobby group running a non-commercial event may apply. Places are limited and one pilot is available per organiser. Paid entry, sponsorship, client funding or a material venue or retail outcome makes an event commercial.',
-      q3: 'Can a business try it before paying?',
-      a3: 'Yes. The fit call and fictional workflow rehearsal are free. A live commercial event is not the trial: after the readiness gate passes and we both agree Competios can run it, the Founding Event, Founding Series or Managed Event price applies.',
-      q4: 'What happens if the event is already running and there is a billing problem?',
-      a4: 'The competition keeps running. Results, adjudication and the public history are never switched off to collect a bill. Any account or scope issue is handled before the next event.',
+      q1: 'Is the subscription billed online today?',
+      a1: 'Not yet. €9/month and €99/year are the commercial policy, but there is no automated checkout, renewal, card-on-file flow or usage meter. Enquiries and fit checks are open; after the readiness gate passes, founding subscriptions are agreed and invoiced manually.',
+      q2: 'Who qualifies for free Community access?',
+      a2: 'A school, registered nonprofit, student society or genuine hobby group using Competios non-commercially may apply. Product access stays free while eligible; founder-assisted onboarding is subject to capacity. Paid entry, sponsorship, client funding or a material venue or retail outcome makes the use commercial.',
+      q3: 'Can an early customer request product work?',
+      a3: 'Yes. Real event feedback is part of the reason for founding access. We actively consider work that is reusable and aligned with the Competios direction. The subscription does not buy unlimited bespoke engineering; larger product or operational work is agreed separately, and a dead-end private fork is not the goal.',
+      q4: 'What about more than 100 participants or paid entry?',
+      a4: 'A one-time event costs €99 for 101–1,000 participants, €199 for 1,001–10,000, €399 for 10,001–100,000, €599 for 100,001–1,000,000, or €999 above 1,000,000. It does not require a Venue subscription, but capacity and operational fit are confirmed before commitment. Free participation has no transaction fee. Competios does not collect registration payments today, so no payment fee is charged today. When paid participation ships, the adopted policy is 5% when Competios handles payment, or €1 per paid participant when the organiser connects its own Stripe account; processor fees are separate and shown before activation.',
     },
 
     closing: {
-      heading: 'Tell us about the next board-game event.',
-      body: 'Send the date, format and likely number of entrants. We will tell you whether the current engine fits and which single offer applies.',
+      heading: 'Tell us about the board-game venue.',
+      body: 'Send the regular formats, likely event sizes and what you use today. We will tell you whether the current engine fits, and we want to hear which aligned product work would make it genuinely useful every week.',
     },
   },
 
@@ -660,7 +673,7 @@ export const en = {
     q7: 'What happens if a result is wrong?',
     a7: 'It is corrected, not overwritten. Void, replay or forfeit is a recorded adjudication with a reason attached, kept beside the original result — so the table becomes right without the history becoming a fiction.',
     q8: 'What does it cost?',
-    a8: 'A limited Community Pilot is €0 for qualifying schools, nonprofits, student societies and genuine hobby groups. The published founding prices are €250 for a commercial Founding Event, €1,000 for a Founding Series of up to five agreed events in 90 days, and from €750 for a Managed Event. Enquiries are open now; paid bookings and manual invoices begin only after the readiness gate passes. There is no online checkout or automated subscription.',
+    a8: 'A qualifying non-commercial Community organiser has a bounded €0 path. A commercial board-game store, café or venue is €9/month or €99/year for unlimited supported events with up to 100 participants in each event. Accepted one-time events above 100 use published bands from €99 to €999 per event and do not require a Venue subscription. Paid-participation fees are adopted future policy because registration and payment are not built yet. Enquiries are open now; paid founding subscriptions and manual invoices begin only after the readiness gate passes. There is no online checkout yet.',
     q9: 'What is the Chess Raiders Creators Cup?',
     a9: 'A creator competition series we are building on Competios, in public. It is not running yet and is not taking applications yet — when it is, this answer changes.',
     q10: 'How do I reach a person?',
@@ -713,7 +726,7 @@ export const en = {
       'This is a pilot. There is no uptime commitment, no support-response commitment and no guarantee that any feature described as being in development will ship on a particular date. We will tell you before anything you rely on changes.',
     s3Title: 'Price',
     s3Body:
-      'Community Pilots are free for eligible non-commercial organisers and subject to available places. Commercial founding prices are published for qualification, but no paid booking or invoice commitment is accepted until the production dress rehearsal and written-order, legal and support readiness checks pass. After that gate, assisted work is agreed in a written scope and invoiced manually; there is no online checkout, automatic subscription or usage meter. A payment issue will not stop a competition already under way or remove its public history.',
+      'Eligible non-commercial Community access is free and founder-assisted onboarding is subject to available places. The commercial Venue policy is €9/month or €99/year for unlimited supported events with up to 100 participants in each event. Accepted one-time events above 100 use the published €99/€199/€399/€599/€999 capacity bands and do not require a Venue subscription. Free participation has no transaction fee. Paid participation is not available today; when it ships, the adopted policy is 5% when Competios handles payment or €1 per paid participant with the organiser’s connected Stripe account, with processor fees separate. Separately requested support or product work receives its own scope. No paid subscription or invoice commitment is accepted until the production dress rehearsal and written-order, legal and support readiness checks pass. There is no online checkout, automatic renewal or usage meter. A payment issue will not stop a competition already under way or remove its public history.',
     s4Title: 'Your content',
     s4Body:
       'Entrants, fixtures, results and the competition’s name are yours. A competition’s public page publishes them by design — that is the point of it — so do not put anything into a competition that you would not want on a public link.',

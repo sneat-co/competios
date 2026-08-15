@@ -1,8 +1,9 @@
 # Landing copy reconciliation — design vs. shipped product (2026-08-14)
 
 > **Historical pricing note (2026-08-15):** the monthly-active-participant
-> pricing rows in this evidence snapshot were superseded by the founder's
-> organiser-first commercial amendment in
+> pricing rows in this evidence snapshot and the later same-day per-event
+> assisted-price experiment were superseded by the founder's recurring Venue
+> subscription amendment in
 > [`landing-pages-and-copy`](../features/landing-pages-and-copy/README.md) and
 > [`pricing-and-packaging`](../../docs/strategy/pricing-and-packaging.md).
 > Other claim classifications remain the evidence baseline; this historical

@@ -46,9 +46,12 @@ new action instead of silently changing history.
 3. **Proof:** Writes are retry-safe, organiser changes are version-protected,
    results are immutable, adjudication is appended, and the public page needs
    no viewer account.
-4. **Offer:** Start with one scoped, assisted event.
-5. **Future:** Reuse the workflow across events; integrations arrive only after
-   the platform gates pass.
+4. **Offer:** Subscribe one venue for unlimited fitting events, with up to 100
+   participants in each event.
+5. **Learning:** Bring real-event feedback; reusable work aligned with the
+   product direction can be separately scoped.
+6. **Future:** Payments and integrations arrive only after their owning gates
+   pass.
 
 Lead with the outcome and consequence. “Idempotency” and “optimistic
 concurrency” are engineering proof, not homepage language.
@@ -82,7 +85,7 @@ it supports another participant count for a lower price.
 |---|---|---|
 | Challonge | Familiar, low-cost, self-service brackets and communities | Do not chase commodity breadth; sell accountable setup and a trustworthy correction trail |
 | Toornament | Broad organiser-to-platform ladder and mature studio packaging | Learn from its buyer-aligned packaging; stay narrower until platform controls are real |
-| Tournify | Clear event purchases and accessible recurring-organiser pricing | Use event pricing as the bridge; differentiate on integrity and operations evidence |
+| Tournify | Clear event purchases and accessible recurring-organiser pricing | Make recurring frequency free inside one predictable venue subscription; price only exceptional event size separately |
 | Specialist systems | Deep format, rating, sanction, or game-community fit | Do not claim replacement without that domain capability; integrate or target another segment |
 
 These are positioning choices, not claims that competitors lack a feature.
@@ -131,7 +134,7 @@ that depends on them.
 
 | Audience | Lead message | Proof to show | Avoid |
 |---|---|---|---|
-| Board-game store or commercial organiser | Turn a recurring competitive night into one defensible public result | Live walkthrough of retry, correction, and public page | Technical architecture first |
+| Board-game store or commercial organiser | One €9 subscription for every fitting competitive night, each leaving one defensible public result | Live walkthrough of retry, correction, public page, and the 100-participant per-event boundary | Pretending €9 includes recurring founder operations |
 | Venue or sponsor-funded event | Give the community a credible result page while the organiser stays in control | Scoped rehearsal and named support window | Promising sponsor inventory or data capture |
 | School or hobby organiser | A reliable shared record without charging participants | Bounded community eligibility and no-account viewing | Suggesting unlimited free human support |
 | Studio design partner | Co-design the integrity boundary for one title and one event flow | Written scope and explicit missing platform controls | Calling the current product a production integration platform |

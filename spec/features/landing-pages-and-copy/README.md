@@ -18,14 +18,29 @@ The landing site's pages, honest copy, photography and OG cards, built on the la
 
 The founder replaced the earlier “community organisers stay free; studios pay
 by monthly active participant” thesis with organiser-first pricing and selected
-board-game nights, events and tournament organisers as the first market. The
-site now publishes four founder-assisted qualification price points: a limited
-free Community Pilot, a €250 Founding Event, a €1,000 Founding Series, and a
-Managed Event from €750. Enquiries and fit checks are open, but no paid booking
-or invoice commitment is accepted until the production dress rehearsal and
-written-order, legal and support readiness checks pass. After that gate,
-commercial work is agreed in writing and manually invoiced; there is no
-automated checkout, subscription or usage meter.
+board-game nights, events and tournament organisers as the first market. A
+later founder correction rejected the initial per-event assisted-service ladder
+as a poor fit for weekly venues.
+
+The current policy is a €9 monthly or €99 annual Venue subscription for one
+commercial business or venue, covering an unlimited number of supported events
+with up to 100 participants in each event. A one-time event above 100
+participants does not require a Venue subscription and uses a confirmed capacity
+band: €99 for 101–1,000 participants, €199 for 1,001–10,000, €399 for
+10,001–100,000, €599 for 100,001–1,000,000, and €999 above 1,000,000. Free
+participation carries no transaction fee. Paid participation is not built
+today; when it ships, the adopted policy is a 5% platform fee when Competios
+handles payment or €1 per paid participant when the organiser connects its own
+Stripe account, with processor fees separate. Live operational support and
+reusable vision-aligned custom work are separately scoped. Qualifying
+non-commercial schools, nonprofits, students and genuine hobby organisers
+retain a bounded free path.
+
+Enquiries and fit checks are open, but no paid subscription or invoice
+commitment is accepted until the production dress rehearsal and written-order,
+legal and support readiness checks pass. After that gate, founding access is
+agreed in writing and manually invoiced; there is no automated checkout,
+renewal or usage meter.
 
 The undeployed waitlist form previously returned `405`. Until its owning
 Feature has a satisfiable abuse-control policy and working email prerequisites,
@@ -101,14 +116,14 @@ reconciliation, and its treatment is fixed by that row's verdict:
 | `unverified` | May be stated **only as policy or intent, never as a working mechanism.** |
 
 The original reconciliation's four `unverified` monthly-active-participant
-pricing rows were superseded by the founder's 2026-08-15 amendment above. The
-new assisted-service prices may be published as bounded qualification prices,
-but the page must state that no paid booking or invoice commitment is accepted
-until the production dress rehearsal and written-order, legal and support
-readiness checks pass. After that gate, a person can agree scope and invoice
-the work. The page must still say that no automated billing, checkout,
-subscription or usage meter exists. The remaining `unverified` rescheduling
-line keeps its original treatment.
+pricing rows and the first per-event amendment were superseded by the current
+2026-08-15 subscription decision above. The €9/€99 prices and per-event limit
+may be published as policy, but the page must state that no paid subscription
+or invoice commitment is accepted until the production dress rehearsal and
+written-order, legal and support readiness checks pass. After that gate, a
+person can agree access and invoice it. The page must still say that no
+automated billing, checkout, renewal or usage meter exists. The remaining
+`unverified` rescheduling line keeps its original treatment.
 
 A `partial` claim carries its caveat in the same sentence or the one after it.
 It is not enough for the caveat to exist elsewhere on the page.
@@ -140,20 +155,31 @@ applications, or handling qualification until its own plan reports that state.
 
 #### REQ: organiser-pricing-is-honest
 
-The pricing page presents the four founder-assisted offers in the commercial
-amendment: Community Pilot €0, Founding Event €250, Founding Series €1,000, and
-Managed Event from €750. It identifies board-game stores, venues, events and
-tournament organisers as the first commercial buyer and limits the free offer
-to qualifying non-commercial schools, nonprofits, students and hobby groups.
+The pricing page presents the commercial amendment: bounded Community access at
+€0; one Venue subscription at €9/month or €99/year for one business or venue,
+an unlimited number of supported events and up to 100 participants in each
+event; and a one-time-event ladder of €99 for 101–1,000 participants, €199 for
+1,001–10,000, €399 for 10,001–100,000, €599 for 100,001–1,000,000, and €999
+above 1,000,000. A one-time event does not require a Venue subscription. It
+identifies board-game stores, cafés and venues as the first commercial buyer
+and limits the free path to qualifying non-commercial schools, nonprofits,
+students and hobby groups.
 
-The page says enquiries and fit checks are open, but no paid booking or invoice
-commitment is accepted until the production dress rehearsal and written-order,
-legal and support readiness checks pass. After that gate, a person confirms fit
-and written scope, then manually invoices commercial work. It does not imply
-online checkout, card-on-file, automatic renewal, subscription, participant
-metering, usage dashboard or instant activation. A free commercial “trial” is
-a fit check and fictional rehearsal, not an unpaid live event. Billing never
+The page says enquiries and fit checks are open, but no paid subscription or
+invoice commitment is accepted until the production dress rehearsal and
+written-order, legal and support readiness checks pass. After that gate, a
+person confirms fit and term, then manually invoices founding access. It does
+not imply online checkout, card-on-file, automatic renewal, a usage dashboard
+or instant activation. The 100-participant boundary applies independently to
+each event; event count is not metered. A free commercial evaluation is a fit
+check and fictional rehearsal, not unpaid commercial access. Billing never
 interrupts an event already under way or removes its public history.
+
+The page welcomes real-event feedback and reusable custom work aligned with the
+product direction while stating that the subscription does not buy unlimited
+bespoke engineering. It labels the future 5%/€1 paid-participation policy as
+unavailable today and does not imply that registration, Stripe connection,
+payment collection or fee charging works now.
 
 ### The pages
 
@@ -364,18 +390,33 @@ or standings
 
 **Given** `/pricing` is published
 **When** it is read
-**Then** it lists Community Pilot at €0, Founding Event at €250, Founding Series
-at €1,000, and Managed Event from €750, and each offer identifies its buyer,
-scope and support boundary.
+**Then** it lists bounded Community access at €0, the Venue subscription at
+€9/month or €99/year, and one-time event bands of €99 for 101–1,000
+participants, €199 for 1,001–10,000, €399 for 10,001–100,000, €599 for
+100,001–1,000,000, and €999 above 1,000,000.
 
-**Then** enquiries and fit checks are described as open, while paid bookings
+**Then** the Venue card states that one business or venue may run an unlimited
+number of supported events with up to 100 participants in each event, and it
+does not introduce an event-count or monthly-participant meter.
+
+**Then** enquiries and fit checks are described as open, while paid subscriptions
 and invoice commitments are blocked until the production dress rehearsal and
 written-order, legal and support readiness checks pass.
 
-**Then** commercial work after that gate is described as agreed in writing and
+**Then** founding access after that gate is described as agreed in writing and
 manually invoiced, the free business evaluation is limited to a fit check and
 fictional rehearsal, and no element implies online checkout, automatic renewal,
-participant metering, a usage counter or a billing dashboard.
+a usage counter or a billing dashboard.
+
+**Then** it says a one-time event does not require a Venue subscription, while
+capacity above 100 participants and aligned custom work are separately
+confirmed or scoped and published pricing is not represented as proof of
+technical readiness at every scale.
+
+**Then** paid registration is described as unavailable today, free
+participation carries no transaction fee, and the future 5% Competios-handled or
+€1 connected-Stripe policy is clearly labelled as policy rather than a working
+payment mechanism.
 
 *Verifies REQ: organiser-pricing-is-honest.*
 

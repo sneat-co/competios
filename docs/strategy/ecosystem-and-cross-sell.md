@@ -98,8 +98,8 @@ it until the booking journey is verified on a live surface.
 
 ## Commercial motion
 
-1. Sell one paid Competios event or series.
-2. Complete it and leave a credible public result.
+1. Subscribe one commercial venue to Competios.
+2. Complete its first event and leave a credible public result.
 3. At the debrief ask: “For the next month, is the harder problem running the
    competition, showing a live game, knowing who is coming, or coordinating
    casual play?”
@@ -116,7 +116,8 @@ not enough.
 
 Do now:
 
-- sell Competios as the paid core for commercial competition operations;
+- sell Competios as the low-cost recurring core for a commercial venue's
+  fitting competitions, then let event frequency expand the audience;
 - feature GameBoard.live as the specialist live-game direction, with the
   no-automatic-handoff caveat beside it;
 - mention the Sneat Co. ecosystem as reassurance that adjacent organiser jobs

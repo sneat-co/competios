@@ -1,11 +1,11 @@
 ---
 /**
- * `/pricing` — four honest founder-assisted organiser offers.
+ * `/pricing` — the honest recurring organiser policy and its boundaries.
  *
- * A commercial event can be agreed and manually invoiced, but no automated
- * checkout, subscription, card-on-file flow or usage meter exists. The page
- * describes the human sales and fulfilment path without implying instant
- * activation (`REQ: organiser-pricing-is-honest`).
+ * A commercial subscription can be agreed and manually invoiced after the
+ * readiness gate, but no automated checkout, renewal, card-on-file flow or
+ * usage meter exists. The page describes that human path without implying
+ * instant activation (`REQ: organiser-pricing-is-honest`).
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
 import PageHero from '../../components/PageHero.astro';
@@ -26,6 +26,14 @@ const processRows = [
   { text: page.process.row2, verdict: page.process.verdict2 },
   { text: page.process.row3, verdict: page.process.verdict3 },
   { text: page.process.row4, verdict: page.process.verdict4 },
+];
+
+const scaleRows = [
+  { text: page.scale.row1, verdict: page.scale.price1 },
+  { text: page.scale.row2, verdict: page.scale.price2 },
+  { text: page.scale.row3, verdict: page.scale.price3 },
+  { text: page.scale.row4, verdict: page.scale.price4 },
+  { text: page.scale.row5, verdict: page.scale.price5 },
 ];
 
 const scopeCards = [
@@ -60,9 +68,9 @@ const questions = [
     lede={page.lede}
   />
 
-  <!-- Who pays, answered before the price list. Community eligibility and a
-       commercial event are different offers, and human service is bounded in
-       both. -->
+  <!-- Who pays, answered before the price list. Community eligibility, the
+       recurring Venue subscription, and separately scoped large-event work
+       have explicit boundaries. -->
   <section class="section-tight">
     <div class="container">
       <div class="prose">
@@ -75,8 +83,31 @@ const questions = [
     </div>
   </section>
 
-  <!-- The assisted buying path -------------------------------------------- -->
+  <!-- A one-time event is priced by its confirmed participant-capacity band.
+       The table states policy without implying that untested scale is ready. -->
   <section class="section section-alt">
+    <div class="container">
+      <div class="section-head">
+        <p class="eyebrow">{page.scale.eyebrow}</p>
+        <h2>{page.scale.heading}</h2>
+        <p class="lede">{page.scale.lede}</p>
+      </div>
+      <div class="meter">
+        {
+          scaleRows.map((row) => (
+            <div class="meter-row scale-row">
+              <span>{row.text}</span>
+              <span class="verdict num">{row.verdict}</span>
+            </div>
+          ))
+        }
+      </div>
+      <p class="note">{page.scale.note}</p>
+    </div>
+  </section>
+
+  <!-- The founder-assisted subscription path ------------------------------ -->
+  <section class="section">
     <div class="container">
       <div class="section-head">
         <p class="eyebrow">{page.process.eyebrow}</p>
@@ -99,7 +130,7 @@ const questions = [
   </section>
 
   <!-- Honest scope --------------------------------------------------------- -->
-  <section class="section">
+  <section class="section section-alt">
     <div class="container">
       <div class="section-head">
         <p class="eyebrow">{page.scope.eyebrow}</p>
@@ -120,7 +151,7 @@ const questions = [
   </section>
 
   <!-- Questions ------------------------------------------------------------ -->
-  <section class="section section-alt">
+  <section class="section">
     <div class="container narrow">
       <p class="eyebrow">{page.questions.eyebrow}</p>
       <h2>{page.questions.heading}</h2>
