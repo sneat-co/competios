@@ -36,6 +36,8 @@ func CheckEventRepository(factory EventRepositoryFactory) []error {
 		checkTournamentAddition,
 		checkEventPublication,
 		checkLegacyCompetitionWrapper,
+		checkEventTypedKeySeparation,
+		checkEventCoercionLeavesNoTrace,
 		checkEventLookupMisses,
 	} {
 		violations = append(violations, check(factory())...)
@@ -402,6 +404,89 @@ func checkLegacyCompetitionWrapper(repository EventRepositoryHarness) []error {
 	}
 	if _, _, _, _, _, err = repository.EnsureLegacyCompetitionWrapper(ctx, second); !errors.Is(err, competios.ErrCommandConflict) {
 		violations = append(violations, fmt.Errorf("second adoption of one Competition = %v", err))
+	}
+	return violations
+}
+
+// checkEventTypedKeySeparation proves the three identity kinds occupy separate
+// namespaces. Identical raw bytes across an Event, a Tournament and a
+// Competition are harmless, so a store that rejects them, or that answers one
+// kind's key with another kind's record, is conflating namespaces it should
+// keep apart.
+func checkEventTypedKeySeparation(repository EventRepositoryHarness) []error {
+	ctx := context.Background()
+	fixture := newEventFixture()
+	const shared = "shared-raw-bytes"
+	ids := eventIdentities{EventID: shared, TournamentID: shared, CompetitionID: shared,
+		TournamentSlug: "main", PayloadSeed: "1a"}
+	creation, competition, receipt, err := fixture.creation("create-shared-bytes", "shared-games", ids, 0)
+	if err != nil {
+		return []error{fmt.Errorf("shared-bytes fixture: %w", err)}
+	}
+	if _, _, _, created, createErr := repository.CreateEvent(ctx, creation, competition, receipt); createErr != nil || !created {
+		return []error{fmt.Errorf("identical raw bytes across kinds = (created=%v, %v)", created, createErr)}
+	}
+	var violations []error
+	event, err := repository.GetEvent(ctx, shared)
+	if err != nil || event.Event == nil || event.Event.Slug != "shared-games" {
+		violations = append(violations, fmt.Errorf("Event under a shared token = (%+v, %v)", event.Event, err))
+	}
+	tournament, err := repository.GetTournament(ctx, shared)
+	if err != nil || tournament.Tournament == nil || tournament.Tournament.Slug != "main" {
+		violations = append(violations, fmt.Errorf("Tournament under a shared token = (%+v, %v)", tournament.Tournament, err))
+	}
+	mapped, err := repository.GetTournamentByCompetition(ctx, shared)
+	if err != nil || mapped.Tournament == nil || mapped.Tournament.ID != shared {
+		violations = append(violations, fmt.Errorf("Competition mapping under a shared token = (%+v, %v)", mapped.Tournament, err))
+	}
+	return violations
+}
+
+// checkEventCoercionLeavesNoTrace proves a creation naming a primary Tournament
+// outside its own Event is refused whole. A partially written Event would be
+// worse than the refusal: it would be an Event nobody can publish.
+func checkEventCoercionLeavesNoTrace(repository EventRepositoryHarness) []error {
+	ctx := context.Background()
+	fixture := newEventFixture()
+	ids := eventIdentities{EventID: "evt-coerced", TournamentID: "trn-coerced", CompetitionID: "cmp-coerced",
+		TournamentSlug: "main", PayloadSeed: "2b"}
+	creation, competition, receipt, err := fixture.creation("create-coerced", "coerced-games", ids, 0)
+	if err != nil {
+		return []error{fmt.Errorf("coercion fixture: %w", err)}
+	}
+	// An Event ID in the primary-Tournament field names a Tournament that does
+	// not exist and is not a member of this Event.
+	creation.Event.PrimaryTournamentID = competios.TournamentID(ids.EventID)
+	var violations []error
+	// The refusal has to name the record as invalid. Any other error would mean
+	// the store happened to trip over something else on the way in, and would
+	// still pass the no-trace assertions below without checking the rule.
+	if _, _, _, _, err = repository.CreateEvent(ctx, creation, competition, receipt); !errors.Is(err, competios.ErrInvalidEventRecord) {
+		violations = append(violations, fmt.Errorf("primary Tournament outside its own Event = %v", err))
+	}
+	if _, err = repository.GetEvent(ctx, ids.EventID); !errors.Is(err, competios.ErrEventNotFound) {
+		violations = append(violations, fmt.Errorf("refused creation left an Event behind = %v", err))
+	}
+	if _, err = repository.GetTournament(ctx, ids.TournamentID); !errors.Is(err, competios.ErrTournamentNotFound) {
+		violations = append(violations, fmt.Errorf("refused creation left a Tournament behind = %v", err))
+	}
+	if _, err = repository.GetEventBySlug(ctx, "coerced-games"); !errors.Is(err, competios.ErrEventNotFound) {
+		violations = append(violations, fmt.Errorf("refused creation left a slug reservation behind = %v", err))
+	}
+	// The reads above cannot see a reservation written for a record that was
+	// then rejected, because a dangling reservation resolves to no record. What
+	// exposes it is the organiser correcting the command and sending it again:
+	// every name the refused attempt touched has to still be free.
+	corrected, competition, receipt, err := fixture.creation("create-corrected", "coerced-games", ids, 0)
+	if err != nil {
+		return append(violations, fmt.Errorf("corrected fixture: %w", err))
+	}
+	record, tournament, _, created, err := repository.CreateEvent(ctx, corrected, competition, receipt)
+	if err != nil || !created {
+		return append(violations, fmt.Errorf("retry after a refused creation = (created=%v, %v)", created, err))
+	}
+	if record.Event.PrimaryTournamentID != tournament.Tournament.ID {
+		violations = append(violations, fmt.Errorf("retried Event primary Tournament = %q", record.Event.PrimaryTournamentID))
 	}
 	return violations
 }
