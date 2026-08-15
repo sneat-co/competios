@@ -345,22 +345,6 @@ func replaySeriesAttachment(
 	return series, event, stored, true, nil
 }
 
-// reserveSeriesSlugInTransaction claims the Series slug in the same reservation
-// collection one-off Event slugs use. They address different resources, but a
-// reader of /events/spring-open beside /events/spring-open/2026 cannot tell
-// which resource owns which, so one registry refuses the collision outright.
-func reserveSeriesSlugInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, series *competios.EventSeries) error {
-	slug := newEventSlugEntry(series.Slug)
-	switch getErr := tx.Get(ctx, slug.Record); {
-	case getErr == nil:
-		return competios.ErrSeriesRouteConflict
-	case !record.IsNotFound(getErr):
-		return getErr
-	}
-	*slug.Data = persistedEventSlug{SchemaVersion: eventSchemaVersion, Slug: series.Slug, SeriesSpaceID: series.SeriesSpaceID}
-	return tx.Insert(ctx, slug.Record)
-}
-
 // commitSeriesAttachmentInTransaction writes the Series revision, the attached
 // Event revision, the attachment and every uniqueness reservation together. It
 // is the only writer, so the create and add commands cannot disagree about

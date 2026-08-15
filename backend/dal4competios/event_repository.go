@@ -241,17 +241,32 @@ func (r *Repository) CreateEvent(
 		case !record.IsNotFound(getErr):
 			return getErr
 		}
-		if reserveErr := reserveEventInTransaction(txCtx, tx, creation.Event); reserveErr != nil {
-			return reserveErr
+		// Firestore forbids reading after writing in one transaction: every Get
+		// below — the reservation checks and the Competition genesis checks —
+		// happens before the first Insert/Set.
+		eventClaim, claimErr := readEventReservationInTransaction(txCtx, tx, creation.Event)
+		if claimErr != nil {
+			return claimErr
 		}
-		if reserveErr := reserveTournamentInTransaction(txCtx, tx, creation.PrimaryTournament); reserveErr != nil {
-			return reserveErr
+		tournamentClaim, claimErr := readTournamentReservationInTransaction(txCtx, tx, creation.PrimaryTournament)
+		if claimErr != nil {
+			return claimErr
 		}
-		var competitionErr error
-		stored, _, competitionErr = r.ensureCompetitionCreationInTransaction(txCtx, tx, candidate, persistedCompetition, chunks, receipt)
+		competitionClaim, competitionErr := r.readCompetitionCreationInTransaction(txCtx, tx, candidate, persistedCompetition, chunks, receipt)
 		if competitionErr != nil {
 			return competitionErr
 		}
+		// Write phase — no further Gets.
+		if writeErr := writeEventReservationInTransaction(txCtx, tx, eventClaim); writeErr != nil {
+			return writeErr
+		}
+		if writeErr := writeTournamentReservationInTransaction(txCtx, tx, tournamentClaim); writeErr != nil {
+			return writeErr
+		}
+		if writeErr := r.writeCompetitionCreationInTransaction(txCtx, tx, candidate.ID, competitionClaim); writeErr != nil {
+			return writeErr
+		}
+		stored, _ = competitionCreationClaimResult(competitionClaim)
 		var commitErr error
 		event, tournament, commitErr = commitEventInTransaction(txCtx, tx, command, creation.EventReceipt.PayloadHash,
 			competios.EventRecord{Event: creation.Event, Receipt: creation.EventReceipt},
@@ -306,14 +321,25 @@ func (r *Repository) AddTournament(
 		if appendErr := competios.ValidateEventAppendsOnly(current.Event, addition.Event, addition.Tournament.ID); appendErr != nil {
 			return appendErr
 		}
-		if reserveErr := reserveTournamentInTransaction(txCtx, tx, addition.Tournament); reserveErr != nil {
-			return reserveErr
+		// Firestore forbids reading after writing in one transaction: every Get
+		// below — the reservation check and the Competition genesis checks —
+		// happens before the first Insert/Set.
+		tournamentClaim, claimErr := readTournamentReservationInTransaction(txCtx, tx, addition.Tournament)
+		if claimErr != nil {
+			return claimErr
 		}
-		var competitionErr error
-		stored, _, competitionErr = r.ensureCompetitionCreationInTransaction(txCtx, tx, candidate, persistedCompetition, chunks, receipt)
+		competitionClaim, competitionErr := r.readCompetitionCreationInTransaction(txCtx, tx, candidate, persistedCompetition, chunks, receipt)
 		if competitionErr != nil {
 			return competitionErr
 		}
+		// Write phase — no further Gets.
+		if writeErr := writeTournamentReservationInTransaction(txCtx, tx, tournamentClaim); writeErr != nil {
+			return writeErr
+		}
+		if writeErr := r.writeCompetitionCreationInTransaction(txCtx, tx, candidate.ID, competitionClaim); writeErr != nil {
+			return writeErr
+		}
+		stored, _ = competitionCreationClaimResult(competitionClaim)
 		var commitErr error
 		event, tournament, commitErr = commitEventInTransaction(txCtx, tx, command, addition.EventReceipt.PayloadHash,
 			competios.EventRecord{Event: addition.Event, Receipt: addition.EventReceipt},
@@ -380,6 +406,23 @@ func (r *Repository) PublishEvent(
 		if encodeErr != nil {
 			return encodeErr
 		}
+		// Firestore forbids reading after writing in a transaction, so the
+		// committed closure is cloned from the publication arguments now,
+		// before the write phase below, rather than reloaded afterward.
+		committedEvent, cloneErr := competios.CloneEventRecord(competios.EventRecord{Event: publication.Event, Receipt: publication.EventReceipt})
+		if cloneErr != nil {
+			return cloneErr
+		}
+		committedTournaments := make([]competios.TournamentRecord, 0, len(publication.Tournaments))
+		for _, transition := range publication.Tournaments {
+			committedTournament, tournamentCloneErr := competios.CloneTournamentRecord(competios.TournamentRecord{
+				Tournament: transition.Tournament, Receipt: transition.Receipt})
+			if tournamentCloneErr != nil {
+				return tournamentCloneErr
+			}
+			committedTournaments = append(committedTournaments, committedTournament)
+		}
+		// Write phase — no further Gets.
 		eventEntry := newEventEntry(publication.Event.ID)
 		*eventEntry.Data = entry
 		if setErr := tx.Set(txCtx, eventEntry.Record); setErr != nil {
@@ -409,10 +452,8 @@ func (r *Repository) PublishEvent(
 		if insertErr := tx.Insert(txCtx, command.Record); insertErr != nil {
 			return insertErr
 		}
-		var closureErr error
-		event, tournaments, closureErr = loadEventClosureInTransaction(txCtx, tx, publication.Event.ID)
-		created = closureErr == nil
-		return closureErr
+		event, tournaments, created = committedEvent, committedTournaments, true
+		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
 		return competios.EventRecord{}, nil, false, err
@@ -477,15 +518,26 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 		case !record.IsNotFound(getErr):
 			return getErr
 		}
-		if reserveErr := reserveEventInTransaction(txCtx, tx, wrapper.Event); reserveErr != nil {
-			return reserveErr
+		// Firestore forbids reading after writing in one transaction: every Get
+		// below happens before the first Insert/Set.
+		eventClaim, claimErr := readEventReservationInTransaction(txCtx, tx, wrapper.Event)
+		if claimErr != nil {
+			return claimErr
 		}
-		if reserveErr := reserveTournamentInTransaction(txCtx, tx, wrapper.Tournament); reserveErr != nil {
-			return reserveErr
+		tournamentClaim, claimErr := readTournamentReservationInTransaction(txCtx, tx, wrapper.Tournament)
+		if claimErr != nil {
+			return claimErr
 		}
 		persisted, encodeErr := encodeLegacyCompetitionWrapper(wrapper.Receipt)
 		if encodeErr != nil {
 			return encodeErr
+		}
+		// Write phase — no further Gets.
+		if writeErr := writeEventReservationInTransaction(txCtx, tx, eventClaim); writeErr != nil {
+			return writeErr
+		}
+		if writeErr := writeTournamentReservationInTransaction(txCtx, tx, tournamentClaim); writeErr != nil {
+			return writeErr
 		}
 		*wrapperEntry.Data = persisted
 		if insertErr := tx.Insert(txCtx, wrapperEntry.Record); insertErr != nil {
@@ -744,68 +796,106 @@ func loadIndexedEvents(
 	return result, nil
 }
 
-// reserveEventInTransaction inserts the Event's public slug reservation and its
-// owner index row. Insert, not set: a colliding slug fails the transaction.
-func reserveEventInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, event *competios.Event) error {
+// eventReservationClaim is the outcome of the read phase of an Event
+// reservation: the Event's public slug and its owner index row, both proven
+// free and ready to insert.
+type eventReservationClaim struct {
+	slug  record.DataWithID[string, *persistedEventSlug]
+	owner record.DataWithID[string, *persistedEventIndexEntry]
+}
+
+// tournamentReservationClaim is the outcome of the read phase of a Tournament
+// reservation: the reverse Competition mapping and the parent-scoped slug,
+// both proven free and ready to insert.
+type tournamentReservationClaim struct {
+	mapping record.DataWithID[string, *persistedTournamentMapping]
+	slug    record.DataWithID[string, *persistedTournamentSlug]
+}
+
+// readEventReservationInTransaction verifies the Event's public slug and its
+// owner index row are both free and returns a claim ready to insert.
+// Firestore forbids reading after writing in a transaction, so callers must
+// finish every other Get before calling writeEventReservationInTransaction.
+func readEventReservationInTransaction(ctx context.Context, tx dal.ReadSession, event *competios.Event) (eventReservationClaim, error) {
 	existing := newEventEntry(event.ID)
 	switch getErr := tx.Get(ctx, existing.Record); {
 	case getErr == nil:
-		return competios.ErrEventMappingConflict
+		return eventReservationClaim{}, competios.ErrEventMappingConflict
 	case !record.IsNotFound(getErr):
-		return getErr
+		return eventReservationClaim{}, getErr
 	}
 	slug := newEventSlugEntry(event.Slug)
 	switch getErr := tx.Get(ctx, slug.Record); {
 	case getErr == nil:
-		return competios.ErrEventMappingConflict
+		return eventReservationClaim{}, competios.ErrEventMappingConflict
 	case !record.IsNotFound(getErr):
-		return getErr
+		return eventReservationClaim{}, getErr
 	}
 	*slug.Data = persistedEventSlug{SchemaVersion: eventSchemaVersion, Slug: event.Slug, EventID: event.ID}
-	if insertErr := tx.Insert(ctx, slug.Record); insertErr != nil {
-		return insertErr
-	}
 	owner := newEventOwnerIndexEntry(event.OwnerSpaceID, event.ID)
 	*owner.Data = persistedEventIndexEntry{SchemaVersion: eventSchemaVersion, EventID: event.ID, Slug: event.Slug}
-	return tx.Insert(ctx, owner.Record)
+	return eventReservationClaim{slug: slug, owner: owner}, nil
 }
 
-// reserveTournamentInTransaction inserts the reverse Competition mapping and the
-// parent-scoped slug reservation. The mapping insert is what makes the 1:1
-// Tournament↔Competition relation immutable: adopting an already-wrapped
-// Competition, or remapping one, collides here and the transaction fails.
-func reserveTournamentInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, tournament *competios.Tournament) error {
+// writeEventReservationInTransaction inserts the claim gathered by
+// readEventReservationInTransaction. Insert, not set: a colliding slug fails
+// the transaction.
+func writeEventReservationInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, claim eventReservationClaim) error {
+	if err := tx.Insert(ctx, claim.slug.Record); err != nil {
+		return err
+	}
+	return tx.Insert(ctx, claim.owner.Record)
+}
+
+// readTournamentReservationInTransaction verifies the reverse Competition
+// mapping and the parent-scoped slug reservation are both free and returns a
+// claim ready to insert. The mapping is what makes the 1:1 Tournament↔
+// Competition relation immutable: adopting an already-wrapped Competition, or
+// remapping one, collides here and the transaction fails. Firestore forbids
+// reading after writing in a transaction, so callers must finish every other
+// Get before calling writeTournamentReservationInTransaction.
+func readTournamentReservationInTransaction(ctx context.Context, tx dal.ReadSession, tournament *competios.Tournament) (tournamentReservationClaim, error) {
 	existing := newEventTournamentEntry(tournament.ID)
 	switch getErr := tx.Get(ctx, existing.Record); {
 	case getErr == nil:
-		return competios.ErrEventMappingConflict
+		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
 	case !record.IsNotFound(getErr):
-		return getErr
+		return tournamentReservationClaim{}, getErr
 	}
 	mapping := newTournamentMappingEntry(tournament.CompetitionID)
 	switch getErr := tx.Get(ctx, mapping.Record); {
 	case getErr == nil:
-		return competios.ErrEventMappingConflict
+		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
 	case !record.IsNotFound(getErr):
-		return getErr
+		return tournamentReservationClaim{}, getErr
 	}
 	slug := newTournamentSlugEntry(tournament.EventID, tournament.Slug)
 	switch getErr := tx.Get(ctx, slug.Record); {
 	case getErr == nil:
-		return competios.ErrEventMappingConflict
+		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
 	case !record.IsNotFound(getErr):
-		return getErr
+		return tournamentReservationClaim{}, getErr
 	}
 	*mapping.Data = persistedTournamentMapping{SchemaVersion: eventSchemaVersion,
 		CompetitionID: tournament.CompetitionID, TournamentID: tournament.ID, EventID: tournament.EventID}
-	if insertErr := tx.Insert(ctx, mapping.Record); insertErr != nil {
-		return insertErr
-	}
 	*slug.Data = persistedTournamentSlug{SchemaVersion: eventSchemaVersion, EventID: tournament.EventID,
 		Slug: tournament.Slug, TournamentID: tournament.ID}
-	return tx.Insert(ctx, slug.Record)
+	return tournamentReservationClaim{mapping: mapping, slug: slug}, nil
 }
 
+// writeTournamentReservationInTransaction inserts the claim gathered by
+// readTournamentReservationInTransaction.
+func writeTournamentReservationInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, claim tournamentReservationClaim) error {
+	if err := tx.Insert(ctx, claim.mapping.Record); err != nil {
+		return err
+	}
+	return tx.Insert(ctx, claim.slug.Record)
+}
+
+// commitEventInTransaction writes the Event, its Tournament and the command
+// receipt together, in Insert/Set order. Firestore forbids reading after
+// writing in a transaction, so the committed values are returned from the
+// caller's own arguments — cloned, never reloaded from the store.
 func commitEventInTransaction(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
@@ -819,6 +909,14 @@ func commitEventInTransaction(
 		return competios.EventRecord{}, competios.TournamentRecord{}, err
 	}
 	persistedTournament, err := encodeTournamentRecord(tournament)
+	if err != nil {
+		return competios.EventRecord{}, competios.TournamentRecord{}, err
+	}
+	committedEvent, err := competios.CloneEventRecord(event)
+	if err != nil {
+		return competios.EventRecord{}, competios.TournamentRecord{}, err
+	}
+	committedTournament, err := competios.CloneTournamentRecord(tournament)
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, err
 	}
@@ -838,15 +936,7 @@ func commitEventInTransaction(
 	if err = tx.Insert(ctx, command.Record); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, err
 	}
-	loadedEvent, err := loadEventInTransaction(ctx, tx, event.Event.ID)
-	if err != nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, err
-	}
-	loadedTournament, err := loadTournamentInTransaction(ctx, tx, tournament.Tournament.ID)
-	if err != nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, err
-	}
-	return loadedEvent, loadedTournament, nil
+	return committedEvent, committedTournament, nil
 }
 
 func replayEventCommand(
