@@ -1,5 +1,13 @@
 # Landing copy reconciliation — design vs. shipped product (2026-08-14)
 
+> **Historical pricing note (2026-08-15):** the monthly-active-participant
+> pricing rows in this evidence snapshot were superseded by the founder's
+> organiser-first commercial amendment in
+> [`landing-pages-and-copy`](../features/landing-pages-and-copy/README.md) and
+> [`pricing-and-packaging`](../../docs/strategy/pricing-and-packaging.md).
+> Other claim classifications remain the evidence baseline; this historical
+> record is not rewritten to imply the later decision existed on 2026-08-14.
+
 This resolves `landing-design-2026-08-13.md` §9 Open Question 2: the door
 pages and homepage bands describe flows written from the domain model before
 PR #39 (`f6bfffc`, task-6 of `spec/plans/offline-tournaments-outreach-mvp.md`)

@@ -13,6 +13,12 @@ status: Draft
 
 Define game-agnostic handoffs for Team and League Spaces, external bookings and append-only downstream curation facts.
 
+## Contents
+
+| Child | Description |
+|---|---|
+| [gameboard-live-contest-scoring](gameboard-live-contest-scoring/README.md) | Create one pre-populated GameBoard.live game from a supported contest and submit its authenticated final result so the Competios bracket progresses exactly once. |
+
 ## Problem
 
 Chess Raiders community features, persistent organisations and bookable matches

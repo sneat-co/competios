@@ -11,9 +11,9 @@
  * show — the legal and concept pages — leave the slot empty and stay one
  * column.
  *
- * The primary CTA always resolves to the waitlist form on the same page
- * (`AC: no-self-service-claim`) — a page that renders one must render the
- * `WaitlistBand` too, which every page here does.
+ * A primary CTA resolves to the page's direct-contact band when that page
+ * renders one (`AC: no-self-service-claim`). Legal pages have no primary CTA
+ * and instead expose the contact email in their own closing section.
  */
 import { localeHref } from '../i18n/config.ts';
 import { WAITLIST_ANCHOR } from '../site/structure.ts';

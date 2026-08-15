@@ -49,7 +49,7 @@ export const FAVICON = '/favicon.svg';
  *
  * `/for-games` publishes under the condition `REQ: page-inventory` sets for it:
  * the founder resolved the Feature's Open Question 2 in its favour, so it ships
- * as a forward-looking page with a waitlist CTA and no present-tense capability
+ * as a forward-looking page with a direct-contact CTA and no present-tense capability
  * claim. Its door card carries an "in development" tag for the same reason.
  */
 export const SECTIONS: readonly Section[] = [
@@ -134,8 +134,8 @@ export const APP_ROUTES: readonly string[] = ['/competitions', '/games', '/tourn
 /**
  * The header call to action. There is no self-service creation route anywhere
  * in the product (`REQ: no-self-service-cta`), so the one thing a visitor can
- * actually do is ask to be contacted: this points at the waitlist form on the
- * home page, which every page also carries under the same `#waitlist` id.
+ * actually do is ask to be contacted: this points at the direct-email band on
+ * the home page, which every page also carries under the same `#waitlist` id.
  *
  * It is written as a route rather than a bare `#waitlist` anchor because the
  * shared Header resolves a bare anchor against the locale home *without* a
@@ -145,17 +145,10 @@ export const APP_ROUTES: readonly string[] = ['/competitions', '/games', '/tourn
  */
 export const CTA_HREF = '/#waitlist';
 
-/** The id the waitlist form carries on every page, and the anchor CTAs use. */
+/** The id the direct-contact band carries on every page, and the anchor CTAs use. */
 export const WAITLIST_ANCHOR = '#waitlist';
 
-/**
- * The endpoint the form posts to. Owned by `landing-waitlist-capture`; these
- * pages only render the form. Until that route ships, a submission answers
- * `405` — which is exactly why English stays `indexed: false`.
- */
-export const WAITLIST_ACTION = '/api/v1/public/waitlist';
-
-/** Where a visitor can always reach a human, in every branch of the form. */
+/** Where a visitor can reach a human without relying on an undeployed form handler. */
 export const CONTACT_EMAIL = 'alex@sneat.co';
 
 /**

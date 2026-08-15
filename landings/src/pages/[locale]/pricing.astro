@@ -1,14 +1,11 @@
 ---
 /**
- * `/pricing` — four tiers, stated as the founder policy they are.
+ * `/pricing` — four honest founder-assisted organiser offers.
  *
- * Four of the reconciliation's five `unverified` rows are on this page: no
- * billing or metering code exists anywhere in the product, so every line here
- * is a commitment rather than a mechanism. Nothing on the page may imply a
- * live meter, a usage counter or a billing dashboard
- * (`REQ: pricing-stated-as-policy`) — which is why the unit table is written
- * in the conditional ("would count") and the first question answered is
- * whether anything is billed at all.
+ * A commercial event can be agreed and manually invoiced, but no automated
+ * checkout, subscription, card-on-file flow or usage meter exists. The page
+ * describes the human sales and fulfilment path without implying instant
+ * activation (`REQ: organiser-pricing-is-honest`).
  */
 import LandingLayout from '../../layouts/LandingLayout.astro';
 import PageHero from '../../components/PageHero.astro';
@@ -24,33 +21,25 @@ export function getStaticPaths() {
 const { locale } = Astro.params as { locale: string };
 const page = copyFor(locale).pricing;
 
-const meterRows = [
-  { text: page.meter.row1, counts: true, verdict: page.meter.counts },
-  { text: page.meter.row2, counts: true, verdict: page.meter.counts },
-  { text: page.meter.row3, counts: false, verdict: page.meter.free },
-  { text: page.meter.row4, counts: false, verdict: page.meter.free },
-  { text: page.meter.row5, counts: false, verdict: page.meter.free },
-  { text: page.meter.row6, counts: false, verdict: page.meter.row6Verdict },
+const processRows = [
+  { text: page.process.row1, verdict: page.process.verdict1 },
+  { text: page.process.row2, verdict: page.process.verdict2 },
+  { text: page.process.row3, verdict: page.process.verdict3 },
+  { text: page.process.row4, verdict: page.process.verdict4 },
 ];
 
-const examples = [
+const scopeCards = [
   {
-    title: page.examples.chessTitle,
-    body: page.examples.chessBody,
-    math: page.examples.chessMath,
-    verdict: page.examples.chessVerdict,
+    title: page.scope.includedTitle,
+    body: page.scope.includedBody,
   },
   {
-    title: page.examples.leagueTitle,
-    body: page.examples.leagueBody,
-    math: page.examples.leagueMath,
-    verdict: page.examples.leagueVerdict,
+    title: page.scope.organiserTitle,
+    body: page.scope.organiserBody,
   },
   {
-    title: page.examples.studioTitle,
-    body: page.examples.studioBody,
-    math: page.examples.studioMath,
-    verdict: page.examples.studioVerdict,
+    title: page.scope.missingTitle,
+    body: page.scope.missingBody,
   },
 ];
 
@@ -71,10 +60,9 @@ const questions = [
     lede={page.lede}
   />
 
-  <!-- Who pays, answered before the price list rather than after it. "The club
-       never pays" and "organisers are not counted" use two different senses of
-       free — not billed, and not metered — and the page has to separate them
-       or it reads as a contradiction. -->
+  <!-- Who pays, answered before the price list. Community eligibility and a
+       commercial event are different offers, and human service is bounded in
+       both. -->
   <section class="section-tight">
     <div class="container">
       <div class="prose">
@@ -87,51 +75,43 @@ const questions = [
     </div>
   </section>
 
-  <!-- The unit, in the conditional ---------------------------------------- -->
+  <!-- The assisted buying path -------------------------------------------- -->
   <section class="section section-alt">
     <div class="container">
       <div class="section-head">
-        <p class="eyebrow">{page.meter.eyebrow}</p>
-        <h2>{page.meter.heading}</h2>
-        <p class="lede">{page.meter.lede}</p>
+        <p class="eyebrow">{page.process.eyebrow}</p>
+        <h2>{page.process.heading}</h2>
+        <p class="lede">{page.process.lede}</p>
       </div>
       <div class="meter">
         {
-          meterRows.map((row) => (
-            <div class:list={['meter-row', row.counts ? 'counts' : 'free']}>
-              <span class="mark" aria-hidden="true">
-                {row.counts ? '✓' : '—'}
-              </span>
+          processRows.map((row, index) => (
+            <div class="meter-row">
+              <span class="mark num" aria-hidden="true">{index + 1}</span>
               <span>{row.text}</span>
               <span class="verdict">{row.verdict}</span>
             </div>
           ))
         }
       </div>
-      <p class="note">{page.meter.note}</p>
+      <p class="note">{page.process.note}</p>
     </div>
   </section>
 
-  <!-- Worked examples ------------------------------------------------------ -->
+  <!-- Honest scope --------------------------------------------------------- -->
   <section class="section">
     <div class="container">
       <div class="section-head">
-        <p class="eyebrow">{page.examples.eyebrow}</p>
-        <h2>{page.examples.heading}</h2>
-        <p class="lede">{page.examples.lede}</p>
+        <p class="eyebrow">{page.scope.eyebrow}</p>
+        <h2>{page.scope.heading}</h2>
+        <p class="lede">{page.scope.lede}</p>
       </div>
       <div class="examples">
         {
-          examples.map((example) => (
+          scopeCards.map((card) => (
             <div class="example">
-              <h3>{example.title}</h3>
-              <p>{example.body}</p>
-              <div class="math">
-                {example.math.split('\n').map((line) => (
-                  <div>{line}</div>
-                ))}
-              </div>
-              <div class="verdict">{example.verdict}</div>
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
             </div>
           ))
         }

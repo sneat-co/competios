@@ -9,8 +9,8 @@
  * Composition follows `landing-design-2026-08-13.md` §6 with two deliberate
  * departures, both forced by the copy reconciliation:
  *
- *  - **Three doors, not four.** `/for-games` has no shipped half to describe
- *    honestly, so it is absent from the grid and nothing links to it
+ *  - **The fourth door is explicitly forward-looking.** `/for-games` has no
+ *    shipped half, so its card and page both say that it is in development
  *    (`REQ: page-inventory`).
  *  - **The Proof block claims no liveness.** No public competition is verified
  *    populated and the Creators Cup's own plan has zero completed tasks, so
@@ -207,10 +207,47 @@ const moments = [
   </div>
 </section>
 
-<!-- 6 · What is already true (shipped strengths) ------------------------- -->
+<!-- 6 · GameBoard.live companion ----------------------------------------- -->
+<section class="section section-alt">
+  <div class="container band rev">
+    <div>
+      <p class="eyebrow">{home.gameboardBand.eyebrow}</p>
+      <h2>{home.gameboardBand.heading}</h2>
+      <p class="lede">{home.gameboardBand.lede}</p>
+      <div class="steps">
+        <div class="step">
+          <span class="n num">1</span>
+          <span class="t"><strong>{home.gameboardBand.competitionTitle}.</strong> {home.gameboardBand.competitionBody}</span>
+        </div>
+        <div class="step">
+          <span class="n num">2</span>
+          <span class="t"><strong>{home.gameboardBand.liveGameTitle}.</strong> {home.gameboardBand.liveGameBody}</span>
+        </div>
+      </div>
+      <p class="note">{home.gameboardBand.boundary}</p>
+      <div class="cta-row">
+        <a class="btn btn-ghost" href="https://gameboard.live">{home.gameboardBand.cta} →</a>
+      </div>
+    </div>
+    <div class="band-media">
+      <figure class="photo">
+        <img
+          src={IMAGES.momentBasketball}
+          alt={home.gameboardBand.imageAlt}
+          width="600"
+          height="450"
+          loading="lazy"
+          decoding="async"
+        />
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 7 · What is already true (shipped strengths) ------------------------- -->
 <Strengths locale={locale} />
 
-<!-- 7 · Where we actually are -------------------------------------------- -->
+<!-- 8 · Where we actually are -------------------------------------------- -->
 <section class="section">
   <div class="container">
     <div class="proof">
@@ -237,7 +274,7 @@ const moments = [
   </div>
 </section>
 
-<!-- 8 · Moments ---------------------------------------------------------- -->
+<!-- 9 · Moments ---------------------------------------------------------- -->
 <section class="section section-alt">
   <div class="container">
     <div class="section-head">
@@ -256,7 +293,7 @@ const moments = [
   </div>
 </section>
 
-<!-- 9 · Pricing teaser --------------------------------------------------- -->
+<!-- 10 · Pricing teaser -------------------------------------------------- -->
 <section class="section">
   <div class="container">
     <div class="section-head">
@@ -272,5 +309,5 @@ const moments = [
   </div>
 </section>
 
-<!-- 10 · The way in ------------------------------------------------------ -->
+<!-- 11 · The way in ------------------------------------------------------ -->
 <WaitlistBand locale={locale} />
