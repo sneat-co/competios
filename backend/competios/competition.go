@@ -139,15 +139,27 @@ func (c *Competition) enrollAtVersion(commandID string, entry Entry, expectedVer
 	return c.enroll(commandID, entry, now)
 }
 
+// TournamentEnrollmentEvidencePrefix is what an organiser desk enrolment cites
+// as its acceptance evidence. It is declared here, beside the replay rule that
+// must recognise it, because a desk that invents its own prefix silently loses
+// idempotency: its retries would carry a fresh server clock reading and fail
+// the command hash instead of converging.
+const TournamentEnrollmentEvidencePrefix = "tournament:"
+
+// legacyHappeningEnrollmentEvidencePrefix is the retired calendar-era spelling.
+// The producer is gone, but Entries accepted under it are persisted, so their
+// retries must keep replaying.
+const legacyHappeningEnrollmentEvidencePrefix = "happening:"
+
 // enrollmentReplayPayload restores only the server-generated acceptance time
-// for a retried Happening-organiser enrolment. Its immutable stored Entry is
-// the authority for that timestamp. The original command hash therefore stays
+// for a retried organiser-desk enrolment. Its immutable stored Entry is the
+// authority for that timestamp. The original command hash therefore stays
 // backward compatible, while every caller-controlled field (including public
 // display consent) must still match or the Idempotency-Key fails closed.
 func (c *Competition) enrollmentReplayPayload(commandID string, entry Entry) Entry {
 	processed, exists := c.ProcessedCommands[commandID]
 	if !exists || processed.Action != "enroll" || entry.Acceptance.ActorRole != "organiser" ||
-		!strings.HasPrefix(entry.Acceptance.EvidenceID, "happening:") {
+		!organiserDeskEnrollmentEvidence(entry.Acceptance.EvidenceID) {
 		return entry
 	}
 	stored := c.storedEntryByID(entry.ID)
@@ -156,6 +168,11 @@ func (c *Competition) enrollmentReplayPayload(commandID string, entry Entry) Ent
 	}
 	entry.Acceptance.AcceptedAt = stored.Acceptance.AcceptedAt
 	return entry
+}
+
+func organiserDeskEnrollmentEvidence(evidenceID string) bool {
+	return strings.HasPrefix(evidenceID, TournamentEnrollmentEvidencePrefix) ||
+		strings.HasPrefix(evidenceID, legacyHappeningEnrollmentEvidencePrefix)
 }
 
 func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time) (WithdrawalOutcome, error) {

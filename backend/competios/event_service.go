@@ -787,7 +787,7 @@ func (s *EventService) EnrollTournament(ctx context.Context, caller contract4com
 		Roster: append([]RosterMember(nil), command.Roster...), DisplayName: strings.TrimSpace(command.DisplayName),
 		PublicDisplayName: command.PublicDisplayName,
 		Acceptance: EntryAcceptance{ActorUserID: actor, ActorRole: "organiser",
-			EvidenceID: "tournament:" + string(command.TournamentID), AcceptedAt: now}}
+			EvidenceID: TournamentEnrollmentEvidencePrefix + string(command.TournamentID), AcceptedAt: now}}
 	outcome, err := s.competitions.EnrollAtVersion(ctx, workspace.Tournament.CompetitionID, command.CommandID, command.ExpectedCompetitionVersion, entry, now)
 	if err != nil {
 		return TournamentMutationOutcome{}, err

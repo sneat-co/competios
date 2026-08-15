@@ -237,6 +237,55 @@ func TestCreateEventRefusesUnauthorisedOrIncoherentCommands(t *testing.T) {
 	}
 }
 
+// TestRetriedDeskEnrolmentConvergesUnderAMovingClock covers the one field a
+// retry cannot resend: the acceptance time the server itself generated. Without
+// the desk's evidence prefix being recognised by the replay rule, a second
+// click on a slow network would fail the command hash instead of converging.
+func TestRetriedDeskEnrolmentConvergesUnderAMovingClock(t *testing.T) {
+	now := serviceTestNow
+	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
+	creation := newProtectedCompetitionCreationService(t, repository, &competitionCreationAuthority{now: now}, now)
+	base, err := competios.NewService(repository, &fakeEnrollmentAuthorizer{}, nil, &fakeAdjudicationAuthorizer{}, &fakeRulesets{}, &fakeScheduling{}, &fakeExecutionProvider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every service clock reading advances, exactly as a real one does between
+	// the first attempt and its retry.
+	ticks := 0
+	clock := func() time.Time {
+		ticks++
+		return now.Add(time.Duration(ticks) * time.Second)
+	}
+	service, err := competios.NewEventService(repository, base, creation, &eventOrganiserAuthorizer{}, nil, nil, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := service.CreateEvent(t.Context(), eventDeskCaller(), createEventCommand("create-summer", "summer-games"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := competios.EnrollTournamentCommand{
+		TournamentDeskRef: competios.NewTournamentDeskRef("enroll-ada", created.Workspace.Event.ID,
+			created.Workspace.Tournaments[0].Tournament.ID, created.Workspace.Tournaments[0].Competition.Version),
+		EntryID: "entry-ada", ParticipantID: "participant-ada", DisplayName: "Ada", PublicDisplayName: true,
+	}
+	first, err := service.EnrollTournament(t.Context(), eventDeskCaller(), command)
+	if err != nil || first.Replayed || len(first.Workspace.Competition.Entries) != 1 {
+		t.Fatalf("first enrolment = (%+v, %v)", first, err)
+	}
+	replay, err := service.EnrollTournament(t.Context(), eventDeskCaller(), command)
+	if err != nil || !replay.Replayed || len(replay.Workspace.Competition.Entries) != 1 {
+		t.Fatalf("retried enrolment = (replayed=%v, entries=%d, %v)", replay.Replayed, len(replay.Workspace.Competition.Entries), err)
+	}
+	// Withholding the consent the first attempt carried is a different command,
+	// not a resumption, so it must still fail closed.
+	withoutConsent := command
+	withoutConsent.PublicDisplayName = false
+	if _, err = service.EnrollTournament(t.Context(), eventDeskCaller(), withoutConsent); !errors.Is(err, competios.ErrCommandConflict) {
+		t.Fatalf("retry dropping public-name consent = %v", err)
+	}
+}
+
 // TestOtherSportCarriesFreeTextAndNonSportCarriesTags proves the two
 // classification shapes are both reachable and stay mutually exclusive.
 func TestOtherSportCarriesFreeTextAndNonSportCarriesTags(t *testing.T) {
