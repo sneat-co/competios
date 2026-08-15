@@ -8,14 +8,13 @@ import (
 
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
 
 var eventApplicationNow = time.Date(2026, 8, 14, 12, 0, 0, 0, time.UTC)
 
 func eventApplicationWorkspace(t *testing.T) competios.EventWorkspace {
 	t.Helper()
-	editionRef := competios.EditionHappeningRef{SpaceID: "space-1", HappeningID: "edition-1"}
-	tournamentRef := competios.TournamentHappeningRef{SpaceID: "space-1", HappeningID: "tournament-1"}
 	competition, err := competios.NewCompetition(competios.NewCompetitionInput{
 		ID: "competition-1", Name: "Singles", OwnerSpaceID: "space-1", GameID: "competios-offline", RulesetVersion: "organiser-scored-v1",
 		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityUnlisted, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
@@ -26,12 +25,23 @@ func eventApplicationWorkspace(t *testing.T) competios.EventWorkspace {
 	}
 	competition.Version = 1
 	competition.Entries = []competios.Entry{{ID: "entry-1", ParticipantID: "participant-1", Kind: competios.ParticipantKindPerson, DisplayName: "Ada", PublicDisplayName: true, Acceptance: competios.EntryAcceptance{ActorUserID: "owner", ActorRole: "organiser", EvidenceID: "evidence", AcceptedAt: eventApplicationNow}}}
+	price, mode, err := competios.NewParticipationOffer("ofr-singles", 1, competios.ParticipationOfferInput{AmountMinor: 2500, Currency: "EUR"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return competios.EventWorkspace{
-		Happening: competios.EditionHappeningProjection{Ref: editionRef, Slug: "summer-games", CanonicalPath: "/events/summer-games", Title: "Summer Games", Lifecycle: competios.HappeningLifecycleDraft, Visibility: competios.VisibilityUnlisted, Version: 2, TournamentRefs: []competios.TournamentHappeningRef{tournamentRef}},
-		Profile:   competios.EditionProfile{EditionRef: editionRef, Classification: competios.TournamentClassification{Kind: competios.TournamentClassificationSport, Sport: &competios.SportSelection{Descriptor: competios.SportDescriptor{Key: "tennis", LabelKey: "sportius.sport.tennis"}}}, Version: 1, CreatedAt: eventApplicationNow},
+		Event: competios.Event{ID: "evt-summer", OwnerSpaceID: "space-1", Slug: "summer-games", Name: "Summer Games",
+			Classification: competios.EventClassification{Kind: competios.EventClassificationSport, Sport: &competios.SportSelection{Descriptor: competios.SportDescriptor{Key: "tennis", LabelKey: "sportius.sport.tennis"}}},
+			Lifecycle:      competios.EventLifecycleDraft, Visibility: competios.VisibilityUnlisted,
+			PrimaryTournamentID: "trn-singles", TournamentIDs: []competios.TournamentID{"trn-singles"},
+			Version: 2, CreatedAt: eventApplicationNow, UpdatedAt: eventApplicationNow},
 		Tournaments: []competios.TournamentWorkspace{{
-			Happening:   competios.TournamentHappeningProjection{Ref: tournamentRef, EditionRef: editionRef, Slug: "singles", CanonicalPath: "/events/summer-games/tournaments/singles", Title: "Singles", Lifecycle: competios.HappeningLifecycleDraft, Visibility: competios.VisibilityUnlisted, Version: 1, Prices: []competios.HappeningPriceProjection{{PriceID: "participation", AmountMinor: 2500, Currency: "EUR", Label: "Entry", Revision: "price-rev-1"}}},
-			Profile:     competios.TournamentProfile{TournamentRef: tournamentRef, CompetitionID: competition.ID, ActivityKey: competios.OrganiserScoredActivityKey, Version: 1, CreatedAt: eventApplicationNow},
+			Tournament: competios.Tournament{ID: "trn-singles", EventID: "evt-summer", CompetitionID: competition.ID,
+				OwnerSpaceID: "space-1", Slug: "singles", Name: "Singles", ActivityKey: competios.OrganiserScoredActivityKey,
+				ParticipantKind: contract4competios.ParticipantIndividual, Price: price, FulfilmentMode: mode,
+				Lifecycle: competios.EventLifecycleDraft, Visibility: competios.VisibilityUnlisted, Version: 1,
+				CreatedAt: eventApplicationNow, UpdatedAt: eventApplicationNow},
+			EventSlug:   "summer-games",
 			Competition: competition,
 		}},
 	}
@@ -40,18 +50,23 @@ func eventApplicationWorkspace(t *testing.T) competios.EventWorkspace {
 func TestEventApplicationKeepsPublicAndManageProjectionsSeparate(t *testing.T) {
 	workspace := eventApplicationWorkspace(t)
 	public, err := mapPublicEvent(workspace)
-	if err != nil || public.CanonicalPath != "/events/summer-games" || len(public.Tournaments) != 1 || public.Tournaments[0].Prices[0].AmountMinor != 2500 {
+	if err != nil || public.CanonicalPath != "/events/summer-games" || len(public.Tournaments) != 1 || public.Tournaments[0].Price.AmountMinor != 2500 || public.Tournaments[0].Price.FulfilmentMode != "book-online" {
 		t.Fatalf("public projection = (%+v, %v)", public, err)
 	}
 	encoded, err := json.Marshal(public)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(encoded), "happeningID") || strings.Contains(string(encoded), "competitionID") || strings.Contains(string(encoded), "receipt") {
-		t.Fatalf("public projection leaks opaque authority: %s", encoded)
+	for _, forbidden := range []string{"happeningID", `"eventID"`, `"tournamentID"`, "competitionID", "receipt", "spaceID"} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("public projection leaks %q: %s", forbidden, encoded)
+		}
 	}
 	manage, err := mapManageEvent(workspace)
-	if err != nil || manage.SpaceID != "space-1" || manage.HappeningID != "edition-1" || manage.Tournaments[0].CompetitionID != "competition-1" || len(manage.Tournaments[0].Entries) != 1 || !manage.Tournaments[0].Entries[0].PublicDisplayName {
+	if err != nil || manage.SpaceID != "space-1" || manage.EventID != "evt-summer" || manage.PrimaryTournamentID != "trn-singles" ||
+		manage.Tournaments[0].TournamentID != "trn-singles" || manage.Tournaments[0].CompetitionID != "competition-1" ||
+		manage.Tournaments[0].CanonicalPath != "/events/summer-games/tournaments/singles" ||
+		len(manage.Tournaments[0].Entries) != 1 || !manage.Tournaments[0].Entries[0].PublicDisplayName {
 		t.Fatalf("manage projection = (%+v, %v)", manage, err)
 	}
 	encoded, err = json.Marshal(manage)
@@ -69,7 +84,7 @@ func TestEventApplicationKeepsPublicAndManageProjectionsSeparate(t *testing.T) {
 func TestRoundRobinPublicCapacityIsUnboundedNotInternalSentinel(t *testing.T) {
 	workspace := eventApplicationWorkspace(t).Tournaments[0]
 	workspace.Competition.Format = competios.Format{Kind: competios.FormatKindRoundRobin}
-	projection, err := mapPublicTournament(workspace)
+	projection, err := mapPublicTournament(workspace, "/events/summer-games")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +93,11 @@ func TestRoundRobinPublicCapacityIsUnboundedNotInternalSentinel(t *testing.T) {
 	}
 }
 
-func TestTournamentProjectionSeparatesHappeningLifecycleFromCompetitionStatus(t *testing.T) {
+// A Tournament's own publication state and its Competition's registration
+// status are two separate axes: a draft Tournament may already be enrolling.
+func TestTournamentProjectionSeparatesEventLifecycleFromCompetitionStatus(t *testing.T) {
 	workspace := eventApplicationWorkspace(t).Tournaments[0]
-	projection, err := mapPublicTournament(workspace)
+	projection, err := mapPublicTournament(workspace, "/events/summer-games")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +125,7 @@ func TestPublicTournamentProgressionUsesConsentAwareStableLabelsAndNoOpaqueIDs(t
 		}}},
 	}}}}
 
-	summary, err := mapPublicTournament(workspace)
+	summary, err := mapPublicTournament(workspace, "/events/summer-games")
 	if err != nil {
 		t.Fatal(err)
 	}

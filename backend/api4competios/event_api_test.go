@@ -11,15 +11,18 @@ import (
 
 type eventTransportApplication struct {
 	*fakeApplication
-	publicPath string
-	routePath  string
-	managePath string
-	create     CreateEventCommand
-	enroll     EnrollTournamentCommand
-	lock       LockTournamentEnrollmentCommand
-	schedule   ScheduleTournamentContestCommand
-	confirm    ConfirmTournamentScheduleCommand
-	result     RecordTournamentResultCommand
+	publicPath    string
+	routePath     string
+	managePath    string
+	manageEventID string
+	create        CreateEventCommand
+	add           AddTournamentCommand
+	publish       PublishEventCommand
+	enroll        EnrollTournamentCommand
+	lock          LockTournamentEnrollmentCommand
+	schedule      ScheduleTournamentContestCommand
+	confirm       ConfirmTournamentScheduleCommand
+	result        RecordTournamentResultCommand
 }
 
 func (*eventTransportApplication) PublicEvents(context.Context) ([]EventDTO, error) {
@@ -55,7 +58,8 @@ func (*eventTransportApplication) TournamentActivityDescriptors(context.Context)
 func (*eventTransportApplication) OrganiserEvents(context.Context, Principal, string) ([]EventManageDTO, error) {
 	return []EventManageDTO{eventTransportManage()}, nil
 }
-func (*eventTransportApplication) OrganiserEvent(context.Context, Principal, string, string) (EventManageDTO, error) {
+func (a *eventTransportApplication) OrganiserEvent(_ context.Context, _ Principal, eventID string) (EventManageDTO, error) {
+	a.manageEventID = eventID
 	return eventTransportManage(), nil
 }
 func (a *eventTransportApplication) OrganiserEventAtPath(_ context.Context, _ Principal, path string) (EventManageDTO, error) {
@@ -69,10 +73,12 @@ func (a *eventTransportApplication) CreateEvent(_ context.Context, _ Principal, 
 	a.create = command
 	return EventMutationDTO{EventManageDTO: eventTransportManage(), Replayed: true}, nil
 }
-func (*eventTransportApplication) AddTournament(context.Context, Principal, AddTournamentCommand) (EventMutationDTO, error) {
+func (a *eventTransportApplication) AddTournament(_ context.Context, _ Principal, command AddTournamentCommand) (EventMutationDTO, error) {
+	a.add = command
 	return EventMutationDTO{EventManageDTO: eventTransportManage()}, nil
 }
-func (*eventTransportApplication) PublishEvent(context.Context, Principal, PublishEventCommand) (EventMutationDTO, error) {
+func (a *eventTransportApplication) PublishEvent(_ context.Context, _ Principal, command PublishEventCommand) (EventMutationDTO, error) {
+	a.publish = command
 	return EventMutationDTO{EventManageDTO: eventTransportManage()}, nil
 }
 func (a *eventTransportApplication) EnrollTournament(_ context.Context, _ Principal, command EnrollTournamentCommand) (TournamentMutationDTO, error) {
@@ -97,14 +103,21 @@ func (a *eventTransportApplication) RecordTournamentResult(_ context.Context, _ 
 }
 
 func eventTransportPublic() EventDTO {
-	tournament := TournamentDTO{Slug: "main", CanonicalPath: "/events/summer-games/tournaments/main", Name: "Main", ActivityKey: "organiser-scored", EntryKind: "individual", Format: "single-elimination", Capacity: 8, Admission: "open", Lifecycle: "published", Status: "enrolling", Version: 2, CompetitionVersion: 3}
+	tournament := TournamentDTO{Slug: "main", CanonicalPath: "/events/summer-games/tournaments/main", Name: "Main",
+		ActivityKey: "organiser-scored", EntryKind: "individual", Format: "single-elimination", Capacity: 8,
+		Admission: "open", Lifecycle: "published", Status: "enrolling", Version: 2, CompetitionVersion: 3,
+		Price: ParticipationPriceDTO{OfferID: "offer-1", OfferVersion: 1, AmountMinor: 2500, Currency: "EUR",
+			ChargeBasis: "per_entry", OfferChecksum: "sha256:abc", FulfilmentMode: "book-online"}}
 	return EventDTO{Slug: "summer-games", CanonicalPath: "/events/summer-games", Name: "Summer Games", Kind: "sport", Sport: "tennis", Status: "published", Version: 2, Tournaments: []TournamentDTO{tournament}}
 }
 
 func eventTransportManage() EventManageDTO {
 	public := eventTransportPublic()
-	tournament := TournamentManageDTO{TournamentDTO: public.Tournaments[0], HappeningID: "tournament-1", CompetitionID: "competition-1", Entries: []EntryDeskDTO{}, Waitlist: []EntryDeskDTO{}, Contests: []ContestDeskDTO{}}
-	return EventManageDTO{Slug: public.Slug, CanonicalPath: public.CanonicalPath, Name: public.Name, Kind: public.Kind, Sport: public.Sport, Status: public.Status, Version: public.Version, SpaceID: "space-1", HappeningID: "edition-1", Tournaments: []TournamentManageDTO{tournament}}
+	tournament := TournamentManageDTO{TournamentDTO: public.Tournaments[0], TournamentID: "trn-main",
+		CompetitionID: "competition-1", Entries: []EntryDeskDTO{}, Waitlist: []EntryDeskDTO{}, Contests: []ContestDeskDTO{}}
+	return EventManageDTO{Slug: public.Slug, CanonicalPath: public.CanonicalPath, Name: public.Name, Kind: public.Kind,
+		Sport: public.Sport, Status: public.Status, Version: public.Version, SpaceID: "space-1",
+		EventID: "evt-summer", PrimaryTournamentID: "trn-main", Tournaments: []TournamentManageDTO{tournament}}
 }
 
 func eventTransportFixture() (*eventTransportApplication, http.Handler) {
@@ -168,9 +181,17 @@ func TestEventHTTPMapsCreateAndVersionFencedDeskCommands(t *testing.T) {
 		t.Fatalf("create = %d %s command=%+v", w.Code, w.Body.String(), application.create)
 	}
 	segment := func(value string) string { return base64.RawURLEncoding.EncodeToString([]byte(value)) }
-	base := "/v1/organiser/events/" + segment("space/1") + "/" + segment("edition/1") + "/tournaments/" + segment("tournament/1")
+	w = request("/v1/organiser/events/"+segment("evt-summer")+"/tournaments", "add-tournament-001", `{"expectedEventVersion":2,"name":"Doubles","slug":"doubles","activityKey":"organiser-scored","entryKind":"pair","format":"round-robin","capacity":8,"admission":"open","price":{"amountMinor":2500,"currency":"EUR","fulfilmentMode":"book-online"}}`)
+	if w.Code != http.StatusCreated || application.add.EventID != "evt-summer" || application.add.ExpectedEventVersion != 2 || application.add.Tournament.EntryKind != "pair" || application.add.Tournament.Price.AmountMinor != 2500 {
+		t.Fatalf("add tournament = %d %s command=%+v", w.Code, w.Body.String(), application.add)
+	}
+	w = request("/v1/organiser/events/"+segment("evt-summer")+"/publish", "publish-001", `{"expectedEventVersion":2,"expectedTournamentVersions":{"trn-main":2}}`)
+	if w.Code != http.StatusOK || application.publish.EventID != "evt-summer" || application.publish.ExpectedEventVersion != 2 || application.publish.ExpectedTournamentVersions["trn-main"] != 2 {
+		t.Fatalf("publish = %d %s command=%+v", w.Code, w.Body.String(), application.publish)
+	}
+	base := "/v1/organiser/events/" + segment("evt-summer") + "/tournaments/" + segment("trn-main")
 	w = request(base+"/entries", "enroll-001", `{"expectedCompetitionVersion":3,"entryID":"player-1","participantID":"person-1","displayName":"Ada","publicDisplayName":true}`)
-	if w.Code != http.StatusCreated || w.Header().Get("Idempotency-Replayed") != "true" || application.enroll.ExpectedCompetitionVersion != 3 || application.enroll.SpaceID != "space/1" || application.enroll.EditionHappeningID != "edition/1" || application.enroll.TournamentHappeningID != "tournament/1" || !application.enroll.PublicDisplayName {
+	if w.Code != http.StatusCreated || w.Header().Get("Idempotency-Replayed") != "true" || application.enroll.ExpectedCompetitionVersion != 3 || application.enroll.EventID != "evt-summer" || application.enroll.TournamentID != "trn-main" || !application.enroll.PublicDisplayName {
 		t.Fatalf("enroll = %d %s command=%+v", w.Code, w.Body.String(), application.enroll)
 	}
 	w = request(base+"/lock", "lock-001", `{"expectedCompetitionVersion":4,"policy":"admin","adminOrder":["player-1"]}`)
@@ -193,7 +214,7 @@ func TestEventHTTPMapsCreateAndVersionFencedDeskCommands(t *testing.T) {
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("browser authority field accepted = %d %s", bad.Code, bad.Body.String())
 	}
-	padded := request("/v1/organiser/events/"+base64.URLEncoding.EncodeToString([]byte("space/1"))+"/"+segment("edition/1")+"/tournaments", "add-001", `{"expectedEditionVersion":1}`)
+	padded := request("/v1/organiser/events/"+base64.URLEncoding.EncodeToString([]byte("evt/summer"))+"/tournaments", "add-001", `{"expectedEventVersion":1}`)
 	if padded.Code != http.StatusNotFound {
 		t.Fatalf("non-canonical padded opaque ID accepted = %d %s", padded.Code, padded.Body.String())
 	}
