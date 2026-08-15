@@ -405,6 +405,12 @@ func TestEnrolledEntryProjectsAttendanceWithoutAuthorityDrift(t *testing.T) {
 	if err != nil || stats.Delivered != 1 {
 		t.Fatalf("outbox drain = (%+v, %v)", stats, err)
 	}
+	// Eventius is told exactly who to invite and nothing else about them: the
+	// Entry, the participant it belongs to, and no name, contact or price.
+	if len(projector.ensured) != 1 || projector.ensured[0].EntryID != child.Outcome.EntryID ||
+		projector.ensured[0].ParticipantID != competios.ParticipantID(registrationAccount) {
+		t.Fatalf("attendance ensure = %+v", projector.ensured)
+	}
 	// Draining again is safe and delivers nothing: the intention is settled,
 	// so Eventius is not asked to invite the same Entry a second time.
 	repeat, err := desk.attendance.ProjectPendingAttendance(t.Context(), 10)

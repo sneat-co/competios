@@ -45,7 +45,9 @@ type BookOnlineRegistrar interface {
 
 // AttendanceInvitationRequest carries only what Eventius needs to key an
 // invitation externally. It carries no email, phone, payment or roster detail,
-// and it asks for no token back.
+// and it asks for no token back. There is deliberately no display name either:
+// how an invitee is addressed is Eventius's own member record to answer, not a
+// name Competios exports on the participant's behalf.
 type AttendanceInvitationRequest struct {
 	RequestID     string
 	EventID       EventID
@@ -53,7 +55,6 @@ type AttendanceInvitationRequest struct {
 	CompetitionID CompetitionID
 	EntryID       EntryID
 	ParticipantID ParticipantID
-	DisplayName   string
 }
 
 // AttendanceProjector is the outbound Eventius port. Ensure and revoke are

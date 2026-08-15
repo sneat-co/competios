@@ -110,7 +110,7 @@ func (s *EventAttendanceService) ProjectPendingAttendance(ctx context.Context, l
 		case AttendanceProjectionPending:
 			// Only an Entry that is enrolled right now is inviteable. One that
 			// withdrew between enqueue and this pass is revoked instead.
-			enrolled, checkErr := s.entryIsEnrolled(ctx, record)
+			invitee, enrolled, checkErr := s.attendanceInvitee(ctx, record)
 			if checkErr != nil {
 				return stats, checkErr
 			}
@@ -121,7 +121,7 @@ func (s *EventAttendanceService) ProjectPendingAttendance(ctx context.Context, l
 				}
 				continue
 			}
-			projection, ensureErr := s.projector.EnsureAttendanceInvitation(ctx, attendanceRequest(record))
+			projection, ensureErr := s.projector.EnsureAttendanceInvitation(ctx, attendanceRequest(record, invitee))
 			if ensureErr != nil {
 				return stats, ensureErr
 			}
@@ -134,7 +134,11 @@ func (s *EventAttendanceService) ProjectPendingAttendance(ctx context.Context, l
 			}
 			stats.Delivered++
 		case AttendanceProjectionRevokePending:
-			projection, revokeErr := s.projector.RevokeAttendanceInvitation(ctx, attendanceRequest(record))
+			invitee, _, inviteeErr := s.attendanceInvitee(ctx, record)
+			if inviteeErr != nil {
+				return stats, inviteeErr
+			}
+			projection, revokeErr := s.projector.RevokeAttendanceInvitation(ctx, attendanceRequest(record, invitee))
 			if revokeErr != nil {
 				return stats, revokeErr
 			}
@@ -168,7 +172,11 @@ func (s *EventAttendanceService) RefreshEventAttendance(ctx context.Context, cal
 			refreshed = append(refreshed, record)
 			continue
 		}
-		projection, ensureErr := s.projector.EnsureAttendanceInvitation(ctx, attendanceRequest(record))
+		invitee, _, inviteeErr := s.attendanceInvitee(ctx, record)
+		if inviteeErr != nil {
+			return nil, inviteeErr
+		}
+		projection, ensureErr := s.projector.EnsureAttendanceInvitation(ctx, attendanceRequest(record, invitee))
 		if ensureErr != nil {
 			return nil, ensureErr
 		}
@@ -255,22 +263,26 @@ func (s *EventAttendanceService) organiserAttendanceRecords(ctx context.Context,
 	return s.registrations.ListEventAttendanceProjections(ctx, eventID)
 }
 
-func (s *EventAttendanceService) entryIsEnrolled(ctx context.Context, record AttendanceProjectionRecord) (bool, error) {
+// attendanceInvitee names who one row's invitation belongs to and says whether
+// the Entry is inviteable right now. The invitee is read from the Competition
+// rather than stored on the row, so a revocation always addresses the same
+// participant the ensure did, and Competios keeps one copy of that fact.
+func (s *EventAttendanceService) attendanceInvitee(ctx context.Context, record AttendanceProjectionRecord) (ParticipantID, bool, error) {
 	competition, err := s.competitions.GetCompetition(ctx, record.CompetitionID)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	snapshot, err := competition.EntryLifecycleSnapshot(record.EntryID)
 	if err != nil {
-		return false, nil
+		return "", false, nil
 	}
-	return snapshot.State == EntryLifecycleEnrolled, nil
+	return snapshot.ParticipantID, snapshot.State == EntryLifecycleEnrolled, nil
 }
 
-func attendanceRequest(record AttendanceProjectionRecord) AttendanceInvitationRequest {
+func attendanceRequest(record AttendanceProjectionRecord, invitee ParticipantID) AttendanceInvitationRequest {
 	requestID, _ := derivedIdentity(attendanceRequestIdentityDomain, "atn", record.RegistrationCommandID, string(record.EntryID))
 	return AttendanceInvitationRequest{RequestID: requestID, EventID: record.EventID, TournamentID: record.TournamentID,
-		CompetitionID: record.CompetitionID, EntryID: record.EntryID}
+		CompetitionID: record.CompetitionID, EntryID: record.EntryID, ParticipantID: invitee}
 }
 
 func attendanceStatusView(record AttendanceProjectionRecord) AttendanceStatusView {
