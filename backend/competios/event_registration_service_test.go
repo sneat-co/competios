@@ -583,6 +583,70 @@ func TestRegistrationWithoutABookOnlineHostFailsRetryably(t *testing.T) {
 	}
 }
 
+// TestSignedOutRegistrationDraftAtPath resolves Tournament slugs the way a cold
+// public register URL does, and refuses an unknown slug before any write.
+func TestSignedOutRegistrationDraftAtPath(t *testing.T) {
+	desk := newRegistrationDesk(t, &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout}, nil)
+	draft, err := desk.registration.PrepareEventRegistrationAtPath(t.Context(), desk.event.CanonicalPath(),
+		[]string{desk.paid.Slug, desk.free.Slug})
+	if err != nil || len(draft.Offers) != 2 || draft.EventID != desk.event.ID {
+		t.Fatalf("path draft = (%+v, %v)", draft, err)
+	}
+	if _, err = desk.registration.PrepareEventRegistrationAtPath(t.Context(), desk.event.CanonicalPath(),
+		[]string{"no-such-draw"}); !errors.Is(err, competios.ErrRegistrationSelectionInvalid) {
+		t.Fatalf("unknown slug = %v", err)
+	}
+	if _, err = desk.registration.PrepareEventRegistrationAtPath(t.Context(), "/events/missing-games",
+		[]string{desk.free.Slug}); !errors.Is(err, competios.ErrEventNotFound) {
+		t.Fatalf("missing event = %v", err)
+	}
+}
+
+// TestParticipantRegistrationsListsOnlyCallerReceipts is the participant's own
+// history read after a mixed free+paid submit.
+func TestParticipantRegistrationsListsOnlyCallerReceipts(t *testing.T) {
+	expires := serviceTestNow.Add(15 * time.Minute)
+	desk := newRegistrationDesk(t, &bookOnlineRegistrar{
+		state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}, nil)
+	outcome, err := desk.registration.SubmitEventRegistration(t.Context(), participantCaller(),
+		desk.command("reg-list", desk.free))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := desk.registration.ParticipantRegistrations(t.Context(), participantCaller(), desk.event.ID)
+	if err != nil || len(listed) != 1 || listed[0].CommandID != outcome.Receipt.CommandID {
+		t.Fatalf("listed = (%+v, %v)", listed, err)
+	}
+	single, err := desk.registration.ParticipantRegistration(t.Context(), participantCaller(), outcome.Receipt.CommandID)
+	if err != nil || single.CommandID != outcome.Receipt.CommandID {
+		t.Fatalf("single = (%+v, %v)", single, err)
+	}
+}
+
+func TestEventRegistrationReceiptEqualityAndSameCommand(t *testing.T) {
+	desk := newRegistrationDesk(t, &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout}, nil)
+	outcome, err := desk.registration.SubmitEventRegistration(t.Context(), participantCaller(),
+		desk.command("reg-eq", desk.free))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := outcome.Receipt
+	if !competios.EventRegistrationReceiptsEqual(outcome.Receipt, clone) {
+		t.Fatal("identical receipts compared unequal")
+	}
+	other := clone
+	other.PayloadHash = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+	if competios.EventRegistrationReceiptsEqual(outcome.Receipt, other) {
+		t.Fatal("divergent payload hashes compared equal")
+	}
+	if !competios.SameRegistrationCommand(outcome.Receipt, clone) {
+		t.Fatal("same command compared different")
+	}
+	if competios.SameRegistrationCommand(outcome.Receipt, other) {
+		t.Fatal("changed payload hash still same command")
+	}
+}
+
 // confirmation builds the trusted settlement Bookius would deliver for one
 // child. Every field is taken from what Competios itself resolved, because a
 // confirmation that disagreed with the plan is one the sink must refuse.

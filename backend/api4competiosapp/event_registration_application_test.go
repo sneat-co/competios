@@ -2,9 +2,11 @@ package api4competiosapp
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/ext-competios/backend/contract4competios"
 )
@@ -75,5 +77,59 @@ func TestRegistrationProjectionReportsEachTournamentSeparately(t *testing.T) {
 		if strings.Contains(string(encoded), forbidden) {
 			t.Fatalf("registration projection leaks %q: %s", forbidden, encoded)
 		}
+	}
+}
+
+func TestRegistrationApplicationFailsClosedWithoutCapability(t *testing.T) {
+	app := &Application{}
+	if _, err := app.PublicRegistrationDraft(t.Context(), "/events/summer-games", []string{"singles"}); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("draft without registrations = %v", err)
+	}
+	principal := api4competios.Principal{Subject: "acc-alex"}
+	if _, err := app.SubmitEventRegistration(t.Context(), principal, api4competios.SubmitRegistrationCommand{}); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("submit without registrations = %v", err)
+	}
+	if _, err := app.ParticipantRegistration(t.Context(), principal, "reg-1"); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("get without registrations = %v", err)
+	}
+	if _, err := app.ParticipantRegistrations(t.Context(), principal, "evt-1"); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("list without registrations = %v", err)
+	}
+	if _, err := app.OrganiserEventAttendance(t.Context(), principal, "evt-1"); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("attendance without projector = %v", err)
+	}
+}
+
+func TestAcceptedParticipationOfferNormalisesCurrency(t *testing.T) {
+	got := acceptedParticipationOffer(api4competios.RegistrationSelectionInput{
+		OfferID: "ofr-1", OfferVersion: 2, AmountMinor: 100, Currency: " eur ", ChargeBasis: "fixed",
+		OfferChecksum: "deadbeef"})
+	if got.Currency != "EUR" || got.OfferID != "ofr-1" || got.OfferVersion != 2 || got.AmountMinor != 100 {
+		t.Fatalf("accepted offer = %+v", got)
+	}
+}
+
+func TestEventApplicationFailsClosedWithoutEventService(t *testing.T) {
+	app := &Application{}
+	if _, err := app.SportDescriptors(t.Context()); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("SportDescriptors = %v", err)
+	}
+	if _, err := app.TournamentActivityDescriptors(t.Context()); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("TournamentActivityDescriptors = %v", err)
+	}
+	if _, err := app.PublicEvents(t.Context()); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("PublicEvents = %v", err)
+	}
+	if _, err := app.PublicEventRoute(t.Context(), "/events/x"); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("PublicEventRoute = %v", err)
+	}
+	if _, err := app.PublicEvent(t.Context(), "evt"); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("PublicEvent = %v", err)
+	}
+	if _, err := app.PublicTournament(t.Context(), "/events/x/tournaments/y"); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("PublicTournament = %v", err)
+	}
+	if _, err := app.OrganiserEvents(t.Context(), api4competios.Principal{Subject: "x"}, "space"); !errors.Is(err, api4competios.ErrInvalid) {
+		t.Fatalf("OrganiserEvents = %v", err)
 	}
 }

@@ -68,7 +68,7 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 	var violations []error
 	// Totals are seeded exactly once from this Event's own results: three
 	// points to the winner and one to the runner-up under placement-3-1.
-	totals := totalsByParticipant(series.Series.Totals)
+	totals := participantPointsByID(series.Series.Totals)
 	if series.Series.Version != 1 || len(series.Series.Totals) != 2 || totals[source.Winner] != 3 ||
 		totals[source.RunnerUp] != 1 || len(series.Series.EditionEventIDs) != 1 ||
 		series.Series.EditionEventIDs[0] != source.Record.Event.ID {
@@ -93,7 +93,7 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 	series.Series.Totals[0].Points = 999
 	stored, err := repository.GetEventSeries(ctx, edition.SeriesSpaceID)
 	if err != nil || stored.Series.Name != edition.SeriesName ||
-		totalsByParticipant(stored.Series.Totals)[source.Winner] != 3 {
+		participantPointsByID(stored.Series.Totals)[source.Winner] != 3 {
 		violations = append(violations, fmt.Errorf("read after caller mutation = (%+v, %v)", stored.Series, err))
 	}
 	bySlug, err := repository.GetEventSeriesBySlug(ctx, edition.SeriesSlug)

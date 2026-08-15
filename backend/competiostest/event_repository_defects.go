@@ -58,7 +58,7 @@ func (r *defectiveEventRepository) ListPublishedEvents(ctx context.Context) ([]c
 	}
 	result := make([]competios.EventRecord, 0, len(r.seen))
 	for _, id := range r.seen {
-		record, err := r.EventRepositoryHarness.GetEvent(ctx, id)
+		record, err := r.GetEvent(ctx, id)
 		if err != nil {
 			return nil, err
 		}

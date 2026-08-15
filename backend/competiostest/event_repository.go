@@ -87,16 +87,16 @@ func checkEventCreationClosure(repository EventRepositoryHarness) []error {
 	}
 	mapped, err := repository.GetTournamentByCompetition(ctx, ids.CompetitionID)
 	if err != nil || mapped.Tournament == nil || mapped.Tournament.ID != ids.TournamentID {
-		violations = append(violations, fmt.Errorf("Competition to Tournament mapping = (%+v, %v)", mapped.Tournament, err))
+		violations = append(violations, fmt.Errorf("competition to Tournament mapping = (%+v, %v)", mapped.Tournament, err))
 	}
 	direct, err := repository.GetTournament(ctx, ids.TournamentID)
 	if err != nil || direct.Tournament == nil || direct.Tournament.Price.AmountMinor != 2500 ||
 		direct.Tournament.FulfilmentMode != "book-online" {
-		violations = append(violations, fmt.Errorf("Tournament offer = (%+v, %v)", direct.Tournament, err))
+		violations = append(violations, fmt.Errorf("tournament offer = (%+v, %v)", direct.Tournament, err))
 	}
 	members, err := repository.ListEventTournaments(ctx, ids.EventID)
 	if err != nil || len(members) != 1 || members[0].Tournament.ID != ids.TournamentID {
-		violations = append(violations, fmt.Errorf("Event members = (%d, %v)", len(members), err))
+		violations = append(violations, fmt.Errorf("event members = (%d, %v)", len(members), err))
 	}
 	return violations
 }
