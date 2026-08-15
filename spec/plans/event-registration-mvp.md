@@ -135,7 +135,9 @@ payment refunds/no Entry and RSVP mutates nothing outside Eventius.
 **Id:** task-5
 **Verifies:** event-and-tournament-model#ac:create-series-seeds-exact-totals-once, event-and-tournament-model#ac:add-existing-series-is-non-retroactive, event-and-tournament-model#ac:assignment-and-reattachment-are-final, event-and-tournament-model#ac:full-consumer-cutover-and-rollback-epilogues, event-and-tournament-model#ac:dependent-crcc-journey-survives-supersession
 **Depends-On:** 2, 3, 4
-**Status:** in_progress
+**Status:** complete
+**Implemented-by:** 89bca249b59296efa498a2159c47a895baf85a6e
+**Note:** Competios Series create/add conversion, memory+DAL conformance, HTTP, production composition. Fleet Stripe rehearsal and Bookius/Eventius consumer cutover remain sibling work.
 
 Implement **Create a series from this event** and **Add to existing series**
 with immutable season/path assignment and exact totals semantics. Run all
