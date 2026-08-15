@@ -1312,7 +1312,7 @@ main.container {
 }
 
 /* ---------------------------------------------------------------------------
- * 13 · The CTA band and the waitlist form
+ * 13 · The CTA band and direct contact card
  *
  * One full-strength crimson surface, deliberately NOT a dark band: the landing
  * stays on paper end to end.
@@ -1350,14 +1350,13 @@ main.container {
   }
 }
 
-/* The form is a paper card sitting on the crimson band, so it re-asserts the
+/* The contact card sits on the crimson band, so it re-asserts the
    ink colours the band overrode. */
 .waitlist-form,
 .waitlist-form p {
   color: var(--paper-ink);
 }
 
-.waitlist-form .field-note,
 .waitlist-form .form-note {
   color: var(--paper-ink-faint);
 }
@@ -1370,55 +1369,11 @@ main.container {
   box-shadow: var(--shadow-paper-md);
 }
 
-.field {
-  display: block;
-  margin-bottom: var(--space-px-4);
-}
-
-.field > span {
-  display: block;
-  font-size: 14px;
-  font-weight: 650;
-  margin-bottom: 6px;
-}
-
-.field input {
-  width: 100%;
-  font: inherit;
-  font-size: 16px;
-  padding: 11px 13px;
-  border: 1.5px solid var(--paper-rule);
-  border-radius: var(--radius-sm);
-  background: var(--paper-bg);
-  color: var(--paper-ink);
-}
-
-.field input:focus {
-  border-color: var(--accent);
-}
-
-.field-note {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: var(--paper-ink-faint);
-}
-
-.field-note + .field {
-  margin-top: var(--space-px-5);
-}
-
+.field-note,
 .form-note {
   margin: var(--space-px-4) 0 0;
   font-size: 13px;
   color: var(--paper-ink-faint);
-}
-
-/* The honeypot: present in the markup, hidden from humans by the stylesheet,
-   and required to arrive empty (landing-waitlist-capture REQ: abuse-controls).
-   `display: none` rather than off-screen positioning, so no assistive
-   technology announces it and no keyboard reaches it. */
-.honeypot {
-  display: none;
 }
 
 /* ---------------------------------------------------------------------------

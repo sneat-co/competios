@@ -16,6 +16,7 @@ Pre-spec one-pagers. Each Idea is a lint-clean problem-direction-MVP one-pager t
 | [crcc-tournament-series](crcc-tournament-series.md) | Implementing | 2026-08-05 | codex | tournament-series-and-creator-programme |
 | [declarative-game-config-descriptors](declarative-game-config-descriptors.md) | Draft | 2026-08-12 | alex | — |
 | [embeddable-tournaments-widget](embeddable-tournaments-widget.md) | Draft | 2026-08-12 | alex | — |
+| [gameboard-live-contest-scoring](gameboard-live-contest-scoring.md) | Specified | 2026-08-15 | alex | external-competition-coordination/gameboard-live-contest-scoring |
 
 ## Open Questions
 

@@ -26,9 +26,10 @@
  *      admin-bootstrapped. "Start a competition" and every equivalent
  *      imperative are banned until such a route exists
  *      (`REQ: no-self-service-cta`). The primary CTA asks to be contacted.
- *   2. **The four pricing lines are policy, not a meter.** No billing or
- *      metering code exists, so nothing here may imply usage is counted
- *      (`REQ: pricing-stated-as-policy`).
+ *   2. **The organiser prices are assisted-service offers, not automated
+ *      subscriptions.** No checkout, billing or metering code exists. Scope
+ *      is agreed with a person and paid by manual invoice
+ *      (`REQ: organiser-pricing-is-honest`).
  *
  * When code makes a claim true, the sentence here and the reconciliation row
  * change in the same commit, so the document never drifts from what is
@@ -76,26 +77,16 @@ export const en = {
 
   /** Shared blocks that appear on more than one page. */
   common: {
-    /**
-     * The waitlist band. This is the site's only call to action, because
-     * founder-assisted onboarding is the only route into the product that
-     * actually exists today.
-     */
+    /** Founder-assisted onboarding is the only route into the product today. */
     waitlist: {
       eyebrow: 'The way in',
       heading: 'Tell us about your competition.',
-      lede: 'There is no self-service setup yet, so this is the honest front door: tell us what you are running and we will set it up with you.',
-      body: 'A person reads every one of these — there is no drip campaign and no sales sequence behind it.',
-      emailLabel: 'Your email address',
-      emailNote: 'Used only to reply about running your competition. It is not shared, not sold, and not added to a mailing list.',
-      aboutLabel: 'What are you running? (optional)',
-      aboutPlaceholder: 'A 16-team pub league, Thursdays',
-      /** The honeypot's label. Hidden from humans by the stylesheet. */
-      honeypotLabel: 'Leave this field empty',
-      submit: 'Ask to be contacted',
-      formNote:
-        'This sends one email to a person. No account is created, and nothing about you is stored on this site.',
-      contactPrefix: 'Prefer email? Write to',
+      lede: 'There is no self-service setup yet, so the honest front door is a conversation about one real event.',
+      body: 'Include the date, format, likely entrant count and whether it is a commercial or community event. A person reads and replies.',
+      contactHeading: 'Email the person who will set it up.',
+      contactBody: 'Your email app opens with the subject filled in. Nothing is submitted to or stored by this website.',
+      emailCta: 'Email your event',
+      emailNote: 'Use your normal email account. You are not added to a mailing list or automated sales sequence.',
     },
 
     /** The capabilities the reconciliation found shipped and unclaimed. */
@@ -131,7 +122,7 @@ export const en = {
       'One honest caveat up front: there is no self-service setup yet. A competition is configured before you start, and during the pilot we do that with you.',
     ctaPrimary: 'Talk to us about your competition',
     ctaSecondary: 'How a season runs',
-    note: 'Published pricing policy: free until 1,000 people a month are competing. There is no billing in the product yet, so nothing is metered and nothing is charged.',
+    note: 'Founding commercial board-game events are priced from €250. Enquiries are open now; paid bookings begin only after the production dress rehearsal and written-order, legal and support readiness checks pass. Community pilots for qualifying schools, nonprofits and hobby groups are free and limited.',
 
     /** The sample broadsheet artifact beside the hero. */
     sample: {
@@ -216,6 +207,20 @@ export const en = {
       imageAlt: 'A row of players at computers in a tournament room, headsets on, mid-match.',
     },
 
+    gameboardBand: {
+      eyebrow: 'Live-game companion',
+      heading: 'The tournament lives here. The live game can live on GameBoard.live.',
+      lede: 'Competios owns entrants, fixtures, progression, adjudication and standings. When one contest needs a live score, clock or spectator screen, GameBoard.live is the natural companion.',
+      competitionTitle: 'Competios owns the competition',
+      competitionBody: 'It decides who plays, records the accepted outcome, advances the bracket and keeps the public tournament record.',
+      liveGameTitle: 'GameBoard.live owns the live game',
+      liveGameBody: 'It focuses on the clock, score and game-day display. Its strongest live surface today is basketball, with separate over-the-board chess clock and PGN tools.',
+      boundary:
+        'The two products do not exchange results automatically today. We are showing the product boundary and direction, not claiming an integration that has not shipped.',
+      cta: 'Explore GameBoard.live',
+      imageAlt: 'A basketball team celebrating after a live-scored game.',
+    },
+
     proof: {
       eyebrow: 'Where we actually are',
       heading: 'One pilot, run in the open.',
@@ -237,11 +242,11 @@ export const en = {
 
     pricingTeaser: {
       eyebrow: 'Pricing',
-      heading: 'The club never pays. The studio does.',
-      lede: 'The bill goes to whoever runs the competition, sized by the people who actually played that month — monthly active participants, not spectators and not the people helping you run it. Under a thousand of them it is $0, which is where a club, a school or a pub league stays for good.',
+      heading: 'Founding prices for commercial events. Free community pilots.',
+      lede: 'Board-game stores, venues and commercial organisers are the paying customer for a real event outcome. Qualifying schools, nonprofits and genuine hobby groups can apply for a limited free pilot. Spectators never pay to read the public result.',
       policyNote:
-        'These prices are published policy, decided and committed to. There is no billing or metering in the product yet: nobody is counted and nobody is charged today.',
-      link: 'What counts as a participant, and what happens if you go over',
+        'These founder-assisted prices are published for qualification and enquiries are open. Paid bookings begin only after the production dress rehearsal and written-order, legal and support readiness checks pass; then we agree scope and invoice manually. There is no online checkout.',
+      link: 'See what each offer includes',
     },
   },
 
@@ -254,7 +259,7 @@ export const en = {
     heading: 'One league. One table. Always right.',
     lede: 'A league is not a long tournament — it is a commitment. Results arrive out of order, two teams finish level on points, and somebody has to know what that means. What Competios runs today is one round-robin, end to end.',
     ctaPrimary: 'Talk to us about your league',
-    ctaSecondary: 'See the pricing policy',
+    ctaSecondary: 'See organiser pricing',
 
     table: {
       title: 'Autumn League · Division 1',
@@ -396,7 +401,7 @@ export const en = {
     heading: 'Players who never meet in a room.',
     lede: 'Brackets for people in different cities, or different countries. The organiser sets each match’s time, records what happened, and the bracket advances itself the moment the last result lands.',
     ctaPrimary: 'Talk to us about your bracket',
-    ctaSecondary: 'See the pricing policy',
+    ctaSecondary: 'See organiser pricing',
 
     flow: {
       eyebrow: 'How online runs',
@@ -508,7 +513,7 @@ export const en = {
       missing2: 'No participant self-enrolment: the organiser adds every entrant by name.',
       missing3: 'No stage hand-off: a round-robin cannot feed a knockout playoff.',
       missing4: 'No game integration or leaderboard API: that is being built with one studio first.',
-      missing5: 'No billing or metering: the published prices are policy, not a running meter.',
+      missing5: 'No automated billing or metering: assisted work is scoped with a person and invoiced manually.',
     },
 
     closing: {
@@ -518,88 +523,87 @@ export const en = {
   },
 
   pricing: {
-    title: 'Pricing — the club never pays',
+    title: 'Pricing for competition organisers',
     description:
-      'Four tiers priced on monthly active participants; spectators and organisers are free. Published policy — there is no billing or metering in the product yet.',
+      'Founder-assisted pricing for board-game stores, venues, events and tournaments, with limited free community pilots for schools, nonprofits and hobby groups.',
     crumb: 'Pricing',
-    eyebrow: 'Pricing',
-    heading: 'The club never pays. The studio does.',
-    lede: 'The bill goes to whoever runs the competition, and its size is set by the people who actually played that month — monthly active participants. Not by how many competitions you ran, and not by how many people watched.',
-    whoPaysHeading: 'So who actually pays?',
+    eyebrow: 'Organiser pricing',
+    heading: 'Pay for the event outcome, not every player.',
+    lede: 'Competios is founder-assisted today. The founding prices below qualify one real competition: setup, organiser rehearsal and a public result. Enquiries are open, but paid bookings begin only after the production dress rehearsal and written-order, legal and support readiness checks pass. Qualifying community pilots are free and limited.',
+    whoPaysHeading: 'The organiser with the business outcome pays.',
     whoPaysBody:
-      'The organiser’s account is the one a bill would land on. What makes that bill $0 is the free tier: under 1,000 monthly active participants, the price is nothing. A chess club, a school or a pub league does not put a thousand different people into competitions in a month, and will not in a lifetime — so in practice the community organiser never pays and never enters a card. The revenue is meant to come from game studios with real player counts, and the tiers below are shaped so that it does.',
+      'A board-game store, café, venue, convention or paid tournament organiser benefits through entries, table fees, sponsorship, food and drink, game sales and repeat visits. That commercial event pays for Competios. Schools, registered nonprofits, student societies and genuine hobby groups can apply for one limited Community Pilot. Players and spectators never pay to open the public result.',
     policyNote:
-      'What this page is: published pricing policy, decided by us and committed to. What it is not: a working meter. There is no billing or metering code in the product today — nobody is counted, nobody is charged, and no card is taken. When metering ships, this is the policy it will enforce, and this paragraph is the first thing that will change.',
+      'These are assisted-service qualification prices, not automated subscriptions. We can check fit now. After the readiness gate passes, we confirm written scope and issue a manual invoice before a commercial event. There is no online checkout, usage meter or card-on-file flow.',
 
     tiers: {
-      freeWho: 'Clubs & leagues',
-      freePrice: '$0',
-      freeCap: 'up to 1,000 participants / month',
-      freeNote: 'Not a trial. No card, no expiry.',
-      growingWho: 'Growing',
-      growingPrice: '$10',
-      growingCap: 'up to 10,000 / month',
-      studioWho: 'Studio',
-      studioPrice: '$33',
-      studioCap: 'up to 100,000 / month',
-      platformWho: 'Platform',
-      platformPrice: '$99',
-      platformCap: 'up to 1,000,000 / month',
-      per: '/ month',
+      communityWho: 'Community Pilot',
+      communityPrice: '€0',
+      communityCadence: '/ one event',
+      communityCap: 'Qualifying school, nonprofit, student or genuine hobby group · up to 32 entrants',
+      communityNote: 'Limited places. One pilot per organiser. No commercial use or live event support.',
+      eventWho: 'Founding Event',
+      eventPrice: '€250',
+      eventCadence: '/ event',
+      eventCap: 'Commercial board-game event · one supported format · up to 32 entrants',
+      eventNote: 'Setup, remote rehearsal, organiser handover and public results. No live support window.',
+      seriesWho: 'Founding Series',
+      seriesPrice: '€1,000',
+      seriesCadence: '/ 90 days',
+      seriesCap: 'Up to five agreed events for one organiser',
+      seriesNote: 'Reusable setup, first-event rehearsal and scheduled office hours. No event-day staffing.',
+      managedWho: 'Managed Event',
+      managedPrice: 'from €750',
+      managedCadence: '/ event',
+      managedCap: 'A scoped event that needs a scheduled live remote support window',
+      managedNote: 'Capacity, coverage and any additional work are agreed before invoice.',
       footnote:
-        'Prices in USD, stated monthly. There is no annual column, because there is nothing to discount yet.',
+        'Prices are in EUR and exclude VAT where it applies. Every paid engagement has a written scope; no subscription or automatic renewal is created.',
     },
 
-    meter: {
-      eyebrow: 'The unit',
-      heading: 'What would count as a participant.',
-      lede: 'One number, and it means the same thing whether the competition happens in a hall, across eight time zones, or inside your game. It is written in the future tense on purpose: nothing counts anything today.',
-      counts: 'would count',
-      free: 'never counted',
-      row1: 'Someone who played a match this month',
-      row2: 'Someone on a roster for a fixture this month',
-      row3: 'Anyone reading a bracket, a table or a result',
-      row4: 'Organisers, reviewers, adjudicators and admins',
-      row5: 'A registered account that did not compete this month',
-      row6: 'The same person across three of your competitions',
-      row6Verdict: 'still one',
-      note: 'Read “never counted” as “does not appear in the number that sets the price”. Nobody in this table is billed separately; the organiser’s account is the only thing that would ever be billed at all.',
+    process: {
+      eyebrow: 'How buying works',
+      heading: 'A free fit check. A written scope. Then one real event.',
+      lede: 'Event planning does not fit a fourteen-day software trial, and the organiser dashboard does not exist yet. The useful trial is seeing the real workflow and knowing whether your format fits before either side commits.',
+      row1: 'Tell us the date, format, entrant range and what you use today',
+      verdict1: 'free fit check',
+      row2: 'We demonstrate the workflow with fictional data and confirm whether it fits',
+      verdict2: 'free rehearsal',
+      row3: 'After the readiness gate passes, we write the commercial scope and issue the invoice',
+      verdict3: 'paid booking gate',
+      row4: 'We configure the event with you; the organiser enters results and owns event decisions',
+      verdict4: 'assisted',
+      note: 'If Competios cannot complete the agreed workflow because of a Competios failure, the service fee is refunded. A billing issue never interrupts an event already under way or removes its public history.',
     },
 
-    examples: {
-      eyebrow: 'What that means',
-      heading: 'Three organisers, three answers.',
-      lede: 'Worked through against the policy above, not against a bill anybody has received.',
-      chessTitle: 'A chess club',
-      chessBody: '40 members, a tournament every fortnight, a few hundred people following the standings online.',
-      chessMath: '40 competing\n~600 reading → free\n─────────────\n40 would count',
-      chessVerdict: 'Free. Permanently.',
-      leagueTitle: 'A regional league',
-      leagueBody: '24 teams, 18 players each, a full autumn of fixtures and a cup weekend.',
-      leagueMath: '432 players\n+ 60 organisers → free\n─────────────\n432 would count',
-      leagueVerdict: 'Still free.',
-      studioTitle: 'A mobile game',
-      studioBody: '180,000 monthly players, of whom about a third enter the weekly tournament ladder.',
-      studioMath: '~62,000 competing\n118,000 not → free\n─────────────\n62,000 would count',
-      studioVerdict: 'Studio · $33 / month',
+    scope: {
+      eyebrow: 'The boundary',
+      heading: 'What the price covers today.',
+      lede: 'The offer is narrow because the product is early. The narrowness is what makes the promise credible.',
+      includedTitle: 'Included now',
+      includedBody: 'Founder-assisted setup; a supported knockout or round-robin workflow; organiser-entered schedules and results; recorded correction, replay and forfeit actions; and a public fixtures, standings and final-result page.',
+      organiserTitle: 'The organiser owns',
+      organiserBody: 'The entrant list, event rules, on-site operation, connectivity, result decisions, participant consent and timely use of the agreed workflow.',
+      missingTitle: 'Not sold as ready',
+      missingBody: 'Self-service creation, participant registration or payments, Swiss pairings, custom integration, white label, automated game scoring, prizes, SSO and service-level guarantees are not included.',
     },
 
     questions: {
       eyebrow: 'Questions',
       heading: 'The four everyone asks.',
-      q1: 'Is anything actually billed today?',
-      a1: 'No. There is no billing and no metering in the product — no counter, no usage page, no card on file. The tiers above are the policy we have committed to publicly, and this page will say so plainly until the day that changes.',
-      q2: 'Does the free tier expire?',
-      a2: 'It is not a trial and there is no clock on it. The policy is that a competition staying under a thousand monthly participants stays free — this year and in five years.',
-      q3: 'What happens if we go over?',
-      a3: 'The policy is that nothing breaks: competitions keep running, results keep landing, and we ask you to move up a tier. We are stating it now so it is on the record before the enforcement path exists to test it.',
-      q4: 'Why not charge per competition, or per registered user?',
-      a4: 'Per competition punishes the organiser who runs a league every week instead of one gala a year. Per registered user is a ratchet — you would still be paying in 2029 for people who turned up once in 2026. Monthly active participants is the only unit that tracks what you actually got out of it, and a public bracket going viral cannot inflate it.',
+      q1: 'Is this an online subscription?',
+      a1: 'No. There is no automated billing, card-on-file flow or usage meter. Enquiries and fit checks are open now; after the readiness gate passes, we agree a founder-assisted event scope with you and invoice paid work manually.',
+      q2: 'Who qualifies for the free Community Pilot?',
+      a2: 'A school, registered nonprofit, student society or genuine hobby group running a non-commercial event may apply. Places are limited and one pilot is available per organiser. Paid entry, sponsorship, client funding or a material venue or retail outcome makes an event commercial.',
+      q3: 'Can a business try it before paying?',
+      a3: 'Yes. The fit call and fictional workflow rehearsal are free. A live commercial event is not the trial: after the readiness gate passes and we both agree Competios can run it, the Founding Event, Founding Series or Managed Event price applies.',
+      q4: 'What happens if the event is already running and there is a billing problem?',
+      a4: 'The competition keeps running. Results, adjudication and the public history are never switched off to collect a bill. Any account or scope issue is handled before the next event.',
     },
 
     closing: {
-      heading: 'Nothing to buy yet. Something to run.',
-      body: 'If you have a competition to run, the next step is a conversation rather than a checkout.',
+      heading: 'Tell us about the next board-game event.',
+      body: 'Send the date, format and likely number of entrants. We will tell you whether the current engine fits and which single offer applies.',
     },
   },
 
@@ -652,32 +656,32 @@ export const en = {
     q5: 'Can I run a league that lasts a season?',
     a5: 'You can run one complete round-robin today, with a points table that recalculates itself. Seasons that span weeks, promotion, home-and-away fixtures and playoff qualification are in development — no season entity exists in the product yet.',
     q6: 'Can I put tournaments inside my own game?',
-    a6: 'Not yet. We are building that path with one studio first rather than publishing an SDK nobody has used. If you are a studio and that sounds like you, the waitlist form is the way in.',
+    a6: 'Not yet. We are building that path with one studio first rather than publishing an SDK nobody has used. If you are a studio and that sounds like you, the direct email link is the way in.',
     q7: 'What happens if a result is wrong?',
     a7: 'It is corrected, not overwritten. Void, replay or forfeit is a recorded adjudication with a reason attached, kept beside the original result — so the table becomes right without the history becoming a fiction.',
     q8: 'What does it cost?',
-    a8: 'The published policy is free until a thousand people a month are competing, then $10, $33 and $99 a month by volume. The organiser’s account is what a bill would go to, and the number that sizes it counts only people who actually played — not spectators, and not co-organisers. Nothing is metered or billed today; there is no billing code in the product.',
+    a8: 'A limited Community Pilot is €0 for qualifying schools, nonprofits, student societies and genuine hobby groups. The published founding prices are €250 for a commercial Founding Event, €1,000 for a Founding Series of up to five agreed events in 90 days, and from €750 for a Managed Event. Enquiries are open now; paid bookings and manual invoices begin only after the readiness gate passes. There is no online checkout or automated subscription.',
     q9: 'What is the Chess Raiders Creators Cup?',
     a9: 'A creator competition series we are building on Competios, in public. It is not running yet and is not taking applications yet — when it is, this answer changes.',
     q10: 'How do I reach a person?',
-    a10: 'The form on any page here, or email directly. Both go to the same inbox.',
+    a10: 'Use the direct email link on any page. It opens your normal email app and goes to the person building the product.',
   },
 
   privacy: {
     title: 'Privacy — Competios.com',
-    description: 'What these pages collect, what the waitlist form does with your address, and how long it is kept.',
+    description: 'What these static pages collect, what the direct email link does, and how the product handles competition data.',
     crumb: 'Privacy',
     eyebrow: 'Privacy',
     heading: 'What we collect, which is very little.',
-    lede: 'These marketing pages are static files. They run no analytics, load no third-party scripts and set no cookies of their own. The only thing that leaves your browser is the waitlist form, if you choose to send it.',
-    updated: 'Last updated 14 August 2026.',
+    lede: 'These marketing pages are static files. They run no analytics, load no third-party scripts, set no cookies of their own and submit no contact form.',
+    updated: 'Last updated 15 August 2026.',
 
-    s1Title: 'The waitlist form',
+    s1Title: 'The direct email link',
     s1Body:
-      'The form collects an email address and, optionally, one line describing what you run. Nothing else — no name, no company, no tracking field. Its purpose is a single one: so a person can reply to you about running your competition. It is not shared with anyone, not sold, and not added to a mailing list.',
+      'The contact button opens your normal email app with a subject filled in. The website receives and stores nothing when you click it. If you choose to send an email, your email provider delivers what you wrote directly to alex@sneat.co.',
     s2Title: 'Where it goes, and how long it is kept',
     s2Body:
-      'A submission is delivered as one email to alex@sneat.co. It is not written to a database, a CRM or a mailing-list provider, so the email itself is the only record. It stays in that mailbox until it is no longer needed for the conversation you started; ask us to delete it and we will, at the same address.',
+      'This website does not copy a sent email into a website database, CRM or mailing-list integration. If you send one, your email provider and ours may retain delivery, security and backup records under their own policies. We keep the message we control only while it is needed for the conversation you started; ask us to delete it at the same address.',
     s3Title: 'Hosting and logs',
     s3Body:
       'The site is served by Cloudflare, which processes request data such as your IP address to deliver pages and protect the service. That is standard hosting telemetry, and we do not build profiles from it.',
@@ -699,7 +703,7 @@ export const en = {
     eyebrow: 'Terms',
     heading: 'Plain terms for an early product.',
     lede: 'Competios is operated by Sneat Co. These terms cover this website and the pilot service behind it. They are deliberately short, because the product is early and pretending otherwise would be the first untrue thing on it.',
-    updated: 'Last updated 14 August 2026.',
+    updated: 'Last updated 15 August 2026.',
 
     s1Title: 'What is on offer',
     s1Body:
@@ -709,7 +713,7 @@ export const en = {
       'This is a pilot. There is no uptime commitment, no support-response commitment and no guarantee that any feature described as being in development will ship on a particular date. We will tell you before anything you rely on changes.',
     s3Title: 'Price',
     s3Body:
-      'The tiers published on the pricing page are our stated policy. No billing or metering exists in the product yet, so nothing is charged today. If that changes for a competition you are running, you will hear it from a person first, and crossing a threshold will not stop a competition that is under way.',
+      'Community Pilots are free for eligible non-commercial organisers and subject to available places. Commercial founding prices are published for qualification, but no paid booking or invoice commitment is accepted until the production dress rehearsal and written-order, legal and support readiness checks pass. After that gate, assisted work is agreed in a written scope and invoiced manually; there is no online checkout, automatic subscription or usage meter. A payment issue will not stop a competition already under way or remove its public history.',
     s4Title: 'Your content',
     s4Body:
       'Entrants, fixtures, results and the competition’s name are yours. A competition’s public page publishes them by design — that is the point of it — so do not put anything into a competition that you would not want on a public link.',
@@ -737,7 +741,7 @@ export const en = {
     heading: 'Not built yet. Being built with one studio.',
     lede: 'This is the page for a studio that wants tournaments and leaderboards inside its own game, run by somebody else. Every capability described below is something we are building, not something that exists to call today — there is no SDK, no endpoint and no dashboard behind this page, and we would rather say so than publish a gallery of integrations that do not exist.',
     ctaPrimary: 'Talk to us about your game',
-    ctaSecondary: 'See the pricing policy',
+    ctaSecondary: 'See organiser pricing',
     heroImageAlt: 'A row of players at a lit tournament stage, monitors facing away, under a GAME TIME banner.',
 
     state: {
@@ -771,15 +775,15 @@ export const en = {
         'Standings, brackets and leaderboards, returned in a shape you can render inside your own game so your players never leave it.',
       step4Title: 'We will do it with one studio first',
       step4Body:
-        'Chess Raiders is that studio. A path proven with one real game beats a published SDK nobody has used, and it is why this page has a form on it rather than documentation.',
+        'Chess Raiders is that studio. A path proven with one real game beats a published SDK nobody has used, and it is why this page offers a direct conversation rather than documentation.',
     },
 
     pricing: {
-      eyebrow: 'What it would cost',
-      heading: 'This is the reader the pricing is designed around.',
-      lede: 'The community organiser stays free because a club never reaches a thousand players a month. A game does — which is why the tiers exist and where the revenue is meant to come from.',
-      note: 'Stated policy, like everywhere else on this site: there is no billing or metering in the product, so nothing is counted and nothing is charged today.',
-      link: 'The full pricing policy',
+      eyebrow: 'A separate market',
+      heading: 'Organiser pricing is not an integration price.',
+      lede: 'The published offers are for founder-assisted real-world events. A studio integration carries engineering, security and support work that must be scoped and priced separately once the production integration surface exists.',
+      note: 'There is no studio API, SDK, checkout or platform package to buy today. We will not use organiser prices to imply otherwise.',
+      link: 'See organiser pricing',
     },
 
     closing: {

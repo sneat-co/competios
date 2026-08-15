@@ -8,10 +8,10 @@
  *
  *  - the page inventory, including `/for-games` being absent and unlinked;
  *  - that no call to action reads as self-service creation;
- *  - that every page carries the waitlist form, posting to the exact path with
- *    exactly the fields `landing-waitlist-capture` expects;
+ *  - that every page carries a working direct-email contact and no dead form;
  *  - that the Proof block claims no liveness;
- *  - that the pricing page reads as policy rather than as a meter;
+ *  - that the pricing page presents assisted offers rather than a fake meter
+ *    or automated checkout;
  *  - that every page owns an OG card that exists in the build;
  *  - that every referenced photograph is credited.
  *
@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LOCALE_CODES } from '../src/i18n/languages.ts';
-import { SECTIONS, WAITLIST_ACTION } from '../src/site/structure.ts';
+import { SECTIONS } from '../src/site/structure.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = join(root, 'dist');
@@ -154,42 +154,35 @@ test('no page carries a call to action implying self-service creation', () => {
   assert.deepEqual(findings, []);
 });
 
-test('every page carries the waitlist form, posting to the exact route', () => {
+test('every commercial page carries a direct email contact and no dead form', () => {
   for (const path of PAGES) {
     if (path.endsWith('404.html') || path.includes(`${join('404', 'index.html')}`)) continue;
     if (path.includes(`${join('privacy', 'index.html')}`) || path.includes(`${join('terms', 'index.html')}`)) continue;
     const html = readFileSync(path, 'utf8');
-    assert.ok(html.includes(`action="${WAITLIST_ACTION}"`), `${path.replace(dist, '')} posts to the waitlist route`);
-    assert.ok(/method="post"/i.test(html), `${path.replace(dist, '')} uses a POST navigation`);
-    assert.ok(html.includes('id="waitlist"'), `${path.replace(dist, '')} anchors the form`);
+    assert.match(html, /href="mailto:alex@sneat\.co\?subject=/, `${path.replace(dist, '')} links directly to email`);
+    assert.ok(!/<form\b/i.test(html), `${path.replace(dist, '')} renders no undeployed contact form`);
+    assert.ok(html.includes('id="waitlist"'), `${path.replace(dist, '')} anchors the contact band`);
   }
 });
 
-test('the form collects an address, one optional line and a hidden honeypot — nothing else', () => {
+test('the direct contact action submits no personal data to the site', () => {
   const html = read('index.html');
-  const form = /<form[^>]*class="waitlist-form"[\s\S]*?<\/form>/.exec(html)?.[0];
-  assert.ok(form, 'the home renders the waitlist form');
-  const names = [...form.matchAll(/<input\b[^>]*\bname="([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(names, ['email', 'about', 'company']);
-  assert.match(form, /name="email"[^>]*required|required[^>]*name="email"/);
-  assert.match(form, /class="field honeypot"/, 'the honeypot is hidden by the stylesheet, not by an inline style');
-  assert.ok(!/style="/.test(form), 'no inline style anywhere in the form');
+  assert.ok(!/<form\b/i.test(html));
+  assert.ok(!/<input\b/i.test(html));
+  assert.match(text(html), /nothing is submitted to or stored by this website/i);
 });
 
-test('the honeypot is hidden by the stylesheet', () => {
-  const css = readdirSync(join(dist, '_astro'))
-    .filter((name) => name.endsWith('.css'))
-    .map((name) => readFileSync(join(dist, '_astro', name), 'utf8'))
-    .join('\n');
-  assert.match(css, /\.honeypot\{display:none\}|\.honeypot\s*\{\s*display:\s*none/);
-});
-
-test('every primary call to action resolves to the waitlist form', () => {
+test('every primary call to action resolves to the contact band or direct email', () => {
   for (const path of PAGES) {
     const html = readFileSync(path, 'utf8');
     for (const match of html.matchAll(/<a\b[^>]*class="[^"]*btn-primary[^"]*"[^>]*href="([^"]+)"/g)) {
       const href = match[1];
-      const ok = href === '#waitlist' || href.endsWith('/#waitlist') || href === '/' || /^\/[a-z]{2}$/.test(href);
+      const ok =
+        href === '#waitlist' ||
+        href.endsWith('/#waitlist') ||
+        href === '/' ||
+        /^\/[a-z]{2}$/.test(href) ||
+        href.startsWith('mailto:alex@sneat.co?subject=');
       assert.ok(ok, `${path.replace(dist, '')}: primary CTA points at ${href}`);
     }
   }
@@ -204,16 +197,31 @@ test('the Proof block claims no liveness while none is verified', () => {
   assert.ok(!read('index.html').includes('live-chip'), 'no live-status chip is rendered');
 });
 
-test('the pricing page reads as policy, never as a working meter', () => {
+test('the pricing page publishes assisted organiser offers without fake checkout or usage metering', () => {
   const words = text(read('en/pricing/index.html'));
-  for (const pattern of [/your usage/i, /usage dashboard/i, /billing dashboard/i, /current usage/i, /you have used/i]) {
+  for (const pattern of [/your usage/i, /usage dashboard/i, /billing dashboard/i, /current usage/i, /you have used/i, /monthly active participants/i]) {
     assert.ok(!pattern.test(words), `pricing implies a meter: ${pattern}`);
   }
-  assert.match(words, /no billing (and|or) no metering|no billing or metering/i);
-  assert.match(words, /\$0/);
-  assert.match(words, /\$10/);
-  assert.match(words, /\$33/);
-  assert.match(words, /\$99/);
+  assert.match(words, /manual invoice/i);
+  assert.match(words, /no online checkout/i);
+  assert.match(words, /€0/);
+  assert.match(words, /€250/);
+  assert.match(words, /€1,000/);
+  assert.match(words, /from €750/i);
+  assert.match(words, /board-game store/i);
+  assert.match(words, /paid bookings begin only after/i);
+  assert.match(words, /readiness gate/i);
+});
+
+test('the homepage bounds GameBoard.live as a not-yet-integrated companion', () => {
+  const html = read('index.html');
+  const words = text(html);
+  assert.ok(html.includes('href="https://gameboard.live"'));
+  assert.match(words, /Competios owns the competition/i);
+  assert.match(words, /GameBoard\.live owns the live game/i);
+  assert.match(words, /strongest live surface today is basketball/i);
+  assert.match(words, /chess clock and PGN tools/i);
+  assert.match(words, /do not exchange results automatically today/i);
 });
 
 test('the shipped strengths the reconciliation found unclaimed all appear', () => {

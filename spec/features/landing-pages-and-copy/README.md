@@ -14,6 +14,29 @@ status: Implementing
 
 The landing site's pages, honest copy, photography and OG cards, built on the landing site foundation.
 
+## 2026-08-15 commercial amendment
+
+The founder replaced the earlier “community organisers stay free; studios pay
+by monthly active participant” thesis with organiser-first pricing and selected
+board-game nights, events and tournament organisers as the first market. The
+site now publishes four founder-assisted qualification price points: a limited
+free Community Pilot, a €250 Founding Event, a €1,000 Founding Series, and a
+Managed Event from €750. Enquiries and fit checks are open, but no paid booking
+or invoice commitment is accepted until the production dress rehearsal and
+written-order, legal and support readiness checks pass. After that gate,
+commercial work is agreed in writing and manually invoiced; there is no
+automated checkout, subscription or usage meter.
+
+The undeployed waitlist form previously returned `405`. Until its owning
+Feature has a satisfiable abuse-control policy and working email prerequisites,
+the pages use a direct `mailto:` contact instead and collect nothing. This makes
+the English inventory truthful and actionable, so English is indexed.
+
+The homepage also introduces GameBoard.live as a bounded live-game companion:
+Competios owns the competition; GameBoard.live owns the live clock, score and
+game-day display. It states beside the claim that no automatic result handoff
+exists yet.
+
 ## Problem
 
 The approved design
@@ -77,10 +100,15 @@ reconciliation, and its treatment is fixed by that row's verdict:
 | `not built` | Omitted, or written in explicitly forward-looking form — "we're building", "pilot", "join the waitlist" — never present tense. |
 | `unverified` | May be stated **only as policy or intent, never as a working mechanism.** |
 
-The `unverified` rule exists because four of the reconciliation's five
-`unverified` rows are the pricing claims: no billing or metering code exists,
-so the tiers are a real founder decision but not a running meter. The fifth is
-`/seasons`'s rescheduling line, which is treated the same way.
+The original reconciliation's four `unverified` monthly-active-participant
+pricing rows were superseded by the founder's 2026-08-15 amendment above. The
+new assisted-service prices may be published as bounded qualification prices,
+but the page must state that no paid booking or invoice commitment is accepted
+until the production dress rehearsal and written-order, legal and support
+readiness checks pass. After that gate, a person can agree scope and invoice
+the work. The page must still say that no automated billing, checkout,
+subscription or usage meter exists. The remaining `unverified` rescheduling
+line keeps its original treatment.
 
 A `partial` claim carries its caveat in the same sentence or the one after it.
 It is not enough for the caveat to exist elsewhere on the page.
@@ -94,8 +122,8 @@ which is why no acceptance criterion asserts it.
 
 No call to action implies that a visitor can create a competition themselves.
 The primary CTA offers founder-assisted onboarding — the flow that genuinely
-exists for pilot #1 — and leads to the waitlist form, not to a signup or an
-application shell.
+exists for pilot #1 — and leads to a direct founder email, not to a signup,
+broken form or application shell.
 
 The words "Start a competition" and any equivalent imperative do not appear as
 a CTA anywhere on the site until a self-service creation route exists.
@@ -110,15 +138,22 @@ named verified competition rather than a catalogue that may be empty.
 The Chess Raiders Creators Cup is not described as running, accepting
 applications, or handling qualification until its own plan reports that state.
 
-#### REQ: pricing-stated-as-policy
+#### REQ: organiser-pricing-is-honest
 
-The pricing page presents the four tiers as published policy, which they are —
-a founder decision. It does not imply that metering exists: no "your usage",
-no counter, no dashboard reference. No billing or metering code exists yet, and
-the page must not be the first thing that claims otherwise.
+The pricing page presents the four founder-assisted offers in the commercial
+amendment: Community Pilot €0, Founding Event €250, Founding Series €1,000, and
+Managed Event from €750. It identifies board-game stores, venues, events and
+tournament organisers as the first commercial buyer and limits the free offer
+to qualifying non-commercial schools, nonprofits, students and hobby groups.
 
-The participant definition, the overage behaviour and the free-tier permanence
-are stated as the policy that will be enforced when metering ships.
+The page says enquiries and fit checks are open, but no paid booking or invoice
+commitment is accepted until the production dress rehearsal and written-order,
+legal and support readiness checks pass. After that gate, a person confirms fit
+and written scope, then manually invoices commercial work. It does not imply
+online checkout, card-on-file, automatic renewal, subscription, participant
+metering, usage dashboard or instant activation. A free commercial “trial” is
+a fit check and fictional rehearsal, not an unpaid live event. Billing never
+interrupts an event already under way or removes its public history.
 
 ### The pages
 
@@ -131,12 +166,12 @@ The site publishes: the home; the doors `/one-night`, `/seasons` and
 `/for-games` is **conditional**: every claim in its flow is `not built` and,
 unlike the other three doors, it has no shipped half to describe honestly. It
 publishes only if the founder resolves Open Question 4 in its favour, in which
-case it ships as a forward-looking page with a waitlist CTA and no present-tense
+case it ships as a forward-looking page with a direct-contact CTA and no present-tense
 capability claim. Until then the fourth door is absent from the home's door
 grid rather than linking to a page that cannot be written truthfully.
 
 Each door page carries its own flow, written from what the shipped organiser
-loop actually does, and each links to the waitlist rather than to a
+loop actually does, and each links to direct contact rather than to a
 self-service action.
 
 #### REQ: seasons-keeps-flagship-slot
@@ -149,7 +184,7 @@ is built from two truthful halves:
   optimistic-concurrency version fencing. This is the answer to "the week a
   spreadsheet breaks" and it is shipped.
 - **What is coming** — seasons, fixtures across weeks, promotion and playoff
-  qualification, written as in-development with a waitlist call to action.
+  qualification, written as in-development with a direct-contact call to action.
 
 The page never implies a `Season` entity, promotion, home-and-away scheduling
 or a playoff transition exists.
@@ -161,6 +196,20 @@ found: results are immutable and corrections are recorded acts rather than
 edits; retries are idempotency-key safe; concurrent organiser writes are
 version-fenced; a public competition page needs no account. These are true,
 verifiable and currently unclaimed.
+
+#### REQ: gameboard-companion-boundary
+
+The homepage features GameBoard.live as the specialist companion for a contest
+that needs a live score, clock or game-day spectator display. The same section
+states that Competios remains authority for entrants, fixtures, progression,
+adjudication and standings, while GameBoard.live owns only its live game.
+
+The section identifies GameBoard.live's current strongest surface as basketball
+and its separate chess clock/PGN tools. It states adjacently that no automatic
+result exchange exists. It must not imply that Competios creates GameBoard.live
+games, that GameBoard.live submits official results, or that either product is
+already an integrated workflow until the owning integration Feature's
+end-to-end acceptance test passes.
 
 ### Media
 
@@ -187,12 +236,9 @@ shared link renders with the page's own title rather than a fallback.
 
 #### REQ: english-indexed-only-when-true
 
-English ships `indexed: false` while pages carry placeholder content, using
-the foundation's existing per-locale flag, so a placeholder page can never be
-indexed. The flip to `indexed: true` belongs in the change that publishes real
-copy across the inventory — a single reviewable edit rather than a silent
-drift. (That sequencing is an authoring rule; the AC below asserts the two
-observable states.)
+English ships `indexed: true` because the complete reviewed inventory is public
+and its contact action opens a working direct email. Every untranslated locale
+remains `indexed: false`; it may flip only with reviewed translation coverage.
 
 ## Architecture
 
@@ -200,25 +246,25 @@ observable states.)
 |---|---|---|
 | `landings/src/pages/**` | The page routes, one composition per page shared across locales | landing-site-foundation |
 | `landings/src/data/**` | The English content source the foundation's overlays localise | foundation i18n |
-| `landings/src/components/**` | Broadsheet artifacts, photo bands, door cards, pricing tiers, waitlist form | design tokens |
+| `landings/src/components/**` | Broadsheet artifacts, photo bands, door cards, pricing tiers, direct-contact band | design tokens |
 | `landings/PHOTO_CREDITS.md` | Licence record for every image | the shortlist |
 
-The waitlist form's markup is rendered by these pages; the route that receives
-it, its bindings and its place in the Worker's route inventory belong to
-`landing-waitlist-capture`. This Feature renders the form and links to it; it
-adds no Worker route and changes no routing.
+The pages render a direct email link because the planned waitlist route is not
+deployed. `landing-waitlist-capture` continues to own any future form handler,
+bindings and abuse controls; its form may return only when that entire journey
+is implemented and verified.
 
 ## Data flow
 
-A visitor loads any page — static, no API call, no application JavaScript. The
-only dynamic act on the site is submitting the waitlist form, whose handling is
-specified in `landing-waitlist-capture`.
+A visitor loads any page — static, no API call, no application JavaScript. A
+contact click opens the visitor's email client through `mailto:`; no address or
+message is submitted to the site.
 
 ## Error handling and failure modes
 
 | Failure | Behaviour |
 |---|---|
-| The waitlist route is unavailable | Pages stay up — they are static. Submission behaviour is `landing-waitlist-capture`'s concern. |
+| The visitor has no configured email client | The visible `alex@sneat.co` address can be copied into another client. |
 | A photograph is missing at build | The build fails rather than shipping a broken image or a silent placeholder. |
 | A claim's reconciliation row says `not built` | Review-level concern: the claim must not ship. Enforced by review, not by code. |
 
@@ -240,8 +286,9 @@ reconciliation, which no test can do. Recorded deliberately.
 ## Not doing / out of scope
 
 - Any change to the foundation's routing, i18n or deployment behaviour.
-- The waitlist route, its bindings, its abuse controls and its responses —
-  specified in `landing-waitlist-capture`.
+- The future waitlist route, its bindings, its abuse controls and its responses
+  — specified in `landing-waitlist-capture`. The current page does not render
+  or submit that form.
 - Any third-party script, and any CSP change.
 - Self-service competition creation, or any UI driving the shipped protected
   organiser routes — those are product work, not marketing pages.
@@ -251,12 +298,9 @@ reconciliation, which no test can do. Recorded deliberately.
 
 - `landing-site-foundation` — the `landings/` package, routing, i18n, the
   per-locale `indexed` flag and the OG pipeline this Feature fills in.
-- `landing-waitlist-capture` — the route the rendered form posts to. These
-  pages may be built and deployed before that route exists, but **English must
-  not flip to `indexed: true` until it is live**: every primary CTA posts to
-  that path, and without it each one returns `405`. That ordering is what makes
-  `AC: no-self-service-claim` true at every point it is asserted, not merely at
-  the end.
+- `landing-waitlist-capture` — a future replacement for direct email after its
+  abuse-control policy, sender and destination prerequisites are implemented.
+  It is not a launch dependency for the current direct-contact journey.
 
 ## Acceptance Criteria
 
@@ -265,12 +309,13 @@ reconciliation, which no test can do. Recorded deliberately.
 **Given** the published site
 **When** every page's rendered text and every CTA target is inspected
 **Then** no CTA reads "Start a competition" or an equivalent imperative
-implying self-service creation, and every primary CTA resolves to the waitlist
-form.
+implying self-service creation, and every primary CTA resolves to the direct
+contact section.
 
 **When** a reader follows the primary CTA
-**Then** they reach a form that asks to be contacted, not a signup or an
-application shell.
+**Then** they can open a pre-addressed email to the founder, and the visible
+address remains copyable if no email client is configured; they do not reach a
+signup, broken form or application shell.
 
 *Verifies REQ: no-self-service-cta.*
 
@@ -293,7 +338,7 @@ the adjacent sentence; `not built` appears only in forward-looking form;
 the shipped organiser loop — immutable results, recorded adjudication,
 idempotency-safe retries, version-fenced concurrent writes — and its season,
 promotion, home-and-away and playoff material is written as in-development with
-a waitlist CTA.
+a direct-contact CTA.
 
 **When** the page is searched for present-tense season language
 **Then** it contains no claim that a `Season` entity, promotion, home-and-away
@@ -315,15 +360,24 @@ or standings
 
 *Verifies REQ: proof-block-honesty.*
 
-### AC: pricing-reads-as-policy
+### AC: organiser-pricing-is-published-and-readiness-gated
 
 **Given** `/pricing` is published
 **When** it is read
-**Then** the four tiers, the participant definition, the overage behaviour and
-the free-tier permanence appear as stated policy, and no element implies a
-live meter, usage counter or billing dashboard.
+**Then** it lists Community Pilot at €0, Founding Event at €250, Founding Series
+at €1,000, and Managed Event from €750, and each offer identifies its buyer,
+scope and support boundary.
 
-*Verifies REQ: pricing-stated-as-policy.*
+**Then** enquiries and fit checks are described as open, while paid bookings
+and invoice commitments are blocked until the production dress rehearsal and
+written-order, legal and support readiness checks pass.
+
+**Then** commercial work after that gate is described as agreed in writing and
+manually invoiced, the free business evaluation is limited to a fit check and
+fictional rehearsal, and no element implies online checkout, automatic renewal,
+participant metering, a usage counter or a billing dashboard.
+
+*Verifies REQ: organiser-pricing-is-honest.*
 
 ### AC: photography-is-licensed-and-recorded
 
@@ -350,13 +404,14 @@ the build.
 
 ### AC: english-indexes-only-with-real-copy
 
-**Given** pages still carry placeholder content
-**When** any English page is served
-**Then** it carries `noindex` and is absent from the sitemap.
+**Given** the complete reviewed English inventory and its direct email journey
+**When** an English page is served
+**Then** it carries no `noindex` and appears in the sitemap.
 
-**Given** English has been flipped to `indexed: true`
-**When** its pages are served
-**Then** they carry no `noindex` and appear in the sitemap.
+**Given** a locale still falls back to English rather than carrying a reviewed
+translation
+**When** one of its pages is served
+**Then** it carries `noindex` and is absent from the sitemap.
 
 *Verifies REQ: english-indexed-only-when-true.*
 
@@ -386,6 +441,21 @@ capability.
 
 *Verifies REQ: shipped-strengths-surfaced.*
 
+### AC: gameboard-is-a-bounded-companion
+
+**Given** the homepage's GameBoard.live section
+**When** its heading, copy, link and adjacent caveat are read together
+**Then** it presents GameBoard.live as an optional live score, clock and
+game-day display for a contest, while Competios remains authority for the
+competition, progression, adjudication and standings.
+
+**Then** it identifies basketball as GameBoard.live's strongest current live
+surface, mentions the separate chess clock/PGN utility without calling it a
+tournament integration, and states that automatic game creation and result
+exchange are not connected yet.
+
+*Verifies REQ: gameboard-companion-boundary.*
+
 ## Open Questions
 
 **All four were answered by the founder on 2026-08-14, and the site was built
@@ -401,7 +471,7 @@ because each one is a decision somebody will want the reasoning for later.**
 2. **Whether `/for-games` ships at launch at all.** *Resolved: yes, published
    forward-looking.* Its entire flow is `not built` and, unlike the other doors,
    it has no shipped half to describe honestly, so it ships under exactly the
-   condition `REQ: page-inventory` sets: a waitlist CTA and no present-tense
+   condition `REQ: page-inventory` sets: a direct-contact CTA and no present-tense
    capability claim. Its door card in the home grid carries an "in development"
    tag, and `landings/test/pages.test.mjs` fails the build on present-tense
    capability phrasing. The design's paper code card and full tier table are
