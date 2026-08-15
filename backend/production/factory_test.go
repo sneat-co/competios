@@ -215,6 +215,76 @@ func TestNewBuildsDurableApplicationWithoutHostSecurityBypass(t *testing.T) {
 	_ = api4competios.AppCheckRequired // asserts this factory does not create transport security substitutes.
 }
 
+// eventCreationAuthority is the only port an Event create needs beyond the ones
+// every deployment already configures. There is deliberately no calendar port
+// to supply: the Config has no field for one.
+type eventCreationAuthority struct {
+	*ports
+	now time.Time
+}
+
+func (a *eventCreationAuthority) ReserveCompetitionCreation(
+	_ context.Context,
+	caller contract4competios.CallerContext,
+	request competios.CompetitionCreationAuthorityRequest,
+) (competios.ReservedCompetitionOrganiserIdentity, error) {
+	if caller.Principal.ActorID == "" {
+		return competios.ReservedCompetitionOrganiserIdentity{}, errors.New("anonymous caller")
+	}
+	reservedAt := a.now.Add(-time.Second)
+	return competios.ReservedCompetitionOrganiserIdentity{
+		CompetitionOrganiserIdentity: competios.CompetitionOrganiserIdentity{UserID: "organiser-user",
+			SpaceID: request.OwnerSpaceID, Role: "organiser", EvidenceID: "authority-evidence"},
+		Reservation: competios.EnrollmentAuthorityReservation{ProviderID: "spaces",
+			ReservationID: "create-" + request.CommandID, CommandID: request.CommandID, SubjectUserID: "organiser-user",
+			ActorRole: "organiser", ScopeID: string(request.OwnerSpaceID),
+			Decision: competios.EnrollmentAuthorityCompetitionCreation, Revision: "space-revision",
+			EvidenceID: "authority-evidence", ReservedAt: reservedAt, ExpiresAt: reservedAt.Add(time.Minute)},
+	}, nil
+}
+
+// TestNewCreatesAnEventWithNoCalendarCapabilityConfigured is the production-side
+// proof of the Feature's boundary: a deployment that wires no calendar provider
+// still creates an Event, its primary Tournament and their Competition through
+// the composed application.
+func TestNewCreatesAnEventWithNoCalendarCapabilityConfigured(t *testing.T) {
+	// The production repository fences creation authority on the wall clock it
+	// owns, so the reservation window has to straddle real now rather than a
+	// frozen date.
+	now := time.Now().UTC().Truncate(time.Second)
+	config := validConfig()
+	config.Now = func() time.Time { return now }
+	config.BootstrapCompetitionAuthority = &eventCreationAuthority{ports: config.QualificationMirror.(*ports), now: now}
+	app, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.Events == nil {
+		t.Fatal("the Event desk was not composed")
+	}
+	caller := contract4competios.CallerContext{Principal: contract4competios.NewAuthenticatedPrincipal("organiser"), SpaceID: "owner-space"}
+	outcome, err := app.Events.CreateEvent(context.Background(), caller, competios.CreateEventCommand{
+		CommandID: "production-create-event", OwnerSpaceID: "owner-space", Slug: "summer-games", Name: "Summer Games",
+		Classification: competios.EventClassificationInput{Kind: competios.EventClassificationSport, SportKey: "tennis"},
+		Primary: competios.EventTournamentInput{Name: "Singles", Slug: "singles",
+			ActivityKey: competios.OrganiserScoredActivityKey, EntryKind: contract4competios.ParticipantIndividual,
+			Format: "single-elimination", Capacity: 8, Admission: "open",
+			Price: competios.ParticipationOfferInput{AmountMinor: 2500, Currency: "EUR"}},
+	})
+	if err != nil || len(outcome.Workspace.Tournaments) != 1 {
+		t.Fatalf("production Event create = (%+v, %v)", outcome, err)
+	}
+	tournament := outcome.Workspace.Tournaments[0]
+	if tournament.Tournament.FulfilmentMode != contract4competios.RegistrationFulfilmentBookOnline ||
+		tournament.Competition == nil || tournament.Competition.ID != tournament.Tournament.CompetitionID {
+		t.Fatalf("mapped Tournament = %+v", tournament.Tournament)
+	}
+	reloaded, err := app.Events.OrganiserEvent(context.Background(), caller, outcome.Workspace.Event.ID)
+	if err != nil || reloaded.Event.Slug != "summer-games" {
+		t.Fatalf("durable reload = (%+v, %v)", reloaded.Event, err)
+	}
+}
+
 func TestNewComposesReachableBoundedQualificationOutboxRepair(t *testing.T) {
 	config := validConfig()
 	config.Now = func() time.Time { return time.Date(2026, 8, 6, 13, 0, 0, 0, time.UTC) }
