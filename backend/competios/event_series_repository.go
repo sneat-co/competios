@@ -68,6 +68,13 @@ func (value SeriesEditionAttachment) SeasonKey() string {
 	return value.Season.Key
 }
 
+// RouteKey is the uniqueness key for one edition route inside one Series. It
+// is the committed path vocabulary itself, never the Event ID, so two editions
+// of one Series cannot claim the same address whichever Event holds it.
+func (value SeriesEditionAttachment) RouteKey() string {
+	return seriesEditionRouteKey(value.RouteSegments())
+}
+
 // SeriesCreationFromEvent commits a new Series keyed by its SeriesSpaceID, the
 // attachment of one completed Event as edition one, its immutable route
 // vocabulary and exactly-once seeded totals in a single transaction.

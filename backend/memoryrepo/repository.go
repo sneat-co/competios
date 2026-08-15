@@ -79,6 +79,7 @@ type Repository struct {
 	competitionCreationReceipts map[competios.CompetitionID]competios.CompetitionCreationReceipt
 	competitionCreationClock    func() time.Time
 	events                      eventState
+	series                      seriesState
 	registrations               registrationState
 }
 
@@ -102,6 +103,7 @@ func NewWithDraftFailureHook(hook DraftFailureHook) *Repository {
 		competitionCreationReceipts: make(map[competios.CompetitionID]competios.CompetitionCreationReceipt),
 		competitionCreationClock:    time.Now,
 		events:                      newEventState(),
+		series:                      newSeriesState(),
 		registrations:               newRegistrationState(),
 	}
 }
