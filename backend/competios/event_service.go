@@ -246,11 +246,11 @@ func (s *EventService) CreateEvent(ctx context.Context, caller contract4competio
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	eventReceipt, err := newEventReceipt(EventCommandCreateEvent, command.CommandID, payloadHash, event, createdAt)
+	eventReceipt, err := NewEventReceipt(EventCommandCreateEvent, command.CommandID, payloadHash, event, createdAt)
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	tournamentReceipt, err := newTournamentReceipt(EventCommandCreateEvent, command.CommandID, payloadHash, tournament, candidate, createdAt)
+	tournamentReceipt, err := NewTournamentReceipt(EventCommandCreateEvent, command.CommandID, payloadHash, tournament, candidate, createdAt)
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
@@ -318,11 +318,11 @@ func (s *EventService) AddTournament(ctx context.Context, caller contract4compet
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	eventReceipt, err := newEventReceipt(EventCommandAddTournament, command.CommandID, payloadHash, next, updatedAt)
+	eventReceipt, err := NewEventReceipt(EventCommandAddTournament, command.CommandID, payloadHash, next, updatedAt)
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	tournamentReceipt, err := newTournamentReceipt(EventCommandAddTournament, command.CommandID, payloadHash, tournament, candidate, updatedAt)
+	tournamentReceipt, err := NewTournamentReceipt(EventCommandAddTournament, command.CommandID, payloadHash, tournament, candidate, updatedAt)
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
@@ -387,7 +387,7 @@ func (s *EventService) PublishEvent(ctx context.Context, caller contract4competi
 	}
 	next.Lifecycle, next.Visibility = EventLifecyclePublished, VisibilityPublic
 	next.Version, next.UpdatedAt = existing.Event.Version+1, publishedAt
-	eventReceipt, err := newEventReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, next, publishedAt)
+	eventReceipt, err := NewEventReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, next, publishedAt)
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
@@ -407,7 +407,7 @@ func (s *EventService) PublishEvent(ctx context.Context, caller contract4competi
 		}
 		published.Lifecycle, published.Visibility = EventLifecyclePublished, VisibilityPublic
 		published.Version, published.UpdatedAt = record.Tournament.Version+1, publishedAt
-		receipt, receiptErr := newTournamentReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, published, competition, publishedAt)
+		receipt, receiptErr := NewTournamentReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, published, competition, publishedAt)
 		if receiptErr != nil {
 			return EventMutationOutcome{}, receiptErr
 		}
@@ -521,11 +521,11 @@ func (s *EventService) MigrateLegacyCompetition(ctx context.Context, caller cont
 		Description: strings.TrimSpace(command.Description), Classification: classification, Lifecycle: EventLifecycleDraft,
 		Visibility: VisibilityUnlisted, PrimaryTournamentID: tournamentID, TournamentIDs: []TournamentID{tournamentID},
 		Version: 1, CreatedAt: competition.CreatedAt, UpdatedAt: migratedAt}
-	eventReceipt, err := newEventReceipt(EventCommandLegacyWrapper, command.CommandID, payloadHash, event, migratedAt)
+	eventReceipt, err := NewEventReceipt(EventCommandLegacyWrapper, command.CommandID, payloadHash, event, migratedAt)
 	if err != nil {
 		return LegacyCompetitionMigrationOutcome{}, err
 	}
-	tournamentReceipt, err := newTournamentReceipt(EventCommandLegacyWrapper, command.CommandID, payloadHash, tournament, competition, migratedAt)
+	tournamentReceipt, err := NewTournamentReceipt(EventCommandLegacyWrapper, command.CommandID, payloadHash, tournament, competition, migratedAt)
 	if err != nil {
 		return LegacyCompetitionMigrationOutcome{}, err
 	}
@@ -961,7 +961,11 @@ func (a *eventAdditionAdapter) EnsureCompetitionCreation(ctx context.Context, co
 	return stored, created, nil
 }
 
-func newEventReceipt(kind EventCommandKind, commandID, payloadHash string, event *Event, committedAt time.Time) (EventReceipt, error) {
+// NewEventReceipt is the one place an Event receipt's checksum is computed.
+// Repository conformance builds its fixtures through it rather than restating
+// the checksum rule, so a suite can never certify a receipt shape the service
+// would not produce.
+func NewEventReceipt(kind EventCommandKind, commandID, payloadHash string, event *Event, committedAt time.Time) (EventReceipt, error) {
 	checksum, err := canonicalSHA256(event)
 	if err != nil {
 		return EventReceipt{}, err
@@ -974,7 +978,9 @@ func newEventReceipt(kind EventCommandKind, commandID, payloadHash string, event
 	return receipt, nil
 }
 
-func newTournamentReceipt(kind EventCommandKind, commandID, payloadHash string, tournament *Tournament, competition *Competition, committedAt time.Time) (TournamentReceipt, error) {
+// NewTournamentReceipt additionally binds the mapped Competition revision, so
+// it refuses to describe a Tournament pointed at a different Competition.
+func NewTournamentReceipt(kind EventCommandKind, commandID, payloadHash string, tournament *Tournament, competition *Competition, committedAt time.Time) (TournamentReceipt, error) {
 	if competition == nil || competition.ID != tournament.CompetitionID {
 		return TournamentReceipt{}, ErrEventMappingConflict
 	}
