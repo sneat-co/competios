@@ -119,12 +119,11 @@ func (r *Repository) CreateSeriesFromEvent(
 		case !record.IsNotFound(getErr):
 			return getErr
 		}
-		if reserveErr := reserveSeriesSlugInTransaction(txCtx, tx, creation.Series); reserveErr != nil {
-			return reserveErr
-		}
 		var commitErr error
+		// Slug reservation is part of the same write phase as the attachment
+		// commit so Firestore never sees a read after an earlier write.
 		series, event, attachment, commitErr = commitSeriesAttachmentInTransaction(txCtx, tx, creation.Series,
-			creation.SeriesReceipt, creation.Event, creation.EventReceipt, creation.Attachment, creation.ExpectedEventVersion)
+			creation.SeriesReceipt, creation.Event, creation.EventReceipt, creation.Attachment, creation.ExpectedEventVersion, true)
 		created = commitErr == nil
 		return commitErr
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
@@ -166,7 +165,7 @@ func (r *Repository) AttachEventToSeries(
 		}
 		var commitErr error
 		series, event, attachment, commitErr = commitSeriesAttachmentInTransaction(txCtx, tx, addition.Series,
-			addition.SeriesReceipt, addition.Event, addition.EventReceipt, addition.Attachment, addition.ExpectedEventVersion)
+			addition.SeriesReceipt, addition.Event, addition.EventReceipt, addition.Attachment, addition.ExpectedEventVersion, false)
 		created = commitErr == nil
 		return commitErr
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
@@ -366,6 +365,10 @@ func reserveSeriesSlugInTransaction(ctx context.Context, tx dal.ReadwriteTransac
 // Event revision, the attachment and every uniqueness reservation together. It
 // is the only writer, so the create and add commands cannot disagree about
 // which invariants an attachment must satisfy.
+//
+// Firestore forbids reading after writing in one transaction, so every Get
+// happens before the first Insert/Set, and the committed values are returned
+// from memory rather than reloaded.
 func commitSeriesAttachmentInTransaction(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
@@ -375,6 +378,7 @@ func commitSeriesAttachmentInTransaction(
 	eventReceipt competios.EventReceipt,
 	attachment competios.SeriesEditionAttachment,
 	expectedEventVersion int64,
+	reserveSeriesSlug bool,
 ) (competios.EventSeriesRecord, competios.EventRecord, competios.SeriesEditionAttachment, error) {
 	current, err := loadEventInTransaction(ctx, tx, event.ID)
 	if err != nil {
@@ -388,29 +392,52 @@ func commitSeriesAttachmentInTransaction(
 	if err = competios.ValidateEventSeriesAttachmentAppliesOnce(current.Event, event); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
-	if err = reserveEditionRoutesInTransaction(ctx, tx, attachment); err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	persistedSeries, err := encodeEventSeriesRecord(competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt})
+	routeClaims, err := readEditionRouteClaimsInTransaction(ctx, tx, attachment)
 	if err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
-	seriesEntry := newEventSeriesEntry(series.SeriesSpaceID)
-	*seriesEntry.Data = persistedSeries
-	if err = tx.Set(ctx, seriesEntry.Record); err != nil {
+	var slugEntry record.DataWithID[string, *persistedEventSlug]
+	if reserveSeriesSlug {
+		slugEntry = newEventSlugEntry(series.Slug)
+		switch getErr := tx.Get(ctx, slugEntry.Record); {
+		case getErr == nil:
+			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, competios.ErrSeriesRouteConflict
+		case !record.IsNotFound(getErr):
+			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, getErr
+		}
+		*slugEntry.Data = persistedEventSlug{SchemaVersion: eventSchemaVersion, Slug: series.Slug, SeriesSpaceID: series.SeriesSpaceID}
+	}
+	persistedSeries, err := encodeEventSeriesRecord(competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt})
+	if err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
 	persistedEvent, err := encodeEventRecord(competios.EventRecord{Event: event, Receipt: eventReceipt})
 	if err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
+	persistedAttachment, err := encodeSeriesEditionAttachment(attachment)
+	if err != nil {
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+	}
+	// Write phase — no further Gets.
+	if reserveSeriesSlug {
+		if err = tx.Insert(ctx, slugEntry.Record); err != nil {
+			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+		}
+	}
+	for _, claim := range routeClaims {
+		if err = tx.Insert(ctx, claim.Record); err != nil {
+			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+		}
+	}
+	seriesEntry := newEventSeriesEntry(series.SeriesSpaceID)
+	*seriesEntry.Data = persistedSeries
+	if err = tx.Set(ctx, seriesEntry.Record); err != nil {
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+	}
 	eventEntry := newEventEntry(event.ID)
 	*eventEntry.Data = persistedEvent
 	if err = tx.Set(ctx, eventEntry.Record); err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	persistedAttachment, err := encodeSeriesEditionAttachment(attachment)
-	if err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
 	attachmentEntry := newEventSeriesAttachmentEntry(attachment.EventID)
@@ -424,25 +451,15 @@ func commitSeriesAttachmentInTransaction(
 	if err = tx.Insert(ctx, command.Record); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
-	loadedSeries, err := loadEventSeriesInTransaction(ctx, tx, series.SeriesSpaceID)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	loadedEvent, err := loadEventInTransaction(ctx, tx, event.ID)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	loadedAttachment, err := loadSeriesAttachmentInTransaction(ctx, tx, attachment.EventID)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	return loadedSeries, loadedEvent, loadedAttachment, nil
+	return competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt},
+		competios.EventRecord{Event: event, Receipt: eventReceipt},
+		attachment, nil
 }
 
-// reserveEditionRoutesInTransaction inserts the canonical path claim, the
-// within-Series route claim and, for a seasonal edition, its season key. Insert
-// rather than set: a collision fails the whole transaction.
-func reserveEditionRoutesInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, attachment competios.SeriesEditionAttachment) error {
+// readEditionRouteClaimsInTransaction verifies that every uniqueness claim is
+// free and returns ready-to-insert records. Callers must insert them only after
+// finishing every other Get in the transaction.
+func readEditionRouteClaimsInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, attachment competios.SeriesEditionAttachment) ([]record.DataWithID[string, *persistedSeriesReservation], error) {
 	claims := []struct {
 		key   *record.Key
 		value string
@@ -456,21 +473,20 @@ func reserveEditionRoutesInTransaction(ctx context.Context, tx dal.ReadwriteTran
 			value string
 		}{eventSeriesSeasonKeyKey(attachment.SeriesSpaceID, season), season})
 	}
+	entries := make([]record.DataWithID[string, *persistedSeriesReservation], 0, len(claims))
 	for _, claim := range claims {
 		entry := newSeriesReservationEntry(claim.key)
 		switch getErr := tx.Get(ctx, entry.Record); {
 		case getErr == nil:
-			return competios.ErrSeriesRouteConflict
+			return nil, competios.ErrSeriesRouteConflict
 		case !record.IsNotFound(getErr):
-			return getErr
+			return nil, getErr
 		}
 		*entry.Data = persistedSeriesReservation{SchemaVersion: eventSchemaVersion,
 			SeriesSpaceID: attachment.SeriesSpaceID, Value: claim.value, EventID: attachment.EventID}
-		if insertErr := tx.Insert(ctx, entry.Record); insertErr != nil {
-			return insertErr
-		}
+		entries = append(entries, entry)
 	}
-	return nil
+	return entries, nil
 }
 
 func loadEventSeriesInTransaction(ctx context.Context, tx dal.ReadSession, id competios.SeriesSpaceID) (competios.EventSeriesRecord, error) {
