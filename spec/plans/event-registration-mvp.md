@@ -117,7 +117,9 @@ draft restoration, deep-link reload and mixed free/paid presentation.
 **Id:** task-4
 **Verifies:** event-and-tournament-model#ac:event-registration-resumes-per-tournament-outcomes, event-and-tournament-model#ac:enrolled-entry-projects-attendance-without-authority-drift
 **Depends-On:** 1, 2, 3
-**Status:** in_progress
+**Status:** complete
+**Implemented-by:** 8cf90b2c5e715cd5e0d448e2dc098ce5d3470f1e (cursor/event-registration-task-4-c60e)
+**Note:** Competios-owned Task 4 floor: umbrella registration command with per-child outcomes and resume, direct + Book Online fulfilment (validator/confirmation sink/cancellation validator), attendance projection outbox with read-only RSVP status, public draft + participant submit/resume + organiser attendance HTTP routes, memory and Firestore repositories against one shared conformance suite. Bookius checkout/settlement, the Paymentus payrail and the cross-product E2E remain sibling-repo work; the Competios ports are proven by conformance and service tests with fakes.
 
 Implement the capped one/two-Tournament registration receipt, direct child
 dispatch, Bookius request/approval/waitlist/atomic hold/checkout/settlement/
