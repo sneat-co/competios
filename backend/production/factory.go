@@ -124,6 +124,17 @@ func (a *Application) SweepExpiredPrivateData(ctx context.Context, caller series
 	return a.privateData(ctx, caller, cursor, limit)
 }
 
+// ProjectPendingAttendance is the scheduled drain of the attendance outbox. It
+// is a maintenance callback rather than a request-time step on purpose: an
+// Eventius that is slow, failing or absent must never delay or undo an Entry,
+// so the invitation is delivered later instead of never being owed.
+func (a *Application) ProjectPendingAttendance(ctx context.Context, limit int) (competios.AttendanceProjectionStats, error) {
+	if a == nil || a.Attendance == nil {
+		return competios.AttendanceProjectionStats{}, errors.New("competios production: attendance projection is unavailable")
+	}
+	return a.Attendance.ProjectPendingAttendance(ctx, limit)
+}
+
 func (a *Application) CompactOrganiserHandles(ctx context.Context, before time.Time, limit int) (api4competiosapp.OrganiserOperationCompactionOutcome, error) {
 	if a == nil || a.compactHandles == nil {
 		return api4competiosapp.OrganiserOperationCompactionOutcome{}, errors.New("competios production: organiser compaction is unavailable")

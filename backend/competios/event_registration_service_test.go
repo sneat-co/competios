@@ -77,6 +77,7 @@ type registrationDesk struct {
 	event        competios.Event
 	paid         competios.Tournament
 	free         competios.Tournament
+	team         competios.Tournament
 	now          time.Time
 }
 
@@ -97,12 +98,25 @@ func newRegistrationDesk(t *testing.T, registrar *bookOnlineRegistrar, projector
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A paid team draw that the organiser vets before charging. Its whole
+	// purpose here is that a captain registering a roster is a different
+	// participant kind, a different payer role and a different phase from the
+	// individual draws beside it.
+	added, err = events.AddTournament(t.Context(), eventDeskCaller(), competios.AddTournamentCommand{
+		CommandID: "add-team", EventID: created.Workspace.Event.ID, ExpectedEventVersion: 2,
+		Tournament: competios.EventTournamentInput{Name: "Club Teams", Slug: "club-teams", ActivityKey: competios.OrganiserScoredActivityKey,
+			EntryKind: contract4competios.ParticipantTeam, Format: "round-robin", Capacity: 4, Admission: "approval",
+			Price: competios.ParticipationOfferInput{AmountMinor: 6000, Currency: "EUR"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	versions := make(map[competios.TournamentID]int64, len(added.Workspace.Tournaments))
 	for _, workspace := range added.Workspace.Tournaments {
 		versions[workspace.Tournament.ID] = workspace.Tournament.Version
 	}
 	published, err := events.PublishEvent(t.Context(), eventDeskCaller(), competios.PublishEventCommand{
-		CommandID: "publish-summer", EventID: created.Workspace.Event.ID, ExpectedEventVersion: 2,
+		CommandID: "publish-summer", EventID: created.Workspace.Event.ID, ExpectedEventVersion: 3,
 		ExpectedTournamentVersions: versions})
 	if err != nil {
 		t.Fatal(err)
@@ -110,14 +124,17 @@ func newRegistrationDesk(t *testing.T, registrar *bookOnlineRegistrar, projector
 	desk := &registrationDesk{events: events, repository: repository, registrar: registrar, projector: projector,
 		event: published.Workspace.Event, now: now}
 	for _, workspace := range published.Workspace.Tournaments {
-		if workspace.Tournament.Price.IsFree() {
+		switch workspace.Tournament.Slug {
+		case "beginners":
 			desk.free = workspace.Tournament
-		} else {
+		case "club-teams":
+			desk.team = workspace.Tournament
+		default:
 			desk.paid = workspace.Tournament
 		}
 	}
-	if desk.free.ID == "" || desk.paid.ID == "" {
-		t.Fatalf("the desk needs one free and one paid Tournament: %+v", published.Workspace.Tournaments)
+	if desk.free.ID == "" || desk.paid.ID == "" || desk.team.ID == "" {
+		t.Fatalf("the desk needs a free, a paid and a team Tournament: %+v", published.Workspace.Tournaments)
 	}
 	desk.competitions, err = competios.NewService(repository, &fakeEnrollmentAuthorizer{}, nil, &fakeAdjudicationAuthorizer{},
 		&fakeRulesets{}, &fakeScheduling{}, &fakeExecutionProvider{})
@@ -443,6 +460,63 @@ func TestEnrolledEntryProjectsAttendanceWithoutAuthorityDrift(t *testing.T) {
 	}
 	if _, err = desk.attendance.OrganiserEventAttendance(t.Context(), contract4competios.CallerContext{}, desk.event.ID); err == nil {
 		t.Fatal("an unauthenticated caller read organiser attendance")
+	}
+}
+
+// TestPaidTeamChildAwaitsApprovalBesideAFreeIndividualEntry is the AC's mixed
+// pair: one participant registers themselves for a free individual draw and a
+// roster for a vetted paid team draw, in one command. The two children keep
+// separate participant kinds, payer roles and phases, and the team draw takes
+// no place and no money until the organiser has approved it.
+func TestPaidTeamChildAwaitsApprovalBesideAFreeIndividualEntry(t *testing.T) {
+	expires := serviceTestNow.Add(30 * time.Minute)
+	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}
+	desk := newRegistrationDesk(t, registrar, &attendanceProjector{status: "invited"})
+	command := desk.command("reg-team", desk.free)
+	command.Selections = append(command.Selections, competios.RegistrationSelection{TournamentID: desk.team.ID,
+		ParticipantID: "team-northside", DisplayName: "Northside", AcceptedOffer: desk.team.Price,
+		Roster: []competios.RosterMember{{UserID: string(registrationAccount)}, {UserID: "acc-teammate"}}})
+	outcome, err := desk.registration.SubmitEventRegistration(t.Context(), participantCaller(), command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	free, _ := outcome.Receipt.Child(desk.free.ID)
+	team, found := outcome.Receipt.Child(desk.team.ID)
+	if !found || free.Outcome.Status != competios.RegistrationChildSucceeded ||
+		free.Outcome.Phase != competios.RegistrationPhaseEnrolled {
+		t.Fatalf("free individual child = %+v", free.Outcome)
+	}
+	if team.Outcome.Status != competios.RegistrationChildInProgress ||
+		team.Outcome.Phase != competios.RegistrationPhaseApprovalPending || team.Outcome.EntryID != "" {
+		t.Fatalf("paid team child = %+v", team.Outcome)
+	}
+	if free.Plan.ParticipantKind != contract4competios.ParticipantIndividual ||
+		free.Plan.Payer.Role != contract4competios.EntryPayerApplicant ||
+		team.Plan.ParticipantKind != contract4competios.ParticipantTeam ||
+		team.Plan.Payer.Role != contract4competios.EntryPayerCaptain || len(team.Plan.Roster) != 2 {
+		t.Fatalf("the two children share an authority: free=%+v team=%+v", free.Plan, team.Plan)
+	}
+	competition, err := desk.competitions.GetCompetition(t.Context(), desk.team.CompetitionID)
+	if err != nil || len(competition.Entries) != 0 {
+		t.Fatalf("an unapproved team took a place: %+v (%v)", competition.Entries, err)
+	}
+	if len(registrar.requests) != 1 || registrar.requests[0].ParticipantKind != contract4competios.ParticipantTeam ||
+		registrar.requests[0].Price != desk.team.Price ||
+		registrar.requests[0].EnrolmentPolicy != contract4competios.EnrolmentApprovalRequired {
+		t.Fatalf("book online team request = %+v", registrar.requests)
+	}
+	// A captain may not register a roster they are not part of, and an
+	// individual draw refuses a roster outright: the two kinds do not blur.
+	stranger := desk.command("reg-stranger", desk.free)
+	stranger.Selections[0].Roster = []competios.RosterMember{{UserID: "acc-teammate"}}
+	if _, err = desk.registration.SubmitEventRegistration(t.Context(), participantCaller(), stranger); !errors.Is(err, competios.ErrRegistrationSelectionInvalid) {
+		t.Fatalf("an individual selection with a roster = %v, want ErrRegistrationSelectionInvalid", err)
+	}
+	rosterless := desk.command("reg-rosterless")
+	rosterless.Selections = []competios.RegistrationSelection{{TournamentID: desk.team.ID,
+		ParticipantID: "team-northside", DisplayName: "Northside", AcceptedOffer: desk.team.Price}}
+	if _, err = desk.registration.SubmitEventRegistration(t.Context(), participantCaller(), rosterless); !errors.Is(err, competios.ErrRegistrationSelectionInvalid) {
+		t.Fatalf("a team selection with no roster = %v, want ErrRegistrationSelectionInvalid", err)
 	}
 }
 
