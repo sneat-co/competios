@@ -101,7 +101,7 @@ authenticated create→read→publish and public cold-link reload.
 **Id:** task-3
 **Verifies:** event-and-tournament-model#ac:one-off-event-creation-and-auth-boundary, event-and-tournament-model#ac:event-mixes-free-and-paid-tournament-offers, event-and-tournament-model#ac:finite-canonical-routing-and-collision-registry
 **Depends-On:** 2
-**Status:** planning
+**Status:** in_progress
 
 Wire `/events` → `/events/new` → Event detail → add Tournament → publish using
 Angular reactive forms and PrimeNG controls. Every screen implements loading,
