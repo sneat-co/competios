@@ -37,7 +37,7 @@ describe('event submit accessibility and idempotence', () => {
           key: 'organiser-scored',
           label: 'Organiser-scored activity',
           description: 'The organiser records results.',
-          supportedEntryKinds: ['individual', 'pair', 'team'],
+          supportedEntryKinds: ['individual', 'pair', 'team-space'],
           supportedFormats: ['single-elimination', 'round-robin'],
         },
       ],
