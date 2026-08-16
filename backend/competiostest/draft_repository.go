@@ -91,7 +91,7 @@ func CheckDraftRepository(factory DraftRepositoryFactory) []error {
 	conflictingStart := start
 	conflictingStart.DraftID = "other-start-candidate"
 	if _, conflictErr := repository.StartOrResumeDraft(ctx, conflictingStart, now.Add(time.Hour)); !errors.Is(conflictErr, competios.ErrCommandConflict) {
-		violations = append(violations, fmt.Errorf("AC4 conflicting start reuse = %v", conflictErr))
+		violations = append(violations, fmt.Errorf("aC4 conflicting start reuse = %v", conflictErr))
 	}
 
 	stored, err := repository.GetDraft(ctx, principal, start.DraftID, now.Add(time.Hour))
@@ -1285,7 +1285,7 @@ func checkExpiryMutationCommit(factory DraftRepositoryFactory, principal competi
 	}
 	persisted, err := repository.GetDraft(ctx, principal, draft.ID, draft.ExpiresAt)
 	if err != nil || persisted.State != competios.DraftStateExpired || persisted.Content.Title == title {
-		return []error{fmt.Errorf("AC12 expired mutation did not commit expiry only: %+v, %v", persisted, err)}
+		return []error{fmt.Errorf("aC12 expired mutation did not commit expiry only: %+v, %v", persisted, err)}
 	}
 	listStart := startCommand(principal, "list-expiry-start", "list-expiry-draft")
 	if _, err := repository.StartOrResumeDraft(ctx, listStart, draft.ExpiresAt); err != nil {
@@ -1297,7 +1297,7 @@ func checkExpiryMutationCommit(factory DraftRepositoryFactory, principal competi
 	}
 	for _, listedDraft := range listed {
 		if listedDraft.ID == listStart.DraftID && listedDraft.State != competios.DraftStateExpired {
-			return []error{fmt.Errorf("AC12 list did not persist draft expiry: %+v", listedDraft)}
+			return []error{fmt.Errorf("aC12 list did not persist draft expiry: %+v", listedDraft)}
 		}
 	}
 	return nil
@@ -1514,22 +1514,22 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal competios.D
 	var draftID competios.DraftID
 	for result := range results {
 		if result.err != nil {
-			violations = append(violations, fmt.Errorf("AC1 concurrent start caller %d: %w", result.index, result.err))
+			violations = append(violations, fmt.Errorf("aC1 concurrent start caller %d: %w", result.index, result.err))
 			continue
 		}
 		successes++
 		if draftID == "" {
 			draftID = result.outcome.DraftID
 		} else if draftID != result.outcome.DraftID {
-			violations = append(violations, fmt.Errorf("AC1 concurrent starts returned %q and %q", draftID, result.outcome.DraftID))
+			violations = append(violations, fmt.Errorf("aC1 concurrent starts returned %q and %q", draftID, result.outcome.DraftID))
 		}
 	}
 	if successes != contenders {
-		violations = append(violations, fmt.Errorf("AC1 concurrent starts succeeded %d of %d", successes, contenders))
+		violations = append(violations, fmt.Errorf("aC1 concurrent starts succeeded %d of %d", successes, contenders))
 	}
 	drafts, err := repository.ListDrafts(ctx, principal, now)
 	if err != nil || len(drafts) != 1 || (len(drafts) == 1 && drafts[0].ID != draftID) {
-		violations = append(violations, fmt.Errorf("AC1 concurrent start commits = %+v, %v", drafts, err))
+		violations = append(violations, fmt.Errorf("aC1 concurrent start commits = %+v, %v", drafts, err))
 	}
 	return violations
 }
@@ -1633,13 +1633,13 @@ func checkFaultRecovery(factory DraftRepositoryFactory, principal competios.Draf
 		competition, competitionErr = competitionRepository.Get(context.Background(), competios.DraftCompetitionID(start.DraftID))
 		if draftErr != nil || draft == nil || draft.State != competios.DraftStateSubmitted ||
 			competitionErr != nil || competition == nil || competition.Validate() != nil {
-			violations = append(violations, fmt.Errorf("AC5 submit recovery %s draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
+			violations = append(violations, fmt.Errorf("aC5 submit recovery %s draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
 			continue
 		}
 		receipt, exists := competition.ProcessedCommands[submit.CommandID]
 		if !exists || receipt.Action != "create-competition" || receipt.PreviousAggregateVersion != 0 ||
 			receipt.AggregateVersion != 1 || !receipt.ProcessedAt.Equal(competition.CreatedAt) {
-			violations = append(violations, fmt.Errorf("AC5 competition receipt %s = %+v", point, receipt))
+			violations = append(violations, fmt.Errorf("aC5 competition receipt %s = %+v", point, receipt))
 		}
 	}
 	return violations

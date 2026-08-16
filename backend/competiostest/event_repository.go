@@ -429,15 +429,15 @@ func checkEventTypedKeySeparation(repository EventRepositoryHarness) []error {
 	var violations []error
 	event, err := repository.GetEvent(ctx, shared)
 	if err != nil || event.Event == nil || event.Event.Slug != "shared-games" {
-		violations = append(violations, fmt.Errorf("Event under a shared token = (%+v, %v)", event.Event, err))
+		violations = append(violations, fmt.Errorf("event under a shared token = (%+v, %v)", event.Event, err))
 	}
 	tournament, err := repository.GetTournament(ctx, shared)
 	if err != nil || tournament.Tournament == nil || tournament.Tournament.Slug != "main" {
-		violations = append(violations, fmt.Errorf("Tournament under a shared token = (%+v, %v)", tournament.Tournament, err))
+		violations = append(violations, fmt.Errorf("tournament under a shared token = (%+v, %v)", tournament.Tournament, err))
 	}
 	mapped, err := repository.GetTournamentByCompetition(ctx, shared)
 	if err != nil || mapped.Tournament == nil || mapped.Tournament.ID != shared {
-		violations = append(violations, fmt.Errorf("Competition mapping under a shared token = (%+v, %v)", mapped.Tournament, err))
+		violations = append(violations, fmt.Errorf("competition mapping under a shared token = (%+v, %v)", mapped.Tournament, err))
 	}
 	return violations
 }

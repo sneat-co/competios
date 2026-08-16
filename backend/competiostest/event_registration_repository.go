@@ -356,7 +356,7 @@ func checkAttendanceOutboxDrain(repository competios.EventRegistrationRepository
 	answered, err := repository.SettleAttendanceProjection(ctx, record.EntryID, competios.AttendanceProjectionDelivered,
 		fixture.projection("drain", "accepted"), fixture.now.Add(2*time.Second))
 	if err != nil || answered.Projection.Status != "accepted" {
-		violations = append(violations, fmt.Errorf("RSVP answer update = (%+v, %v)", answered, err))
+		violations = append(violations, fmt.Errorf("rSVP answer update = (%+v, %v)", answered, err))
 	}
 	revoking, err := repository.SettleAttendanceProjection(ctx, record.EntryID, competios.AttendanceProjectionRevokePending,
 		answered.Projection, fixture.now.Add(3*time.Second))

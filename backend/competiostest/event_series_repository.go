@@ -98,7 +98,7 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 	}
 	bySlug, err := repository.GetEventSeriesBySlug(ctx, edition.SeriesSlug)
 	if err != nil || bySlug.Series == nil || bySlug.Series.SeriesSpaceID != edition.SeriesSpaceID {
-		violations = append(violations, fmt.Errorf("Series slug lookup = (%+v, %v)", bySlug.Series, err))
+		violations = append(violations, fmt.Errorf("series slug lookup = (%+v, %v)", bySlug.Series, err))
 	}
 	byEvent, err := repository.GetEventSeriesAttachment(ctx, source.Record.Event.ID)
 	if err != nil || !competios.SeriesEditionAttachmentsEqual(byEvent, attachment) {
@@ -116,11 +116,11 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 	// own slug reservation survives so its superseded link still resolves.
 	reloaded, err := repository.GetEvent(ctx, source.Record.Event.ID)
 	if err != nil || !reloaded.Event.AttachedToSeries() || reloaded.Event.Version != event.Event.Version {
-		violations = append(violations, fmt.Errorf("Event after conversion = (%+v, %v)", reloaded.Event, err))
+		violations = append(violations, fmt.Errorf("event after conversion = (%+v, %v)", reloaded.Event, err))
 	}
 	if byOldSlug, slugErr := repository.GetEventBySlug(ctx, "summer-games"); slugErr != nil ||
 		byOldSlug.Event.ID != source.Record.Event.ID {
-		violations = append(violations, fmt.Errorf("Event slug after conversion = (%+v, %v)", byOldSlug.Event, slugErr))
+		violations = append(violations, fmt.Errorf("event slug after conversion = (%+v, %v)", byOldSlug.Event, slugErr))
 	}
 	return violations
 }
@@ -230,7 +230,7 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	}
 	if series.Series.Version != 2 || len(series.Series.EditionEventIDs) != 2 ||
 		!series.Series.HasEdition(historical.Record.Event.ID) {
-		violations = append(violations, fmt.Errorf("Series after addition = %+v", series.Series))
+		violations = append(violations, fmt.Errorf("series after addition = %+v", series.Series))
 	}
 	// The exclusion is recorded on both the attachment and the Event, and the
 	// delta is still derived: excluded is not unaudited.
@@ -295,7 +295,7 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	// Every refusal above left the Series and the refused Event alone.
 	after, err := repository.GetEventSeries(ctx, edition.SeriesSpaceID)
 	if err != nil || !competios.EventSeriesEqual(series.Series, after.Series) {
-		violations = append(violations, fmt.Errorf("Series after refusals = (%+v, %v)", after.Series, err))
+		violations = append(violations, fmt.Errorf("series after refusals = (%+v, %v)", after.Series, err))
 	}
 	if refused, refusedErr := repository.GetEvent(ctx, stale.Record.Event.ID); refusedErr != nil ||
 		refused.Event.AttachedToSeries() {
@@ -376,7 +376,7 @@ func checkSeriesAssignmentFinality(repository EventSeriesRepositoryHarness) []er
 	// Nothing moved. The refusals are audited rejections, not partial writes.
 	after, err := repository.GetEventSeries(ctx, edition.SeriesSpaceID)
 	if err != nil || !competios.EventSeriesEqual(committed.Series, after.Series) {
-		violations = append(violations, fmt.Errorf("Series after refusals = (%+v, %v)", after.Series, err))
+		violations = append(violations, fmt.Errorf("series after refusals = (%+v, %v)", after.Series, err))
 	}
 	editions, err := repository.ListEventSeriesEditions(ctx, otherEdition.SeriesSpaceID)
 	if err != nil || len(editions) != 1 {
@@ -385,7 +385,7 @@ func checkSeriesAssignmentFinality(repository EventSeriesRepositoryHarness) []er
 	current, err := repository.GetEvent(ctx, source.Record.Event.ID)
 	if err != nil || current.Event.Version != attached.Event.Version ||
 		current.Event.CanonicalPath() != "/events/final-cup/2026" {
-		violations = append(violations, fmt.Errorf("Event after refusals = (%+v, %v)", current.Event, err))
+		violations = append(violations, fmt.Errorf("event after refusals = (%+v, %v)", current.Event, err))
 	}
 	return violations
 }
@@ -532,10 +532,10 @@ func checkSeriesSharedSlugNamespace(repository EventSeriesRepositoryHarness) []e
 	}
 	// One claimed slug answers exactly one kind of lookup.
 	if _, err = repository.GetEventBySlug(ctx, edition.SeriesSlug); !errors.Is(err, competios.ErrEventNotFound) {
-		violations = append(violations, fmt.Errorf("Event lookup of a Series slug = %v", err))
+		violations = append(violations, fmt.Errorf("event lookup of a Series slug = %v", err))
 	}
 	if _, err = repository.GetEventSeriesBySlug(ctx, occupant.Record.Event.Slug); !errors.Is(err, competios.ErrSeriesNotFound) {
-		violations = append(violations, fmt.Errorf("Series lookup of an Event slug = %v", err))
+		violations = append(violations, fmt.Errorf("series lookup of an Event slug = %v", err))
 	}
 	// The Event that lost the shadow attempt is still an unattached one-off.
 	if _, err = repository.GetEventSeries(ctx, shadow.SeriesSpaceID); !errors.Is(err, competios.ErrSeriesNotFound) {
