@@ -599,7 +599,9 @@ describe("origin-neutral Competios public root mount", () => {
     expect(await manageHead.text()).toBe("");
     expect(create.headers.get("cache-control")).toBe("private, no-store");
     expect(create.headers.get("etag")).toBeNull();
-    expect(await create.text()).toContain("Create competition");
+    const createPage = await create.text();
+    expect(createPage).toContain("Create competition");
+    expect(createPage).toContain("/assets/site.js");
     expect(publicHead.status).toBe(200);
     expect(publicHead.headers.get("etag")).toBeTruthy();
     expect(await publicHead.text()).toBe("");

@@ -1269,7 +1269,11 @@ async function angularFormatExplorerResponse(
       env.ANGULAR_FORMAT_RENDERER ?? renderAngularFormatExplorer
     )(request, options.requestContext);
     if (!rendered.ok) return unavailable(env, request.method === "HEAD");
-    return new Response(request.method === "HEAD" ? null : rendered.body, {
+    if (request.method === "HEAD") {
+      return new Response(null, { status: rendered.status, headers });
+    }
+    const body = await ensureAngularAuthBoundaryScript(rendered);
+    return new Response(body, {
       status: rendered.status,
       headers,
     });
@@ -1284,6 +1288,19 @@ async function angularFormatExplorerResponse(
     );
     return unavailable(env, request.method === "HEAD");
   }
+}
+
+/** Angular SSR pages need site.js so Google sign-in works on create/register submit. */
+async function ensureAngularAuthBoundaryScript(
+  rendered: Response,
+): Promise<string> {
+  const html = await rendered.text();
+  if (html.includes("/assets/site.js")) return html;
+  const tag = '<script type="module" src="/assets/site.js"></script>';
+  if (html.includes("</body>")) {
+    return html.replace("</body>", `${tag}</body>`);
+  }
+  return `${html}${tag}`;
 }
 
 /**

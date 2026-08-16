@@ -343,6 +343,8 @@ form input,
 form textarea,
 form select {
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   min-height: 2.5rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--paper-rule);
@@ -351,13 +353,57 @@ form select {
   background: var(--paper-card);
   color: var(--paper-ink);
 }
+form input[type='radio'],
+form input[type='checkbox'] {
+  width: auto;
+  min-height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  accent-color: var(--accent);
+}
 form small {
   color: var(--accent-strong);
 }
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+label.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: auto;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--paper-rule);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--paper-card) 88%, white);
+  font-weight: 650;
+  cursor: pointer;
+}
+.event-form {
+  max-width: 42rem;
+  min-width: 0;
+}
+.event-form p-inputnumber,
+.event-form .p-inputnumber,
+.event-form .p-inputnumber-input {
+  width: 100%;
+  max-width: 100%;
+}
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
+}
+.form-footnote {
+  margin: 0.85rem 0 0;
+  color: var(--paper-ink-soft);
+  font-size: 0.95rem;
+  line-height: 1.45;
 }
 output {
   color: #29552f;
@@ -718,6 +764,10 @@ a:focus-visible {
   }
 }
 @media (max-width: 720px) {
+  .page-shell {
+    width: min(1120px, calc(100% - 1.25rem));
+    padding-top: 1.75rem;
+  }
   .detail-layout {
     grid-template-columns: 1fr;
   }
@@ -740,5 +790,24 @@ a:focus-visible {
   .tournament-progression__heading,
   .tournament-match header {
     flex-direction: column;
+  }
+  .choice-row {
+    flex-direction: column;
+  }
+  label.choice {
+    width: 100%;
+    border-radius: 0.75rem;
+  }
+  form fieldset {
+    padding: 1rem;
+  }
+  .form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .form-actions .button,
+  .form-actions a.button {
+    width: 100%;
+    text-align: center;
   }
 }
