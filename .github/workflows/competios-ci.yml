@@ -206,9 +206,38 @@ jobs:
           git diff --exit-code -- landings/src/routing/route-manifest.json \
             || { echo 'route-manifest.json is out of date — run pnpm run build in landings/ and commit the result'; exit 1; }
 
+  # Angular browser e2e (Playwright). Runs beside verify so unit/build work is
+  # not blocked on Chromium download; stubs /api/v1 via page.route (no Worker
+  # or Firestore). Selected with the same `web` path filter as verify.
+  e2e:
+    name: Playwright e2e
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install chromium --with-deps
+      - name: Run Playwright e2e
+        run: pnpm run test:e2e
+        env:
+          CI: true
+
   ci:
     name: CI
-    needs: [changes, architecture, firestore-repository, backend, verify]
+    needs: [changes, architecture, firestore-repository, backend, verify, e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -221,6 +250,7 @@ jobs:
           FIRESTORE_RESULT: ${{ needs.firestore-repository.result }}
           BACKEND_RESULT: ${{ needs.backend.result }}
           WEB_RESULT: ${{ needs.verify.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
         shell: bash
         run: |
           set -euo pipefail
@@ -231,9 +261,9 @@ jobs:
             [[ "$ARCHITECTURE_RESULT" == skipped && "$FIRESTORE_RESULT" == skipped && "$BACKEND_RESULT" == skipped ]]
           fi
           if [[ "$WEB_SELECTED" == true ]]; then
-            [[ "$WEB_RESULT" == success ]]
+            [[ "$WEB_RESULT" == success && "$E2E_RESULT" == success ]]
           else
-            [[ "$WEB_RESULT" == skipped ]]
+            [[ "$WEB_RESULT" == skipped && "$E2E_RESULT" == skipped ]]
           fi
 
   # Deploy the competios.com worker to Cloudflare on push to main when the web
