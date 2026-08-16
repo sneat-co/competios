@@ -4,11 +4,13 @@ go 1.26.1
 
 require (
 	cloud.google.com/go/firestore v1.24.0
-	github.com/dal-go/dalgo v0.64.5
+	github.com/dal-go/dalgo v0.64.6
 	github.com/dal-go/dalgo2firestore v0.10.4
 	github.com/dal-go/record v0.1.2
-	github.com/sneat-co/sneat-core-modules v0.59.4
-	github.com/sneat-co/sneat-go-core v0.62.1
+	github.com/sneat-co/ext-contactus/backend v0.1.7
+	github.com/sneat-co/ext-sportius/backend v0.4.0
+	github.com/sneat-co/sneat-core-modules v0.60.0
+	github.com/sneat-co/sneat-go-core v0.63.0
 	google.golang.org/grpc v1.83.0
 )
 
@@ -49,7 +51,7 @@ require (
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.40.0 // indirect
+	golang.org/x/text v0.40.0
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/api v0.291.0 // indirect
 	google.golang.org/genproto v0.0.0-20260319201613-d00831a3d3e7 // indirect

@@ -2,6 +2,12 @@ import type { FirebaseApp } from "firebase/app";
 import type { Auth, User } from "firebase/auth";
 import type { ClientConfiguration } from "./contracts";
 
+declare global {
+  interface Window {
+    competiosAuthBoundary?: { requireHeaders(): Promise<Record<string, string>> };
+  }
+}
+
 type Draft = Record<string, string | boolean> & { submissionKey: string };
 
 export type Commitment = Readonly<{
@@ -103,6 +109,13 @@ async function protectedHeaders(json = false, idempotencyKey?: string, expectedV
   if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
   if (expectedVersion) headers.set("if-match", `"v${expectedVersion}"`);
   return headers;
+}
+
+// Angular organiser routes reuse this one lazy Firebase/App Check boundary.
+// Nothing authenticates merely by viewing or filling an event draft.
+async function angularAuthHeaders(): Promise<Record<string, string>> {
+  const headers = await protectedHeaders();
+  return Object.fromEntries(headers.entries());
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -860,6 +873,7 @@ async function loadOrganiserOperations(panel: HTMLElement): Promise<void> {
 }
 
 if (typeof document !== "undefined") {
+  window.competiosAuthBoundary = { requireHeaders: angularAuthHeaders };
   for (const form of document.querySelectorAll<HTMLFormElement>("[data-creator-application]")) {
     restoreDraft(form);
     form.addEventListener("input", () => saveDraft(form));

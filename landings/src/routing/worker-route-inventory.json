@@ -4,6 +4,7 @@
     "api",
     "assets",
     "competitions",
+    "events",
     "games",
     "series",
     "tournament-formats"

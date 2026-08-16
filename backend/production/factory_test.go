@@ -3,6 +3,7 @@ package production
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -213,6 +214,164 @@ func TestNewBuildsDurableApplicationWithoutHostSecurityBypass(t *testing.T) {
 		t.Fatal("durable rate limiter was not composed")
 	}
 	_ = api4competios.AppCheckRequired // asserts this factory does not create transport security substitutes.
+}
+
+// eventCreationAuthority is the only port an Event create needs beyond the ones
+// every deployment already configures. There is deliberately no calendar port
+// to supply: the Config has no field for one.
+type eventCreationAuthority struct {
+	*ports
+	now time.Time
+}
+
+func (a *eventCreationAuthority) ReserveCompetitionCreation(
+	_ context.Context,
+	caller contract4competios.CallerContext,
+	request competios.CompetitionCreationAuthorityRequest,
+) (competios.ReservedCompetitionOrganiserIdentity, error) {
+	if caller.Principal.ActorID == "" {
+		return competios.ReservedCompetitionOrganiserIdentity{}, errors.New("anonymous caller")
+	}
+	reservedAt := a.now.Add(-time.Second)
+	return competios.ReservedCompetitionOrganiserIdentity{
+		CompetitionOrganiserIdentity: competios.CompetitionOrganiserIdentity{UserID: "organiser-user",
+			SpaceID: request.OwnerSpaceID, Role: "organiser", EvidenceID: "authority-evidence"},
+		Reservation: competios.EnrollmentAuthorityReservation{ProviderID: "spaces",
+			ReservationID: "create-" + request.CommandID, CommandID: request.CommandID, SubjectUserID: "organiser-user",
+			ActorRole: "organiser", ScopeID: string(request.OwnerSpaceID),
+			Decision: competios.EnrollmentAuthorityCompetitionCreation, Revision: "space-revision",
+			EvidenceID: "authority-evidence", ReservedAt: reservedAt, ExpiresAt: reservedAt.Add(time.Minute)},
+	}, nil
+}
+
+// TestNewCreatesAnEventWithNoCalendarCapabilityConfigured is the production-side
+// proof of the Feature's boundary: a deployment that wires no calendar provider
+// still creates an Event, its primary Tournament and their Competition through
+// the composed application.
+func TestNewCreatesAnEventWithNoCalendarCapabilityConfigured(t *testing.T) {
+	// The production repository fences creation authority on the wall clock it
+	// owns, so the reservation window has to straddle real now rather than a
+	// frozen date.
+	now := time.Now().UTC().Truncate(time.Second)
+	config := validConfig()
+	config.Now = func() time.Time { return now }
+	config.BootstrapCompetitionAuthority = &eventCreationAuthority{ports: config.QualificationMirror.(*ports), now: now}
+	app, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.Events == nil {
+		t.Fatal("the Event desk was not composed")
+	}
+	caller := contract4competios.CallerContext{Principal: contract4competios.NewAuthenticatedPrincipal("organiser"), SpaceID: "owner-space"}
+	outcome, err := app.Events.CreateEvent(context.Background(), caller, competios.CreateEventCommand{
+		CommandID: "production-create-event", OwnerSpaceID: "owner-space", Slug: "summer-games", Name: "Summer Games",
+		Classification: competios.EventClassificationInput{Kind: competios.EventClassificationSport, SportKey: "tennis"},
+		Primary: competios.EventTournamentInput{Name: "Singles", Slug: "singles",
+			ActivityKey: competios.OrganiserScoredActivityKey, EntryKind: contract4competios.ParticipantIndividual,
+			Format: "single-elimination", Capacity: 8, Admission: "open",
+			Price: competios.ParticipationOfferInput{AmountMinor: 2500, Currency: "EUR"}},
+	})
+	if err != nil || len(outcome.Workspace.Tournaments) != 1 {
+		t.Fatalf("production Event create = (%+v, %v)", outcome, err)
+	}
+	tournament := outcome.Workspace.Tournaments[0]
+	if tournament.Tournament.FulfilmentMode != contract4competios.RegistrationFulfilmentBookOnline ||
+		tournament.Competition == nil || tournament.Competition.ID != tournament.Tournament.CompetitionID {
+		t.Fatalf("mapped Tournament = %+v", tournament.Tournament)
+	}
+	reloaded, err := app.Events.OrganiserEvent(context.Background(), caller, outcome.Workspace.Event.ID)
+	if err != nil || reloaded.Event.Slug != "summer-games" {
+		t.Fatalf("durable reload = (%+v, %v)", reloaded.Event, err)
+	}
+}
+
+// TestNewConvertsACompletedEventIntoASeriesThroughProductionComposition is the
+// production-side proof that Series conversion is on the composed application,
+// not only on an isolated test desk.
+func TestNewConvertsACompletedEventIntoASeriesThroughProductionComposition(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	config := validConfig()
+	config.Now = func() time.Time { return now }
+	config.BootstrapCompetitionAuthority = &eventCreationAuthority{ports: config.QualificationMirror.(*ports), now: now}
+	app, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.EventSeries == nil {
+		t.Fatal("Series conversion was not composed")
+	}
+	caller := contract4competios.CallerContext{Principal: contract4competios.NewAuthenticatedPrincipal("organiser"), SpaceID: "owner-space"}
+	created, err := app.Events.CreateEvent(context.Background(), caller, competios.CreateEventCommand{
+		CommandID: "production-series-create", OwnerSpaceID: "owner-space", Slug: "autumn-games", Name: "Autumn Games",
+		Classification: competios.EventClassificationInput{Kind: competios.EventClassificationSport, SportKey: "tennis"},
+		Primary: competios.EventTournamentInput{Name: "Singles", Slug: "singles",
+			ActivityKey: competios.OrganiserScoredActivityKey, EntryKind: contract4competios.ParticipantIndividual,
+			Format: "single-elimination", Capacity: 2, Admission: "open",
+			Price: competios.ParticipationOfferInput{AmountMinor: 0, Currency: "EUR", FulfilmentMode: contract4competios.RegistrationFulfilmentDirect}},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	event := created.Workspace.Event
+	tournament := created.Workspace.Tournaments[0]
+	published, err := app.Events.PublishEvent(context.Background(), caller, competios.PublishEventCommand{
+		CommandID: "production-series-publish", EventID: event.ID, ExpectedEventVersion: event.Version,
+		ExpectedTournamentVersions: map[competios.TournamentID]int64{tournament.Tournament.ID: tournament.Tournament.Version},
+	})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	desk := published.Workspace.Tournaments[0]
+	for index, participant := range []string{"ada", "bea"} {
+		enrolled, enrollErr := app.Events.EnrollTournament(context.Background(), caller, competios.EnrollTournamentCommand{
+			TournamentDeskRef: competios.NewTournamentDeskRef(
+				fmt.Sprintf("production-series-enrol-%d", index), event.ID, desk.Tournament.ID, desk.Competition.Version),
+			EntryID: competios.EntryID(fmt.Sprintf("entry-%d", index)), ParticipantID: competios.ParticipantID(participant),
+			DisplayName: participant, PublicDisplayName: true,
+		})
+		if enrollErr != nil {
+			t.Fatalf("enrol %s: %v", participant, enrollErr)
+		}
+		desk = enrolled.Workspace
+	}
+	locked, err := app.Events.LockTournamentEnrollment(context.Background(), caller, competios.LockTournamentEnrollmentCommand{
+		TournamentDeskRef: competios.NewTournamentDeskRef("production-series-lock", event.ID, desk.Tournament.ID, desk.Competition.Version),
+		Policy:            competios.SeedPolicyAdmin,
+		AdminOrder:        []competios.EntryID{"entry-0", "entry-1"},
+	})
+	if err != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	contest := locked.Workspace.Competition.Stages[0].Contests[0]
+	recorded, err := app.Events.RecordTournamentResult(context.Background(), caller, competios.RecordTournamentResultCommand{
+		TournamentDeskRef: competios.NewTournamentDeskRef("production-series-result", event.ID, desk.Tournament.ID,
+			locked.Workspace.Competition.Version),
+		ResultID: competios.OrganiserResultID("res-autumn"), ContestID: contest.ID,
+		Placements: []competios.Placement{
+			{EntryID: contest.Slots[0].EntryID, Rank: 1, Status: competios.PlacementStatusFinished},
+			{EntryID: contest.Slots[1].EntryID, Rank: 2, Status: competios.PlacementStatusFinished},
+		},
+	})
+	if err != nil || recorded.Workspace.Competition.Status != competios.CompetitionStatusCompleted {
+		t.Fatalf("record = (%+v, %v)", recorded.Workspace.Competition.Status, err)
+	}
+	workspace, err := app.Events.OrganiserEvent(context.Background(), caller, event.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := app.EventSeries.CreateSeriesFromEvent(context.Background(), caller, competios.CreateSeriesFromEventCommand{
+		CommandID: "production-series-convert", EventID: workspace.Event.ID, ExpectedEventVersion: workspace.Event.Version,
+		Slug: "autumn-cup", Name: "Autumn Cup", ScoringPolicyID: competios.SeriesScoringPolicyPlacement31, ScoringPolicyVersion: 1,
+		Edition: competios.SeriesEditionRouteInput{PathSegments: []string{"2026"}},
+	})
+	if err != nil || outcome.Replayed || outcome.Series.Slug != "autumn-cup" || len(outcome.Series.Totals) != 2 {
+		t.Fatalf("convert = (%+v, %v)", outcome, err)
+	}
+	reloaded, err := app.EventSeries.PublicSeries(context.Background(), outcome.Series.CanonicalPath())
+	if err != nil || reloaded.Series.SeriesSpaceID != outcome.Series.SeriesSpaceID {
+		t.Fatalf("public series reload = (%+v, %v)", reloaded.Series, err)
+	}
 }
 
 func TestNewComposesReachableBoundedQualificationOutboxRepair(t *testing.T) {

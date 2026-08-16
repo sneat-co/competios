@@ -28,6 +28,7 @@ type ParticipantKind string
 
 const (
 	ParticipantKindPerson         ParticipantKind = "person"
+	ParticipantKindPair           ParticipantKind = "pair"
 	ParticipantKindTeam           ParticipantKind = "team"
 	ParticipantKindProviderEntity ParticipantKind = "provider-entity"
 )
@@ -188,8 +189,12 @@ type Entry struct {
 	SeedRank      int             `json:"seedRank,omitempty"`
 	// DisplayName is the human-readable name for organiser-entered participants.
 	// Empty for provider-entity entries (those use their provider-managed profile).
-	DisplayName string    `json:"displayName,omitempty"`
-	WithdrawnAt time.Time `json:"withdrawnAt,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	// PublicDisplayName records the entrant's consent or the organiser's
+	// attestation that DisplayName may appear on anonymous public pages.
+	// False is fail-closed and projects as a stable "Contestant N" label.
+	PublicDisplayName bool      `json:"publicDisplayName,omitempty"`
+	WithdrawnAt       time.Time `json:"withdrawnAt,omitempty"`
 	// VersionSelections is the append-only pre-deadline selection history.
 	// Non-nil only for provider-entity entries.
 	VersionSelections []VersionSelectionEntry `json:"versionSelections,omitempty"`

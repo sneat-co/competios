@@ -42,6 +42,12 @@ absent. The host passes that fact to `api4competios.Config` through
 any mismatch. An absent or malformed Firebase configuration leaves public browsing
 and drafting available while submit fails honestly as unconfigured.
 
+Both non-secret values may be managed in the Cloudflare dashboard.
+`wrangler.jsonc` therefore sets top-level `keep_vars: true`; CI deployments
+must retain that setting so publishing code cannot erase dashboard-managed
+Firebase or reCAPTCHA v3 configuration. The reCAPTCHA secret remains in the
+Firebase/Google registration and is never a Worker variable.
+
 The initial application JavaScript has an enforced 30 KiB gzip budget.
 Firebase Auth is a separate lazy chunk and is fetched only after submit; the
 catalogue, Series, edition and bracket pages load neither bundle.

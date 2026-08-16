@@ -144,6 +144,29 @@ func (c *Competition) recordOrganiserResult(
 	return outcome, nil
 }
 
+func (c *Competition) recordOrganiserResultAtVersion(
+	commandID string,
+	result OrganiserContestResult,
+	expectedVersion int64,
+	now time.Time,
+) (OrganiserResultOutcome, error) {
+	const action = "record-organiser-result"
+	payload := organiserResultCommandPayload(result)
+	_, processed, err := c.checkCommand(commandID, action, payload)
+	if err != nil {
+		return OrganiserResultOutcome{}, err
+	}
+	if processed != nil {
+		outcome, replayErr := replayOutcome[OrganiserResultOutcome](processed)
+		outcome.Replayed = true
+		return outcome, replayErr
+	}
+	if expectedVersion < 1 || c.Version != expectedVersion {
+		return OrganiserResultOutcome{}, ErrCompetitionStaleVersion
+	}
+	return c.recordOrganiserResult(commandID, result, now)
+}
+
 // validateOrganiserPlacements validates placements for an organiser-recorded
 // result. Unlike the provider path, there is no ExecutionBinding to validate
 // against — only the contest slots are checked.
@@ -194,6 +217,25 @@ func (s *Service) RecordOrganiserResult(
 	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
 		var updateErr error
 		outcome, updateErr = competition.recordOrganiserResult(commandID, result, now)
+		return updateErr
+	})
+	return outcome, err
+}
+
+// RecordOrganiserResultAtVersion fences an organiser-authored result against
+// the exact desk snapshot used to construct its placements.
+func (s *Service) RecordOrganiserResultAtVersion(
+	ctx context.Context,
+	competitionID CompetitionID,
+	commandID string,
+	expectedVersion int64,
+	result OrganiserContestResult,
+	now time.Time,
+) (OrganiserResultOutcome, error) {
+	var outcome OrganiserResultOutcome
+	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
+		var updateErr error
+		outcome, updateErr = competition.recordOrganiserResultAtVersion(commandID, result, expectedVersion, now)
 		return updateErr
 	})
 	return outcome, err

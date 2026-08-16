@@ -866,76 +866,7 @@ func (r *Repository) EnsureCompetitionCreation(
 		return nil, false, err
 	}
 	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
-		stored = nil
-		created = false
-		observedAt := r.referenceBootstrapNow()
-		if !competios.ValidCompetitionCreationReceiptAt(receipt, observedAt) ||
-			r.validateCompetitionCreationAuthority(txCtx, tx, receipt, observedAt) != nil {
-			return competios.ErrInvalidCompetition
-		}
-		existingEntry := newPersistedCompetitionEntry(competition.ID)
-		if getErr := tx.Get(txCtx, existingEntry.Record); getErr == nil {
-			var loadErr error
-			var loaded *competios.Competition
-			var persistedExisting persistedCompetitionRecord
-			loaded, persistedExisting, loadErr = loadCompetition(txCtx, tx, competition.ID)
-			if loadErr != nil {
-				return loadErr
-			}
-			if _, loadErr = loadAndValidateCompetitionSource(txCtx, tx, competition.ID, loaded, persistedExisting); loadErr != nil {
-				return loadErr
-			}
-			receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
-			if getErr := tx.Get(txCtx, receiptEntry.Record); getErr != nil ||
-				!validPersistedCompetitionCreationReceipt(*receiptEntry.Data, loaded.ID, loaded.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(loaded, receiptEntry.Data.Receipt) {
-				if getErr != nil && !record.IsNotFound(getErr) {
-					return getErr
-				}
-				return competios.ErrInvalidCompetition
-			}
-			stored = loaded
-			return nil
-		} else if !record.IsNotFound(getErr) {
-			return getErr
-		}
-
-		receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
-		if getErr := tx.Get(txCtx, receiptEntry.Record); getErr == nil {
-			return competios.ErrInvalidCompetition // receipt without aggregate is a partial-write invariant violation
-		} else if !record.IsNotFound(getErr) {
-			return getErr
-		}
-		*receiptEntry.Data = persistedCompetitionCreationReceipt{
-			SchemaVersion: referenceBootstrapSchemaVersion,
-			CompetitionID: competition.ID,
-			Receipt:       competios.CloneCompetitionCreationReceipt(receipt),
-		}
-		manifest := newPersistedCompetitionEntry(competition.ID)
-		*manifest.Data = persisted
-		if insertErr := tx.Insert(txCtx, receiptEntry.Record); insertErr != nil {
-			return insertErr
-		}
-		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionReceiptWritePoint); hookErr != nil {
-			return hookErr
-		}
-		if insertErr := tx.Insert(txCtx, manifest.Record); insertErr != nil {
-			return insertErr
-		}
-		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionManifestWritePoint); hookErr != nil {
-			return hookErr
-		}
-		for index, data := range chunks {
-			chunk := newPersistedCompetitionChunkEntry(competition.ID, index)
-			chunk.Data.Data = data
-			if insertErr := tx.Insert(txCtx, chunk.Record); insertErr != nil {
-				return insertErr
-			}
-			if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionChunkWritePoint(index)); hookErr != nil {
-				return hookErr
-			}
-		}
-		stored, err = competios.CloneCompetition(competition)
-		created = true
+		stored, created, err = r.ensureCompetitionCreationInTransaction(txCtx, tx, competition, persisted, chunks, receipt)
 		return err
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 	if err != nil {
@@ -944,6 +875,152 @@ func (r *Repository) EnsureCompetitionCreation(
 	if stored == nil {
 		return nil, false, errors.New("protected competition creation returned no aggregate")
 	}
+	return stored, created, nil
+}
+
+// competitionCreationClaim is the outcome of the read phase of protected
+// Competition genesis. When existing is non-nil the Competition already
+// exists and there is nothing left to write; otherwise the write phase must
+// insert the receipt, the manifest and its chunks below.
+type competitionCreationClaim struct {
+	existing *competios.Competition
+	receipt  persistedCompetitionCreationReceiptEntry
+	manifest persistedCompetitionEntry
+	chunks   [][]byte
+	clone    *competios.Competition
+}
+
+// competitionCreationClaimResult reports the (stored, created) pair a caller
+// of readCompetitionCreationInTransaction ultimately returns, without forcing
+// every caller to branch on which half of the claim is populated.
+func competitionCreationClaimResult(claim competitionCreationClaim) (stored *competios.Competition, created bool) {
+	if claim.existing != nil {
+		return claim.existing, false
+	}
+	return claim.clone, true
+}
+
+// readCompetitionCreationInTransaction performs every Get the protected
+// Competition-genesis write needs — the authority fence, the existing-
+// aggregate check and the existing-receipt check — and returns a claim ready
+// to write. Firestore forbids reading after writing in a transaction, so
+// callers must finish every other Get in their own transaction before calling
+// writeCompetitionCreationInTransaction.
+func (r *Repository) readCompetitionCreationInTransaction(
+	txCtx context.Context,
+	tx dal.ReadwriteTransaction,
+	competition *competios.Competition,
+	persisted persistedCompetitionRecord,
+	chunks [][]byte,
+	receipt competios.CompetitionCreationReceipt,
+) (competitionCreationClaim, error) {
+	observedAt := r.referenceBootstrapNow()
+	if !competios.ValidCompetitionCreationReceiptAt(receipt, observedAt) ||
+		r.validateCompetitionCreationAuthority(txCtx, tx, receipt, observedAt) != nil {
+		return competitionCreationClaim{}, competios.ErrInvalidCompetition
+	}
+	existingEntry := newPersistedCompetitionEntry(competition.ID)
+	if getErr := tx.Get(txCtx, existingEntry.Record); getErr == nil {
+		loaded, persistedExisting, loadErr := loadCompetition(txCtx, tx, competition.ID)
+		if loadErr != nil {
+			return competitionCreationClaim{}, loadErr
+		}
+		if _, loadErr = loadAndValidateCompetitionSource(txCtx, tx, competition.ID, loaded, persistedExisting); loadErr != nil {
+			return competitionCreationClaim{}, loadErr
+		}
+		receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
+		if getErr := tx.Get(txCtx, receiptEntry.Record); getErr != nil ||
+			!validPersistedCompetitionCreationReceipt(*receiptEntry.Data, loaded.ID, loaded.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(loaded, receiptEntry.Data.Receipt) {
+			if getErr != nil && !record.IsNotFound(getErr) {
+				return competitionCreationClaim{}, getErr
+			}
+			return competitionCreationClaim{}, competios.ErrInvalidCompetition
+		}
+		return competitionCreationClaim{existing: loaded}, nil
+	} else if !record.IsNotFound(getErr) {
+		return competitionCreationClaim{}, getErr
+	}
+
+	receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
+	if getErr := tx.Get(txCtx, receiptEntry.Record); getErr == nil {
+		return competitionCreationClaim{}, competios.ErrInvalidCompetition // receipt without aggregate is a partial-write invariant violation
+	} else if !record.IsNotFound(getErr) {
+		return competitionCreationClaim{}, getErr
+	}
+	*receiptEntry.Data = persistedCompetitionCreationReceipt{
+		SchemaVersion: referenceBootstrapSchemaVersion,
+		CompetitionID: competition.ID,
+		Receipt:       competios.CloneCompetitionCreationReceipt(receipt),
+	}
+	manifest := newPersistedCompetitionEntry(competition.ID)
+	*manifest.Data = persisted
+	clone, cloneErr := competios.CloneCompetition(competition)
+	if cloneErr != nil {
+		return competitionCreationClaim{}, cloneErr
+	}
+	return competitionCreationClaim{receipt: receiptEntry, manifest: manifest, chunks: chunks, clone: clone}, nil
+}
+
+// writeCompetitionCreationInTransaction performs the writes gathered by
+// readCompetitionCreationInTransaction. It is a no-op when the Competition
+// already existed.
+func (r *Repository) writeCompetitionCreationInTransaction(
+	txCtx context.Context,
+	tx dal.ReadwriteTransaction,
+	competitionID competios.CompetitionID,
+	claim competitionCreationClaim,
+) error {
+	if claim.existing != nil {
+		return nil
+	}
+	if insertErr := tx.Insert(txCtx, claim.receipt.Record); insertErr != nil {
+		return insertErr
+	}
+	if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionReceiptWritePoint); hookErr != nil {
+		return hookErr
+	}
+	if insertErr := tx.Insert(txCtx, claim.manifest.Record); insertErr != nil {
+		return insertErr
+	}
+	if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionManifestWritePoint); hookErr != nil {
+		return hookErr
+	}
+	for index, data := range claim.chunks {
+		chunk := newPersistedCompetitionChunkEntry(competitionID, index)
+		chunk.Data.Data = data
+		if insertErr := tx.Insert(txCtx, chunk.Record); insertErr != nil {
+			return insertErr
+		}
+		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionChunkWritePoint(index)); hookErr != nil {
+			return hookErr
+		}
+	}
+	return nil
+}
+
+// ensureCompetitionCreationInTransaction is the single protected
+// Competition-genesis write, run as one self-contained read phase followed by
+// one write phase. Event creation instead calls the two phases directly
+// (interleaved with its own reservation reads and writes) rather than
+// restating the authority fence, the receipt rules and the source-integrity
+// checks, so a Competition written under an Event is written exactly the way
+// every other protected Competition is.
+func (r *Repository) ensureCompetitionCreationInTransaction(
+	txCtx context.Context,
+	tx dal.ReadwriteTransaction,
+	competition *competios.Competition,
+	persisted persistedCompetitionRecord,
+	chunks [][]byte,
+	receipt competios.CompetitionCreationReceipt,
+) (stored *competios.Competition, created bool, err error) {
+	claim, err := r.readCompetitionCreationInTransaction(txCtx, tx, competition, persisted, chunks, receipt)
+	if err != nil {
+		return nil, false, err
+	}
+	if err = r.writeCompetitionCreationInTransaction(txCtx, tx, competition.ID, claim); err != nil {
+		return nil, false, err
+	}
+	stored, created = competitionCreationClaimResult(claim)
 	return stored, created, nil
 }
 

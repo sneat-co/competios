@@ -75,6 +75,41 @@ func (c *Competition) reserveScheduling(
 	return SchedulingOutcome{}, false, nil
 }
 
+func (c *Competition) reserveSchedulingAtVersion(
+	commandID string,
+	intent SchedulingIntent,
+	expectedVersion int64,
+	now time.Time,
+) (SchedulingOutcome, bool, error) {
+	const action = "request-scheduling"
+	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
+	if err != nil {
+		return SchedulingOutcome{}, false, err
+	}
+	if processed != nil {
+		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
+		outcome.Replayed = true
+		return outcome, true, replayErr
+	}
+	if err := c.checkPendingCommand(commandID, action, hash, intent.ContestID); err != nil {
+		return SchedulingOutcome{}, false, err
+	}
+	contest := findContestInStages(c.Stages, intent.ContestID)
+	if contest != nil && contest.PendingScheduling != nil &&
+		contest.PendingScheduling.CommandID == commandID &&
+		contest.PendingScheduling.PayloadHash == hash {
+		if contest.PendingScheduling.ReservedAggregateVersion != expectedVersion+1 ||
+			c.Version != contest.PendingScheduling.ReservedAggregateVersion {
+			return SchedulingOutcome{}, false, ErrCompetitionStaleVersion
+		}
+		return SchedulingOutcome{}, false, nil
+	}
+	if expectedVersion < 1 || c.Version != expectedVersion {
+		return SchedulingOutcome{}, false, ErrCompetitionStaleVersion
+	}
+	return c.reserveScheduling(commandID, intent, now)
+}
+
 func (c *Competition) bindScheduling(
 	commandID string,
 	intent SchedulingIntent,
@@ -137,6 +172,34 @@ func (c *Competition) bindScheduling(
 	return outcome, nil
 }
 
+func (c *Competition) bindSchedulingAtVersion(
+	commandID string,
+	intent SchedulingIntent,
+	expectedVersion int64,
+	requestID string,
+	now time.Time,
+) (SchedulingOutcome, error) {
+	const action = "request-scheduling"
+	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
+	if err != nil {
+		return SchedulingOutcome{}, err
+	}
+	if processed != nil {
+		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
+		outcome.Replayed = true
+		return outcome, replayErr
+	}
+	contest := findContestInStages(c.Stages, intent.ContestID)
+	if contest == nil || contest.PendingScheduling == nil ||
+		contest.PendingScheduling.CommandID != commandID ||
+		contest.PendingScheduling.PayloadHash != hash ||
+		contest.PendingScheduling.ReservedAggregateVersion != expectedVersion+1 ||
+		c.Version != contest.PendingScheduling.ReservedAggregateVersion {
+		return SchedulingOutcome{}, ErrCompetitionStaleVersion
+	}
+	return c.bindScheduling(commandID, intent, requestID, now)
+}
+
 func (c *Competition) confirmSchedule(
 	commandID string,
 	contestID ContestID,
@@ -186,6 +249,33 @@ func (c *Competition) confirmSchedule(
 		return SchedulingOutcome{}, err
 	}
 	return outcome, nil
+}
+
+func (c *Competition) confirmScheduleAtVersion(
+	commandID string,
+	contestID ContestID,
+	startsAt time.Time,
+	expectedVersion int64,
+	now time.Time,
+) (SchedulingOutcome, error) {
+	const action = "confirm-schedule"
+	payload := struct {
+		ContestID ContestID `json:"contestID"`
+		StartsAt  time.Time `json:"startsAt"`
+	}{ContestID: contestID, StartsAt: startsAt}
+	_, processed, err := c.checkCommand(commandID, action, payload)
+	if err != nil {
+		return SchedulingOutcome{}, err
+	}
+	if processed != nil {
+		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
+		outcome.Replayed = true
+		return outcome, replayErr
+	}
+	if expectedVersion < 1 || c.Version != expectedVersion {
+		return SchedulingOutcome{}, ErrCompetitionStaleVersion
+	}
+	return c.confirmSchedule(commandID, contestID, startsAt, now)
 }
 
 func (c *Competition) markSchedulingDeadlineMissed(

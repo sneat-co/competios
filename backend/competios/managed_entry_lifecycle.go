@@ -2009,6 +2009,7 @@ func entriesEqual(left, right Entry) bool {
 		left.ParticipantID == right.ParticipantID &&
 		left.Kind == right.Kind &&
 		left.SeedRank == right.SeedRank &&
+		left.PublicDisplayName == right.PublicDisplayName &&
 		left.WithdrawnAt.Equal(right.WithdrawnAt) &&
 		left.Acceptance == right.Acceptance &&
 		slices.Equal(left.Roster, right.Roster)

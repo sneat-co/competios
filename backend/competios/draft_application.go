@@ -1113,6 +1113,8 @@ func participantKindToContract(kind ParticipantKind) contract4competios.Particip
 	switch kind {
 	case ParticipantKindTeam:
 		return contract4competios.ParticipantTeam
+	case ParticipantKindPair:
+		return contract4competios.ParticipantPair
 	case ParticipantKindPerson:
 		return contract4competios.ParticipantIndividual
 	default:

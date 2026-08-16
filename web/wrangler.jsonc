@@ -4,6 +4,10 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-08-05",
   "compatibility_flags": ["nodejs_compat"],
+  // Preserve Firebase Web/App Check values managed in the Cloudflare
+  // dashboard when CI publishes a new Worker version. Secrets are preserved
+  // independently; this protects non-secret dashboard variables.
+  "keep_vars": true,
   "alias": {
     "xhr2": "./src/angular-xhr-not-supported.ts"
   },
