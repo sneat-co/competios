@@ -25,7 +25,7 @@ const activities = async () => [
     key: 'organiser-scored',
     label: 'Organiser-scored activity',
     description: 'The organiser records results.',
-    supportedEntryKinds: ['individual', 'pair', 'team'] as const,
+    supportedEntryKinds: ['individual', 'pair', 'team-space'] as const,
     supportedFormats: ['single-elimination', 'round-robin'],
   },
 ];

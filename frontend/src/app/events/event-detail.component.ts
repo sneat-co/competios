@@ -152,7 +152,7 @@ const notReservedTournamentSlug = (control: AbstractControl) =>
                   (ngSubmit)="enroll(tournament)"
                 >
                   <label>
-                    {{ tournament.entryKind === 'team' ? 'Team name' : 'Contestant name' }}
+                    {{ tournament.entryKind === 'team-space' ? 'Team name' : 'Contestant name' }}
                     <input pInputText formControlName="displayName" />
                   </label>
                   <div class="public-name-attestation">

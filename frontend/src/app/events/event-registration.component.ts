@@ -231,7 +231,7 @@ export class EventRegistrationComponent implements OnInit {
   }
 
   needsRoster(offer: RegistrationOffer) {
-    return offer.participantKind === 'pair' || offer.participantKind === 'team';
+    return offer.participantKind === 'pair' || offer.participantKind === 'team-space';
   }
 
   offerName(tournamentId: string) {

@@ -1,5 +1,6 @@
 export type EventKind = 'sport' | 'other';
-export type EntryKind = 'individual' | 'pair' | 'team';
+/** Wire values for ParticipantKind — team entries use the Space id (`team-space`). */
+export type EntryKind = 'individual' | 'pair' | 'team-space';
 
 /**
  * How a participant completes registration. `direct` means the organiser
