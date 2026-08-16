@@ -11,12 +11,12 @@
  * show — the legal and concept pages — leave the slot empty and stay one
  * column.
  *
- * A primary CTA resolves to the page's direct-contact band when that page
- * renders one (`AC: no-self-service-claim`). Legal pages have no primary CTA
- * and instead expose the contact email in their own closing section.
+ * A primary CTA resolves to the events catalogue (`/events`) where published
+ * Events expose Register. Legal pages have no primary CTA and instead expose
+ * the contact email in their own closing section.
  */
 import { localeHref } from '../i18n/config.ts';
-import { WAITLIST_ANCHOR } from '../site/structure.ts';
+import { CTA_HREF } from '../site/structure.ts';
 
 interface Props {
   locale: string;
@@ -24,7 +24,7 @@ interface Props {
   eyebrow: string;
   heading: string;
   lede: string;
-  /** Label for the waitlist CTA. Omit for pages that only carry the band. */
+  /** Label for the events / registration CTA. Omit for pages that only carry the band. */
   ctaPrimary?: string;
   /** A quiet second link: label plus a locale-independent route. */
   ctaSecondary?: { label: string; route: string };
@@ -48,7 +48,7 @@ const hasMedia = Astro.slots.has('media');
         (ctaPrimary || ctaSecondary) && (
           <div class="cta-row">
             {ctaPrimary && (
-              <a class="btn btn-primary" href={WAITLIST_ANCHOR}>
+              <a class="btn btn-primary" href={CTA_HREF}>
                 {ctaPrimary}
               </a>
             )}

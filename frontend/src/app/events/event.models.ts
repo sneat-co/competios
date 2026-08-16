@@ -225,6 +225,76 @@ export type ConfirmScheduleRequest = Readonly<{
   startsAt: string;
 }>;
 
+/**
+ * One Tournament offer on the signed-out registration draft. Echoed back on
+ * submit so a stale price is refused rather than silently charged.
+ */
+export type RegistrationOffer = Readonly<{
+  tournamentId: string;
+  slug: string;
+  name: string;
+  participantKind: EntryKind | string;
+  fulfilmentMode: FulfilmentMode | string;
+  amountMinor: number;
+  currency: string;
+  offerId: string;
+  offerVersion: number;
+  offerChecksum: string;
+  chargeBasis?: string;
+  tournamentVersion: number;
+  registrationOpen: boolean;
+}>;
+
+/** GET /public/events/{path}/registration-draft/{slug}[/{slug2}] — writes nothing. */
+export type RegistrationDraft = Readonly<{
+  eventId: string;
+  eventVersion: number;
+  canonicalPath: string;
+  offers: readonly RegistrationOffer[];
+}>;
+
+export type RegistrationSelectionInput = Readonly<{
+  tournamentId: string;
+  participantId: string;
+  displayName: string;
+  publicDisplayName?: boolean;
+  rosterUserIds?: readonly string[];
+  amountMinor: number;
+  currency: string;
+  offerId: string;
+  offerVersion: number;
+  offerChecksum: string;
+  chargeBasis?: string;
+}>;
+
+export type SubmitRegistrationRequest = Readonly<{
+  eventId: string;
+  expectedEventVersion: number;
+  selections: readonly RegistrationSelectionInput[];
+}>;
+
+export type RegistrationChild = Readonly<{
+  tournamentId: string;
+  status: string;
+  phase: string;
+  entryId?: string;
+  bookingReference?: string;
+  detail?: string;
+  amountMinor: number;
+  currency: string;
+  fulfilmentMode: FulfilmentMode | string;
+}>;
+
+/** POST/GET /participant/registrations — no checkout secrets. */
+export type EventRegistration = Readonly<{
+  registrationId: string;
+  eventId: string;
+  eventVersion: number;
+  complete: boolean;
+  succeeded: boolean;
+  children: readonly RegistrationChild[];
+}>;
+
 export type RecordResultRequest = Readonly<{
   expectedCompetitionVersion: number;
   resultID: string;

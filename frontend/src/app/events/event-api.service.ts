@@ -17,11 +17,14 @@ import {
   EventManageProjection,
   EventOwnerSpace,
   EventProjection,
+  EventRegistration,
   LockTournamentRequest,
   PublishEventRequest,
   RecordResultRequest,
+  RegistrationDraft,
   ScheduleContestRequest,
   SportDescriptor,
+  SubmitRegistrationRequest,
   TournamentActivityDescriptor,
   TournamentDetailProjection,
   TournamentManageProjection,
@@ -38,6 +41,12 @@ export type EventApi = Readonly<{
   activities(): Promise<readonly TournamentActivityDescriptor[]>;
   getEvent(path: string): Promise<EventProjection>;
   getTournament(eventPath: string, tournamentSlug: string): Promise<TournamentDetailProjection>;
+  registrationDraft(eventPath: string, tournamentSlugs: readonly string[]): Promise<RegistrationDraft>;
+  submitRegistration(
+    request: SubmitRegistrationRequest,
+    headers: Headers,
+  ): Promise<EventRegistration>;
+  participantRegistration(registrationId: string, headers: Headers): Promise<EventRegistration>;
   getOrganiserEvent(path: string, headers: Headers): Promise<EventManageProjection>;
   refreshOrganiserEvent(
     event: EventManageProjection,
@@ -87,7 +96,7 @@ export type EventApi = Readonly<{
 
 export type PublicEventApi = Pick<
   EventApi,
-  'listEvents' | 'sports' | 'activities' | 'getEvent' | 'getTournament'
+  'listEvents' | 'sports' | 'activities' | 'getEvent' | 'getTournament' | 'registrationDraft'
 >;
 
 export type EventSsrRequestContext = Readonly<{ eventApi?: PublicEventApi }>;
@@ -98,6 +107,7 @@ export const EVENT_API = new InjectionToken<EventApi>('EVENT_API', {
 
 export const EVENT_ENDPOINTS = {
   publicEvents: '/api/v1/public/events',
+  participantRegistrations: '/api/v1/participant/registrations',
   organiserEvents: '/api/v1/organiser/events',
   organiserEventPaths: '/api/v1/organiser/event-paths',
   eventSpaces: '/api/v1/organiser/event-spaces',
@@ -159,6 +169,37 @@ export class HttpEventApi implements EventApi {
     return this.request<TournamentDetailProjection>(
       'get',
       `${EVENT_ENDPOINTS.publicEvents}/${encodeEventPath(eventPath)}/tournaments/${encodeURIComponent(tournamentSlug)}`,
+    );
+  }
+
+  registrationDraft(eventPath: string, tournamentSlugs: readonly string[]) {
+    if (tournamentSlugs.length < 1 || tournamentSlugs.length > 2) {
+      return Promise.reject(
+        new EventApiError('unavailable', 'Select one or two tournaments to register for.'),
+      );
+    }
+    const slugPath = tournamentSlugs.map((slug) => encodeURIComponent(slug)).join('/');
+    return this.request<RegistrationDraft>(
+      'get',
+      `${EVENT_ENDPOINTS.publicEvents}/${encodeEventPath(eventPath)}/registration-draft/${slugPath}`,
+    );
+  }
+
+  submitRegistration(request: SubmitRegistrationRequest, headers: Headers) {
+    return this.request<EventRegistration>(
+      'post',
+      EVENT_ENDPOINTS.participantRegistrations,
+      request,
+      headers,
+    );
+  }
+
+  participantRegistration(registrationId: string, headers: Headers) {
+    return this.request<EventRegistration>(
+      'get',
+      `${EVENT_ENDPOINTS.participantRegistrations}/${base64Url(registrationId)}`,
+      undefined,
+      headers,
     );
   }
 
@@ -309,11 +350,14 @@ export class HttpEventApi implements EventApi {
     if (!(error instanceof HttpErrorResponse))
       return new EventApiError('offline', 'Check your connection and try again.');
     if (error.status === 401 || error.status === 403)
-      return new EventApiError('denied', 'You do not have organiser access for this event.');
+      return new EventApiError(
+        'denied',
+        'You do not have access for this action. Sign in with the account that owns it.',
+      );
     if (error.status === 409 || error.status === 412)
       return new EventApiError(
         'conflict',
-        'This tournament changed. Refresh and review the current version.',
+        'This event changed. Refresh and review the current offers.',
       );
     if (error.status === 404) return new EventApiError('not-found', 'That event was not found.');
     return new EventApiError('unavailable', 'Event service is temporarily unavailable.');
@@ -410,6 +454,27 @@ export class ContextEventApi implements EventApi {
       (api) => api.getTournament(eventPath, tournamentSlug),
       () => this.http.getTournament(eventPath, tournamentSlug),
     );
+  }
+
+  registrationDraft(eventPath: string, tournamentSlugs: readonly string[]) {
+    const key = eventStateKey<RegistrationDraft>(
+      'registration-draft',
+      eventPath,
+      ...tournamentSlugs,
+    );
+    return this.publicRead(
+      key,
+      (api) => api.registrationDraft(eventPath, tournamentSlugs),
+      () => this.http.registrationDraft(eventPath, tournamentSlugs),
+    );
+  }
+
+  submitRegistration(request: SubmitRegistrationRequest, headers: Headers) {
+    return this.http.submitRegistration(request, headers);
+  }
+
+  participantRegistration(registrationId: string, headers: Headers) {
+    return this.http.participantRegistration(registrationId, headers);
   }
 
   listOrganiserEvents(spaceID: string, headers: Headers) {

@@ -28,6 +28,7 @@ import {
   TournamentManageProjection,
 } from './event.models';
 import { effectiveFulfilmentMode, FULFILMENT_MODE_OPTIONS } from './fulfilment-modes';
+import { eventRegisterPath } from './event-registration.component';
 import {
   currencyMinorExponent,
   decimalText,
@@ -108,6 +109,9 @@ const notReservedTournamentSlug = (control: AbstractControl) =>
                   · {{ tournament.waitlistedCount }} waitlisted
                 }
               </p>
+              @if (!manage() && tournament.lifecycle === 'published' && tournament.status === 'enrolling') {
+                <a class="button" [routerLink]="registerPath()">Register</a>
+              }
             </article>
           }
         </div>
@@ -495,6 +499,11 @@ export class EventDetailComponent implements OnInit {
 
   money(amountMinor: number, currency: string) {
     return formatMinorAmount(amountMinor, currency);
+  }
+
+  registerPath() {
+    const event = this.current();
+    return event ? eventRegisterPath(event.canonicalPath) : '/events';
   }
 
   recordAmount(event: { originalEvent?: Event }) {

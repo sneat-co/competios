@@ -72,6 +72,16 @@ describe('organiser draft recovery', () => {
   it('keeps an add-Tournament draft through cancelled auth and cold recreation without mutation', async () => {
     let calls = 0;
     const api: EventApi = {
+  registrationDraft: async () => {
+    throw Error('unused');
+  },
+  submitRegistration: async () => {
+    throw Error('unused');
+  },
+  participantRegistration: async () => {
+    throw Error('unused');
+  },
+
       listEvents: async () => [],
       listOrganiserEvents: async () => [],
       eventSpaces: async () => [
@@ -134,6 +144,16 @@ describe('organiser draft recovery', () => {
     let accepted = false,
       calls = 0;
     const api: EventApi = {
+  registrationDraft: async () => {
+    throw Error('unused');
+  },
+  submitRegistration: async () => {
+    throw Error('unused');
+  },
+  participantRegistration: async () => {
+    throw Error('unused');
+  },
+
       listEvents: async () => [],
       listOrganiserEvents: async () => [],
       eventSpaces: async () => [
@@ -201,6 +221,16 @@ describe('organiser draft recovery', () => {
     let submittedAmount: number | undefined;
     let submittedMode: string | undefined;
     const api: EventApi = {
+  registrationDraft: async () => {
+    throw Error('unused');
+  },
+  submitRegistration: async () => {
+    throw Error('unused');
+  },
+  participantRegistration: async () => {
+    throw Error('unused');
+  },
+
       listEvents: async () => [],
       listOrganiserEvents: async () => [],
       eventSpaces: async () => [
@@ -257,6 +287,16 @@ describe('organiser draft recovery', () => {
   it('prompts for one of multiple managed Spaces and submits only the selected option', async () => {
     let ownerSpaceID = '';
     const api: EventApi = {
+  registrationDraft: async () => {
+    throw Error('unused');
+  },
+  submitRegistration: async () => {
+    throw Error('unused');
+  },
+  participantRegistration: async () => {
+    throw Error('unused');
+  },
+
       listEvents: async () => [],
       listOrganiserEvents: async () => [],
       eventSpaces: async () => [

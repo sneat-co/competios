@@ -162,22 +162,24 @@ test('every commercial page carries a direct email contact and no dead form', ()
     assert.match(html, /href="mailto:alex@sneat\.co\?subject=/, `${path.replace(dist, '')} links directly to email`);
     assert.ok(!/<form\b/i.test(html), `${path.replace(dist, '')} renders no undeployed contact form`);
     assert.ok(html.includes('id="waitlist"'), `${path.replace(dist, '')} anchors the contact band`);
+    assert.match(html, /href="\/events"/, `${path.replace(dist, '')} links to the events catalogue`);
   }
 });
 
-test('the direct contact action submits no personal data to the site', () => {
+test('the landing contact band submits no personal data to the site', () => {
   const html = read('index.html');
   assert.ok(!/<form\b/i.test(html));
   assert.ok(!/<input\b/i.test(html));
-  assert.match(text(html), /nothing is submitted to or stored by this website/i);
+  assert.match(text(html), /not added to a mailing list/i);
 });
 
-test('every primary call to action resolves to the contact band or direct email', () => {
+test('every primary call to action resolves to events, home, or direct email', () => {
   for (const path of PAGES) {
     const html = readFileSync(path, 'utf8');
     for (const match of html.matchAll(/<a\b[^>]*class="[^"]*btn-primary[^"]*"[^>]*href="([^"]+)"/g)) {
       const href = match[1];
       const ok =
+        href === '/events' ||
         href === '#waitlist' ||
         href.endsWith('/#waitlist') ||
         href === '/' ||

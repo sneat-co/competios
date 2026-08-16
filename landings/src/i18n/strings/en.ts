@@ -21,15 +21,15 @@
  *
  * Two rules fall out of that and are easy to break by accident:
  *
- *   1. **No call to action may imply self-service creation.** There is no
- *      `CreateCompetition` route in the product; competitions are
- *      admin-bootstrapped. "Start a competition" and every equivalent
- *      imperative are banned until such a route exists
- *      (`REQ: no-self-service-cta`). The primary CTA asks to be contacted.
+ *   1. **No call to action may imply self-service creation of a competition.**
+ *      Legacy Series/Competition bootstrap is still assisted. "Start a
+ *      competition" and every equivalent imperative stay banned
+ *      (`REQ: no-self-service-cta`). Participant registration for a *published*
+ *      Event is live at `/events/…/register` — CTAs may point at `/events`.
  *   2. **The organiser subscription is a commercial policy, not an automated
- *      billing claim.** No checkout, renewal, billing or metering code exists.
- *      Founding access is agreed with a person and paid by manual invoice
- *      (`REQ: organiser-pricing-is-honest`).
+ *      billing claim.** No checkout, renewal, billing or metering code exists
+ *      for Venue subscriptions. Founding access is agreed with a person and
+ *      paid by manual invoice (`REQ: organiser-pricing-is-honest`).
  *
  * When code makes a claim true, the sentence here and the reconciliation row
  * change in the same commit, so the document never drifts from what is
@@ -44,8 +44,8 @@ export const en = {
     tagline: 'Competitions, stages, standings and brackets — for any game, in any room.',
     owner: 'Competios.com',
     ecosystemLabel: 'Sneat Co.',
-    cta: 'Talk to us',
-    ctaShort: 'Talk',
+    cta: 'Browse events',
+    ctaShort: 'Events',
     nav: {
       home: 'Home',
       seasons: 'Seasons',
@@ -77,15 +77,17 @@ export const en = {
 
   /** Shared blocks that appear on more than one page. */
   common: {
-    /** Founder-assisted onboarding is the only route into the product today. */
+    /** Published Events accept participant registration; organiser setup stays assisted. */
     waitlist: {
       eyebrow: 'The way in',
-      heading: 'Tell us about your competition.',
-      lede: 'There is no self-service setup yet, so the honest front door is a conversation about one real event.',
-      body: 'Include the date, format, likely entrant count and whether it is a commercial or community event. A person reads and replies.',
-      contactHeading: 'Email the person who will set it up.',
-      contactBody: 'Your email app opens with the subject filled in. Nothing is submitted to or stored by this website.',
-      emailCta: 'Email your event',
+      heading: 'Register for a published event.',
+      lede: 'Open events list their tournaments and exact entry offers. Fill the form first; sign-in happens only when you submit.',
+      body: 'Need an event created for your club night or league? Email us with the date, format and likely entrant count — that setup is still assisted.',
+      contactHeading: 'Find an open event',
+      contactBody: 'The events catalogue is the registration front door. Each published Event with open enrolment has a Register form.',
+      registerCta: 'Browse events',
+      registerNote: 'Opens the live Competios events catalogue on this site.',
+      emailCta: 'Email about organising',
       emailNote: 'Use your normal email account. You are not added to a mailing list or automated sales sequence.',
     },
 
@@ -120,7 +122,7 @@ export const en = {
     lede: 'Pairings, standings, progression and disputes — handled by the engine instead of by a spreadsheet and a group chat.',
     ledeCaveat:
       'One honest caveat up front: there is no self-service setup yet. A competition is configured before you start, and during the pilot we do that with you.',
-    ctaPrimary: 'Talk to us about your competition',
+    ctaPrimary: 'Browse events to register',
     ctaSecondary: 'How a season runs',
     note: 'A commercial board-game venue is €9/month or €99/year for unlimited supported events with up to 100 participants in each event. Enquiries are open now; paid subscriptions begin only after the production dress rehearsal and written-order, legal and support readiness checks pass.',
 
@@ -258,7 +260,7 @@ export const en = {
     eyebrow: 'A season',
     heading: 'One league. One table. Always right.',
     lede: 'A league is not a long tournament — it is a commitment. Results arrive out of order, two teams finish level on points, and somebody has to know what that means. What Competios runs today is one round-robin, end to end.',
-    ctaPrimary: 'Talk to us about your league',
+    ctaPrimary: 'Browse events to register',
     ctaSecondary: 'See organiser pricing',
 
     table: {
@@ -351,7 +353,7 @@ export const en = {
     heroImageAlt: 'Friends around a table mid board game, one of them celebrating a turn.',
     heading: 'Done by closing time.',
     lede: 'A club night, a pub league, a school tournament: one evening, one winner, and nobody arguing about the bracket at the bar. We configure the competition with you before the night starts; from there the sheet keeps score.',
-    ctaPrimary: 'Talk to us about your night',
+    ctaPrimary: 'Browse events to register',
     ctaSecondary: 'What the words mean',
 
     flow: {
@@ -400,7 +402,7 @@ export const en = {
     heroImageAlt: 'A row of players at computers in a tournament room, headsets on, mid-match.',
     heading: 'Players who never meet in a room.',
     lede: 'Brackets for people in different cities, or different countries. The organiser sets each match’s time, records what happened, and the bracket advances itself the moment the last result lands.',
-    ctaPrimary: 'Talk to us about your bracket',
+    ctaPrimary: 'Browse events to register',
     ctaSecondary: 'See organiser pricing',
 
     flow: {
@@ -753,7 +755,7 @@ export const en = {
     tag: 'In development',
     heading: 'Not built yet. Being built with one studio.',
     lede: 'This is the page for a studio that wants tournaments and leaderboards inside its own game, run by somebody else. Every capability described below is something we are building, not something that exists to call today — there is no SDK, no endpoint and no dashboard behind this page, and we would rather say so than publish a gallery of integrations that do not exist.',
-    ctaPrimary: 'Talk to us about your game',
+    ctaPrimary: 'Browse events to register',
     ctaSecondary: 'See organiser pricing',
     heroImageAlt: 'A row of players at a lit tournament stage, monitors facing away, under a GAME TIME banner.',
 

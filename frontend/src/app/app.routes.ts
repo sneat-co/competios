@@ -27,6 +27,46 @@ export const routes: Routes = [
     title: 'Create event | Competios.com',
   },
   {
+    path: 'events/:eventSlug/register',
+    loadComponent: () =>
+      import('./events/event-registration.component').then(
+        (module) => module.EventRegistrationComponent,
+      ),
+    title: 'Register | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/register',
+    loadComponent: () =>
+      import('./events/event-registration.component').then(
+        (module) => module.EventRegistrationComponent,
+      ),
+    title: 'Register | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/register',
+    loadComponent: () =>
+      import('./events/event-registration.component').then(
+        (module) => module.EventRegistrationComponent,
+      ),
+    title: 'Register | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/register',
+    loadComponent: () =>
+      import('./events/event-registration.component').then(
+        (module) => module.EventRegistrationComponent,
+      ),
+    title: 'Register | Competios.com',
+  },
+  {
+    path: 'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/:eventSegment5/register',
+    loadComponent: () =>
+      import('./events/event-registration.component').then(
+        (module) => module.EventRegistrationComponent,
+      ),
+    title: 'Register | Competios.com',
+  },
+  {
     path: 'events/:eventSlug/manage',
     loadComponent: () =>
       import('./events/event-detail.component').then((module) => module.EventDetailComponent),

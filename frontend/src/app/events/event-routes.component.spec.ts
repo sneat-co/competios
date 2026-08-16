@@ -10,10 +10,13 @@ import {
 } from './event-form-support';
 import { sportOptions } from './sport-options';
 describe('organiser event rules', () => {
-  it('keeps public canonical detail separate from the terminal manage route', () => {
+  it('keeps public canonical detail separate from terminal manage and register routes', () => {
     const paths = routes.map((route) => route.path);
     expect(paths.indexOf('events/new')).toBeLessThan(paths.indexOf('events/:eventSegment1'));
     expect(paths.indexOf('events/:eventSlug/manage')).toBeLessThan(
+      paths.indexOf('events/:eventSegment1'),
+    );
+    expect(paths.indexOf('events/:eventSlug/register')).toBeLessThan(
       paths.indexOf('events/:eventSegment1'),
     );
     expect(paths.indexOf('events/:eventSegment1/tournaments/:tournamentSlug')).toBeLessThan(
@@ -22,6 +25,15 @@ describe('organiser event rules', () => {
     expect(
       paths.indexOf(
         'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/:eventSegment5/manage',
+      ),
+    ).toBeLessThan(
+      paths.indexOf(
+        'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/:eventSegment5',
+      ),
+    );
+    expect(
+      paths.indexOf(
+        'events/:eventSegment1/:eventSegment2/:eventSegment3/:eventSegment4/:eventSegment5/register',
       ),
     ).toBeLessThan(
       paths.indexOf(

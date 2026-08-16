@@ -175,10 +175,12 @@ describe("public Event projection boundary", () => {
 
   it("reserves only paths that collide with Event application routes", () => {
     expect(validCanonicalEventPath("/events/manage")).toBe(true);
+    expect(validCanonicalEventPath("/events/register")).toBe(true);
     expect(validCanonicalEventPath("/events/sport-descriptors")).toBe(true);
     expect(validCanonicalEventPath("/events/series/new")).toBe(true);
     expect(validCanonicalEventPath("/events/new")).toBe(false);
     expect(validCanonicalEventPath("/events/cup/manage")).toBe(false);
+    expect(validCanonicalEventPath("/events/cup/register")).toBe(false);
     expect(validCanonicalEventPath("/events/cup/tournaments")).toBe(false);
     expect(validCanonicalTournamentPath("/events/cup/tournaments/new")).toBe(
       true,

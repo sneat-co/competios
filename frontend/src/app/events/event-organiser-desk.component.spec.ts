@@ -73,6 +73,16 @@ describe('authenticated organiser tournament desk', () => {
       entryIDs: ['entry-bob'],
     };
     const api: EventApi = {
+  registrationDraft: async () => {
+    throw Error('unused');
+  },
+  submitRegistration: async () => {
+    throw Error('unused');
+  },
+  participantRegistration: async () => {
+    throw Error('unused');
+  },
+
       listEvents: async () => [],
       listOrganiserEvents: async () => [],
       eventSpaces: async () => [],

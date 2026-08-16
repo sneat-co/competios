@@ -4,7 +4,10 @@ import type { ClientConfiguration } from "./contracts";
 
 declare global {
   interface Window {
-    competiosAuthBoundary?: { requireHeaders(): Promise<Record<string, string>> };
+    competiosAuthBoundary?: {
+      requireHeaders(): Promise<Record<string, string>>;
+      requireSubject?(): Promise<string>;
+    };
   }
 }
 
@@ -111,11 +114,17 @@ async function protectedHeaders(json = false, idempotencyKey?: string, expectedV
   return headers;
 }
 
-// Angular organiser routes reuse this one lazy Firebase/App Check boundary.
-// Nothing authenticates merely by viewing or filling an event draft.
+// Angular organiser and participant routes reuse this one lazy Firebase/App
+// Check boundary. Nothing authenticates merely by viewing or filling a draft.
 async function angularAuthHeaders(): Promise<Record<string, string>> {
   const headers = await protectedHeaders();
   return Object.fromEntries(headers.entries());
+}
+
+async function angularAuthSubject(): Promise<string> {
+  const authenticationState = await authentication();
+  const user = authenticationState.auth.currentUser ?? (await authenticationState.signIn());
+  return user.uid;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -873,7 +882,10 @@ async function loadOrganiserOperations(panel: HTMLElement): Promise<void> {
 }
 
 if (typeof document !== "undefined") {
-  window.competiosAuthBoundary = { requireHeaders: angularAuthHeaders };
+  window.competiosAuthBoundary = {
+    requireHeaders: angularAuthHeaders,
+    requireSubject: angularAuthSubject,
+  };
   for (const form of document.querySelectorAll<HTMLFormElement>("[data-creator-application]")) {
     restoreDraft(form);
     form.addEventListener("input", () => saveDraft(form));
