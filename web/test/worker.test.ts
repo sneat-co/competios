@@ -395,7 +395,7 @@ function eventRenderer(
     if (path === "/events")
       content = (await api!.listEvents()).map((event) => event.name).join(", ");
     else if (path === "/events/new")
-      content = `Create event ${(await api!.activities()).length} activity`;
+      content = `Create competition ${(await api!.activities()).length} activity`;
     else if (/^\/events\/.+\/manage$/.test(path)) content = "Manage event";
     else if (/^\/events\/.+\/register$/.test(path)) content = "Register";
     else {
@@ -599,7 +599,7 @@ describe("origin-neutral Competios public root mount", () => {
     expect(await manageHead.text()).toBe("");
     expect(create.headers.get("cache-control")).toBe("private, no-store");
     expect(create.headers.get("etag")).toBeNull();
-    expect(await create.text()).toContain("Create event");
+    expect(await create.text()).toContain("Create competition");
     expect(publicHead.status).toBe(200);
     expect(publicHead.headers.get("etag")).toBeTruthy();
     expect(await publicHead.text()).toBe("");

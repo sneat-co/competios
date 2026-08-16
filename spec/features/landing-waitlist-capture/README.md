@@ -16,12 +16,11 @@ The Worker route that receives the landing site's waitlist form, its abuse contr
 
 ## Problem
 
-Competios has no self-service competition creation — competitions are
-admin-bootstrapped, confirmed by PR #39's own limitation note and by
-`docs/runbooks/offline-tournament-pilot.md` §1. The landing site therefore
-cannot invite a visitor to start one, and instead asks them to be contacted
-(`landing-pages-and-copy`, `REQ: no-self-service-cta`). Something has to
-receive that.
+Competios ships organiser create at `/events/new`. The landing site's primary
+CTA points there; waitlist/email capture remains for assisted first-night help
+and for commercial enquiries (`landing-pages-and-copy`,
+`REQ: create-competition-cta`). Something still has to receive optional email
+enquiries that are not the create form.
 
 The receiving end is the constrained part, and it is why this is its own
 Feature rather than a paragraph in a copy Feature. It is the only runtime code

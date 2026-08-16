@@ -21,11 +21,11 @@
  *
  * Two rules fall out of that and are easy to break by accident:
  *
- *   1. **No call to action may imply self-service creation of a competition.**
- *      Legacy Series/Competition bootstrap is still assisted. "Start a
- *      competition" and every equivalent imperative stay banned
- *      (`REQ: no-self-service-cta`). Participant registration for a *published*
- *      Event is live at `/events/…/register` — CTAs may point at `/events`.
+ *   1. **The primary CTA creates a competition.** Organiser self-service
+ *      creation is live at `/events/new`. Header and hero CTAs use
+ *      "Create competition" (or an equivalent) and resolve there
+ *      (`REQ: create-competition-cta`). Participant registration for a
+ *      *published* Event stays at `/events/…/register` via the catalogue.
  *   2. **The organiser subscription is a commercial policy, not an automated
  *      billing claim.** No checkout, renewal, billing or metering code exists
  *      for Venue subscriptions. Founding access is agreed with a person and
@@ -44,8 +44,8 @@ export const en = {
     tagline: 'Competitions, stages, standings and brackets — for any game, in any room.',
     owner: 'Competios.com',
     ecosystemLabel: 'Sneat Co.',
-    cta: 'Browse events',
-    ctaShort: 'Events',
+    cta: 'Create competition',
+    ctaShort: 'Create',
     nav: {
       home: 'Home',
       seasons: 'Seasons',
@@ -77,16 +77,16 @@ export const en = {
 
   /** Shared blocks that appear on more than one page. */
   common: {
-    /** Published Events accept participant registration; organiser setup stays assisted. */
+    /** Organiser create is the primary path; email remains for assisted help. */
     waitlist: {
       eyebrow: 'The way in',
-      heading: 'Register for a published event.',
-      lede: 'Open events list their tournaments and exact entry offers. Fill the form first; sign-in happens only when you submit.',
-      body: 'Need an event created for your club night or league? Email us with the date, format and likely entrant count — that setup is still assisted.',
-      contactHeading: 'Find an open event',
-      contactBody: 'The events catalogue is the registration front door. Each published Event with open enrolment has a Register form.',
-      registerCta: 'Browse events',
-      registerNote: 'Opens the live Competios events catalogue on this site.',
+      heading: 'Create your competition.',
+      lede: 'Name the event, add a tournament, set the entry offer, then publish when you are ready.',
+      body: 'Participants register on the public event page once you publish. Prefer a hand-held first night? Email us with the date, format and likely entrant count.',
+      contactHeading: 'Start on Competios',
+      contactBody: 'The create form is the organiser front door. Published events still list Register for entrants at /events.',
+      registerCta: 'Create competition',
+      registerNote: 'Opens the Competios create form on this site.',
       emailCta: 'Email about organising',
       emailNote: 'Use your normal email account. You are not added to a mailing list or automated sales sequence.',
     },
@@ -114,15 +114,15 @@ export const en = {
   home: {
     title: 'Competios — run the competition, we will run the bracket',
     description:
-      'Pairings, standings, progression and disputes, handled by a real competition engine. We set your first competition up with you — there is no self-service creation yet.',
+      'Pairings, standings, progression and disputes, handled by a real competition engine. Create a competition on Competios, then publish when the offers are ready.',
     eyebrow: 'For competition organisers',
     headingLead: 'Run the competition.',
     headingRest: 'We will run the ',
     headingAccent: 'bracket',
     lede: 'Pairings, standings, progression and disputes — handled by the engine instead of by a spreadsheet and a group chat.',
     ledeCaveat:
-      'One honest caveat up front: there is no self-service setup yet. A competition is configured before you start, and during the pilot we do that with you.',
-    ctaPrimary: 'Browse events to register',
+      'Create the event yourself on Competios, or email us if you want a hand with the first night. Participants register on the public event page after you publish.',
+    ctaPrimary: 'Create competition',
     ctaSecondary: 'How a season runs',
     note: 'A commercial board-game venue is €9/month or €99/year for unlimited supported events with up to 100 participants in each event. Enquiries are open now; paid subscriptions begin only after the production dress rehearsal and written-order, legal and support readiness checks pass.',
 
@@ -260,7 +260,7 @@ export const en = {
     eyebrow: 'A season',
     heading: 'One league. One table. Always right.',
     lede: 'A league is not a long tournament — it is a commitment. Results arrive out of order, two teams finish level on points, and somebody has to know what that means. What Competios runs today is one round-robin, end to end.',
-    ctaPrimary: 'Browse events to register',
+    ctaPrimary: 'Create competition',
     ctaSecondary: 'See organiser pricing',
 
     table: {
@@ -352,16 +352,16 @@ export const en = {
     eyebrow: 'One night',
     heroImageAlt: 'Friends around a table mid board game, one of them celebrating a turn.',
     heading: 'Done by closing time.',
-    lede: 'A club night, a pub league, a school tournament: one evening, one winner, and nobody arguing about the bracket at the bar. We configure the competition with you before the night starts; from there the sheet keeps score.',
-    ctaPrimary: 'Browse events to register',
+    lede: 'A club night, a pub league, a school tournament: one evening, one winner, and nobody arguing about the bracket at the bar. Create the competition on Competios before the night; from there the sheet keeps score.',
+    ctaPrimary: 'Create competition',
     ctaSecondary: 'What the words mean',
 
     flow: {
       eyebrow: 'How a night runs',
-      heading: 'Four steps, and one of them is a conversation.',
-      step1Title: 'We set it up with you',
+      heading: 'Four steps from create to champion.',
+      step1Title: 'You create the event',
       step1Body:
-        'There is no self-service creation yet, so the competition is configured before the night: format, entrant list, start time. During the pilot that is a conversation with us, not a form.',
+        'Open Create competition, name the event, add a tournament and set the entry offer. Prefer a hand-held first night? Email us and we will walk through it with you.',
       step2Title: 'Round one pairs itself',
       step2Body:
         'The bracket generates from the entrant list. Where the numbers do not divide, a bye is recorded honestly rather than invented, and it is visible on the public page as a bye.',
@@ -402,7 +402,7 @@ export const en = {
     heroImageAlt: 'A row of players at computers in a tournament room, headsets on, mid-match.',
     heading: 'Players who never meet in a room.',
     lede: 'Brackets for people in different cities, or different countries. The organiser sets each match’s time, records what happened, and the bracket advances itself the moment the last result lands.',
-    ctaPrimary: 'Browse events to register',
+    ctaPrimary: 'Create competition',
     ctaSecondary: 'See organiser pricing',
 
     flow: {
@@ -511,8 +511,8 @@ export const en = {
       roundRobin: 'Round-robin — one complete round, every entrant against every other, points table with head-to-head tie-break.',
       preferans: 'Preferans, nine deals — a card format with its own scoring.',
       missingHeading: 'And what is not there',
-      missing1: 'No self-service creation: a competition is configured for you before it starts.',
-      missing2: 'No participant self-enrolment: the organiser adds every entrant by name.',
+      missing1: 'No automated season or multi-stage ladder yet: each Event runs one format at a time.',
+      missing2: 'Pair and team roster checks still need every member’s signed-in account id.',
       missing3: 'No stage hand-off: a round-robin cannot feed a knockout playoff.',
       missing4: 'No game integration or leaderboard API: that is being built with one studio first.',
       missing5: 'No automated billing or metering: founding subscriptions and any separate work are agreed with a person and invoiced manually.',
@@ -661,7 +661,7 @@ export const en = {
     lede: 'Including the ones where the answer is "not yet".',
 
     q1: 'Can I set up a competition myself?',
-    a1: 'Not yet. There is no self-service creation anywhere in the product: a competition is configured before it starts, and during the pilot we do that with you. It is the single biggest gap between what this site could claim and what is true, so it is the first thing on the page rather than the last.',
+    a1: 'Yes. Use Create competition to open `/events/new`, name the event, add a tournament and set the entry offer, then publish when you are ready. Participants register on the public event page. Email us if you want a hand with the first night.',
     q2: 'What can Competios actually run today?',
     a2: 'One competition, in one of four formats: a fixed knockout, a knockout with honest byes, a complete round-robin, or preferans over nine deals. Enrolment, fixture generation, result entry, standings, adjudication and the public page are all shipped and tested.',
     q3: 'Do players need an account?',
@@ -722,7 +722,7 @@ export const en = {
 
     s1Title: 'What is on offer',
     s1Body:
-      'A competition engine that runs enrolment, fixtures, results, standings and adjudication, driven today through an authenticated API with our help. There is no self-service sign-up, so nothing here is an offer you can accept by clicking — a competition is set up after a conversation.',
+      'A competition engine that runs enrolment, fixtures, results, standings and adjudication. Organisers create Events on Competios at `/events/new`; participants register on published event pages. Venue subscriptions and invoices are still agreed with a person — there is no online checkout.',
     s2Title: 'Availability',
     s2Body:
       'This is a pilot. There is no uptime commitment, no support-response commitment and no guarantee that any feature described as being in development will ship on a particular date. We will tell you before anything you rely on changes.',
@@ -755,7 +755,7 @@ export const en = {
     tag: 'In development',
     heading: 'Not built yet. Being built with one studio.',
     lede: 'This is the page for a studio that wants tournaments and leaderboards inside its own game, run by somebody else. Every capability described below is something we are building, not something that exists to call today — there is no SDK, no endpoint and no dashboard behind this page, and we would rather say so than publish a gallery of integrations that do not exist.',
-    ctaPrimary: 'Browse events to register',
+    ctaPrimary: 'Create competition',
     ctaSecondary: 'See organiser pricing',
     heroImageAlt: 'A row of players at a lit tournament stage, monitors facing away, under a GAME TIME banner.',
 

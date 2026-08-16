@@ -10,10 +10,10 @@ import { eventRegisterPath } from './event-registration.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<main class="page-shell">
     <section class="hero">
-      <p class="eyebrow">Public catalogue</p>
+      <p class="eyebrow">Competitions</p>
       <h1>Published events</h1>
-      <p class="lede">Choose an event to see its tournaments and exact entry offers.</p>
-      <a class="button" routerLink="/events/new">Create event</a>
+      <p class="lede">Choose an event to see its tournaments and exact entry offers — or create one.</p>
+      <a class="button" routerLink="/events/new">Create competition</a>
     </section>
     @if (loading()) {
       <p role="status">Loading events…</p>
