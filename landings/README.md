@@ -68,11 +68,11 @@ amended `landing-pages-and-copy` Feature is their current source.
 
 Two consequences worth knowing before editing a sentence:
 
-- **No call to action may imply self-service creation.** There is no
-  create-competition route in the product, so "Start a competition" and every
-  equivalent imperative are banned; the primary CTA opens a direct email to the
-  founder.
-  `test/pages.test.mjs` fails the build if one appears.
+- **The primary CTA creates a competition.** Organiser self-service creation
+  is live at `/events/new`, so header and hero CTAs use "Create competition"
+  (or an equivalent) and resolve there. Participant registration stays on
+  published Events via `/events`. `test/pages.test.mjs` asserts the primary
+  CTA target.
 - **The pricing page publishes a founder-approved subscription policy, not an
   automated billing claim.** Founding access and any large-event/custom scope
   are agreed and manually invoiced after the readiness gate. No checkout,

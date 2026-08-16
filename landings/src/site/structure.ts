@@ -132,21 +132,20 @@ export const FOOTER_GROUPS: readonly {
 export const APP_ROUTES: readonly string[] = [
   '/competitions',
   '/events',
+  '/events/new',
   '/games',
   '/tournament-formats',
 ];
 
 /**
- * The header call to action. Participant registration is live on published
- * Events (`/events/…/register`); the catalogue at `/events` is the honest front
- * door until a visitor picks one. Organiser self-service *creation* of legacy
- * competitions remains founder-assisted (`REQ: no-self-service-cta` still bans
- * "Start a competition" imperatives).
+ * The header / hero call to action. Organiser self-service creation is live at
+ * `/events/new` (`REQ: create-competition-cta`). Participant registration stays
+ * on published Events via `/events/…/register` and the catalogue at `/events`.
  *
- * `/events` is listed in `APP_ROUTES`, so the shared Header leaves it
- * unprefixed across locales.
+ * `/events` and `/events/new` are listed in `APP_ROUTES`, so the shared Header
+ * leaves them unprefixed across locales.
  */
-export const CTA_HREF = '/events';
+export const CTA_HREF = '/events/new';
 
 /** The id the contact band carries on every page for secondary email enquiries. */
 export const WAITLIST_ANCHOR = '#waitlist';

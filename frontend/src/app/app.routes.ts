@@ -24,7 +24,7 @@ export const routes: Routes = [
     path: 'events/new',
     loadComponent: () =>
       import('./events/event-form.component').then((module) => module.EventFormComponent),
-    title: 'Create event | Competios.com',
+    title: 'Create competition | Competios.com',
   },
   {
     path: 'events/:eventSlug/register',

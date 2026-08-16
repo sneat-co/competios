@@ -65,8 +65,8 @@ const notReserved = (...values: readonly string[]) => (control: AbstractControl)
   template: `<main class="page-shell">
     <a class="back-link" routerLink="/events">← Events</a>
     <section class="hero">
-      <p class="eyebrow">New event</p>
-      <h1>Create an event</h1>
+      <p class="eyebrow">New competition</p>
+      <h1>Create a competition</h1>
       <p class="lede">Fill everything in first. Sign-in happens only when you create it.</p>
     </section>
     @if (sportsLoading()) {
@@ -298,7 +298,7 @@ const notReserved = (...values: readonly string[]) => (control: AbstractControl)
       <div class="form-actions">
         <a class="button button--quiet" routerLink="/events">Cancel</a
         ><button class="button" type="submit" [disabled]="submitting()">
-          {{ submitting() ? 'Creating…' : 'Create event' }}
+          {{ submitting() ? 'Creating…' : 'Create competition' }}
         </button>
       </div>
     </form>
