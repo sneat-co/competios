@@ -1077,6 +1077,11 @@ function canonicalStaticEventPath(path: string): string | undefined {
     const eventPath = `/events/${manage[1].toLowerCase()}`;
     if (validCanonicalEventPath(eventPath)) return `${eventPath}/manage`;
   }
+  const register = /^\/events\/(.+)\/register$/i.exec(trimmed);
+  if (register?.[1]) {
+    const eventPath = `/events/${register[1].toLowerCase()}`;
+    if (validCanonicalEventPath(eventPath)) return `${eventPath}/register`;
+  }
   return undefined;
 }
 
@@ -1133,6 +1138,20 @@ async function handleAngularEventRoute(
       return angularFormatExplorerResponse(request, env, staticPath, context, {
         private: true,
       });
+    }
+    if (staticPath.endsWith("/register")) {
+      if (!binding) return unavailable(env, head);
+      try {
+        const eventPath = staticPath.slice("/events/".length, -"/register".length);
+        const event = await new PublicApi(binding).event(request, `/events/${eventPath}`);
+        const snapshot = { event };
+        return angularFormatExplorerResponse(request, env, staticPath, context, {
+          projection: snapshot,
+          requestContext: eventSsrContext(snapshot),
+        });
+      } catch {
+        return unavailable(env, head);
+      }
     }
     if (staticPath === "/events/new") {
       if (!binding) return unavailable(env, head);

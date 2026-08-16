@@ -543,10 +543,17 @@ func validCanonicalEventPath(value string) bool {
 		}
 	}
 	// /events/new is the creation screen. A terminal /manage is the protected
-	// organiser screen for its parent Event. Neither can also be canonical
-	// public Event ownership.
-	if (len(parts) == 2 && parts[1] == "new") || (len(parts) > 2 && parts[len(parts)-1] == "manage") {
+	// organiser screen for its parent Event. A terminal /register is the public
+	// participant registration form. None of these can also be canonical public
+	// Event ownership.
+	if len(parts) == 2 && parts[1] == "new" {
 		return false
+	}
+	if len(parts) > 2 {
+		switch parts[len(parts)-1] {
+		case "manage", "register":
+			return false
+		}
 	}
 	return true
 }

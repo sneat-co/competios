@@ -397,6 +397,7 @@ function eventRenderer(
     else if (path === "/events/new")
       content = `Create event ${(await api!.activities()).length} activity`;
     else if (/^\/events\/.+\/manage$/.test(path)) content = "Manage event";
+    else if (/^\/events\/.+\/register$/.test(path)) content = "Register";
     else {
       const marker = path.lastIndexOf("/tournaments/");
       if (marker > 0) {
@@ -549,6 +550,10 @@ describe("origin-neutral Competios public root mount", () => {
       new Request("https://competios.com/events/summer-games/manage"),
       env,
     );
+    const register = await handleRequest(
+      new Request("https://competios.com/events/summer-games/register"),
+      env,
+    );
     const recurringManage = await handleRequest(
       new Request("https://competios.com/events/league/2026/winter/manage"),
       env,
@@ -578,6 +583,9 @@ describe("origin-neutral Competios public root mount", () => {
     expect(await manage.text()).toContain("Manage event");
     expect(manage.headers.get("cache-control")).toBe("private, no-store");
     expect(manage.headers.get("etag")).toBeNull();
+    expect(register.status).toBe(200);
+    expect(await register.text()).toContain("Register");
+    expect(register.headers.get("etag")).toBeTruthy();
     expect(recurringManage.status).toBe(200);
     expect(await recurringManage.text()).toContain("Manage event");
     expect(recurringManage.headers.get("cache-control")).toBe(
@@ -597,6 +605,7 @@ describe("origin-neutral Competios public root mount", () => {
     expect(await publicHead.text()).toBe("");
     expect(rendered).toEqual([
       "/events/summer-games/manage",
+      "/events/summer-games/register",
       "/events/league/2026/winter/manage",
       "/events/new",
     ]);

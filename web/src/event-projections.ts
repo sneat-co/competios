@@ -160,7 +160,10 @@ export function validCanonicalEventPath(path: string): boolean {
   return (
     eventSegments.every(validEventSegment) &&
     !(eventSegments.length === 1 && eventSegments[0] === "new") &&
-    !(eventSegments.length > 1 && eventSegments.at(-1) === "manage")
+    !(
+      eventSegments.length > 1 &&
+      (eventSegments.at(-1) === "manage" || eventSegments.at(-1) === "register")
+    )
   );
 }
 

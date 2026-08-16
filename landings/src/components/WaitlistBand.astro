@@ -1,19 +1,13 @@
 ---
 /**
- * The site's one call to action: a crimson band carrying a direct email link.
+ * Closing band: primary path is participant registration via `/events`; email
+ * remains available for organiser setup questions that are still assisted.
  *
- * There is no self-service creation route in the product, so no CTA on this
- * site may read "Start a competition" or any equivalent imperative
- * (`REQ: no-self-service-cta`). Every primary CTA on every page is an anchor
- * to this block, and this block asks to be contacted.
- *
- * The planned form receiver is not deployed, so rendering that form would send
- * every serious enquiry to a 405. A plain `mailto:` is less clever and works
- * today. It collects nothing on this site and keeps the assisted sales path
- * honest until a separately specified enquiry endpoint is actually live.
+ * `REQ: no-self-service-cta` still forbids "Start a competition" copy — that is
+ * about organiser creation, not about registering for a published Event.
  */
 import { copyFor } from '../i18n/copy.ts';
-import { CONTACT_EMAIL, WAITLIST_ANCHOR } from '../site/structure.ts';
+import { CONTACT_EMAIL, CTA_HREF, WAITLIST_ANCHOR } from '../site/structure.ts';
 
 interface Props {
   locale: string;
@@ -43,7 +37,9 @@ const contactHref = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('Compe
         <div class="waitlist-form">
           <h3>{waitlist.contactHeading}</h3>
           <p>{waitlist.contactBody}</p>
-          <a class="btn btn-primary" href={contactHref}>{waitlist.emailCta}</a>
+          <a class="btn btn-primary" href={CTA_HREF}>{waitlist.registerCta}</a>
+          <p class="form-note">{waitlist.registerNote}</p>
+          <a class="btn btn-ghost" href={contactHref}>{waitlist.emailCta}</a>
           <p class="form-note">{waitlist.emailNote}</p>
           <p class="form-note"><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
         </div>

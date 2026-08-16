@@ -33,6 +33,9 @@ function publicApi(listEvents = vi.fn(async () => [event])): PublicEventApi {
     getTournament: async () => {
       throw new Error('unused');
     },
+    registrationDraft: async () => {
+      throw new Error('unused');
+    },
   };
 }
 

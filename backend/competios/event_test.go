@@ -279,6 +279,7 @@ func TestCanonicalEventPathGrammar(t *testing.T) {
 		"/events/spring-open/qualifiers": true,
 		"/events/new":                    false,
 		"/events/spring-open/manage":     false,
+		"/events/spring-open/register":   false,
 		"/events/tournaments":            false,
 		"/events/spring-open/":           false,
 		"/events":                        false,

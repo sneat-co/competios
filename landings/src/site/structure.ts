@@ -137,20 +137,18 @@ export const APP_ROUTES: readonly string[] = [
 ];
 
 /**
- * The header call to action. There is no self-service creation route anywhere
- * in the product (`REQ: no-self-service-cta`), so the one thing a visitor can
- * actually do is ask to be contacted: this points at the direct-email band on
- * the home page, which every page also carries under the same `#waitlist` id.
+ * The header call to action. Participant registration is live on published
+ * Events (`/events/…/register`); the catalogue at `/events` is the honest front
+ * door until a visitor picks one. Organiser self-service *creation* of legacy
+ * competitions remains founder-assisted (`REQ: no-self-service-cta` still bans
+ * "Start a competition" imperatives).
  *
- * It is written as a route rather than a bare `#waitlist` anchor because the
- * shared Header resolves a bare anchor against the locale home *without* a
- * separator (`/es#waitlist`), which would make two locales' markup differ in
- * more than words. `/#waitlist` resolves to `/es/#waitlist` — locale-correct,
- * and identical across locales once the prefix is stripped.
+ * `/events` is listed in `APP_ROUTES`, so the shared Header leaves it
+ * unprefixed across locales.
  */
-export const CTA_HREF = '/#waitlist';
+export const CTA_HREF = '/events';
 
-/** The id the direct-contact band carries on every page, and the anchor CTAs use. */
+/** The id the contact band carries on every page for secondary email enquiries. */
 export const WAITLIST_ANCHOR = '#waitlist';
 
 /** Where a visitor can reach a human without relying on an undeployed form handler. */

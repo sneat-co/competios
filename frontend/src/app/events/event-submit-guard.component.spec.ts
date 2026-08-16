@@ -11,6 +11,16 @@ describe('event submit accessibility and idempotence', () => {
     let release!: () => void;
     const wait = new Promise<void>((resolve) => (release = resolve));
     const api: EventApi = {
+  registrationDraft: async () => {
+    throw Error('unused');
+  },
+  submitRegistration: async () => {
+    throw Error('unused');
+  },
+  participantRegistration: async () => {
+    throw Error('unused');
+  },
+
       listEvents: async () => [],
       listOrganiserEvents: async () => [],
       eventSpaces: async () => [

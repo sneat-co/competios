@@ -24,7 +24,7 @@ import Strengths from './Strengths.astro';
 import WaitlistBand from './WaitlistBand.astro';
 import { copyFor } from '../i18n/copy.ts';
 import { localeHref } from '../i18n/config.ts';
-import { IMAGES, WAITLIST_ANCHOR } from '../site/structure.ts';
+import { CTA_HREF, IMAGES, WAITLIST_ANCHOR } from '../site/structure.ts';
 
 interface Props {
   locale: string;
@@ -93,7 +93,7 @@ const moments = [
       <p class="lede">{home.lede}</p>
       <p class="note note-strong">{home.ledeCaveat}</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href={WAITLIST_ANCHOR}>{home.ctaPrimary}</a>
+        <a class="btn btn-primary" href={CTA_HREF}>{home.ctaPrimary}</a>
         <a class="btn btn-ghost" href={localeHref(locale, '/seasons')}>{home.ctaSecondary} →</a>
       </div>
       <p class="hero-note">{home.note}</p>
@@ -257,7 +257,7 @@ const moments = [
         <p class="lede">{home.proof.lede}</p>
         <p>{home.proof.body}</p>
         <div class="cta-row">
-          <a class="btn btn-primary" href={WAITLIST_ANCHOR}>{home.proof.cta}</a>
+          <a class="btn btn-primary" href={CTA_HREF}>{home.proof.cta}</a>
         </div>
       </div>
       <figure class="photo">

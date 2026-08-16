@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { RouterLink } from '@angular/router';
 import { EVENT_API, EventApiError } from './event-api.service';
 import { EventProjection } from './event.models';
+import { eventRegisterPath } from './event-registration.component';
+
 @Component({
   selector: 'app-event-list',
   imports: [RouterLink],
@@ -38,6 +40,9 @@ import { EventProjection } from './event.models';
                 event.tournaments.length === 1 ? '' : 's'
               }}
             </p>
+            @if (canRegister(event)) {
+              <a class="button" [routerLink]="registerPath(event)">Register</a>
+            }
           </article>
         }
       </section>
@@ -51,6 +56,14 @@ export class EventListComponent implements OnInit {
   readonly error = signal('');
   ngOnInit() {
     void this.load();
+  }
+  canRegister(event: EventProjection) {
+    return event.tournaments.some(
+      (tournament) => tournament.lifecycle === 'published' && tournament.status === 'enrolling',
+    );
+  }
+  registerPath(event: EventProjection) {
+    return eventRegisterPath(event.canonicalPath);
   }
   async load() {
     this.loading.set(true);
