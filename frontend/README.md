@@ -46,13 +46,18 @@ ng test
 
 ## Running end-to-end tests
 
-For end-to-end (e2e) testing, run:
+Browser e2e uses [Playwright](https://playwright.dev/) against `ng serve`, with
+`page.route` stubs for `/api/v1/...` (no backend required). First time on a
+machine:
 
 ```bash
-ng e2e
+pnpm install
+pnpm run install:browsers
+pnpm run test:e2e
 ```
 
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
+Headed / UI modes: `pnpm run test:e2e:headed` and `pnpm run test:e2e:ui`.
+Specs live under `e2e/`.
 
 ## Additional Resources
 

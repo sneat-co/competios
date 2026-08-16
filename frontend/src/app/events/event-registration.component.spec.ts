@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EVENT_API, EventApi } from './event-api.service';
 import { EVENT_AUTH } from './event-auth.service';
 import { EventRegistrationComponent, eventRegisterPath } from './event-registration.component';
@@ -68,6 +68,11 @@ const draft: RegistrationDraft = {
 };
 
 describe('participant registration form', () => {
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    localStorage.clear();
+  });
+
   it('builds register URLs beside the Event canonical path', () => {
     expect(eventRegisterPath('/events/summer-open')).toBe('/events/summer-open/register');
     expect(eventRegisterPath('/events/a/b/')).toBe('/events/a/b/register');
@@ -149,5 +154,71 @@ describe('participant registration form', () => {
       },
     });
     expect(fixture.componentInstance.receipt()?.registrationId).toBe('reg-1');
+  });
+
+  it('restores selected tournaments and display names from localStorage', async () => {
+    localStorage.setItem(
+      'competios:event-registration-draft:summer-open',
+      JSON.stringify({
+        commandID: 'reg-restored',
+        selectedSlugs: ['social'],
+        rows: [
+          {
+            slug: 'social',
+            displayName: 'Draft Name',
+            publicDisplayName: true,
+            rosterUserIds: '',
+          },
+        ],
+      }),
+    );
+
+    const api = {
+      getEvent: async () => event,
+      registrationDraft: async () => draft,
+      submitRegistration: async () => {
+        throw new Error('not used');
+      },
+    } as unknown as EventApi;
+
+    await TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: EVENT_API, useValue: api },
+        {
+          provide: EVENT_AUTH,
+          useValue: {
+            requireSignIn: async () => new Headers(),
+            requireSession: async () => ({
+              headers: new Headers(),
+              subject: 'acc-participant',
+            }),
+          },
+        },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              paramMap: convertToParamMap({ eventSlug: 'summer-open' }),
+              data: {},
+            },
+          },
+        },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(EventRegistrationComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await vi.waitFor(() => {
+      expect(fixture.componentInstance.loading()).toBe(false);
+      expect(fixture.componentInstance.draft()?.offers).toHaveLength(1);
+    });
+
+    expect(fixture.componentInstance.selectedSlugs()).toEqual(['social']);
+    expect(fixture.componentInstance.commandID()).toBe('reg-restored');
+    expect(fixture.componentInstance.form.controls.rows.at(0)!.controls.displayName.value).toBe(
+      'Draft Name',
+    );
   });
 });

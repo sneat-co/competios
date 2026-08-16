@@ -219,6 +219,8 @@ export class EventRegistrationComponent implements OnInit {
   });
 
   private eventPath = '';
+  /** Row values from localStorage, applied once offers rebuild after restore. */
+  private restoredRows: readonly DraftShape['rows'][number][] | null = null;
 
   ngOnInit() {
     this.eventPath = eventPathFromRoute(this.route);
@@ -336,9 +338,12 @@ export class EventRegistrationComponent implements OnInit {
     const previous = new Map(
       rows.controls.map((control) => [control.controls.slug.value, control.getRawValue()] as const),
     );
+    const restored = new Map(
+      (this.restoredRows ?? []).map((row) => [row.slug, row] as const),
+    );
     rows.clear();
     for (const offer of offers) {
-      const prior = previous.get(offer.slug);
+      const prior = previous.get(offer.slug) ?? restored.get(offer.slug);
       rows.push(
         this.fb.group({
           slug: this.fb.nonNullable.control(offer.slug),
@@ -353,6 +358,7 @@ export class EventRegistrationComponent implements OnInit {
         }),
       );
     }
+    this.restoredRows = null;
   }
 
   private rowsValid(draft: RegistrationDraft): boolean {
@@ -439,6 +445,7 @@ export class EventRegistrationComponent implements OnInit {
       const draft = JSON.parse(source) as DraftShape;
       if (draft.commandID) this.commandID.set(draft.commandID);
       this.selectedSlugs.set(draft.selectedSlugs ?? []);
+      this.restoredRows = draft.rows ?? null;
     } catch {
       /* ignore corrupt drafts */
     }
