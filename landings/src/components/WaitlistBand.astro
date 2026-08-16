@@ -1,10 +1,8 @@
 ---
 /**
- * Closing band: primary path is participant registration via `/events`; email
- * remains available for organiser setup questions that are still assisted.
- *
- * `REQ: no-self-service-cta` still forbids "Start a competition" copy — that is
- * about organiser creation, not about registering for a published Event.
+ * Closing band: primary path is organiser create via `/events/new`; email
+ * remains available for help with a first event. Participants still reach
+ * published Events through the catalogue at `/events`.
  */
 import { copyFor } from '../i18n/copy.ts';
 import { CONTACT_EMAIL, CTA_HREF, WAITLIST_ANCHOR } from '../site/structure.ts';

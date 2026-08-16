@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { eventCreateDescriptorsResolver } from './events/event-create.resolver';
 
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'tournament-formats' },
@@ -24,7 +25,8 @@ export const routes: Routes = [
     path: 'events/new',
     loadComponent: () =>
       import('./events/event-form.component').then((module) => module.EventFormComponent),
-    title: 'Create event | Competios.com',
+    resolve: { descriptors: eventCreateDescriptorsResolver },
+    title: 'Create competition | Competios.com',
   },
   {
     path: 'events/:eventSlug/register',

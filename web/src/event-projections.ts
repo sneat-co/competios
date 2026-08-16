@@ -33,13 +33,21 @@ export type ParticipationPriceProjection = Readonly<{
   fulfilmentMode: FulfilmentMode;
 }>;
 
+/** Wire values for ParticipantKind — team entries use the Space id (`team-space`). */
+export const ENTRY_KINDS = ["individual", "pair", "team-space"] as const;
+export type EntryKind = (typeof ENTRY_KINDS)[number];
+
+function isEntryKind(value: unknown): value is EntryKind {
+  return (ENTRY_KINDS as readonly string[]).includes(String(value));
+}
+
 export type TournamentProjection = Readonly<{
   slug: string;
   canonicalPath: string;
   name: string;
   description?: string;
   activityKey: string;
-  entryKind: "individual" | "pair" | "team";
+  entryKind: EntryKind;
   format: string;
   capacity: number;
   admission: string;
@@ -108,7 +116,7 @@ export type TournamentActivityDescriptor = Readonly<{
   key: string;
   label: string;
   description: string;
-  supportedEntryKinds: readonly ("individual" | "pair" | "team")[];
+  supportedEntryKinds: readonly EntryKind[];
   supportedFormats: readonly string[];
 }>;
 
@@ -222,7 +230,7 @@ function requireTournament(value: unknown): TournamentProjection {
     (value.description !== undefined &&
       !boundedString(value.description, 1, 4000)) ||
     !boundedString(value.activityKey, 1, 64) ||
-    !["individual", "pair", "team"].includes(String(value.entryKind)) ||
+    !isEntryKind(value.entryKind) ||
     !boundedString(value.format, 1, 64) ||
     !Number.isInteger(value.capacity) ||
     Number(value.capacity) < 0 ||
@@ -556,9 +564,7 @@ export function requireActivityDescriptors(
       !boundedString(descriptor.description, 1, 500) ||
       !Array.isArray(descriptor.supportedEntryKinds) ||
       descriptor.supportedEntryKinds.length < 1 ||
-      descriptor.supportedEntryKinds.some(
-        (kind) => !["individual", "pair", "team"].includes(String(kind)),
-      ) ||
+      descriptor.supportedEntryKinds.some((kind) => !isEntryKind(kind)) ||
       !Array.isArray(descriptor.supportedFormats) ||
       descriptor.supportedFormats.length < 1 ||
       descriptor.supportedFormats.some(

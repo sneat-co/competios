@@ -25,7 +25,7 @@ const activities = async () => [
     key: 'organiser-scored',
     label: 'Organiser-scored activity',
     description: 'The organiser records results.',
-    supportedEntryKinds: ['individual', 'pair', 'team'] as const,
+    supportedEntryKinds: ['individual', 'pair', 'team-space'] as const,
     supportedFormats: ['single-elimination', 'round-robin'],
   },
 ];
@@ -215,7 +215,7 @@ describe('organiser draft recovery', () => {
     await restored.whenStable();
     expect(restored.componentInstance.form.controls.name.value).toBe('Chess night');
     await restored.componentInstance.submit();
-    expect(calls, restored.componentInstance.error()).toBe(1);
+    expect(calls, restored.componentInstance.actionError()).toBe(1);
   });
   it('submits the selected currency minor-unit exponent and the forced fulfilment mode', async () => {
     let submittedAmount: number | undefined;
@@ -281,7 +281,7 @@ describe('organiser draft recovery', () => {
       fixture.componentInstance.form.controls.primaryTournament.controls.fulfilmentMode.value,
     ).toBe('direct');
     await fixture.componentInstance.submit();
-    expect(submittedAmount, fixture.componentInstance.error()).toBe(2500);
+    expect(submittedAmount, fixture.componentInstance.actionError()).toBe(2500);
     expect(submittedMode).toBe('book-online');
   });
   it('prompts for one of multiple managed Spaces and submits only the selected option', async () => {
@@ -343,7 +343,7 @@ describe('organiser draft recovery', () => {
     expect(ownerSpaceID).toBe('');
     expect(
       fixture.componentInstance.ownerSpaces()?.map((space) => space.spaceID),
-      fixture.componentInstance.error(),
+      fixture.componentInstance.actionError(),
     ).toEqual(['alpha-space', 'beta-space']);
     fixture.componentInstance.form.controls.ownerSpaceID.setValue('beta-space');
     await fixture.componentInstance.submit();

@@ -1,3 +1,22 @@
-<header class="site-header"><div class="site-header__inner"><a class="brand" routerLink="/tournament-formats" aria-label="Competios.com tournament format explorer">Competios.com</a><nav aria-label="Primary navigation"><a routerLink="/tournament-formats" routerLinkActive="active">Tournament formats</a><a routerLink="/events" routerLinkActive="active">Events</a></nav></div></header>
+<header class="site-header">
+  <div class="site-header__inner">
+    <a class="brand" routerLink="/tournament-formats" aria-label="Competios.com tournament format explorer"
+      >Competios.com</a
+    >
+    <nav aria-label="Primary navigation">
+      <a routerLink="/tournament-formats" routerLinkActive="active">Tournament formats</a>
+      <a routerLink="/events" routerLinkActive="active">Events</a>
+      <a class="button site-header__cta" routerLink="/events/new">Create competition</a>
+    </nav>
+  </div>
+</header>
 <router-outlet />
-<footer class="site-footer"><div><strong>Competios.com</strong><p>Illustrative tournament format guides. Results and contestants in these demos are deterministic examples, not live events.</p></div></footer>
+<footer class="site-footer">
+  <div>
+    <strong>Competios.com</strong>
+    <p>
+      Pairings, standings and progression for competitions of any size. Format guides below use
+      deterministic demo results — not live events.
+    </p>
+  </div>
+</footer>

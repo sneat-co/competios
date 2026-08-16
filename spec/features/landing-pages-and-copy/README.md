@@ -133,15 +133,19 @@ update land together, so the document never drifts from what is published.
 That is a commit-hygiene rule for authors, not a property of the built site,
 which is why no acceptance criterion asserts it.
 
-#### REQ: no-self-service-cta
+#### REQ: create-competition-cta
 
-No call to action implies that a visitor can create a competition themselves.
-The primary CTA offers founder-assisted onboarding — the flow that genuinely
-exists for pilot #1 — and leads to a direct founder email, not to a signup,
-broken form or application shell.
+The primary call to action on marketing pages is **Create competition** (or an
+equivalent imperative) and resolves to `/events/new`, the live organiser create
+form. Header chrome and hero CTAs share that target.
 
-The words "Start a competition" and any equivalent imperative do not appear as
-a CTA anywhere on the site until a self-service creation route exists.
+Participant registration remains available on published Events via
+`/events/…/register` and the catalogue at `/events`; it is not the primary
+marketing CTA.
+
+The words may appear as a CTA because self-service creation exists. Direct
+email remains a secondary path for assisted first-night help, not the only way
+in.
 
 #### REQ: proof-block-honesty
 
@@ -330,20 +334,18 @@ reconciliation, which no test can do. Recorded deliberately.
 
 ## Acceptance Criteria
 
-### AC: no-self-service-claim
+### AC: create-competition-is-primary-cta
 
 **Given** the published site
-**When** every page's rendered text and every CTA target is inspected
-**Then** no CTA reads "Start a competition" or an equivalent imperative
-implying self-service creation, and every primary CTA resolves to the direct
-contact section.
+**When** every page's primary CTA is inspected
+**Then** the primary CTA reads "Create competition" (or an equivalent create
+imperative) and resolves to `/events/new`.
 
 **When** a reader follows the primary CTA
-**Then** they can open a pre-addressed email to the founder, and the visible
-address remains copyable if no email client is configured; they do not reach a
-signup, broken form or application shell.
+**Then** they reach the Competios create-event form, not a dead signup or a
+mailto-only dead end as the sole path.
 
-*Verifies REQ: no-self-service-cta.*
+*Verifies REQ: create-competition-cta.*
 
 ### AC: claims-match-the-reconciliation
 

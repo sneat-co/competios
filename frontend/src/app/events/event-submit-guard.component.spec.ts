@@ -5,21 +5,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { EVENT_API, EventApi } from './event-api.service';
 import { EVENT_AUTH } from './event-auth.service';
 import { EventFormComponent } from './event-form.component';
+
 describe('event submit accessibility and idempotence', () => {
-  it('focuses name on invalid submit and does not duplicate an in-flight create', async () => {
+  it('focuses name on invalid submit, surfaces form errors, and does not duplicate an in-flight create', async () => {
     let calls = 0;
     let release!: () => void;
     const wait = new Promise<void>((resolve) => (release = resolve));
     const api: EventApi = {
-  registrationDraft: async () => {
-    throw Error('unused');
-  },
-  submitRegistration: async () => {
-    throw Error('unused');
-  },
-  participantRegistration: async () => {
-    throw Error('unused');
-  },
+      registrationDraft: async () => {
+        throw Error('unused');
+      },
+      submitRegistration: async () => {
+        throw Error('unused');
+      },
+      participantRegistration: async () => {
+        throw Error('unused');
+      },
 
       listEvents: async () => [],
       listOrganiserEvents: async () => [],
@@ -37,7 +38,7 @@ describe('event submit accessibility and idempotence', () => {
           key: 'organiser-scored',
           label: 'Organiser-scored activity',
           description: 'The organiser records results.',
-          supportedEntryKinds: ['individual', 'pair', 'team'],
+          supportedEntryKinds: ['individual', 'pair', 'team-space'],
           supportedFormats: ['single-elimination', 'round-robin'],
         },
       ],
@@ -103,8 +104,16 @@ describe('event submit accessibility and idempotence', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    await vi.waitFor(() => {
+      expect(fixture.componentInstance.sports().length).toBeGreaterThan(0);
+      expect(fixture.componentInstance.activities().length).toBe(1);
+    });
     await fixture.componentInstance.submit();
     expect((document.activeElement as HTMLElement).id).toBe('event-name');
+    expect(fixture.componentInstance.actionError()).toContain('Correct the highlighted fields');
+    expect(fixture.componentInstance.showError(fixture.componentInstance.form.controls.name)).toBe(
+      true,
+    );
     fixture.componentInstance.form.patchValue({
       name: 'Chess',
       slug: 'chess',
@@ -119,6 +128,7 @@ describe('event submit accessibility and idempotence', () => {
       },
     });
     fixture.componentInstance.amountText.set('0.00');
+    fixture.detectChanges();
     expect(fixture.componentInstance.form.valid).toBe(true);
     const one = fixture.componentInstance.submit();
     const two = fixture.componentInstance.submit();

@@ -7,7 +7,7 @@
  * do. What a test CAN do is pin the things that would silently regress:
  *
  *  - the page inventory, including `/for-games` being absent and unlinked;
- *  - that no call to action reads as self-service creation;
+ *  - that primary CTAs create a competition at `/events/new`;
  *  - that every page carries a working direct-email contact and no dead form;
  *  - that the Proof block claims no liveness;
  *  - that the pricing page presents the recurring Venue policy rather than a
@@ -125,31 +125,31 @@ test('/for-games shows no code sample for an endpoint that does not exist', () =
 });
 
 /**
- * The imperatives that imply a visitor can create a competition themselves.
- * None may appear anywhere until a self-service creation route exists
- * (`REQ: no-self-service-cta`).
+ * Self-service create is live at `/events/new`. Primary CTAs must use that
+ * path (`REQ: create-competition-cta`). Imperatives that imply a *different*
+ * broken promise (free trial / four minutes) stay banned.
  */
-const SELF_SERVICE = [
-  /start a competition/i,
-  /start a season/i,
-  /start a tournament/i,
+const BANNED_CTA = [
   /start free/i,
-  /create (a|your) (competition|season|tournament|bracket)/i,
-  /set up your (first )?competition/i,
   /sign up/i,
   /get started/i,
   /try it free/i,
   /in about four minutes/i,
 ];
 
-test('no page carries a call to action implying self-service creation', () => {
+test('primary CTAs create a competition at /events/new', () => {
   const findings = [];
   for (const path of PAGES) {
-    const words = text(readFileSync(path, 'utf8'));
-    for (const pattern of SELF_SERVICE) {
+    if (path.endsWith('404.html') || path.includes(`${join('404', 'index.html')}`)) continue;
+    if (path.includes(`${join('privacy', 'index.html')}`) || path.includes(`${join('terms', 'index.html')}`)) continue;
+    const html = readFileSync(path, 'utf8');
+    const words = text(html);
+    for (const pattern of BANNED_CTA) {
       const match = pattern.exec(words);
       if (match) findings.push(`${path.replace(dist, '')}: ${match[0]}`);
     }
+    assert.match(html, /href="\/events\/new"/, `${path.replace(dist, '')} links to create`);
+    assert.match(words, /create competition/i, `${path.replace(dist, '')} names create`);
   }
   assert.deepEqual(findings, []);
 });
@@ -162,7 +162,6 @@ test('every commercial page carries a direct email contact and no dead form', ()
     assert.match(html, /href="mailto:alex@sneat\.co\?subject=/, `${path.replace(dist, '')} links directly to email`);
     assert.ok(!/<form\b/i.test(html), `${path.replace(dist, '')} renders no undeployed contact form`);
     assert.ok(html.includes('id="waitlist"'), `${path.replace(dist, '')} anchors the contact band`);
-    assert.match(html, /href="\/events"/, `${path.replace(dist, '')} links to the events catalogue`);
   }
 });
 
@@ -173,12 +172,13 @@ test('the landing contact band submits no personal data to the site', () => {
   assert.match(text(html), /not added to a mailing list/i);
 });
 
-test('every primary call to action resolves to events, home, or direct email', () => {
+test('every primary call to action resolves to create, home, or direct email', () => {
   for (const path of PAGES) {
     const html = readFileSync(path, 'utf8');
     for (const match of html.matchAll(/<a\b[^>]*class="[^"]*btn-primary[^"]*"[^>]*href="([^"]+)"/g)) {
       const href = match[1];
       const ok =
+        href === '/events/new' ||
         href === '/events' ||
         href === '#waitlist' ||
         href.endsWith('/#waitlist') ||

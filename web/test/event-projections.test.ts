@@ -332,7 +332,7 @@ describe("public Event projection boundary", () => {
           key: "organiser-scored",
           label: "Organiser scored",
           description: "The organiser records results.",
-          supportedEntryKinds: ["individual", "team"],
+          supportedEntryKinds: ["individual", "team-space"],
           supportedFormats: ["single-elimination"],
           engineCommand: "private",
         },
@@ -342,9 +342,24 @@ describe("public Event projection boundary", () => {
         key: "organiser-scored",
         label: "Organiser scored",
         description: "The organiser records results.",
-        supportedEntryKinds: ["individual", "team"],
+        supportedEntryKinds: ["individual", "team-space"],
         supportedFormats: ["single-elimination"],
       },
     ]);
+  });
+
+  it("accepts the live organiser-scored activity descriptor wire shape", () => {
+    expect(
+      requireActivityDescriptors([
+        {
+          key: "organiser-scored",
+          label: "Organiser-scored activity",
+          description:
+            "The organiser records results for an in-person or otherwise externally played activity.",
+          supportedEntryKinds: ["individual", "pair", "team-space"],
+          supportedFormats: ["single-elimination", "round-robin"],
+        },
+      ]),
+    ).toHaveLength(1);
   });
 });
