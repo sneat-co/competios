@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: Approved
+status: Executing
 ---
 # Plan: Backend Test Coverage Headroom
 
-**Status:** Approved
+**Status:** Executing
 **Source:** none
 **Date:** 2026-08-19
 **Owner:** alex
