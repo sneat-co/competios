@@ -30,7 +30,7 @@ func (f *managedEventSpaceDirectoryFake) ListActiveOrdinarySpacesForRoles(ctx fa
 // from [owner, admin] to [member]. Venue content management (Events,
 // Tournaments, Competitions) is a member privilege now; owner is reserved
 // for membership changes and critical settings. See
-// spec/decisions/0002-venue-content-management-requires-member-role.md.
+// spec/decisions/0009-venue-content-management-requires-member-role.md.
 func TestManagedEventOwnerSpaceDirectoryUsesServerOwnedAuthorityFilters(t *testing.T) {
 	fake := &managedEventSpaceDirectoryFake{values: []contract4spaceus.ManagedSpace{
 		{SpaceID: "space-b", Title: "Zulu", SpaceType: "family"},

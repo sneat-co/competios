@@ -410,7 +410,7 @@ func newCreateEventCommand(idempotencyKey, ownerSpaceID, slug, name string) api4
 // end-to-end within this repo's boundary: content management on a venue
 // Space requires only "member", and a caller with no membership at all still
 // fails closed. See
-// spec/decisions/0002-venue-content-management-requires-member-role.md.
+// spec/decisions/0009-venue-content-management-requires-member-role.md.
 //
 // The actual role-vs-caller matching is performed by the external spaceus
 // module (contract4spaceus.ManagedSpaceDirectory), outside this repo; this

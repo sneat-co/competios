@@ -46,7 +46,7 @@ func (d *ManagedEventOwnerSpaceDirectory) ListEventOwnerSpaces(ctx context.Conte
 	// is a "member" privilege, not an "owner" one: any venue employee is a
 	// Space member and may manage venue content. "owner" is reserved for
 	// membership changes and critical settings. See
-	// spec/decisions/0002-venue-content-management-requires-member-role.md.
+	// spec/decisions/0009-venue-content-management-requires-member-role.md.
 	// A Space creator also holds "member" (alongside creator/owner/contributor,
 	// per facade4spaceus.CreateSpace), so this filter is a strict widening: no
 	// caller who could create Events before loses that ability.
