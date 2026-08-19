@@ -3,6 +3,8 @@ package api4competiosapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 )
 
 type stubEventOwnerSpaces []EventOwnerSpace
@@ -387,5 +390,99 @@ func TestApplicationAddTournamentBeforePublish(t *testing.T) {
 	})
 	if err != nil || len(added.Tournaments) != 2 {
 		t.Fatalf("add = (%+v, %v)", added, err)
+	}
+}
+
+func newCreateEventCommand(idempotencyKey, ownerSpaceID, slug, name string) api4competios.CreateEventCommand {
+	return api4competios.CreateEventCommand{
+		IdempotencyKey: idempotencyKey, OwnerSpaceID: ownerSpaceID, Slug: slug, Name: name,
+		Kind: "sport", SportKey: "tennis",
+		PrimaryTournament: api4competios.EventTournamentInput{Name: "Singles", Slug: "singles",
+			ActivityKey: string(competios.OrganiserScoredActivityKey), EntryKind: string(contract4competios.ParticipantIndividual),
+			Format: "single-elimination", Capacity: 2, Admission: "open",
+			Price: api4competios.ParticipationPriceInput{Currency: "EUR"}},
+	}
+}
+
+// TestApplicationCreateEventGatedByOwnerSpaceMembership drives CreateEvent
+// through the real ManagedEventOwnerSpaceDirectory adapter (not the plain
+// stub used elsewhere in this file), to exercise the founder ruling
+// end-to-end within this repo's boundary: content management on a venue
+// Space requires only "member", and a caller with no membership at all still
+// fails closed. See
+// spec/decisions/0009-venue-content-management-requires-member-role.md.
+//
+// The actual role-vs-caller matching is performed by the external spaceus
+// module (contract4spaceus.ManagedSpaceDirectory), outside this repo; this
+// test simulates its two relevant outcomes via the fake directory: it either
+// returns the Space (any caller whose role passed the "member" filter — an
+// employee holding plain "member", or a creator who also holds "member"
+// alongside creator/owner/contributor) or returns nothing (a caller holding
+// none of the requested roles, i.e. no membership).
+func TestApplicationCreateEventGatedByOwnerSpaceMembership(t *testing.T) {
+	// A caller who holds only "member" (any venue employee) gets the Space
+	// listed and can create an Event against it.
+	memberOnly := &managedEventSpaceDirectoryFake{values: []contract4spaceus.ManagedSpace{
+		{SpaceID: "owner-space", Title: "Owner", SpaceType: "community"},
+	}}
+	memberDirectory, err := NewManagedEventOwnerSpaceDirectory(memberOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newApplicationEventHost(t)
+	app.eventOwnerSpaces = memberDirectory
+	member := api4competios.Principal{Subject: "member-employee"}
+
+	spaces, err := app.EventOwnerSpaces(t.Context(), member)
+	if err != nil || len(spaces) != 1 || spaces[0].SpaceID != "owner-space" {
+		t.Fatalf("member-only listing = (%+v, %v)", spaces, err)
+	}
+	if !reflect.DeepEqual(memberOnly.roles, []string{"member"}) {
+		t.Fatalf("member-only role filter = %+v, want [member]", memberOnly.roles)
+	}
+	if created, err := app.CreateEvent(t.Context(), member,
+		newCreateEventCommand("create-member-only", "owner-space", "member-only-games", "Member Only Games"),
+	); err != nil || created.EventID == "" {
+		t.Fatalf("member-only create = (%+v, %v)", created, err)
+	}
+
+	// A Space creator, who holds member/creator/owner/contributor per
+	// facade4spaceus.CreateSpace, is unaffected: still listed, still able to
+	// create Events. Same directory response as the plain-member case above
+	// because both hold "member" — the point under test is that creators keep
+	// working, not that the adapter can tell the two apart (it cannot, and
+	// must not: it forwards the caller's own listing, not their full role set).
+	creatorOnly := &managedEventSpaceDirectoryFake{values: []contract4spaceus.ManagedSpace{
+		{SpaceID: "owner-space", Title: "Owner", SpaceType: "community"},
+	}}
+	creatorDirectory, err := NewManagedEventOwnerSpaceDirectory(creatorOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.eventOwnerSpaces = creatorDirectory
+	creator := api4competios.Principal{Subject: "space-creator"}
+	if created, err := app.CreateEvent(t.Context(), creator,
+		newCreateEventCommand("create-creator", "owner-space", "creator-games", "Creator Games"),
+	); err != nil || created.EventID == "" {
+		t.Fatalf("creator create = (%+v, %v)", created, err)
+	}
+
+	// A caller with no membership of the Space at all gets nothing back, and
+	// event creation fails closed rather than trusting the request body's
+	// OwnerSpaceID.
+	noMembership := &managedEventSpaceDirectoryFake{}
+	outsiderDirectory, err := NewManagedEventOwnerSpaceDirectory(noMembership)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.eventOwnerSpaces = outsiderDirectory
+	outsider := api4competios.Principal{Subject: "outsider"}
+	if spaces, err := app.EventOwnerSpaces(t.Context(), outsider); err != nil || len(spaces) != 0 {
+		t.Fatalf("no-membership listing = (%+v, %v)", spaces, err)
+	}
+	if _, err := app.CreateEvent(t.Context(), outsider,
+		newCreateEventCommand("create-outsider", "owner-space", "outsider-games", "Outsider Games"),
+	); !errors.Is(err, api4competios.ErrNotFound) {
+		t.Fatalf("no-membership create = %v, want not found", err)
 	}
 }
