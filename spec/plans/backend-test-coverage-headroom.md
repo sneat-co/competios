@@ -1,10 +1,10 @@
 ---
 format: https://specscore.md/plan-specification
-status: Draft
+status: Approved
 ---
 # Plan: Backend Test Coverage Headroom
 
-**Status:** Draft
+**Status:** Approved
 **Source:** none
 **Date:** 2026-08-19
 **Owner:** alex
@@ -124,7 +124,7 @@ them would be worthless.
 **Id:** task-1
 **Verifies:** —
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Add a `coverpkg` string input to `strongo/cicd/.github/workflows/workflow.yml`
 that is appended to the `Run tests with coverage` step's `go test` invocation,

@@ -141,7 +141,7 @@ jobs:
     name: Verify backend
     needs: [changes, architecture, firestore-repository]
     if: needs.changes.outputs.backend == 'true'
-    uses: strongo/cicd/.github/workflows/workflow.yml@v1
+    uses: strongo/cicd/.github/workflows/workflow.yml@v1.14.0
     permissions:
       contents: write
     secrets:
@@ -151,11 +151,24 @@ jobs:
       GOPRIVATE: github.com/sneat-co
       goprivate_git_host: github.com/sneat-co
       tag_prefix: backend/v
-      # Measured at 78.4% for the first core milestone; this floor may only increase
-      # except for an explicit registration-MVP dilution reset below. Restore to
-      # 78.0 before the next Competios milestone. The companion fix in this PR
-      # renames competiostest.totalsByParticipant so strongo/cicd's `grep total`
-      # cannot confuse that helper's 0.0% line with the profile summary.
+      # `dal4competios`/`memoryrepo` and `seriesmemory` are exercised through
+      # `competiostest`/`seriestest` conformance suites that live in a
+      # different package directory (AGENTS.md requires fake and real
+      # adapters to run the same suite). A plain `go test -coverprofile` only
+      # credits a statement when its test lives in the same directory, so it
+      # structurally under-reports that architecture. `-coverpkg=./...`
+      # (strongo/cicd@v1.14.0 or later) measures whether a statement is
+      # exercised by the suite at all, which raised the measured aggregate
+      # from 77.03% to 78.54% with no code change. See
+      # spec/plans/backend-test-coverage-headroom.md Task 1.
+      coverpkg: ./...
+      # The gate's total-coverage extraction (`grep total`, which this repo
+      # once had to work around with a helper rename to avoid a false match)
+      # is now anchored on the summary row in strongo/cicd itself
+      # (strongo/cicd@v1.14.0), so no local workaround is needed here.
+      # Floor is intentionally left at 77.0 despite the +1.51pp measured by
+      # coverpkg: Task 19 re-baselines it upward once the fleet of new tests
+      # in this plan has landed, rather than banking the correction as slack.
       min_test_coverage_percent: 77.0
 
   verify:
