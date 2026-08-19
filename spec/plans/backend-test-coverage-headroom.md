@@ -145,7 +145,9 @@ Estimate: **+1.51pp**, zero new tests.
 **Id:** task-2
 **Verifies:** event-and-tournament-model#ac:optional-calendar-bindings-remain-distinct
 **Depends-On:** —
-**Status:** planning
+**Status:** complete
+**Implemented-by:** 4a3101f (competios-cov-fences)
+**Note:** Version-fenced scheduling: negative-path Service + EventService tests for reserveSchedulingAtVersion/bindSchedulingAtVersion/confirmScheduleAtVersion.
 
 Behaviour protected: an external scheduling provider's request is fenced on the
 competition's aggregate version. An exact pending reservation may resume after
@@ -172,7 +174,9 @@ Estimate: ~110 statements, **+0.40pp**.
 **Id:** task-3
 **Verifies:** event-and-tournament-model#ac:assignment-and-reattachment-are-final
 **Depends-On:** —
-**Status:** planning
+**Status:** complete
+**Implemented-by:** ffb97f3 (competios-cov-fences)
+**Note:** Qualification correction fence: dalgo2memory-backed negative tests for UpdateQualificationStateWithCorrectionFence and HasStartedContest.
 
 Behaviour protected: a qualified-roster correction must fail closed if a
 contest in the target competition has started without a mandatory adjudication,
@@ -412,7 +416,9 @@ Estimate: ~70 statements, **+0.25pp**.
 **Id:** task-13
 **Verifies:** event-and-tournament-model#ac:assignment-and-reattachment-are-final
 **Depends-On:** —
-**Status:** planning
+**Status:** complete
+**Implemented-by:** f675619 (competios-cov-fences)
+**Note:** Roster correction + post-lock adjudication: started-contest refusal, cross-contest adjudication-ID uniqueness, forfeit/withdrawal matching.
 
 Behaviour protected: correcting a qualified roster replaces only entries whose
 lineups are still safe to change, and a post-lock withdrawal must be resolved
