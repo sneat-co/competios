@@ -13,6 +13,7 @@ Canonical index of all plans in this repository. Each plan is a single Markdown 
 | [angular-hydration-pilot](angular-hydration-pilot.md) | Executing | angular-web-application | 2026-08-14 | codex |
 | [automated-competitions-mvp](automated-competitions-mvp.md) | Approved | automated-competitions | 2026-08-11 | alex |
 | [automated-execution-policy-foundation](automated-execution-policy-foundation.md) | Implemented | competitions | 2026-08-11 | alex |
+| [backend-test-coverage-headroom](backend-test-coverage-headroom.md) | Draft | none | 2026-08-19 | alex |
 | [chess-raiders-bots-cup-platform](chess-raiders-bots-cup-platform.md) | Approved | none | 2026-08-11 | alex |
 | [crcc-tournament-series-mvp](crcc-tournament-series-mvp.md) | Executing | tournament-series-and-creator-programme | 2026-08-05 | codex |
 | [event-registration-mvp](event-registration-mvp.md) | Approved | event-and-tournament-model | 2026-08-14 | alex |
