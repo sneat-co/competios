@@ -340,7 +340,7 @@ Estimate: ~45 statements, **+0.16pp**.
 **Id:** task-10
 **Verifies:** event-and-tournament-model#ac:finite-canonical-routing-and-collision-registry
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Behaviour protected: the slug-to-ID join is the protected identity boundary
 behind every public Series URL, and the redaction sweep must return exactly the
@@ -364,7 +364,7 @@ Estimate: ~90 statements, **+0.33pp**.
 **Id:** task-11
 **Verifies:** event-and-tournament-model#ac:create-series-seeds-exact-totals-once
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Behaviour protected: an Edition binds to exactly one target Competition,
 write-once, and the edition-slug join is scoped to its Space. Regression
@@ -385,7 +385,7 @@ Estimate: ~49 statements, **+0.18pp**.
 **Id:** task-12
 **Verifies:** event-and-tournament-model#ac:event-mixes-free-and-paid-tournament-offers
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Behaviour protected: capacity and waitlist position are derived from the
 recorded attempt history, deterministically, and never from current membership;
@@ -459,7 +459,7 @@ Estimate: ~60 statements, **+0.22pp**.
 **Id:** task-15
 **Verifies:** event-and-tournament-model#ac:legacy-wrapper-migration-preserves-history-and-redaction
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Behaviour protected: migrating a pre-Event Competition into an
 Event/Tournament wrapper maps rather than copies its state, preserves history
@@ -483,7 +483,7 @@ Estimate: ~40 statements, **+0.14pp**.
 **Id:** task-16
 **Verifies:** —
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Behaviour protected: a persisted rate-limit record from the pre-rotation schema
 is accepted only if its keyed signature verifies under the legacy signing
@@ -505,7 +505,7 @@ Estimate: ~25 statements, **+0.09pp**.
 **Id:** task-17
 **Verifies:** —
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Behaviour protected: the production factory owns every durable Competios
 repository and, in its own words, "cannot silently fall back to memory state" —
@@ -528,7 +528,7 @@ Estimate: ~55 statements, **+0.20pp**.
 **Id:** task-18
 **Verifies:** —
 **Depends-On:** —
-**Status:** planning
+**Status:** in_progress
 
 Behaviour protected: `ReviewerQueue` authorises before reading the aggregate,
 so a caller who lost review authority cannot infer whether a Series or
