@@ -825,3 +825,29 @@ func TestHTTPSURLValidationRejectsCredentialsAndMalformedValues(t *testing.T) {
 		}
 	}
 }
+
+// A public response is cacheable by a shared cache (publicCache carries
+// s-maxage), and the host mount in front of this handler answers per-Origin
+// with an Access-Control-Allow-Origin of that exact Origin. Overwriting the
+// Vary header the host already set would let one origin's ACAO be replayed
+// from cache to another origin, so writePublicJSON must add to Vary, never
+// replace it.
+func TestPublicResponsePreservesVaryHeaderSetByTheHostMount(t *testing.T) {
+	_, _, _, _, _, handler := fixture()
+	for _, path := range []string{"/v1/public/catalogue", "/v1/public/series/crcc"} {
+		w := httptest.NewRecorder()
+		w.Header().Set("Vary", "Origin")
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status=%d", path, w.Code)
+		}
+		vary := w.Header().Values("Vary")
+		joined := strings.Join(vary, ", ")
+		if !strings.Contains(joined, "Origin") {
+			t.Fatalf("%s dropped the host Vary: got %q", path, joined)
+		}
+		if !strings.Contains(joined, "Accept") {
+			t.Fatalf("%s dropped its own Vary: got %q", path, joined)
+		}
+	}
+}

@@ -1552,7 +1552,12 @@ func decodeBody(w http.ResponseWriter, r *http.Request, destination any) bool {
 func writePublicJSON(w http.ResponseWriter, r *http.Request, value any, tag string) {
 	w.Header().Set("Cache-Control", publicCache)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Vary", "Accept")
+	// Add, not Set: this response is shared-cacheable (publicCache carries
+	// s-maxage) and the host mount in front of this handler has already varied
+	// on Origin so that its per-Origin Access-Control-Allow-Origin cannot be
+	// replayed from cache to a different allowed origin. Replacing the header
+	// would silently discard that.
+	w.Header().Add("Vary", "Accept")
 	if tag != "" {
 		w.Header().Set("ETag", `W/"`+tag+`"`)
 		if r.Header.Get("If-None-Match") == `W/"`+tag+`"` {
