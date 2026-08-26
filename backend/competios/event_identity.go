@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	sportius "github.com/sneat-co/ext-sportius/backend"
+	"github.com/sneat-co/sneat-ext-contracts/sportius"
 )
 
 // EventIdentityIssuer allocates the opaque aggregate and offer identities used
