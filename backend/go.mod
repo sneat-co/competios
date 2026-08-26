@@ -1,6 +1,8 @@
 module github.com/sneat-co/competios/backend
 
-go 1.26.1
+go 1.26.0
+
+toolchain go1.27.0
 
 require (
 	cloud.google.com/go/firestore v1.24.0
