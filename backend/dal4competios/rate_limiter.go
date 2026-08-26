@@ -110,9 +110,13 @@ func newRateLimitQueryRecord() record.Record {
 	return record.NewRecordWithData(record.NewIncompleteKey(rateLimitsCollection, reflect.String, extensionKey()), new(persistedRateLimit))
 }
 
-// Allow is one serializable transition. A datastore retry reruns the callback
-// before commit, so it cannot double-spend capacity. A second HTTP request is
-// intentionally a second request: the transport supplies no replay key.
+// Allow is one serializable transition. The datastore may re-run the
+// callback before commit (the Firestore SDK retries on ABORTED up to 5
+// times, and dalgo2memory's upcoming default does the same), so the
+// callback must derive its outcome fresh on every invocation rather than
+// latching decisions in a captured variable across attempts. A second HTTP
+// request is intentionally a second request: the transport supplies no
+// replay key.
 func (r *RateLimiter) Allow(ctx context.Context, request api4competios.RateLimitRequest) error {
 	if r == nil || r.db == nil || !validRateLimitPolicy(r.policy) || len(r.identityKey) < 32 || r.now == nil || !validRateLimitRequest(request) {
 		return api4competios.ErrInvalid
@@ -128,6 +132,11 @@ func (r *RateLimiter) Allow(ctx context.Context, request api4competios.RateLimit
 	digest := r.scopeDigest(request, bucket)
 	allowed := false
 	err := r.db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		// The transaction callback may be re-run by the datastore on a
+		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
+		// per-attempt state first so a stale decision from an aborted
+		// attempt can never survive into this attempt's outcome.
+		allowed = false
 		if err := txCtx.Err(); err != nil {
 			return err
 		}
@@ -284,6 +293,11 @@ func (r *RateLimiter) CompactRateLimits(ctx context.Context, before time.Time, l
 	}
 	result := RateLimitCompactionOutcome{}
 	err := r.db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		// The transaction callback may be re-run by the datastore on a
+		// retryable conflict (e.g. Firestore retries on ABORTED). Reset the
+		// captured outcome first so an aborted attempt's partial Processed
+		// count can never be double-counted into a later successful attempt.
+		result = RateLimitCompactionOutcome{}
 		query := dal.From(dal.NewCollectionRef(rateLimitsCollection, "", extensionKey())).NewQuery().
 			WhereField("retireAt", dal.LessOrEqual, before.UTC()).OrderBy(dal.AscendingField("retireAt")).Limit(limit + 1).
 			SelectIntoRecord(func() record.Record { return newRateLimitQueryRecord() })
