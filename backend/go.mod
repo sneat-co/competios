@@ -1,18 +1,18 @@
 module github.com/sneat-co/competios/backend
 
-go 1.26.0
-
-toolchain go1.27.0
+go 1.27.0
 
 require (
 	cloud.google.com/go/firestore v1.24.0
-	github.com/dal-go/dalgo v0.64.6
+	github.com/dal-go/dalgo v0.68.0
 	github.com/dal-go/dalgo2firestore v0.10.4
-	github.com/dal-go/record v0.1.2
+	github.com/dal-go/record v0.1.3
+	github.com/sneat-co/ext-competios/backend v0.4.0
 	github.com/sneat-co/ext-contactus/backend v0.1.7
 	github.com/sneat-co/ext-sportius/backend v0.4.0
 	github.com/sneat-co/sneat-core-modules v0.60.0
 	github.com/sneat-co/sneat-go-core v0.63.0
+	golang.org/x/text v0.40.0
 	google.golang.org/grpc v1.83.0
 )
 
@@ -22,7 +22,7 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
 	cloud.google.com/go/longrunning v1.2.0 // indirect
-	github.com/RoaringBitmap/roaring/v2 v2.24.0 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.25.0 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/crediterra/money v0.3.5 // indirect
@@ -34,7 +34,6 @@ require (
 	github.com/googleapis/gax-go/v2 v2.23.0 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/sneat-co/ext-competios/backend v0.4.0
 	github.com/strongo/analytics v0.2.5 // indirect
 	github.com/strongo/decimal v0.1.2 // indirect
 	github.com/strongo/logus v0.4.1 // indirect
@@ -53,7 +52,6 @@ require (
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.40.0
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/api v0.291.0 // indirect
 	google.golang.org/genproto v0.0.0-20260319201613-d00831a3d3e7 // indirect
