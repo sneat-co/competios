@@ -105,6 +105,11 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 	var result api4competiosapp.OrganiserOperationRecord
 	execute := false
 	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// The datastore SDK can rerun this callback on a retryable conflict
+		// (e.g. Firestore ABORTED); reset per-attempt state so a stale
+		// "should execute" flag from a prior aborted attempt never survives
+		// into an attempt that takes a different, non-executing path.
+		execute = false
 		entry := newOrganiserOperationEntry(hash)
 		if err := tx.Get(ctx, entry.Record); err != nil {
 			if record.IsNotFound(err) {
@@ -212,6 +217,11 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 	}
 	result := api4competiosapp.OrganiserOperationCompactionOutcome{}
 	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// The datastore SDK can rerun this callback on a retryable conflict
+		// (e.g. Firestore ABORTED); reset the accumulator so a retried
+		// attempt re-derives the count fresh instead of double-counting on
+		// top of a prior aborted attempt's tally.
+		result = api4competiosapp.OrganiserOperationCompactionOutcome{}
 		query := dal.From(dal.NewCollectionRef(organiserOperationsCollection, "", extensionKey())).NewQuery().
 			WhereField("retireAt", dal.LessOrEqual, observed.UTC()).OrderBy(dal.AscendingField("retireAt")).Limit(limit + 1).
 			SelectIntoRecord(func() record.Record { return newOrganiserOperationQueryRecord() })

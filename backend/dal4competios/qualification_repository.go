@@ -291,6 +291,10 @@ func (r *Repository) ListPendingQualificationOutboxTargets(ctx context.Context, 
 	}
 	var targets []competios.QualificationOutboxTarget
 	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
+		// ABORTED); reset so a prior attempt's partial targets never survive into
+		// this attempt's return value.
+		targets = nil
 		parent := extensionKey()
 		query := dal.From(dal.NewCollectionRef(qualificationStatesCollection, "", parent)).NewQuery().
 			WhereField("hasPendingOutbox", dal.Equal, true).
@@ -637,6 +641,10 @@ func (r *Repository) LockQualifiedEventRoster(ctx context.Context, command compe
 	defer release()
 	var outcome competios.EnrollOutcome
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
+		// ABORTED); reset so a prior attempt's outcome never survives into this
+		// attempt's return value if this attempt fails before recomputing it.
+		outcome = competios.EnrollOutcome{}
 		competition, previous, err := loadCompetition(ctx, tx, target)
 		if err != nil {
 			return err
@@ -695,6 +703,10 @@ func (r *Repository) CorrectQualifiedEventRoster(ctx context.Context, command co
 	defer release()
 	var outcome competios.QualifiedEventRosterCorrectionOutcome
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
+		// ABORTED); reset so a prior attempt's outcome never survives into this
+		// attempt's return value if this attempt fails before recomputing it.
+		outcome = competios.QualifiedEventRosterCorrectionOutcome{}
 		competition, previous, err := loadCompetition(ctx, tx, target)
 		if err != nil {
 			return err

@@ -194,6 +194,11 @@ func (r *SeriesInteractionRepository) ReserveAndLinkCommand(ctx context.Context,
 	var result seriesinteraction.StoredCommand
 	created := false
 	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		// The transaction callback may be re-run by the datastore on a
+		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
+		// per-attempt state first so a stale "created" decision from an
+		// aborted attempt can never survive into this attempt's outcome.
+		created = false
 		interactionEntry := newSeriesInteractionEntry(interactionHash)
 		if err := tx.Get(ctx, interactionEntry.Record); err != nil {
 			return mapInteractionReadError(err)

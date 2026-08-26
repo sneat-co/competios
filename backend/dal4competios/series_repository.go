@@ -710,6 +710,11 @@ func (r *Repository) ListSeries(ctx context.Context) ([]*series.Series, error) {
 	}
 	values := make([]*series.Series, 0)
 	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		// The transaction callback may be re-run by the datastore on a
+		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
+		// per-attempt state first so a retried attempt cannot duplicate
+		// entries appended by a prior aborted attempt.
+		values = values[:0]
 		manifest := newPersistedSeriesCatalogueManifestEntry()
 		if err := tx.Get(ctx, manifest.Record); err != nil {
 			if record.IsNotFound(err) {
@@ -755,6 +760,12 @@ func (r *Repository) ListSeriesPage(ctx context.Context, pageIndex int) ([]*seri
 	values := make([]*series.Series, 0, seriesCataloguePageSize)
 	hasNext := false
 	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		// The transaction callback may be re-run by the datastore on a
+		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
+		// per-attempt state first so a retried attempt cannot duplicate
+		// entries or carry over a stale hasNext from a prior aborted attempt.
+		values = values[:0]
+		hasNext = false
 		manifest := newPersistedSeriesCatalogueManifestEntry()
 		if err := tx.Get(ctx, manifest.Record); err != nil {
 			if record.IsNotFound(err) {
@@ -802,6 +813,13 @@ func (r *Repository) ListSeriesCataloguePage(ctx context.Context, cursor series.
 	}
 	result := series.SeriesCataloguePage{Entries: make([]series.SeriesCatalogueEntry, 0, limit)}
 	err = r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		// The transaction callback may be re-run by the datastore on a
+		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
+		// per-attempt state first so a retried attempt cannot duplicate
+		// entries or carry over a stale NextCursor from a prior aborted
+		// attempt.
+		result.Entries = result.Entries[:0]
+		result.NextCursor = ""
 		manifest := newPersistedSeriesCatalogueManifestEntry()
 		if err := tx.Get(ctx, manifest.Record); err != nil {
 			if record.IsNotFound(err) {
