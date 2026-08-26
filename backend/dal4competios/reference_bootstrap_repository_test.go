@@ -508,6 +508,10 @@ func TestEnsureEditionTargetCompetitionRejectsCorruptLoadedGenesisWithoutWrites(
 		if encodeErr != nil {
 			return encodeErr
 		}
+
+		// Collect: read the manifest and every chunk record before any write,
+		// or dalgo2memory (and real Firestore) reject the transaction with
+		// "read after write in transaction".
 		manifest := newPersistedCompetitionEntry(competition.ID)
 		if getErr := tx.Get(txCtx, manifest.Record); getErr != nil {
 			return getErr
@@ -515,17 +519,22 @@ func TestEnsureEditionTargetCompetitionRejectsCorruptLoadedGenesisWithoutWrites(
 		if persisted.ChunkCount != manifest.Data.ChunkCount {
 			return errors.New("corrupt genesis fixture changed chunk count")
 		}
+		chunkEntries := make([]persistedCompetitionChunkEntry, len(chunks))
+		for index := range chunks {
+			chunkEntries[index] = newPersistedCompetitionChunkEntry(competition.ID, index)
+			if getErr := tx.Get(txCtx, chunkEntries[index].Record); getErr != nil {
+				return getErr
+			}
+		}
+
+		// Apply: every write happens after every read above.
 		*manifest.Data = persisted
 		if setErr := tx.Set(txCtx, manifest.Record); setErr != nil {
 			return setErr
 		}
 		for index, data := range chunks {
-			chunk := newPersistedCompetitionChunkEntry(competition.ID, index)
-			if getErr := tx.Get(txCtx, chunk.Record); getErr != nil {
-				return getErr
-			}
-			chunk.Data.Data = data
-			if setErr := tx.Set(txCtx, chunk.Record); setErr != nil {
+			chunkEntries[index].Data.Data = data
+			if setErr := tx.Set(txCtx, chunkEntries[index].Record); setErr != nil {
 				return setErr
 			}
 		}

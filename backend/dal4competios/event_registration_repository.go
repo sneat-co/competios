@@ -363,39 +363,56 @@ func (r *Repository) PutPaidParticipationAttempt(
 	}
 	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored, created = competios.PaidParticipationAttempt{}, false
+
+		// Collect: every read happens before any write, or dalgo2memory (and
+		// real Firestore) reject the transaction with "read after write in
+		// transaction".
 		booking := newParticipationBookingEntry(attempt.BookingReference)
+		bookingExists := false
 		switch getErr := tx.Get(txCtx, booking.Record); {
 		case getErr == nil:
+			bookingExists = true
 			if booking.Data.AttemptID != attempt.AttemptID {
 				return competios.ErrCommandConflict
 			}
 		case !record.IsNotFound(getErr):
 			return getErr
-		default:
-			*booking.Data = persistedBookingIndex{SchemaVersion: registrationSchemaVersion,
-				BookingReference: attempt.BookingReference, AttemptID: attempt.AttemptID}
-			if insertErr := tx.Insert(txCtx, booking.Record); insertErr != nil {
-				return insertErr
-			}
 		}
+
 		entry := newPaidParticipationEntry(attempt.AttemptID)
+		var current competios.PaidParticipationAttempt
+		entryExists := false
 		switch getErr := tx.Get(txCtx, entry.Record); {
 		case getErr == nil:
-			current, decodeErr := decodePaidAttempt(*entry.Data, attempt.AttemptID)
+			entryExists = true
+			var decodeErr error
+			current, decodeErr = decodePaidAttempt(*entry.Data, attempt.AttemptID)
 			if decodeErr != nil {
 				return decodeErr
-			}
-			if transitionErr := competios.ValidatePaidAttemptTransition(current, attempt); transitionErr != nil {
-				return transitionErr
 			}
 		case !record.IsNotFound(getErr):
 			return getErr
 		default:
 			created = true
 		}
+		if entryExists {
+			if transitionErr := competios.ValidatePaidAttemptTransition(current, attempt); transitionErr != nil {
+				return transitionErr
+			}
+		}
+
 		persisted, encodeErr := encodePaidAttempt(attempt)
 		if encodeErr != nil {
 			return encodeErr
+		}
+
+		// Apply: every write happens after every read above.
+		if !bookingExists {
+			*booking.Data = persistedBookingIndex{SchemaVersion: registrationSchemaVersion,
+				BookingReference: attempt.BookingReference, AttemptID: attempt.AttemptID}
+			if insertErr := tx.Insert(txCtx, booking.Record); insertErr != nil {
+				return insertErr
+			}
 		}
 		*entry.Data = persisted
 		if setErr := tx.Set(txCtx, entry.Record); setErr != nil {

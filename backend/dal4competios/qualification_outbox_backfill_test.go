@@ -32,12 +32,16 @@ func seedLegacyQualificationOutbox(t *testing.T, repository *Repository, target 
 		if err := tx.Get(ctx, entry.Record); err != nil {
 			return err
 		}
+		// Overwrite in place with Set rather than Delete-then-Insert: both the
+		// read above and this write target the same document, and a
+		// same-document Delete followed by an Insert collapses to a single
+		// buffered write in dalgo2memory's atomic transaction model (and is
+		// unsupported on real Firestore), so it must never be relied on. Set
+		// achieves the same end state — a document with only the opaque Data
+		// field populated, simulating the pre-migration legacy shape.
 		legacy := newPersistedQualificationStateEntry(target)
 		legacy.Data.Data = append([]byte(nil), entry.Data.Data...)
-		if err := tx.Delete(ctx, entry.Key); err != nil {
-			return err
-		}
-		return tx.Insert(ctx, legacy.Record)
+		return tx.Set(ctx, legacy.Record)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatal(err)
 	}
