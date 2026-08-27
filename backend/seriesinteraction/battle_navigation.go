@@ -8,7 +8,7 @@ import (
 
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/series"
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 // ResolvedTournamentBattleTarget is an internal, typed handoff to the

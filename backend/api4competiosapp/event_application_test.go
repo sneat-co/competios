@@ -8,7 +8,7 @@ import (
 
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 var eventApplicationNow = time.Date(2026, 8, 14, 12, 0, 0, 0, time.UTC)

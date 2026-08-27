@@ -10,8 +10,8 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/series"
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 

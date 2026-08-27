@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/sneat-co/competios/backend/api4competios"
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
