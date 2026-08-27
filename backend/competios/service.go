@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 type Service struct {

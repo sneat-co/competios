@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 func TestDraftApplicationRejectsTamperedCommandsBeforeMutation(t *testing.T) {

@@ -3,7 +3,7 @@ package competios
 import (
 	"context"
 
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 // ExecutionEventEnvelopeReceiver is the narrow game-facing callback adapter.

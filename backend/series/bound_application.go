@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"time"
 
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 // BoundCreatorApplication is the exact application and edition-scoped

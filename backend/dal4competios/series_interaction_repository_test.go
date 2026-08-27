@@ -14,7 +14,7 @@ import (
 	"github.com/dal-go/dalgo2firestore"
 	"github.com/sneat-co/competios/backend/seriesinteraction"
 	"github.com/sneat-co/competios/backend/seriesinteractiontest"
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 func TestSeriesInteractionRepositoryReserveAndLinkIsAtomic(t *testing.T) {

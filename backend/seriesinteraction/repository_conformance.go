@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 // CheckRepositoryConformance exercises the storage invariants that matter to

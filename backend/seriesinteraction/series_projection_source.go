@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/sneat-co/competios/backend/series"
-	"github.com/sneat-co/ext-competios/backend/contract4competios"
+	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
 // ProjectionReader supplies read-only public and personal projections. The
