@@ -4,4 +4,4 @@ allowBuilds:
   lmdb: false
   msgpackr-extract: false
 minimumReleaseAgeExclude:
-  - '@sneat/extension-sportius-contract@0.3.0'
+  - '@sneat/extension-sportius-contract@0.3.0 || 0.3.2'
