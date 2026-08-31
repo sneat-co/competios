@@ -280,13 +280,26 @@ func TestVerifierRejectsTamperedSignature(t *testing.T) {
 		t.Fatalf("issue: %v", err)
 	}
 	tampered := string(issued.AccessToken)
-	// Flip the last character of the signature segment.
-	last := tampered[len(tampered)-1]
+	// Flip a character inside the signature segment, one position before
+	// the end -- NOT the very last character. The last base64url character
+	// of a 32-byte HMAC-SHA256 signature carries only 4 significant bits;
+	// the encoder zero-pads the remaining 2 bits, and Go's
+	// base64.RawURLEncoding.DecodeString (used internally by golang-jwt)
+	// does not require those padding bits to be zero on decode. So roughly
+	// 1 in 16 signatures have a last character whose two low bits are a
+	// decode-time no-op, and flipping only that character occasionally
+	// produces a "tampered" token that decodes to the SAME signature bytes
+	// as the original -- which is what made this test flaky (~6% CI
+	// failure rate) instead of reliably exercising tamper detection. One
+	// position earlier, every bit is significant, so flipping it always
+	// changes the decoded signature bytes.
+	pos := len(tampered) - 2
+	original := tampered[pos]
 	replacement := byte('A')
-	if last == 'A' {
+	if original == 'A' {
 		replacement = 'B'
 	}
-	tampered = tampered[:len(tampered)-1] + string(replacement)
+	tampered = tampered[:pos] + string(replacement) + tampered[pos+1:]
 	verifier, err := NewVerifier(direction)
 	if err != nil {
 		t.Fatalf("NewVerifier: %v", err)
