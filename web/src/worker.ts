@@ -21,6 +21,7 @@ import {
 } from "./public-api";
 import routeInventory from "../../landings/src/routing/worker-route-inventory.json";
 import routeManifest from "../../landings/src/routing/route-manifest.json";
+import { document, escapeHtml, productName } from "./document";
 import { competitionOverviewMarkup } from "./views/competition-overview";
 import { competitionEntrantsMarkup } from "./views/competition-entrants";
 import { competitionFixturesMarkup } from "./views/competition-fixtures";
@@ -53,15 +54,6 @@ export type WorkerEnv = {
   ANGULAR_FORMAT_RENDERER?: AngularFormatRenderer;
 };
 type CanonicalRoute = Readonly<{ path: string; projection: object }>;
-type CatalogueStatus = "in-preparation" | "upcoming" | "available";
-type HostedGame = Readonly<{
-  slug: string;
-  name: string;
-  catalogueStatus: CatalogueStatus;
-  summary: string;
-  availabilityNote: string;
-}>;
-type Seo = Readonly<{ canonicalPath: string; description: string }>;
 type EventSsrSnapshot = Readonly<{
   events?: readonly EventProjection[];
   event?: EventProjection;
@@ -92,24 +84,16 @@ const WORKER_PREFIXES: ReadonlySet<string> = new Set(
 );
 
 /**
- * What the landing claims in the single-segment namespace, emitted by its
- * build. Three sets, because the build produces three and they need different
- * rules — and because a fourth slice appearing later must show up here rather
- * than as a new special case in this file.
- *
- * `favicon.ico` used to survive only because it was one of five names
- * hardcoded in the alias exclusion set. It is now a root entry like any other,
- * so the next root file the build adds does not silently 404.
+ * The landing's locales, emitted by its build. Only the 404 path still needs
+ * them: a miss under `/uk/` answers with the Ukrainian 404 document. The
+ * locale, section and root-entry rules that used to live here are static now
+ * (`_redirects` and the asset router), so nothing the landing builds ever
+ * reaches the Worker.
  */
 const LANDING_LOCALES: ReadonlySet<string> = new Set(routeManifest.locales);
-const LANDING_SECTIONS: ReadonlySet<string> = new Set(routeManifest.sections);
-const LANDING_ROOT_ENTRIES: ReadonlySet<string> = new Set(
-  routeManifest.rootEntries,
-);
 const LANDING_DEFAULT_LOCALE = routeManifest.defaultLocale;
 
 const OPAQUE_VALUE = /^[A-Za-z0-9_-]{1,128}$/;
-const DEFAULT_PRODUCT_NAME = "Competios.com";
 const FORMAT_EXPLORER_SLUGS = new Set([
   "single-elimination",
   "double-elimination",
@@ -138,21 +122,6 @@ function competiosApi(env: WorkerEnv): ApiBinding | undefined {
   };
 }
 
-function productName(env: WorkerEnv): string {
-  const value = env.PRODUCT_NAME?.trim();
-  return value && value.length <= 80 ? value : DEFAULT_PRODUCT_NAME;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>'"]/g,
-    (character) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[
-        character
-      ] ?? character,
-  );
-}
-
 function opaqueContext(url: URL): URLSearchParams {
   const query = new URLSearchParams();
   for (const key of ["action", "ref"] as const) {
@@ -165,32 +134,6 @@ function opaqueContext(url: URL): URLSearchParams {
 function withOpaqueContext(path: string, query: URLSearchParams): string {
   const value = query.toString();
   return value ? `${path}?${value}` : path;
-}
-
-function document(
-  env: WorkerEnv,
-  title: string,
-  content: string,
-  interactive = false,
-  footer = "Public competition discovery. No account is needed to browse or prepare an application; sign-in is required only when you submit.",
-  currentNavigation?: "competitions" | "games",
-  seo?: Seo,
-): string {
-  const product = escapeHtml(productName(env));
-  const script = interactive
-    ? '<script type="module" src="/assets/site.js"></script>'
-    : "";
-  // "Home" now leaves the Worker for the landing's home page; the catalogue
-  // has its own nav entry at its new mount point, so moving it did not make it
-  // unreachable from the pages that used to sit under it.
-  const competitionsCurrent =
-    currentNavigation === "competitions" ? ' aria-current="page"' : "";
-  const gamesCurrent =
-    currentNavigation === "games" ? ' aria-current="page"' : "";
-  const seoMarkup = seo
-    ? `<meta name="description" content="${escapeHtml(seo.description)}"><link rel="canonical" href="https://competios.com${escapeHtml(seo.canonicalPath)}"><meta property="og:title" content="${escapeHtml(title)} · ${product}"><meta property="og:description" content="${escapeHtml(seo.description)}"><meta property="og:url" content="https://competios.com${escapeHtml(seo.canonicalPath)}">`
-    : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)} · ${product}</title>${seoMarkup}<link rel="stylesheet" href="/assets/site.css">${script}</head><body><header><div class="shell site-header"><a class="brand" href="/">${product}</a><nav aria-label="Primary"><a href="/">Home</a><a href="/competitions"${competitionsCurrent}>Competitions</a><a href="/games"${gamesCurrent}>Games</a></nav></div></header><main class="shell">${content}</main><footer><div class="shell"><p>${escapeHtml(footer)}</p><nav aria-label="Footer"><a href="/competitions">Competitions</a><a href="/games">Games</a></nav></div></footer></body></html>`;
 }
 
 function dates(value: PublicDates): string {
@@ -284,85 +227,6 @@ function orderedSeries(
       : Number.MAX_SAFE_INTEGER;
     return leftRank - rightRank || left.title.localeCompare(right.title);
   });
-}
-
-const GAMES_CATALOGUE_REVISION = "games-catalogue-r1";
-const HOSTED_GAMES: readonly HostedGame[] = [
-  {
-    slug: "chess-raiders",
-    name: "Chess Raiders",
-    catalogueStatus: "in-preparation",
-    summary: "Chess Raiders is preparing its first Competios Cups.",
-    availabilityNote:
-      "Creator and bot competition details will appear here when their official entries and dates are published.",
-  },
-  {
-    slug: "bidding-tic-tac-toe",
-    name: "Bidding Tic-Tac-Toe",
-    catalogueStatus: "upcoming",
-    summary: "A planned future game provider for Competios.",
-    availabilityNote:
-      "Not yet hosted on Competios. No competitions or entries are available.",
-  },
-];
-
-function catalogueStatusLabel(status: CatalogueStatus): string {
-  switch (status) {
-    case "in-preparation":
-      return "In preparation";
-    case "upcoming":
-      return "Upcoming · Not yet hosted";
-    case "available":
-      return "Available";
-  }
-}
-
-function gamesCataloguePage(env: WorkerEnv): string {
-  const card = (game: HostedGame) =>
-    `<article class="card game-card"><span class="status">${escapeHtml(catalogueStatusLabel(game.catalogueStatus))}</span><h2><a href="/games/${encodeURIComponent(game.slug)}">${escapeHtml(game.name)}</a></h2><p>${escapeHtml(game.summary)}</p><p class="meta">${escapeHtml(game.availabilityNote)}</p></article>`;
-  const preparing = HOSTED_GAMES.filter(
-    (game) => game.catalogueStatus !== "upcoming",
-  )
-    .map(card)
-    .join("");
-  const upcoming = HOSTED_GAMES.filter(
-    (game) => game.catalogueStatus === "upcoming",
-  )
-    .map(card)
-    .join("");
-  return document(
-    env,
-    "Games",
-    `<p class="eyebrow">Game integrations</p><h1>Games on Competios.</h1><p>This is a catalogue of hosted and planned game integrations. Each listing states its current readiness rather than promising an entry, match or replay that is not yet available.</p><section aria-label="Games in preparation"><h2>In preparation</h2><div class="grid games-grid">${preparing}</div></section><section aria-label="Coming next"><h2>Coming next</h2><div class="grid games-grid">${upcoming}</div></section><section class="catalogue-note" aria-label="Availability rule"><h2>When a game becomes available</h2><p>A game is marked available only after its provider is registered and its authoritative public competition projection is ready. No game is available yet.</p></section>`,
-    false,
-    "Game readiness is published independently from Cup entries and results. No account is needed to browse.",
-    "games",
-    {
-      canonicalPath: "/games",
-      description:
-        "Read the current readiness of hosted and planned game integrations on Competios.",
-    },
-  );
-}
-
-function hostedGameBySlug(slug: string): HostedGame | undefined {
-  return HOSTED_GAMES.find((game) => game.slug === slug);
-}
-
-function hostedGamePage(env: WorkerEnv, game: HostedGame): string {
-  const path = `/games/${encodeURIComponent(game.slug)}`;
-  return document(
-    env,
-    game.name,
-    `<p class="eyebrow"><a href="/games">Games on Competios</a></p><h1>${escapeHtml(game.name)}</h1><p class="status">${escapeHtml(catalogueStatusLabel(game.catalogueStatus))}</p><p>${escapeHtml(game.summary)}</p><section class="card"><h2>Current readiness</h2><p>${escapeHtml(game.availabilityNote)}</p><p class="meta">This is a readiness page. It does not offer a provider, game, Cup entry, match, or replay before those official public details are published.</p></section>`,
-    false,
-    "Game readiness is published independently from Cup entries and results. No account is needed to browse.",
-    "games",
-    {
-      canonicalPath: path,
-      description: `${game.name} readiness on Competios: ${catalogueStatusLabel(game.catalogueStatus)}.`,
-    },
-  );
 }
 
 function cataloguePage(
@@ -919,83 +783,20 @@ function firstSegment(path: string): string {
  * A path the Worker keeps, as opposed to one the landing owns. `/` is NOT in
  * this set: the root belongs to the landing, and the catalogue that used to
  * live there is served from `/competitions`.
+ *
+ * Since `run_worker_first` became a path list, a request under `assets` or
+ * `games` reaches the Worker only when the asset router had nothing there
+ * (`not_found_handling: "none"`), so for those two prefixes the answer is
+ * always the Worker's own 404 — never the alias lookup, never a 503.
  */
 function keptByWorker(path: string): boolean {
   return WORKER_PREFIXES.has(firstSegment(path));
-}
-
-/**
- * Serve a landing document from static assets.
- *
- * `run_worker_first: true` means the Worker sees every request before the
- * asset router does, so nothing the landing build emits resolves unless the
- * Worker asks for it explicitly. Returns `undefined` when the asset router has
- * nothing at that path, which is what lets the caller fall through to a 404 it
- * composes itself.
- */
-async function landingAsset(
-  request: Request,
-  env: WorkerEnv,
-): Promise<Response | undefined> {
-  const asset = await env.ASSETS.fetch(request);
-  if (asset.status === 404) return undefined;
-  const headers = new Headers(asset.headers);
-  // The Worker's own header set, verbatim — including the Content-Security-
-  // Policy exactly as shipped. It is not narrowed to the directives a static
-  // page happens to need: the same constant is stamped on the application
-  // routes, where `script-src`'s reCAPTCHA origins, `connect-src`'s Firebase
-  // identity and App Check endpoints and `frame-src`'s auth popups are all
-  // load-bearing. One constant, one policy, no drift.
-  for (const [key, value] of Object.entries(SECURITY_HEADERS))
-    headers.set(key, value);
-  headers.set(
-    "cache-control",
-    landingCacheControl(
-      new URL(request.url).pathname,
-      headers.get("content-type"),
-    ),
-  );
-  return new Response(request.method === "HEAD" ? null : asset.body, {
-    status: asset.status,
-    headers,
-  });
-}
-
-/**
- * Cache lifetime by asset class.
- *
- * The Worker's `/assets/*` branch hardcodes `public, max-age=3600`, which is
- * wrong for both of the landing's classes in opposite directions: build output
- * is content-hashed and can be cached forever, while an HTML document is the
- * thing a copy fix has to reach quickly.
- *
- * `/assets/*` keeps its existing hour — it is the application's bundle, served
- * by its own branch, and this Feature does not touch it.
- */
-function landingCacheControl(path: string, contentType: string | null): string {
-  // Content-hashed build output: the name changes when the bytes do.
-  if (path.startsWith("/_astro/")) return "public, max-age=31536000, immutable";
-  // Documents. Short, because copy changes must be able to land.
-  if (contentType?.includes("text/html")) return "public, max-age=300";
-  // Images, fonts and OG cards — and, at the same cadence, the small root
-  // documents (`robots.txt`, the sitemaps, the web manifest, the favicons)
-  // that are neither hashed nor HTML. A day is the Feature's figure for the
-  // named classes and the honest default for the rest: they are rewritten by a
-  // deploy, not by an editor.
-  return "public, max-age=86400";
-}
-
-function applicationAssetCacheControl(path: string): string {
-  if (/^\/assets\/angular\/.+-[A-Z0-9]{8,}\.(?:css|js)$/.test(path))
-    return "public, max-age=31536000, immutable";
-  return "public, max-age=3600";
 }
 
 async function handlePublic(
   request: Request,
   env: WorkerEnv,
   url: URL,
-  waitUntil: WaitUntil,
 ): Promise<Response> {
   const binding = competiosApi(env);
   const head = request.method === "HEAD";
@@ -1026,38 +827,12 @@ async function handlePublic(
       // preserved pre-Task-2 route until its explicit migration commits.
     }
   }
-  if (path === "/games")
-    return publicResponse(
-      request,
-      {
-        path,
-        projection: { revision: GAMES_CATALOGUE_REVISION, games: HOSTED_GAMES },
-      },
-      context,
-      gamesCataloguePage(env),
-    );
-  const hostedGameMatch = /^\/games\/([^/]+)$/.exec(path);
-  if (hostedGameMatch?.[1]) {
-    const game = hostedGameBySlug(hostedGameMatch[1]);
-    if (!game) return notFound(env, head);
-    return publicResponse(
-      request,
-      { path, projection: { revision: GAMES_CATALOGUE_REVISION, game } },
-      context,
-      hostedGamePage(env, game),
-    );
-  }
-  if (keptByWorker(path))
+  if (keptByWorker(path)) {
+    const segment = firstSegment(path);
+    if (segment === "assets" || segment === "games") return notFound(env, head);
     return handleKeptRoute(request, env, url, binding, path, context, head);
-  return handleLandingNamespace(
-    request,
-    env,
-    url,
-    binding,
-    path,
-    head,
-    waitUntil,
-  );
+  }
+  return handleLandingMiss(request, env, url, binding, path, head);
 }
 
 function legacyEventAliasCandidate(path: string): boolean {
@@ -1510,49 +1285,6 @@ async function handleKeptRoute(
 }
 
 /**
- * A landing locale, section or root entry can collide with a competition alias
- * created after the deploy, because alias slugs are backend data resolved at
- * request time. The landing wins — a marketing URL is stable and public, and
- * the competition stays reachable at its canonical `/competitions/:slug` — but
- * the collision must not be silent, or the organiser never learns to rename.
- *
- * The check runs on `waitUntil`, off the response path: proving a slug is
- * shadowed costs an API round-trip, and paying it on every `/es` would be a
- * latency tax on the common case to report the rare one.
- */
-function reportShadowedAlias(
-  request: Request,
-  binding: ApiBinding | undefined,
-  segment: string,
-  rule: "locale" | "section" | "root entry",
-  waitUntil: WaitUntil,
-): void {
-  if (!binding || !waitUntil) return;
-  waitUntil(
-    (async () => {
-      try {
-        const canonicalSlug = await new PublicApi(binding).alias(
-          request,
-          segment,
-        );
-        console.warn(
-          JSON.stringify({
-            event: "landing-shadows-alias",
-            segment,
-            rule,
-            canonicalPath: `/competitions/${encodeURIComponent(canonicalSlug)}`,
-            message: `the landing ${rule} "${segment}" shadows a live competition alias; the competition is still reachable at its canonical path`,
-          }),
-        );
-      } catch {
-        // No alias by that name: nothing is shadowed, and a projection outage
-        // must never turn into noise on a static page's request path.
-      }
-    })(),
-  );
-}
-
-/**
  * The landing's own 404, in the language the visitor was reading.
  *
  * A dead link under `/uk/` answering in English is a worse answer than a 404,
@@ -1583,112 +1315,49 @@ async function landingNotFound(
 }
 
 /**
- * The single-segment rules, then the alias catch-all, then the landing's own
- * documents, then the locale-aware 404.
+ * A path outside `run_worker_first` that the asset router could not answer.
  *
- * Order is the whole contract, and it is the reason this Feature exists:
- * ordering alone was never enough, because the alias catch-all owns the ENTIRE
- * single-segment namespace. A manifest carrying only section names leaves
- * `/es` … `/tr` to the alias; one carrying only the built top level leaves
- * `/pricing` to it; one omitting root entries leaves `/robots.txt` and the
- * sitemap to it — and with the sitemap, the whole delivery mechanism the
- * indexing flag depends on. Rules 1-3 together partition everything the build
- * emits at the root, so nothing it produces reaches rule 4 by omission.
+ * Everything the landing build emits is served before the Worker is invoked,
+ * and the locale and bare-section redirects are `_redirects` rules, so what
+ * arrives here is a miss. A single segment is still a historical competition
+ * alias until proved otherwise — alias slugs are backend data, so this is the
+ * one static-namespace behaviour that needs code — and anything else is the
+ * landing's locale-aware 404.
+ *
+ * A landing locale, section or root entry now always wins over a live alias
+ * of the same name without the Worker ever seeing the request, which is the
+ * precedence the landing Feature asks for.
  */
-async function handleLandingNamespace(
+async function handleLandingMiss(
   request: Request,
   env: WorkerEnv,
   url: URL,
   binding: ApiBinding | undefined,
   path: string,
   head: boolean,
-  waitUntil: WaitUntil,
 ): Promise<Response> {
   const singleSegment = /^\/([^/]+)$/.exec(path)?.[1];
-  if (singleSegment) {
-    // Rule 1 — a locale code. The default locale redirects to the bare root so
-    // the English home keeps exactly one URL; every other locale SERVES its
-    // own home, and is never redirected to `/es/es`.
-    if (LANDING_LOCALES.has(singleSegment)) {
-      reportShadowedAlias(request, binding, singleSegment, "locale", waitUntil);
-      if (singleSegment === LANDING_DEFAULT_LOCALE)
-        return pathCanonicalRedirect(url, "/");
-      return (
-        (await landingAsset(request, env)) ??
-        landingNotFound(request, env, path, head)
-      );
-    }
-
-    // Rule 2 — a section name. Every single-segment landing path is by
-    // construction a bare section, so a redirect is always the behaviour here;
-    // the document itself is served from the locale-prefixed URL.
-    if (LANDING_SECTIONS.has(singleSegment)) {
-      reportShadowedAlias(
-        request,
-        binding,
-        singleSegment,
-        "section",
-        waitUntil,
-      );
-      return pathCanonicalRedirect(
-        url,
-        `/${LANDING_DEFAULT_LOCALE}/${singleSegment}`,
-      );
-    }
-
-    // Rule 3 — a root entry: `robots.txt`, the sitemaps, the favicons, the web
-    // manifest. Served with its own content type. No redirect.
-    if (LANDING_ROOT_ENTRIES.has(singleSegment)) {
-      reportShadowedAlias(
-        request,
-        binding,
-        singleSegment,
-        "root entry",
-        waitUntil,
-      );
-      return (
-        (await landingAsset(request, env)) ??
-        landingNotFound(request, env, path, head)
-      );
-    }
-
-    // Rule 4 — the alias catch-all, exactly as it behaves today. A single
-    // segment is a competition alias until proved otherwise, and an alias
-    // needs the projection, so with no binding this fails as it does today.
-    if (!binding) return unavailable(env, head);
-    try {
-      const canonicalSlug = await new PublicApi(binding).alias(
-        request,
-        singleSegment,
-      );
-      return canonicalRedirect(
-        url,
-        `/competitions/${encodeURIComponent(canonicalSlug)}`,
-      );
-    } catch (error) {
-      if (error instanceof PublicNotFoundError)
-        return landingNotFound(request, env, path, head);
-      return unavailable(env, head);
-    }
+  if (!singleSegment) return landingNotFound(request, env, path, head);
+  if (!binding) return unavailable(env, head);
+  try {
+    const canonicalSlug = await new PublicApi(binding).alias(
+      request,
+      singleSegment,
+    );
+    return canonicalRedirect(
+      url,
+      `/competitions/${encodeURIComponent(canonicalSlug)}`,
+    );
+  } catch (error) {
+    if (error instanceof PublicNotFoundError)
+      return landingNotFound(request, env, path, head);
+    return unavailable(env, head);
   }
-  return (
-    (await landingAsset(request, env)) ??
-    landingNotFound(request, env, path, head)
-  );
 }
-
-/**
- * `ExecutionContext.waitUntil`, or `undefined` when there is none. Optional so
- * the exported handler stays callable as `handleRequest(request, env)` — every
- * existing test does, and the only thing it buys is the off-response-path
- * shadowed-alias report.
- */
-export type WaitUntil = ((promise: Promise<unknown>) => void) | undefined;
 
 export async function handleRequest(
   request: Request,
   env: WorkerEnv,
-  waitUntil?: WaitUntil,
 ): Promise<Response> {
   const url = new URL(request.url);
   if (url.hostname === "www.competios.com") {
@@ -1705,33 +1374,6 @@ export async function handleRequest(
     });
   }
   const path = url.pathname;
-  if (path.startsWith("/assets/")) {
-    if (request.method !== "GET" && request.method !== "HEAD")
-      return new Response(null, {
-        status: 405,
-        headers: {
-          ...SECURITY_HEADERS,
-          allow: "GET, HEAD",
-          "cache-control": "no-store",
-        },
-      });
-    const asset = await env.ASSETS.fetch(request);
-    const headers = new Headers(asset.headers);
-    for (const [key, value] of Object.entries(SECURITY_HEADERS))
-      headers.set(key, value);
-    // A successful conditional request is 304, for which Response.ok is false.
-    // It still represents the same valid content-hashed asset and must retain
-    // the immutable policy advertised by its preceding 200 response.
-    const successfulAssetResponse = asset.ok || asset.status === 304;
-    headers.set(
-      "cache-control",
-      successfulAssetResponse ? applicationAssetCacheControl(path) : "no-store",
-    );
-    return new Response(request.method === "HEAD" ? null : asset.body, {
-      status: asset.status,
-      headers,
-    });
-  }
   if (path === "/api/v1/public/client-config") {
     if (request.method !== "GET" && request.method !== "HEAD")
       return new Response(null, {
@@ -1772,10 +1414,9 @@ export async function handleRequest(
   ) {
     return pathCanonicalRedirect(url, path.slice(0, -1));
   }
-  return handlePublic(request, env, url, waitUntil);
+  return handlePublic(request, env, url);
 }
 
 export default {
-  fetch: (request, env, ctx) =>
-    handleRequest(request, env, (promise) => ctx.waitUntil(promise)),
+  fetch: (request, env) => handleRequest(request, env),
 } satisfies ExportedHandler<WorkerEnv>;

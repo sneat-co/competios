@@ -1,16 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { handleRequest, type WorkerEnv } from "../src/worker";
 import routeManifest from "../../landings/src/routing/route-manifest.json";
 
 /**
- * The landing half of the Worker's routing: the static-asset fallthrough that
- * `run_worker_first: true` makes mandatory, and the narrowing of the
- * `!binding` guard that had to happen with it.
- *
- * The existing `worker.test.ts` is left untouched. Its assertions are the
- * contract the Feature promises not to move — kept routes serving exactly as
- * they do today, including how they fail — so it is more useful as an
- * unmodified witness than as a file to extend.
+ * The landing half of the Worker's routing, now that `run_worker_first` lists
+ * only the dynamic prefixes and `not_found_handling` is `"none"`: everything
+ * the landing build emits is served by the asset router (its headers and
+ * redirects are asserted in `static-routing.test.ts`), so the Worker sees a
+ * landing-namespace request only when the asset router had nothing there.
+ * What is left for code is the historical single-segment alias, the
+ * locale-aware 404, and the catalogue at `/competitions`.
  */
 
 const HTML = "text/html; charset=utf-8";
@@ -103,51 +102,27 @@ function boundEnv(observed: string[] = [], aliasCalls: string[] = [], aliases: R
   };
 }
 
-describe("static-asset fallthrough for landing documents", () => {
-  it("serves a locale-prefixed landing document, which run_worker_first makes the Worker's job", async () => {
-    for (const [path, marker] of [
-      ["/es/pricing", "astro es pricing"],
-      ["/uk/pricing", "astro uk pricing"],
-      ["/en/pricing", "astro en pricing"],
-    ] as const) {
-      const response = await handleRequest(new Request(`https://competios.com${path}`), boundEnv());
-      expect(response.status, path).toBe(200);
-      expect(await response.text(), path).toContain(marker);
-    }
-  });
-
-  it("serves content-hashed build output", async () => {
-    const response = await handleRequest(new Request("https://competios.com/_astro/site.CAFEBABE.css"), boundEnv());
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toContain("text/css");
-  });
-
-  it("stamps the Worker's security headers on a landing document", async () => {
-    const response = await handleRequest(new Request("https://competios.com/es/pricing"), boundEnv());
-    expect(response.headers.get("content-security-policy")).toBe(
-      (await handleRequest(new Request("https://competios.com/games"), boundEnv())).headers.get("content-security-policy"),
-    );
-    expect(response.headers.get("x-frame-options")).toBe("DENY");
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-  });
-
-  it("keeps HEAD body-free for a landing document", async () => {
-    const response = await handleRequest(new Request("https://competios.com/es/pricing", { method: "HEAD" }), boundEnv());
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("");
-  });
-
+describe("a landing-namespace miss", () => {
   it("returns a 404 rather than a stray asset when the distribution has nothing there", async () => {
     const response = await handleRequest(new Request("https://competios.com/es/nowhere"), boundEnv());
     expect(response.status).toBe(404);
   });
 
-  it("serves the Astro home at the root, which the landing now owns", async () => {
-    const observed: string[] = [];
-    const response = await handleRequest(new Request("https://competios.com/"), boundEnv(observed));
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain("astro home");
-    expect(observed).toEqual(["/"]);
+  it("never asks the projection about a multi-segment miss", async () => {
+    const aliasCalls: string[] = [];
+    const response = await handleRequest(new Request("https://competios.com/deep/nowhere"), boundEnv([], aliasCalls));
+    expect(response.status).toBe(404);
+    expect(aliasCalls).toEqual([]);
+  });
+
+  it("answers a miss under a Worker-owned static prefix with the Worker's own 404, binding or not", async () => {
+    for (const env of [boundEnv(), unboundEnv()]) {
+      for (const path of ["/assets/missing.js", "/games/not-a-game", "/games/not-a-game/extra"]) {
+        const response = await handleRequest(new Request(`https://competios.com${path}`), env);
+        expect(response.status, path).toBe(404);
+        expect(await response.text(), path).toContain("That public page is unavailable");
+      }
+    }
   });
 });
 
@@ -160,28 +135,9 @@ describe("the binding guard no longer swallows the landing", () => {
     }
   });
 
-  it("serves the home at the root with no binding, because it is a static asset", async () => {
-    const response = await handleRequest(new Request("https://competios.com/"), unboundEnv());
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain("astro home");
-  });
-
-  it("serves landing documents even with no binding, because they are static", async () => {
-    const response = await handleRequest(new Request("https://competios.com/uk/pricing"), unboundEnv());
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain("astro uk pricing");
-  });
-
-  it("keeps the hosted-game pages binding-free, as before", async () => {
-    const games = await handleRequest(new Request("https://competios.com/games"), unboundEnv());
-    const chess = await handleRequest(new Request("https://competios.com/games/chess-raiders"), unboundEnv());
-    expect(games.status).toBe(200);
-    expect(chess.status).toBe(200);
-  });
-
   it("does not resolve a Worker-owned prefix from static assets", async () => {
     const observed: string[] = [];
-    for (const path of ["/series", "/games/not-a-game/extra"]) {
+    for (const path of ["/series", "/series/missing"]) {
       const response = await handleRequest(new Request(`https://competios.com${path}`), boundEnv(observed));
       expect(response.status, path).toBe(404);
     }
@@ -213,162 +169,6 @@ describe("the single-segment alias still owns what it owned", () => {
     expect(response.status).toBe(503);
   });
 
-  it("keeps favicon.ico out of the alias lookup and lets it reach the assets", async () => {
-    const aliasCalls: string[] = [];
-    const response = await handleRequest(new Request("https://competios.com/favicon.ico"), boundEnv([], aliasCalls));
-    expect(response.status).toBe(200);
-    expect(aliasCalls).toEqual([]);
-  });
-});
-
-/**
- * Collects the promises a real `ExecutionContext.waitUntil` would keep alive,
- * so a test can await the off-response-path work instead of racing it.
- */
-function deferred(): { waitUntil: (promise: Promise<unknown>) => void; settle: () => Promise<unknown[]> } {
-  const pending: Promise<unknown>[] = [];
-  return { waitUntil: (promise) => void pending.push(promise), settle: () => Promise.all(pending) };
-}
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-describe("single-segment rule 1: a locale code", () => {
-  it("redirects the default locale to the bare root, so the English home has one URL", async () => {
-    const aliasCalls: string[] = [];
-    const response = await handleRequest(new Request("https://competios.com/en"), boundEnv([], aliasCalls));
-    expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("https://competios.com/");
-    expect(aliasCalls).toEqual([]);
-  });
-
-  it("serves every other locale's home, never redirecting it to /es/es", async () => {
-    for (const locale of routeManifest.locales.filter((code) => code !== routeManifest.defaultLocale)) {
-      const aliasCalls: string[] = [];
-      const response = await handleRequest(new Request(`https://competios.com/${locale}`), boundEnv([], aliasCalls));
-      expect(response.status, locale).toBe(200);
-      expect(await response.text(), locale).toContain(`astro ${locale} home`);
-      expect(aliasCalls, locale).toEqual([]);
-    }
-  });
-
-  it("keeps the query on the default-locale redirect", async () => {
-    const response = await handleRequest(new Request("https://competios.com/en?utm_source=post"), boundEnv());
-    expect(response.headers.get("location")).toBe("https://competios.com/?utm_source=post");
-  });
-});
-
-describe("single-segment rule 2: a bare section name", () => {
-  it("redirects to its locale-prefixed twin without consulting the alias", async () => {
-    const aliasCalls: string[] = [];
-    const response = await handleRequest(new Request("https://competios.com/pricing"), boundEnv([], aliasCalls));
-    expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("https://competios.com/en/pricing");
-    expect(aliasCalls).toEqual([]);
-  });
-
-  it("covers every section the build emitted, with no hand-edited list", async () => {
-    for (const section of routeManifest.sections) {
-      const response = await handleRequest(new Request(`https://competios.com/${section}`), boundEnv());
-      expect(response.status, section).toBe(308);
-      expect(response.headers.get("location"), section).toBe(`https://competios.com/${routeManifest.defaultLocale}/${section}`);
-    }
-  });
-});
-
-describe("single-segment rule 3: a root entry", () => {
-  it("serves each root entry with its own content type and no alias lookup", async () => {
-    for (const [entry, type] of [
-      ["robots.txt", "text/plain"],
-      ["sitemap-index.xml", "application/xml"],
-      ["sitemap-0.xml", "application/xml"],
-      ["favicon.svg", "image/svg+xml"],
-      ["favicon.ico", "image/vnd.microsoft.icon"],
-      ["manifest.webmanifest", "application/manifest+json"],
-    ] as const) {
-      const aliasCalls: string[] = [];
-      const response = await handleRequest(new Request(`https://competios.com/${entry}`), boundEnv([], aliasCalls));
-      expect(response.status, entry).toBe(200);
-      expect(response.headers.get("content-type"), entry).toContain(type);
-      expect(aliasCalls, entry).toEqual([]);
-    }
-  });
-
-  it("claims every root entry the manifest carries, so a new one cannot reach the alias", async () => {
-    for (const entry of routeManifest.rootEntries) {
-      const aliasCalls: string[] = [];
-      await handleRequest(new Request(`https://competios.com/${entry}`), boundEnv([], aliasCalls));
-      expect(aliasCalls, entry).toEqual([]);
-    }
-  });
-});
-
-describe("single-segment rule 4: the alias catch-all, unchanged", () => {
-  it("resolves a segment in none of the three manifest sets", async () => {
-    const aliasCalls: string[] = [];
-    const response = await handleRequest(new Request("https://competios.com/live-alias"), boundEnv([], aliasCalls));
-    expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("https://competios.com/competitions/season-1");
-    expect(aliasCalls).toEqual(["live-alias"]);
-  });
-});
-
-describe("a live alias shadowed by the landing", () => {
-  it("gives the landing the URL, keeps the competition canonical, and says so", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const context = deferred();
-    const aliasCalls: string[] = [];
-    // `pricing` is a landing section AND, here, a live competition alias.
-    const env = boundEnv([], aliasCalls, { pricing: "pricing-cup-2026" });
-
-    const response = await handleRequest(new Request("https://competios.com/pricing"), env, context.waitUntil);
-    expect(response.status).toBe(308);
-    expect(response.headers.get("location")).toBe("https://competios.com/en/pricing");
-
-    await context.settle();
-    expect(aliasCalls).toEqual(["pricing"]);
-    const report = JSON.parse(warn.mock.calls.at(-1)?.[0] as string);
-    expect(report).toMatchObject({
-      event: "landing-shadows-alias",
-      segment: "pricing",
-      rule: "section",
-      canonicalPath: "/competitions/pricing-cup-2026",
-    });
-
-    // The competition is still reachable at its canonical path.
-    const canonical = await handleRequest(new Request("https://competios.com/competitions/pricing-cup-2026"), env);
-    expect(canonical.status).not.toBe(404);
-  });
-
-  it("reports a locale code shadowing an alias too, and the locale still wins", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const context = deferred();
-    const env = boundEnv([], [], { es: "spanish-open" });
-
-    const response = await handleRequest(new Request("https://competios.com/es"), env, context.waitUntil);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain("astro es home");
-
-    await context.settle();
-    expect(JSON.parse(warn.mock.calls.at(-1)?.[0] as string)).toMatchObject({ event: "landing-shadows-alias", segment: "es", rule: "locale" });
-  });
-
-  it("stays silent when nothing is shadowed", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const context = deferred();
-    await handleRequest(new Request("https://competios.com/pricing"), boundEnv(), context.waitUntil);
-    await context.settle();
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it("costs the response path nothing: the redirect does not await the alias", async () => {
-    const aliasCalls: string[] = [];
-    const response = await handleRequest(new Request("https://competios.com/pricing"), boundEnv([], aliasCalls, { pricing: "pricing-cup-2026" }));
-    expect(response.status).toBe(308);
-    // No ExecutionContext was supplied, so no shadow check ran at all.
-    expect(aliasCalls).toEqual([]);
-  });
 });
 
 describe("locale-preserving 404s", () => {
@@ -403,102 +203,6 @@ describe("locale-preserving 404s", () => {
   it("never caches a 404", async () => {
     const response = await handleRequest(new Request("https://competios.com/uk/does-not-exist"), boundEnv());
     expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-});
-
-describe("landing response headers and cache policy", () => {
-  it("stamps the Worker's security headers byte for byte, CSP included", async () => {
-    const landing = await handleRequest(new Request("https://competios.com/es/pricing"), boundEnv());
-    const kept = await handleRequest(new Request("https://competios.com/games"), boundEnv());
-    for (const header of [
-      "content-security-policy",
-      "cross-origin-opener-policy",
-      "cross-origin-resource-policy",
-      "permissions-policy",
-      "referrer-policy",
-      "x-content-type-options",
-      "x-frame-options",
-    ]) {
-      expect(landing.headers.get(header), header).toBe(kept.headers.get(header));
-      expect(landing.headers.get(header), header).not.toBeNull();
-    }
-  });
-
-  it("keeps the shipped policy unrelaxed — no inline allowance was added for the landing", async () => {
-    const policy = (await handleRequest(new Request("https://competios.com/es/pricing"), boundEnv())).headers.get("content-security-policy") ?? "";
-    expect(policy).not.toContain("unsafe-inline");
-    expect(policy).not.toContain("unsafe-eval");
-    // The application's own directives survive: narrowing the policy to what a
-    // static page needs would break App Check and Firebase sign-in.
-    expect(policy).toContain("https://www.gstatic.com/recaptcha/");
-    expect(policy).toContain("https://content-firebaseappcheck.googleapis.com");
-    expect(policy).toContain("frame-ancestors 'none'");
-  });
-
-  it("caches content-hashed build output forever", async () => {
-    const response = await handleRequest(new Request("https://competios.com/_astro/site.CAFEBABE.css"), boundEnv());
-    expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-  });
-
-  it("caches landing documents briefly, so a copy fix can land", async () => {
-    for (const path of ["/es/pricing", "/uk", "/en/pricing"]) {
-      const response = await handleRequest(new Request(`https://competios.com${path}`), boundEnv());
-      expect(response.headers.get("cache-control"), path).toBe("public, max-age=300");
-    }
-  });
-
-  it("caches images, icons and the small root documents for a day", async () => {
-    for (const path of ["/favicon.svg", "/favicon.ico", "/robots.txt", "/sitemap-index.xml", "/manifest.webmanifest"]) {
-      const response = await handleRequest(new Request(`https://competios.com${path}`), boundEnv());
-      expect(response.headers.get("cache-control"), path).toBe("public, max-age=86400");
-    }
-  });
-
-  it("leaves /assets/* at the hour it has always had", async () => {
-    const response = await handleRequest(new Request("https://competios.com/assets/site.css"), boundEnv());
-    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
-  });
-});
-
-describe("the root belongs to the landing", () => {
-  it("returns the Astro home at /, not the catalogue and not a former in-Worker page", async () => {
-    const response = await handleRequest(new Request("https://competios.com/"), boundEnv());
-    const body = await response.text();
-    expect(response.status).toBe(200);
-    expect(body).toContain("astro home");
-    expect(body).not.toContain("Find your next competition.");
-    expect(body).not.toContain("Make every match matter");
-  });
-
-  it("still returns the home when the projection is unavailable, because it is a static asset", async () => {
-    const outage: WorkerEnv = {
-      ASSETS: boundEnv().ASSETS,
-      COMPETIOS_API: { fetch: async () => Response.json({ error: { code: "unavailable" } }, { status: 503 }) },
-    };
-    const response = await handleRequest(new Request("https://competios.com/"), outage);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain("astro home");
-  });
-
-  it("never consults the projection to serve the root", async () => {
-    const aliasCalls: string[] = [];
-    const seen: string[] = [];
-    const env = boundEnv(seen, aliasCalls);
-    const spied: WorkerEnv = { ...env, COMPETIOS_API: { fetch: async (request) => { aliasCalls.push(new URL(request.url).pathname); return env.COMPETIOS_API!.fetch(request); } } };
-    await handleRequest(new Request("https://competios.com/"), spied);
-    expect(aliasCalls).toEqual([]);
-  });
-
-  it("caches the home like any other landing document", async () => {
-    const response = await handleRequest(new Request("https://competios.com/"), boundEnv());
-    expect(response.headers.get("cache-control")).toBe("public, max-age=300");
-    expect(response.headers.get("x-frame-options")).toBe("DENY");
-  });
-
-  it("keeps HEAD on the root body-free", async () => {
-    const response = await handleRequest(new Request("https://competios.com/", { method: "HEAD" }), boundEnv());
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe("");
   });
 });
 
@@ -539,7 +243,7 @@ describe("the catalogue at its new mount point", () => {
   });
 
   it("is reachable from the Worker's own pages", async () => {
-    const games = await handleRequest(new Request("https://competios.com/games"), boundEnv());
-    expect(await games.text()).toContain('href="/competitions"');
+    const page = await handleRequest(new Request("https://competios.com/series/missing"), boundEnv());
+    expect(await page.text()).toContain('href="/competitions"');
   });
 });

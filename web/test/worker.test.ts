@@ -14,6 +14,7 @@ import {
   handleRequest,
   type WorkerEnv,
 } from "../src/worker";
+import { HOSTED_GAMES, gamesCataloguePage, hostedGamePage } from "../src/games";
 
 const seriesSlug = "chess-raiders-creators-cup";
 const editionSlug = "season-1";
@@ -775,78 +776,11 @@ describe("origin-neutral Competios public root mount", () => {
     expect(current.status).toBe(304);
   });
 
-  it("serves content-hashed Angular assets immutably while retaining the legacy asset cache", async () => {
-    const env = testEnv({ requests: [] });
-    const angular = await handleRequest(
-      new Request("https://competios.com/assets/angular/main-ABCDEFGH.js"),
-      env,
-    );
-    const legacy = await handleRequest(
-      new Request("https://competios.com/assets/site.css"),
-      env,
-    );
-    expect(angular.headers.get("cache-control")).toBe(
-      "public, max-age=31536000, immutable",
-    );
-    expect(legacy.headers.get("cache-control")).toBe("public, max-age=3600");
-  });
-
-  it("keeps a valid conditionally cached Angular asset immutable on 304", async () => {
-    const env = testEnv(
-      { requests: [] },
-      {
-        ASSETS: {
-          fetch: async () =>
-            new Response(null, {
-              status: 304,
-              headers: { etag: '"angular-asset"' },
-            }),
-        },
-      },
-    );
-    const response = await handleRequest(
-      new Request("https://competios.com/assets/angular/main-ABCDEFGH.js", {
-        headers: { "if-none-match": '"angular-asset"' },
-      }),
-      env,
-    );
-
-    expect(response.status).toBe(304);
-    expect(response.headers.get("etag")).toBe('"angular-asset"');
-    expect(response.headers.get("cache-control")).toBe(
-      "public, max-age=31536000, immutable",
-    );
-  });
-
-  it("never makes a missing content-hashed Angular asset immutable", async () => {
-    const env = testEnv(
-      { requests: [] },
-      {
-        ASSETS: { fetch: async () => new Response("missing", { status: 404 }) },
-      },
-    );
-    const response = await handleRequest(
-      new Request("https://competios.com/assets/angular/main-ABCDEFGH.js"),
-      env,
-    );
-
-    expect(response.status).toBe(404);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
   it("publishes a static, truthful hosted-games catalogue without consulting the competition API", async () => {
-    const observation: ApiObservation = { requests: [] };
-    const response = await handleRequest(
-      new Request("https://competios.com/games"),
-      testEnv(observation),
-    );
-    const page = await response.text();
+    // Prerendered into the asset directory at build time
+    // (scripts/static-routing.mjs); the Worker never renders it.
+    const page = gamesCataloguePage({});
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toContain("s-maxage=300");
-    expect(response.headers.get("content-security-policy")).toContain(
-      "default-src 'none'",
-    );
     expect(page).toContain("<h1>Games on Competios.</h1>");
     expect(page).toContain(
       "This is a catalogue of hosted and planned game integrations.",
@@ -870,68 +804,30 @@ describe("origin-neutral Competios public root mount", () => {
       'rel="canonical" href="https://competios.com/games"',
     );
     expect(page).not.toContain('href="/cups/');
-    expect(observation.requests).toHaveLength(0);
   });
 
   it("serves static game readiness details and treats unknown games like every other unlisted public page", async () => {
     const observation: ApiObservation = { requests: [] };
-    const chess = await handleRequest(
-      new Request("https://competios.com/games/chess-raiders"),
-      testEnv(observation),
-    );
-    const bidding = await handleRequest(
-      new Request("https://competios.com/games/bidding-tic-tac-toe"),
-      testEnv(observation),
-    );
+    const game = (slug: string) =>
+      hostedGamePage({}, HOSTED_GAMES.find((item) => item.slug === slug)!);
+    const chess = game("chess-raiders");
+    const bidding = game("bidding-tic-tac-toe");
+    // A game the catalogue does not list is an asset miss, which reaches the
+    // Worker and gets its ordinary 404.
     const unknown = await handleRequest(
       new Request("https://competios.com/games/not-a-provider"),
       testEnv(observation),
     );
 
-    expect(chess.status).toBe(200);
-    expect(await chess.text()).toContain(
+    expect(chess).toContain(
       "This is a readiness page. It does not offer a provider, game, Cup entry, match, or replay",
     );
-    expect(bidding.status).toBe(200);
-    expect(await bidding.text()).toContain(
+    expect(bidding).toContain(
       "Not yet hosted on Competios. No competitions or entries are available.",
     );
     expect(unknown.status).toBe(404);
     expect(await unknown.text()).toContain("That public page is unavailable.");
     expect(observation.requests).toHaveLength(0);
-  });
-
-  it("canonicalises static game routes without changing their complete query string", async () => {
-    const redirect = await handleRequest(
-      new Request(
-        "https://preview.example/games/?source=verify&source=partner&label=Chess%20Raiders%2FBots",
-      ),
-      testEnv({ requests: [] }),
-    );
-    const headRedirect = await handleRequest(
-      new Request("https://preview.example/games/?source=verify", {
-        method: "HEAD",
-      }),
-      testEnv({ requests: [] }),
-    );
-    const head = await handleRequest(
-      new Request("https://competios.com/games", { method: "HEAD" }),
-      { ASSETS: testEnv().ASSETS },
-    );
-
-    expect(redirect.status).toBe(308);
-    expect(redirect.headers.get("location")).toBe(
-      "https://preview.example/games?source=verify&source=partner&label=Chess%20Raiders%2FBots",
-    );
-    expect(headRedirect.status).toBe(308);
-    expect(headRedirect.headers.get("location")).toBe(
-      "https://preview.example/games?source=verify",
-    );
-    expect(await headRedirect.text()).toBe("");
-    expect(head.status).toBe(200);
-    expect(head.headers.get("content-type")).toContain("text/html");
-    expect(head.headers.get("cache-control")).toContain("s-maxage=300");
-    expect(await head.text()).toBe("");
   });
 
   it("canonicalises network-path-looking paths on the request origin", async () => {
@@ -1432,17 +1328,6 @@ describe("origin-neutral Competios public root mount", () => {
     expect(page).toContain("Unsafe Creator");
     expect(page).not.toContain("javascript:");
   });
-
-  it("serves static assets with security headers", async () => {
-    const response = await handleRequest(
-      new Request("https://competios.com/assets/site.css"),
-      testEnv(),
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-  });
-
-  // --- Offline tournament competition page ---
 
   it("renders offline competition overview with status label, dates and capacity", async () => {
     const offlineCompetition: PublicCompetitionProjection = {

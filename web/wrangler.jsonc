@@ -27,13 +27,45 @@
   ],
   "assets": {
     // The merged distribution: the landing build plus `web/public` copied over
-    // it (`landings/scripts/assemble.mjs`). `main` and `run_worker_first` are
-    // unchanged — one Worker, one artifact, one `wrangler deploy`, one
-    // rollback. `pnpm build` in this package produces the directory, so a
-    // checkout that has not built cannot deploy a half-empty one.
+    // it (`landings/scripts/assemble.mjs`), plus what
+    // `scripts/static-routing.mjs` generates into it: `_redirects`, the
+    // prerendered `/games` pages and the per-locale `404.html` copies. One
+    // Worker, one artifact, one `wrangler deploy`, one rollback. `pnpm build`
+    // in this package produces the directory, so a checkout that has not
+    // built cannot deploy a half-empty one.
     "directory": "../landings/dist",
     "binding": "ASSETS",
-    "run_worker_first": true,
+    // Only the paths whose response needs code run the Worker first. Every
+    // other request is a free static asset: the landing, `/games`, `/assets/*`
+    // and `/_astro/*`, with their headers from `_headers` and the locale and
+    // bare-section redirects from `_redirects` (both in `web/public`/the
+    // generated dist). Reasons, path by path:
+    //   /api/*                  client-config reads dashboard vars; the rest
+    //                           proxies to sneat-api-proxy (service binding)
+    //   /events, /events/*      Angular SSR from Event projections (API)
+    //   /competitions, /competitions/*
+    //                           catalogue + competition pages from projections;
+    //                           registry-backed legacy alias 308s
+    //   /series/*               series/edition/apply/notice pages from
+    //                           projections; private application shells
+    //   /tournament-formats, /tournament-formats/*
+    //                           Angular SSR format explorer
+    "run_worker_first": [
+      "/api/*",
+      "/events",
+      "/events/*",
+      "/competitions",
+      "/competitions/*",
+      "/series/*",
+      "/tournament-formats",
+      "/tournament-formats/*"
+    ],
+    // "none" (not "404-page"): an asset miss still invokes the Worker, because
+    // a single-segment miss is a historical competition alias that only the
+    // backend can resolve (spec/features/landing-site-foundation, AC
+    // bare-sections-and-alias-yield). Hits never invoke it; misses are the
+    // alias redirect or the locale-aware 404.
+    "not_found_handling": "none",
     // Canonical landing URLs carry no trailing slash, matching the Worker's
     // own 308 normalisation. This makes asset resolution agree with that
     // rather than fight it: `/en/pricing` resolves `en/pricing/index.html`,
