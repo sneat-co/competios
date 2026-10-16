@@ -15,7 +15,7 @@
     "dry-run": "wrangler deploy --dry-run",
     "startup": "wrangler check startup",
     "build:client": "esbuild src/client.ts --bundle --format=esm --platform=browser --target=es2023 --outdir=public/assets --entry-names=site --chunk-names=firebase-[hash] --splitting && node scripts/size-budget.mjs",
-    "build:landing": "pnpm --dir ../landings install --frozen-lockfile && pnpm --dir ../landings run build && node ../landings/scripts/assemble.mjs"
+    "build:landing": "pnpm --dir ../landings install --frozen-lockfile && pnpm --dir ../landings run build && node ../landings/scripts/assemble.mjs && node scripts/static-routing.mjs"
   },
   "dependencies": {
     "firebase": "12.2.1"

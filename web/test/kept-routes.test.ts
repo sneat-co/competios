@@ -118,8 +118,6 @@ const SECURITY_HEADERS = [
 const PUBLIC_ROUTES = [
   "/tournament-formats",
   "/competitions",
-  "/games",
-  "/games/chess-raiders",
   `/series/${seriesSlug}`,
   `/series/${seriesSlug}/editions/${editionSlug}`,
   `/series/${seriesSlug}/application-privacy-notices/${notice.version}`,
@@ -152,12 +150,16 @@ describe("kept routes are not redirected by this Feature", () => {
   });
 
   it("keeps /api and /assets out of the landing's namespace entirely", async () => {
-    const config = await handleRequest(new Request("https://competios.com/api/v1/public/client-config"), env());
-    const asset = await handleRequest(new Request("https://competios.com/assets/site.css"), env());
+    // `/assets/*` is the asset router's now; the Worker sees one only on a
+    // miss, which is a 404 — never an alias lookup or a landing redirect.
+    const observation: Observation = { requests: [] };
+    const config = await handleRequest(new Request("https://competios.com/api/v1/public/client-config"), env(observation));
+    const asset = await handleRequest(new Request("https://competios.com/assets/missing.js"), env(observation));
     expect(config.status).toBe(200);
-    expect(asset.status).toBe(200);
+    expect(asset.status).toBe(404);
     expect(config.headers.get("location")).toBeNull();
     expect(asset.headers.get("location")).toBeNull();
+    expect(observation.requests).toEqual([]);
   });
 
   it("cannot be claimed by a landing section, locale or root entry", () => {
@@ -172,7 +174,7 @@ describe("kept routes are not redirected by this Feature", () => {
 
 describe("kept routes keep their statuses, headers and cache-control", () => {
   it("stamps the security headers on every kept route", async () => {
-    for (const path of [...PUBLIC_ROUTES, ...PROTECTED_ROUTES, "/api/v1/public/client-config", "/assets/site.css"]) {
+    for (const path of [...PUBLIC_ROUTES, ...PROTECTED_ROUTES, "/api/v1/public/client-config"]) {
       const response = await handleRequest(new Request(`https://competios.com${path}`), env());
       for (const header of SECURITY_HEADERS) {
         expect(response.headers.get(header), `${path} ${header}`).not.toBeNull();
@@ -219,14 +221,8 @@ describe("kept routes keep their statuses, headers and cache-control", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
   });
 
-  it("keeps /assets/* at its existing hour", async () => {
-    const response = await handleRequest(new Request("https://competios.com/assets/site.css"), env());
-    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
-  });
-
   it("keeps the method guard on the routes that had one", async () => {
     for (const [path, allow] of [
-      ["/assets/site.css", "GET, HEAD"],
       ["/api/v1/public/client-config", "GET, HEAD"],
       [`/series/${seriesSlug}`, "GET, HEAD"],
     ] as const) {
@@ -272,25 +268,18 @@ describe("trailing-slash normalisation is unchanged", () => {
     expect(response.headers.get("location")).toBe(`https://competios.com/series/${seriesSlug}?ref=x`);
   });
 
-  it("308s a LANDING route's trailing slash by the very same rule", async () => {
-    // The proof that this Feature agreed with the invariant instead of
-    // changing it: the landing's canonical URLs are slashless, so
-    // `/en/pricing/` is normalised by the Worker's existing rule, before any
-    // landing routing runs.
+  it("308s a landing-namespace miss's trailing slash by the very same rule", async () => {
+    // A landing document's trailing slash (`/en/pricing/`, `/es/`) is now
+    // answered by the asset router's `html_handling` and never reaches the
+    // Worker. A path with no document behind it does, and keeps the rule:
+    // `/pricing/` → `/pricing`, which `_redirects` then sends to `/en/pricing`.
     for (const [from, to] of [
-      ["/en/pricing/", "/en/pricing"],
-      ["/es/", "/es"],
       ["/pricing/", "/pricing"],
+      ["/es/nowhere/", "/es/nowhere"],
     ] as const) {
       const response = await handleRequest(new Request(`https://competios.com${from}`), env());
       expect(response.status, from).toBe(308);
       expect(response.headers.get("location"), from).toBe(`https://competios.com${to}`);
     }
-  });
-
-  it("leaves the root alone", async () => {
-    const response = await handleRequest(new Request("https://competios.com/"), env());
-    expect(response.status).toBe(200);
-    expect(response.headers.get("location")).toBeNull();
   });
 });

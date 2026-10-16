@@ -65,16 +65,35 @@ package's client bundle:
 1. `wrangler types` and `tsc --noEmit`
 2. `build:client` — esbuild bundles `src/client.ts` to `public/assets/` and
    measures the 30 KiB gzip budget on `public/assets/site.js`
-3. `build:landing` — installs and builds `landings/`, then merges
-   `web/public` over `landings/dist/`
+3. `build:landing` — installs and builds `landings/`, merges `web/public`
+   (including `_headers`) over `landings/dist/`, then runs
+   `scripts/static-routing.mjs`, which writes `_redirects` from the landing
+   route manifest and prerenders the `/games` pages from `src/games.ts`
 4. the budget again, this time against `../landings/dist/assets/site.js` — the
    file the deploy actually publishes, so a merge that dropped or shadowed the
    entry point fails here rather than shipping unmeasured
 
-`wrangler.jsonc` points `assets.directory` at `../landings/dist`; `main` and
-`run_worker_first` are unchanged. Because `pnpm verify` runs `pnpm build`
+`wrangler.jsonc` points `assets.directory` at `../landings/dist`. Because `pnpm verify` runs `pnpm build`
 before `wrangler check startup` and `wrangler deploy --dry-run`, verification
 works in a checkout where `landings/dist/` has never been built.
+
+## What runs code, and what is a static asset
+
+Static asset requests are free; Worker invocations count against the
+account's daily Workers quota. `run_worker_first` therefore lists only the
+paths whose response needs code — `/api/*` (client configuration from host
+variables, and the `sneat-api-proxy` service-binding proxy), `/events`,
+`/competitions` and `/series/*` (pages rendered from backend projections) and
+`/tournament-formats` (Angular SSR). Everything else — the landing, `/games`,
+`/assets/*`, `/_astro/*` — is served by the asset router, with security and
+cache headers from `public/_headers` and the locale and bare-section
+redirects from the generated `_redirects`.
+
+`not_found_handling` is `"none"`, so an asset miss still reaches the Worker: a
+single-segment miss is a historical competition alias that only the backend
+can resolve, and anything else gets the locale-aware 404. `www.competios.com`
+is redirected to the apex by the Worker only on Worker paths; static paths
+need a zone redirect rule for that host.
 
 Run `pnpm install`, then `pnpm test`, `pnpm build`, `pnpm check:types`,
 `pnpm dry-run`, and `pnpm startup` — or `pnpm verify` for all of it in the
