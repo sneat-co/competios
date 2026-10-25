@@ -26,9 +26,15 @@ if (!existsSync(dist)) {
   throw new Error(`no build output at ${dist} — run \`pnpm run build\` before the tests (\`pnpm run verify\` does)`);
 }
 
+// `games/` is not the landing's: `web/scripts/static-routing.mjs` prerenders
+// the Worker-styled hosted-game pages into the merged distribution after the
+// landing build, under a prefix the landing is forbidden to emit.
+const NOT_LANDING = new Set([join(dist, 'games')]);
+
 function documents(directory = dist, found = []) {
   for (const entry of readdirSync(directory)) {
     const path = join(directory, entry);
+    if (NOT_LANDING.has(path)) continue;
     if (statSync(path).isDirectory()) documents(path, found);
     else if (path.endsWith('.html')) found.push(path);
   }

@@ -1,0 +1,61 @@
+# Response headers for every request the asset router answers without the
+# Worker (see `run_worker_first` in ../wrangler.jsonc). Worker-rendered paths
+# stamp the same security headers from `SECURITY_HEADERS` in src/worker.ts;
+# test/static-routing.test.ts keeps the two byte-identical.
+#
+# Cache lifetime by asset class. Cloudflare joins a header set by two matching
+# rules, so each narrower rule first detaches the default `Cache-Control`.
+#   documents (HTML)                 5 minutes, so a copy fix can land
+#   /_astro/*, /assets/angular/*     content-hashed: a year, immutable
+#   /assets/*                        the application bundle: an hour
+#   images, icons, root documents    a day
+
+/*
+  Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.google.com/recaptcha/; frame-src https://*.firebaseapp.com https://accounts.google.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; img-src 'self' https: data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Cross-Origin-Resource-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Cache-Control: public, max-age=300
+
+/_astro/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+
+/assets/angular/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/img/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/og/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/favicon.ico
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/favicon.svg
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/manifest.webmanifest
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/robots.txt
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/sitemap-*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
