@@ -12,6 +12,9 @@
     "test": "node --test 'test/**/*.test.mjs'",
     "verify": "pnpm run build && pnpm run test && pnpm run check:types"
   },
+  "engines": {
+    "node": ">=22.23.4"
+  },
   "dependencies": {
     "@sneat/astro": "0.2.1",
     "astro": "7.4.2"
