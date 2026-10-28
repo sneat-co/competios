@@ -14,7 +14,7 @@ import (
 
 func TestClaimMovedDraftOwnerPageFailureConformanceMemory(t *testing.T) {
 	runClaimMovedDraftOwnerPageFailureConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 

@@ -24,7 +24,7 @@ const claimTransferGameID = "chess-raiders"
 
 func TestClaimAndSubmitDraft_PreservesIncumbentPrimaryAndAttachesAsAdditional(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.NewDB())
+	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)
 
 	source := competios.DraftOwner{Kind: competios.DraftOwnerProvisional, Subject: "primary-preserve-source", ContextRef: "primary-preserve-context"}
@@ -90,7 +90,7 @@ func TestClaimAndSubmitDraft_PreservesIncumbentPrimaryAndAttachesAsAdditional(t 
 
 func TestClaimAndSubmitDraft_RepeatedSubmitReturnsOriginalCompetitionOnce(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.NewDB())
+	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)
 
 	source := competios.DraftOwner{Kind: competios.DraftOwnerProvisional, Subject: "replay-source", ContextRef: "replay-context"}
