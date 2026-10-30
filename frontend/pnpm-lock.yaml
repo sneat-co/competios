@@ -36,8 +36,8 @@ importers:
         specifier: 0.3.3
         version: 0.3.3(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2))(@sneat/dto@0.27.6(@angular/common@21.2.25(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2)))(@sneat/space-models@0.27.6(@angular/common@21.2.25(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2)))(rxjs@7.8.2)(vitest@4.1.12(@types/node@24.13.3)(jsdom@28.0.0)(vite@7.3.7(@types/node@24.13.3)(sass@1.97.3)))
       primeng:
-        specifier: 21.1.9
-        version: 21.1.9(fc4c2d3b3c94e911f7e47987c29f8d1a)
+        specifier: 21.1.10
+        version: 21.1.10(fc4c2d3b3c94e911f7e47987c29f8d1a)
       rxjs:
         specifier: 7.8.2
         version: 7.8.2
@@ -2486,8 +2486,8 @@ packages:
     engines: {node: '>=14'}
     hasBin: true
 
-  primeng@21.1.9:
-    resolution: {integrity: sha512-Z76PtF08X0PNSTCNMobao8Qm71vC56mtZSdUtX/gsn4+q4x0NbUUtkeK1pc33a+kxVm2zkmOwzUIEGmb9VdoIA==}
+  primeng@21.1.10:
+    resolution: {integrity: sha512-1dNoVrrmdif95iuPwcSyzS0MwBy4yrbB/44s4gp+UeoZU11G9+SNFd6P/3tiiun7bAh2vbe4Uf0juy7DMtnRbA==}
     peerDependencies:
       '@angular/cdk': ^21.0.0
       '@angular/common': ^21.0.0
@@ -5290,7 +5290,7 @@ snapshots:
 
   prettier@3.8.1: {}
 
-  primeng@21.1.9(fc4c2d3b3c94e911f7e47987c29f8d1a):
+  primeng@21.1.10(fc4c2d3b3c94e911f7e47987c29f8d1a):
     dependencies:
       '@angular/cdk': 21.2.14(@angular/common@21.2.25(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2))(@angular/platform-browser@21.2.25(@angular/common@21.2.25(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2)))(rxjs@7.8.2)
       '@angular/common': 21.2.25(@angular/core@21.2.25(@angular/compiler@21.2.25)(rxjs@7.8.2))(rxjs@7.8.2)
