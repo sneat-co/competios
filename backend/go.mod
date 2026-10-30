@@ -6,7 +6,7 @@ require (
 	cloud.google.com/go/firestore v1.24.0
 	github.com/dal-go/dalgo v0.68.0
 	github.com/dal-go/dalgo2firestore v0.10.4
-	github.com/dal-go/record v0.1.3
+	github.com/dal-go/record v0.1.5
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/sneat-co/sneat-core-modules v0.65.13
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
