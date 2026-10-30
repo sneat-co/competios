@@ -226,7 +226,10 @@ jobs:
     name: Playwright e2e
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ubuntu-latest
+    # Playwright 1.55.1 does not support ubuntu-26.04; keep the browser job on
+    # the last supported LTS runner so the Renovate @types/node bump remains
+    # compatible with the existing e2e setup.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
