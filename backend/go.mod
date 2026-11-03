@@ -11,7 +11,7 @@ require (
 	github.com/sneat-co/sneat-core-modules v0.65.13
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3
-	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.1
+	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3
 	github.com/sneat-co/sneat-go-core v0.66.3
 	golang.org/x/text v0.41.0
 	google.golang.org/grpc v1.83.0
