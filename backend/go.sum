@@ -69,6 +69,8 @@ github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3 h1:8zAzyYVmcV0ojIIoTmf
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3/go.mod h1:XVBZyG6/VU80XR5MTH8k4z3ItX00IyMDpvUOOcUhts4=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.1 h1:txkH+SjucfypONn2O5oPUfq36f3GwfI/QOPG/HmSVeU=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.1/go.mod h1:fWKTK86mE+3qojs0r19HxeNhmk4gGKD0p0Hqxg8GV8I=
+github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3 h1:TOrET/ECPBbNzLNx7mYukBRNRbcDym1eGoMS64ANlXI=
+github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3/go.mod h1:fWKTK86mE+3qojs0r19HxeNhmk4gGKD0p0Hqxg8GV8I=
 github.com/sneat-co/sneat-go-core v0.66.3 h1:7B4oCabugaJzTk3kvuooVccL8TMGnt16PBXvsOplXhY=
 github.com/sneat-co/sneat-go-core v0.66.3/go.mod h1:FMF4JqcTTETssvYlHfTYo5lfQZTNGdDm0yaAqoeGrmE=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
