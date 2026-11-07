@@ -17,7 +17,7 @@ func TestNewDalgoReplayStoreRejectsNilDB(t *testing.T) {
 }
 
 func TestDalgoReplayStoreFirstSeenSucceeds(t *testing.T) {
-	store, err := NewDalgoReplayStore(dalgo2memory.NewDB(), nil)
+	store, err := NewDalgoReplayStore(dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestDalgoReplayStoreFirstSeenSucceeds(t *testing.T) {
 }
 
 func TestDalgoReplayStoreSecondSeenConflicts(t *testing.T) {
-	store, err := NewDalgoReplayStore(dalgo2memory.NewDB(), nil)
+	store, err := NewDalgoReplayStore(dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestDalgoReplayStoreSecondSeenConflicts(t *testing.T) {
 }
 
 func TestDalgoReplayStoreDistinctJTIsBothSucceed(t *testing.T) {
-	store, err := NewDalgoReplayStore(dalgo2memory.NewDB(), nil)
+	store, err := NewDalgoReplayStore(dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)
 	}
