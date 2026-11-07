@@ -22,12 +22,12 @@ import (
 
 func TestReferenceBootstrapDALRepositoryConformance(t *testing.T) {
 	for _, violation := range seriestest.CheckReferenceBootstrapLedger(func() series.ReferenceBootstrapLedger {
-		return New(dalgo2memory.NewDB())
+		return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	}) {
 		t.Error(violation)
 	}
 	for _, violation := range seriestest.CheckEditionRepository(func(clock func() time.Time) seriestest.EditionStorage {
-		return NewWithReferenceBootstrapClock(dalgo2memory.NewDB(), clock)
+		return NewWithReferenceBootstrapClock(dalgo2memory.New(dalgo2memory.FirestoreProfile()), clock)
 	}) {
 		t.Error(violation)
 	}
@@ -84,7 +84,7 @@ func TestEnsureSeriesCatalogueBootstrapClosesPersistentGenesisAndRejectsCorruptR
 	}
 
 	t.Run("exact replay and a convergent new root", func(t *testing.T) {
-		db := dalgo2memory.NewDB()
+		db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 		service, request := seed(db)
 		before := seriesCatalogueBootstrapPhysicalState(t, ctx, db, "space")
 		if err := service.EnsureBootstrapCatalogue(ctx, request); err != nil {
@@ -121,7 +121,7 @@ func TestEnsureSeriesCatalogueBootstrapClosesPersistentGenesisAndRejectsCorruptR
 	})
 
 	t.Run("different submitted slug cannot bypass stored slug corruption", func(t *testing.T) {
-		db := dalgo2memory.NewDB()
+		db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 		service, _ := seed(db)
 		if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 			return tx.Delete(txCtx, seriesSlugKey("series"))
@@ -203,7 +203,7 @@ func TestEnsureSeriesCatalogueBootstrapClosesPersistentGenesisAndRejectsCorruptR
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			db := dalgo2memory.NewDB()
+			db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 			service, request := seed(db)
 			if err := db.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 				return test.corrupt(txCtx, tx)
@@ -231,7 +231,7 @@ func TestSeriesCreateAndBootstrapRejectMultiMiBDisplayNameInMemoryAndDAL(t *test
 	}{
 		{name: "memory", repository: func() series.Repository { return seriesmemory.NewRepositoryWithClock(func() time.Time { return now }) }},
 		{name: "dal", repository: func() series.Repository {
-			return NewSeriesRepository(NewWithReferenceBootstrapClock(dalgo2memory.NewDB(), func() time.Time { return now }))
+			return NewSeriesRepository(NewWithReferenceBootstrapClock(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now }))
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -274,7 +274,7 @@ func TestSeriesCatalogueBootstrapEveryPhysicalWriteRollsBackAndCleanRetrySucceed
 		referenceBootstrapAfterSeriesReceiptWritePoint,
 	} {
 		t.Run(point, func(t *testing.T) {
-			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 			failure := errors.New("injected Series bootstrap write failure")
 			failing := NewWithReferenceBootstrapFailureHook(db, func() time.Time { return now }, func(current string) error {
 				if current == point {
@@ -325,7 +325,7 @@ func TestSeriesCatalogueBootstrapRejectsMissingOrInvalidFinalCataloguePageWithou
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			db := dalgo2memory.NewDB()
+			db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 			repository := NewSeriesRepository(NewWithReferenceBootstrapClock(db, func() time.Time { return now }))
 			if err := repository.Create(ctx, persistenceSeriesFixture("existing-space", "existing-series")); err != nil {
 				t.Fatal(err)
@@ -440,7 +440,7 @@ func seriesCatalogueBootstrapPhysicalState(t *testing.T, ctx context.Context, db
 func TestPublicEditionSlugRejectsCrossKeyDuplicateSummary(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := NewWithReferenceBootstrapClock(db, func() time.Time { return now })
 	service, err := series.NewEditionService(repository, func() time.Time { return now })
 	if err != nil {
@@ -470,13 +470,13 @@ func TestPublicEditionSlugRejectsCrossKeyDuplicateSummary(t *testing.T) {
 }
 
 func TestReferenceBootstrapReferenceIntegrity(t *testing.T) {
-	runReferenceBootstrapReferenceIntegrity(t, func() dal.DB { return dalgo2memory.NewDB() })
+	runReferenceBootstrapReferenceIntegrity(t, func() dal.DB { return dalgo2memory.New(dalgo2memory.FirestoreProfile()) })
 }
 
 func TestEnsureEditionTargetCompetitionRejectsCorruptLoadedGenesisWithoutWrites(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := NewWithReferenceBootstrapClock(db, func() time.Time { return now })
 	service, err := series.NewEditionService(repository, func() time.Time { return now })
 	if err != nil {
@@ -617,7 +617,7 @@ func referenceBootstrapCompetitionPhysicalState(ctx context.Context, db dal.DB, 
 }
 
 func TestReferenceBootstrapCrossRepositoryConcurrency(t *testing.T) {
-	runReferenceBootstrapCrossRepositoryConcurrency(t, func() dal.DB { return dalgo2memory.NewDB() })
+	runReferenceBootstrapCrossRepositoryConcurrency(t, func() dal.DB { return dalgo2memory.New(dalgo2memory.FirestoreProfile()) })
 }
 
 func runReferenceBootstrapReferenceIntegrity(t *testing.T, newDB func() dal.DB) {
@@ -825,13 +825,13 @@ const sha256HexLength = 64
 
 func TestReferenceBootstrapEditionWritesRollbackAtomically(t *testing.T) {
 	runReferenceBootstrapEditionWritesRollback(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 
 func TestReferenceBootstrapRollbackConformance(t *testing.T) {
 	runReferenceBootstrapRollbackConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 
@@ -891,7 +891,7 @@ func runReferenceBootstrapRollbackConformance(t *testing.T, newDB func() dal.DB)
 
 func TestReferenceBootstrapClaimWritesRollbackAtomically(t *testing.T) {
 	runReferenceBootstrapClaimRollback(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 
@@ -928,7 +928,7 @@ func runReferenceBootstrapClaimRollback(t *testing.T, newDB func() dal.DB) {
 
 func TestEditionTargetCompetitionRollsBackAfterEveryPhysicalWrite(t *testing.T) {
 	runEditionTargetCompetitionRollback(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 
@@ -996,7 +996,7 @@ func runEditionTargetCompetitionRollback(t *testing.T, newDB func() dal.DB) {
 
 func TestProtectedCompetitionCreationWritesRollbackAtomically(t *testing.T) {
 	runProtectedCompetitionCreationRollback(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 
@@ -1182,7 +1182,7 @@ func (f *competitionCreationRevocationFence) ValidateCompetitionCreationAuthorit
 
 func TestReferenceBootstrapTransactionValidatorRejectsRevocationBeforeClaimWrite(t *testing.T) {
 	now := time.Now().UTC()
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	fence := &revocationFence{err: errors.New("membership revoked")}
 	guarded := NewWithReferenceBootstrapValidator(db, fence)
 	provenance := dalBootstrapProvenance("root-command", series.BootstrapStageClaim)
@@ -1199,7 +1199,7 @@ func TestReferenceBootstrapTransactionValidatorRejectsRevocationBeforeClaimWrite
 
 func TestCompetitionCreationTransactionValidatorRejectsRevocationBeforeAggregateWrite(t *testing.T) {
 	now := time.Now().UTC()
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	fence := &competitionCreationRevocationFence{err: errors.New("organiser role revoked")}
 	guarded := NewWithTransactionValidators(db, nil, fence)
 	competition, receipt := dalProtectedCompetitionNamed(t, "Protected competition", now)

@@ -19,7 +19,7 @@ func rateLimiterFixture(t *testing.T, maximum int) (*RateLimiter, *time.Time, ap
 	t.Helper()
 	now := time.Date(2026, time.August, 6, 12, 0, 31, 0, time.UTC)
 	limiter, err := NewRateLimiter(RateLimiterConfig{
-		DB: dalgo2memory.NewDB(), Policy: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: maximum, Retention: 2 * time.Minute},
+		DB: dalgo2memory.New(dalgo2memory.FirestoreProfile()), Policy: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: maximum, Retention: 2 * time.Minute},
 		DeploymentScope: "competios-test", IdentityKey: []byte("rate-limit-test-key-must-be-at-least-32"), Now: func() time.Time { return now },
 	})
 	if err != nil {
@@ -204,11 +204,11 @@ func TestRateLimiterPolicyRotationSeparatesCurrentCapacityAndCompactsOldPolicy(t
 }
 
 func TestNewRateLimiterRejectsIncompletePolicy(t *testing.T) {
-	_, err := NewRateLimiter(RateLimiterConfig{DB: dalgo2memory.NewDB(), Policy: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 1, Retention: time.Hour}, DeploymentScope: "scope", IdentityKey: []byte("rate-limit-test-key-must-be-at-least-32")})
+	_, err := NewRateLimiter(RateLimiterConfig{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile()), Policy: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 1, Retention: time.Hour}, DeploymentScope: "scope", IdentityKey: []byte("rate-limit-test-key-must-be-at-least-32")})
 	if err == nil {
 		t.Fatal("missing clock accepted")
 	}
-	_, err = NewRateLimiter(RateLimiterConfig{DB: dalgo2memory.NewDB(), Policy: api4competios.RateLimitPolicy{Window: time.Minute, MaxRequests: 1, Retention: time.Hour}, DeploymentScope: "scope", IdentityKey: []byte("rate-limit-test-key-must-be-at-least-32"), Now: time.Now})
+	_, err = NewRateLimiter(RateLimiterConfig{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile()), Policy: api4competios.RateLimitPolicy{Window: time.Minute, MaxRequests: 1, Retention: time.Hour}, DeploymentScope: "scope", IdentityKey: []byte("rate-limit-test-key-must-be-at-least-32"), Now: time.Now})
 	if err == nil {
 		t.Fatal("missing policy version accepted")
 	}

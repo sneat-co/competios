@@ -17,7 +17,7 @@ import (
 func legacyLimiterFixture(t *testing.T) *RateLimiter {
 	t.Helper()
 	limiter, err := NewRateLimiter(RateLimiterConfig{
-		DB:              dalgo2memory.NewDB(),
+		DB:              dalgo2memory.New(dalgo2memory.FirestoreProfile()),
 		Policy:          api4competios.RateLimitPolicy{Version: "v2", Window: time.Minute, MaxRequests: 5, Retention: 10 * time.Minute},
 		DeploymentScope: "competios-legacy-test",
 		IdentityKey:     []byte("rate-limit-legacy-test-key-32-bytes!!"),

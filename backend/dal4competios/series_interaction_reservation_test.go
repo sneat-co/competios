@@ -32,7 +32,7 @@ import (
 // plan calls out.
 func TestReserveAndLinkCommand_ExistingOperationClaimWinsOverNewCandidate(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	ctx := context.Background()
 	interaction := interactionTestValue("claim-wins", now)
 	if err := repository.Create(ctx, interaction); err != nil {
@@ -76,7 +76,7 @@ func TestReserveAndLinkCommand_ExistingOperationClaimWinsOverNewCandidate(t *tes
 // would let the operation-key index skip the command that already exists.
 func TestReserveAndLinkCommand_CrashBeforeClaimRepairsFromCommandDocument(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	ctx := context.Background()
 	interaction := interactionTestValue("command-only-crash", now)
 	if err := repository.Create(ctx, interaction); err != nil {
@@ -118,7 +118,7 @@ func TestReserveAndLinkCommand_CrashBeforeClaimRepairsFromCommandDocument(t *tes
 // making a retry link to (or report success for) somebody else's command.
 func TestReserveAndLinkCommand_MismatchedCommandUnderReusedHashFailsClosed(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	ctx := context.Background()
 	interaction := interactionTestValue("mismatch-crash", now)
 	if err := repository.Create(ctx, interaction); err != nil {
@@ -148,7 +148,7 @@ func TestReserveAndLinkCommand_MismatchedCommandUnderReusedHashFailsClosed(t *te
 // empty or wrong command hash instead of failing the whole reservation.
 func TestReserveAndLinkCommand_CorruptOperationClaimIsTypedError(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	ctx := context.Background()
 	interaction := interactionTestValue("corrupt-claim", now)
 	if err := repository.Create(ctx, interaction); err != nil {
@@ -193,7 +193,7 @@ func TestReserveAndLinkCommand_CorruptOperationClaimIsTypedError(t *testing.T) {
 // goroutines against the same repository; run with -race.
 func TestSeriesInteractionRepositoryServiceRecoveryConformance(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	if err := seriesinteractiontest.CheckServiceRecoveryConformance(context.Background(), repository, &now, seriesinteractiontest.RecoveryOptions{}); err != nil {
 		t.Fatalf("service recovery conformance: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestSeriesInteractionRepositoryServiceRecoveryConformance(t *testing.T) {
 // stale aggregate version than the one the caller actually requested.
 func TestSeriesInteractionRepositorySeriesReceiptBindingRecoveryConformance(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	if err := seriesinteractiontest.CheckSeriesReceiptBindingRecoveryConformance(context.Background(), repository, &now); err != nil {
 		t.Fatalf("Series receipt binding recovery conformance: %v", err)
 	}

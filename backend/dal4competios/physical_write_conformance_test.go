@@ -19,7 +19,7 @@ import (
 // earlier writes, then retried and read through the public repository API.
 func TestPhysicalWriteRollbackConformance(t *testing.T) {
 	runPhysicalWriteRollbackConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 

@@ -37,7 +37,7 @@ func qualificationCorrectionFenceFixture(t *testing.T) (repository *Repository, 
 	t.Helper()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository = New(dalgo2memory.NewDB())
+	repository = New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	service, err := competios.NewService(repository, byeRoundTripPorts{}, permissiveTeamAuthority{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{})
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +241,7 @@ func TestHasStartedContestReflectsThePreflightAndIsNotAloneAuthoritative(t *test
 		t.Fatalf("HasStartedContest on a started competition = (%v, %v), want (true, nil)", started, err)
 	}
 
-	fresh := New(dalgo2memory.NewDB())
+	fresh := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	service, err := competios.NewService(fresh, byeRoundTripPorts{}, permissiveTeamAuthority{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{}, byeRoundTripPorts{})
 	if err != nil {
 		t.Fatal(err)

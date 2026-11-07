@@ -172,7 +172,7 @@ func TestDirectDraftPathsRequireAuthoritativeOwnerMembershipBeforeStateChange(t 
 		for _, corruption := range []draftOwnerCorruption{draftOwnerOmittedFromPage, draftOwnerPageMismatch} {
 			t.Run(operation.name+"/"+string(corruption), func(t *testing.T) {
 				ctx := context.Background()
-				db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+				db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 				var failureTrace []string
 				repository := NewWithDraftFailureHook(db, func(point string) error {
 					failureTrace = append(failureTrace, point)
@@ -230,7 +230,7 @@ func TestDirectDraftPathsRequireAuthoritativeOwnerMembershipBeforeStateChange(t 
 
 func TestSubmittedCompetitionSourceRequiresAuthoritativeOwnerMembershipBeforeReadOrUpdate(t *testing.T) {
 	runSubmittedCompetitionSourceOwnerIntegrityConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 

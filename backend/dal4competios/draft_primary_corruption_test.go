@@ -15,7 +15,7 @@ import (
 
 func TestMakePrimaryDraftFailsClosedForMissingPrimarySlotTarget(t *testing.T) {
 	runMissingPrimarySlotConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	})
 }
 
@@ -81,7 +81,7 @@ func runMissingPrimarySlotConformance(t *testing.T, newDB func() dal.DB) {
 }
 
 func TestGetDraftRulesetPinRejectsInvalidAndForeignReads(t *testing.T) {
-	repository := New(rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()})
+	repository := New(rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())})
 	principal := competios.DraftPrincipal{Subject: "pin-owner", SpaceID: "pin-space"}
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
 	command := competios.StartOrResumeDraftCommand{

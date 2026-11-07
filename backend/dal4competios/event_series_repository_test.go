@@ -10,7 +10,7 @@ import (
 
 func TestEventSeriesRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckEventSeriesRepository(func() competiostest.EventSeriesRepositoryHarness {
-		return New(dalgo2memory.NewDB())
+		return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	}) {
 		t.Error(violation)
 	}
@@ -26,7 +26,7 @@ func TestEventSeriesRepositoryConformanceRejectsDefectiveStores(t *testing.T) {
 		competiostest.SeriesDefectForgetsAttachmentIndex,
 	} {
 		if violations := competiostest.CheckEventSeriesRepository(func() competiostest.EventSeriesRepositoryHarness {
-			return competiostest.WithEventSeriesRepositoryDefect(New(dalgo2memory.NewDB()), defect)
+			return competiostest.WithEventSeriesRepositoryDefect(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())), defect)
 		}); len(violations) == 0 {
 			t.Errorf("conformance suite accepted the %q defect", defect)
 		}

@@ -94,7 +94,7 @@ func TestReferenceBootstrapAuthorizerValidatesTheExactReservationInTheWriteTrans
 		ReservedAt: now, ExpiresAt: now.Add(time.Minute),
 	}
 	observedAt := now.Add(30 * time.Second)
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return authorizer.ValidateReferenceBootstrapAuthorityInTransaction(ctx, tx, value, observedAt)
 	}); err != nil {
@@ -149,7 +149,7 @@ func TestCompetitionCreationAuthorityBindsAndRechecksExactCoreReservation(t *tes
 	}
 	receipt := competios.CompetitionCreationReceipt{Request: request, Authority: reserved.Reservation}
 	observedAt := now.Add(30 * time.Second)
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return authority.ValidateCompetitionCreationAuthorityInTransaction(ctx, tx, receipt, observedAt)
 	}); err != nil {

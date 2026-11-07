@@ -10,7 +10,7 @@ import (
 
 func TestEventRegistrationRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckEventRegistrationRepository(func() competios.EventRegistrationRepository {
-		return New(dalgo2memory.NewDB())
+		return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	}) {
 		t.Error(violation)
 	}
@@ -28,7 +28,7 @@ func TestEventRegistrationConformanceRejectsDefectiveStores(t *testing.T) {
 		competiostest.RegistrationDefectStoresUnsafeProjection,
 	} {
 		if violations := competiostest.CheckEventRegistrationRepository(func() competios.EventRegistrationRepository {
-			return competiostest.WithRegistrationRepositoryDefect(New(dalgo2memory.NewDB()), defect)
+			return competiostest.WithRegistrationRepositoryDefect(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())), defect)
 		}); len(violations) == 0 {
 			t.Errorf("conformance suite accepted the %q defect", defect)
 		}
