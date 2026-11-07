@@ -38,7 +38,7 @@ func stageTestLegacyCommandIndex(
 ) {
 	t.Helper()
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 	repository := New(db)
 	principal := competios.DraftOwner{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
 	namespace, err := competios.NewDraftScopedCommandNamespaceForOwner(principal, "chess-raiders", nil)

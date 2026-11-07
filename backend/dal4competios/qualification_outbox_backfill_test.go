@@ -77,7 +77,7 @@ func requirePendingQualificationIndex(t *testing.T, value persistedQualification
 }
 
 func TestQualificationOutboxBackfillIsBoundedExclusiveAndNullAfterCompletion(t *testing.T) {
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := New(db)
 	for _, target := range []competios.CompetitionID{"legacy-c", "legacy-a", "legacy-b"} {
 		seedLegacyQualificationOutbox(t, repository, target)
@@ -108,7 +108,7 @@ func TestQualificationOutboxBackfillIsBoundedExclusiveAndNullAfterCompletion(t *
 }
 
 func TestQualificationOutboxBackfillResumesAfterDeletedCursorDocument(t *testing.T) {
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := New(db)
 	seedLegacyQualificationOutbox(t, repository, "deleted-a")
 	seedLegacyQualificationOutbox(t, repository, "deleted-b")
@@ -132,7 +132,7 @@ func TestQualificationOutboxBackfillResumesAfterDeletedCursorDocument(t *testing
 func TestQualificationOutboxBackfillCrashRollsBackIndexAndCursorThenRetries(t *testing.T) {
 	for _, point := range []string{"after-index", "after-cursor"} {
 		t.Run(point, func(t *testing.T) {
-			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.NewDB()}
+			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
 			repository := New(db)
 			target := competios.CompetitionID("crash-" + point)
 			seedLegacyQualificationOutbox(t, repository, target)
@@ -165,7 +165,7 @@ func TestQualificationOutboxBackfillCrashRollsBackIndexAndCursorThenRetries(t *t
 }
 
 func TestQualificationOutboxBackfillConcurrentWorkersConverge(t *testing.T) {
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := New(db)
 	for i := 0; i < 6; i++ {
 		seedLegacyQualificationOutbox(t, repository, competios.CompetitionID(fmt.Sprintf("concurrent-%d", i)))
@@ -201,7 +201,7 @@ func TestQualificationOutboxBackfillConcurrentWorkersConverge(t *testing.T) {
 }
 
 func TestQualificationOutboxBackfillRejectsCorruptCursorWithoutMutation(t *testing.T) {
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := New(db)
 	seedLegacyQualificationOutbox(t, repository, "corrupt-cursor-target")
 	manifest := newQualificationOutboxBackfillEntry()

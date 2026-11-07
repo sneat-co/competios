@@ -17,7 +17,7 @@ import (
 // render as if it were real.
 func TestGetSeriesBySlugRoundTripsAndRefusesUnknownSlug(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.NewDB()))
+	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
 	value := persistenceSeriesFixture("slug-space", "slug-cup")
 	if err := repository.Create(ctx, value); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestGetSeriesBySlugRoundTripsAndRefusesUnknownSlug(t *testing.T) {
 // protects against.
 func TestGetSeriesBySlugCollisionCannotBindTwice(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.NewDB()))
+	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
 	first := persistenceSeriesFixture("first-space", "shared-slug")
 	if err := repository.Create(ctx, first); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestGetSeriesBySlugCollisionCannotBindTwice(t *testing.T) {
 // multi-page catalogue would hit.
 func TestListSeriesCataloguePageVisitsEveryRecordExactlyOnce(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.NewDB()))
+	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
 	const total = 5
 	want := make(map[series.SpaceID]bool, total)
 	for i := 0; i < total; i++ {
@@ -123,7 +123,7 @@ func seriesSlugPagingID(index int) string {
 // before its deadline.
 func TestScanPrivateDataRedactionDueReturnsExactlyRecordsAtTheirBoundary(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.NewDB()))
+	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 
 	atBoundary := persistenceSeriesFixture("at-boundary-space", "at-boundary-cup")

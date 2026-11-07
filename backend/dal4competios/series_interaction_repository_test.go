@@ -19,7 +19,7 @@ import (
 
 func TestSeriesInteractionRepositoryReserveAndLinkIsAtomic(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	interaction := interactionTestValue("interaction", now)
 	if err := repository.Create(context.Background(), interaction); err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestSeriesInteractionRepositoryReserveAndLinkIsAtomic(t *testing.T) {
 
 func TestSeriesInteractionRepositorySharedConformance(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	if err := seriesinteraction.CheckRepositoryConformance(context.Background(), repository, &now); err != nil {
 		t.Fatalf("production-memory conformance: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestSeriesInteractionRepositorySharedConformance(t *testing.T) {
 
 func TestSeriesInteractionRepositoryRejectsExpiredAndCopiesNestedValues(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	expired := interactionTestValue("expired", now)
 	expired.Surface, expired.ExpiresAt = contract4competios.InteractionSurfaceWeb, now
 	if err := repository.Create(context.Background(), expired); err == nil {
@@ -97,7 +97,7 @@ func TestSeriesInteractionRepositoryRejectsExpiredAndCopiesNestedValues(t *testi
 
 func TestSeriesInteractionRepositoryOnlyRevocationIsMutableAndPublicNeedsNoPrincipal(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	public := interactionTestValue("public", now)
 	public.PrincipalRef, public.TelegramUserRef, public.Purpose, public.Surface, public.AllowedActions = "", "", contract4competios.InteractionPurposePublicDiscovery, contract4competios.InteractionSurfaceWeb, []contract4competios.InteractionAction{contract4competios.InteractionActionRefresh}
 	if err := repository.Create(context.Background(), public); err != nil {
@@ -128,7 +128,7 @@ func TestSeriesInteractionRepositoryOnlyRevocationIsMutableAndPublicNeedsNoPrinc
 
 func TestSeriesInteractionRepositoryCommandReceiptIsImmutableAfterCompletion(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	interaction := interactionTestValue("command-interaction", now)
 	interaction.Surface = contract4competios.InteractionSurfaceWeb
 	if err := repository.Create(context.Background(), interaction); err != nil {
@@ -157,7 +157,7 @@ func TestSeriesInteractionRepositoryCommandReceiptIsImmutableAfterCompletion(t *
 
 func TestSeriesInteractionRepositoryRejectsCorruptPayloadAndExpiryManifest(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	interaction := interactionTestValue("corrupt", now)
 	interaction.Surface = contract4competios.InteractionSurfaceWeb
 	if err := repository.Create(context.Background(), interaction); err != nil {
@@ -180,7 +180,7 @@ func TestSeriesInteractionRepositoryRejectsCorruptPayloadAndExpiryManifest(t *te
 
 func TestSeriesInteractionRepositoryRejectsChecksumValidCorruptCompletedEnvelope(t *testing.T) {
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewSeriesInteractionRepository(dalgo2memory.NewDB(), func() time.Time { return now })
+	repository := NewSeriesInteractionRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
 	interaction := interactionTestValue("corrupt-command-envelope", now)
 	if err := repository.Create(context.Background(), interaction); err != nil {
 		t.Fatal(err)

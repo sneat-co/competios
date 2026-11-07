@@ -84,7 +84,7 @@ func assignPersistedQualification(t *testing.T, repository *Repository, command 
 // path before a test transplants a valid ledger entry into corrupt storage.
 func canonicalPersistedQualificationLedgerEntry(t *testing.T, command competios.QualificationCommand, now time.Time) (competios.QualificationCommandReceipt, competios.QualificationRelation) {
 	t.Helper()
-	repository := New(dalgo2memory.NewDB())
+	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	outcome := assignPersistedQualification(t, repository, command, now)
 	state, err := repository.GetQualificationState(context.Background(), command.TargetCompetitionID)
 	if err != nil {
@@ -127,7 +127,7 @@ func TestSeriesPersistenceStorageShape(t *testing.T) {
 
 func TestQualificationOutboxPendingIndexIsBoundedAndFailsClosed(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := New(db)
 	for i := 0; i < 3; i++ {
 		mirror := qualificationOutboxPersistenceMirror{err: errors.New("linkage unavailable")}
@@ -181,7 +181,7 @@ func TestQualificationOutboxPendingIndexIsBoundedAndFailsClosed(t *testing.T) {
 
 func TestQualificationOutboxLegacyStateMigratesOnlyOnNormalWrite(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := New(db)
 	command := competiostest.QualificationFixture("legacy-outbox")
 	command.TargetCompetitionID = "legacy-outbox-target"
@@ -227,7 +227,7 @@ func TestQualificationOutboxLegacyStateMigratesOnlyOnNormalWrite(t *testing.T) {
 
 func TestSeriesPersistenceRejectsCorruptHugeManifestBeforeChunkAllocation(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	persisted := persistedSeriesRecord{SchemaVersion: persistedSeriesSchemaVersion, Encoding: persistedCompetitionEncoding, ChunkCount: maxPersistedSeriesChunks + 1, PayloadSize: 1, PayloadSHA256: "0000000000000000000000000000000000000000000000000000000000000000", Slug: "cup"}
 	entry := newPersistedSeriesEntry("space")
 	*entry.Data = persisted
@@ -241,7 +241,7 @@ func TestSeriesPersistenceRejectsCorruptHugeManifestBeforeChunkAllocation(t *tes
 
 func TestSeriesPersistenceCleansObsoleteChunksAndPagesCatalogueDeterministically(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := New(db)
 	seriesRepository := NewSeriesRepository(repository)
 	large := persistenceSeriesFixture("large-space", "large-cup")
@@ -314,7 +314,7 @@ func TestSeriesPersistenceCleansObsoleteChunksAndPagesCatalogueDeterministically
 
 func TestSeriesCataloguePageRejectsCorruptAggregateBinding(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.NewDB()
+	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 	repository := NewSeriesRepository(New(db))
 	value := persistenceSeriesFixture("lightweight-catalogue", "lightweight-catalogue")
 	if err := repository.Create(ctx, value); err != nil {
@@ -347,7 +347,7 @@ func TestSeriesCataloguePageRejectsForgedOrDuplicateBindings(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()
-			db := dalgo2memory.NewDB()
+			db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
 			repository := NewSeriesRepository(New(db))
 			if err := repository.Create(ctx, persistenceSeriesFixture("first-space", "first-cup")); err != nil {
 				t.Fatal(err)
@@ -618,7 +618,7 @@ func TestFirestoreEmulatorQualificationServiceRejectsCorruptPersistedStateWithou
 }
 
 func TestQualificationEntryLockerSerializesDuplicatePeople(t *testing.T) {
-	repository := New(dalgo2memory.NewDB())
+	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	ctx := context.Background()
 	competition := testCompetition(t)
 	if err := repository.Create(ctx, competition); err != nil {

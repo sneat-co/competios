@@ -10,7 +10,7 @@ import (
 
 func TestOrganiserOperationHandleRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckOrganiserOperationHandleRepository(func() api4competiosapp.OrganiserOperationHandleRepository {
-		return NewOrganiserOperationsRepository(dalgo2memory.NewDB())
+		return NewOrganiserOperationsRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
 	}) {
 		t.Error(violation)
 	}
