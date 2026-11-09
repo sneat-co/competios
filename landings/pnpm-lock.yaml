@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@sneat/astro':
-        specifier: 0.2.1
-        version: 0.2.1(astro@7.4.7(@types/node@24.13.3)(esbuild@0.28.2)(yaml@2.9.0))
+        specifier: 0.3.1
+        version: 0.3.1(astro@7.4.7(@types/node@24.13.3)(esbuild@0.28.2)(yaml@2.9.0))
       astro:
         specifier: 7.4.7
         version: 7.4.7(@types/node@24.13.3)(esbuild@0.28.2)(yaml@2.9.0)
@@ -852,8 +852,8 @@ packages:
   '@shikijs/vscode-textmate@10.1.0':
     resolution: {integrity: sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ==}
 
-  '@sneat/astro@0.2.1':
-    resolution: {integrity: sha512-bCQBruvGYqyUJplZ9dSMRZL2D14ra2nz3vkDxka6LaIieKuBaurFsTo+8x7s68Edsvx1o11ZZHroHJ6RdJPHgg==}
+  '@sneat/astro@0.3.1':
+    resolution: {integrity: sha512-Mcdvkeu2W/ggEBX8qn8JVd5i5+zcmWgOvCsnJchqlGF+3lnSEjAPQnsLui/pYjc7yEng3DCk7O5bWfbg2c2b+Q==}
     peerDependencies:
       astro: '>=7'
 
@@ -2500,7 +2500,7 @@ snapshots:
 
   '@shikijs/vscode-textmate@10.1.0': {}
 
-  '@sneat/astro@0.2.1(astro@7.4.7(@types/node@24.13.3)(esbuild@0.28.2)(yaml@2.9.0))':
+  '@sneat/astro@0.3.1(astro@7.4.7(@types/node@24.13.3)(esbuild@0.28.2)(yaml@2.9.0))':
     dependencies:
       astro: 7.4.7(@types/node@24.13.3)(esbuild@0.28.2)(yaml@2.9.0)
 
