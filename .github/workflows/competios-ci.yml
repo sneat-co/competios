@@ -193,6 +193,9 @@ jobs:
             frontend/pnpm-lock.yaml
             landings/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      # Web's static-routing suite imports the landing's source structure,
+      # so Astro's tsconfig must be resolvable before Vitest starts.
+      - run: pnpm --dir ../landings install --frozen-lockfile
       # `pnpm verify` runs the Worker tests and coverage floor plus every
       # Angular test, then `pnpm build`, which frozen-installs/builds `frontend/`
       # and `landings/`, merges `web/public` over
