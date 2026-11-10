@@ -9,8 +9,8 @@
     "og:make": "node scripts/og-make.mjs",
     "assemble": "node scripts/assemble.mjs",
     "check:types": "astro check",
-    "test": "node --test 'test/**/*.test.mjs'",
-    "verify": "pnpm run build && pnpm run test && pnpm run check:types"
+    "test": "pnpm run build && node --test 'test/**/*.test.mjs'",
+    "verify": "pnpm run test && pnpm run check:types"
   },
   "dependencies": {
     "@sneat/astro": "0.3.1",
