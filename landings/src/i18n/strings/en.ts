@@ -54,6 +54,7 @@ export const en = {
       pricing: 'Pricing',
       howItWorks: 'How it works',
       about: 'About',
+      techStack: 'Tech stack',
       faq: 'Questions',
       privacy: 'Privacy',
       terms: 'Terms',
@@ -620,6 +621,25 @@ export const en = {
       heading: 'Tell us about the board-game venue.',
       body: 'Send the regular formats, likely event sizes and what you use today. We will tell you whether the current engine fits, and we want to hear which aligned product work would make it genuinely useful every week.',
     },
+  },
+
+  techStack: {
+    title: 'How Competios is built — tech stack',
+    description: 'How the Competios Go engine, Angular app, Astro pages and Cloudflare Worker support a competition.',
+    crumb: 'Tech stack',
+    eyebrow: 'Inside Competios',
+    heading: 'The technology behind the bracket',
+    lede: 'A tech stack is the languages, libraries and services used to build a product. Competios helps an organiser create an event, publish it, and keep pairings, results and progression connected.',
+    engineHeading: 'Competition rules in Go',
+    engineBody: 'Go services model contests, entrants, results and standings. An ordered result advances the competition through explicit rules, so the next pairing comes from the event record rather than a spreadsheet copied between rounds.',
+    appHeading: 'An organiser workspace',
+    appBody: 'Angular powers the application where an organiser creates an event and participants see published competition pages. Shared Sneat platform services supply identity and space context; Competios owns the competition workflow.',
+    siteHeading: 'One public domain',
+    siteBody: 'Astro builds these multilingual information pages as static HTML. A Cloudflare Worker serves them alongside the application and its public event routes on competios.com.',
+    sourceLabel: 'Explore the Competios source',
+    contactLabel: 'Ask about Competios',
+    contactHeading: 'Have a competition in mind?',
+    contactBody: 'Tell us the format, likely number of entrants and what you use today. We can say whether the current product fits.',
   },
 
   about: {

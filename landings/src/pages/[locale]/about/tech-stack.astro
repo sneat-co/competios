@@ -1,0 +1,34 @@
+---
+import LandingLayout from '../../../layouts/LandingLayout.astro';
+import PageHero from '../../../components/PageHero.astro';
+import { copyFor } from '../../../i18n/copy.ts';
+import { localeParams } from '../../../i18n/config.ts';
+
+export function getStaticPaths() {
+  return localeParams();
+}
+
+const { locale } = Astro.params as { locale: string };
+const page = copyFor(locale).techStack;
+---
+
+<LandingLayout locale={locale} title={page.title} description={page.description} ogSlug="about">
+  <PageHero locale={locale} crumb={page.crumb} eyebrow={page.eyebrow} heading={page.heading} lede={page.lede} />
+  <section class="section-tight">
+    <div class="container">
+      <div class="prose">
+        <h2>{page.engineHeading}</h2><p>{page.engineBody}</p>
+        <h2>{page.appHeading}</h2><p>{page.appBody}</p>
+        <h2>{page.siteHeading}</h2><p>{page.siteBody}</p>
+        <p><a href="https://github.com/sneat-co/competios">{page.sourceLabel}</a></p>
+      </div>
+    </div>
+  </section>
+  <section class="section" id="waitlist">
+    <div class="container prose">
+      <h2>{page.contactHeading}</h2>
+      <p>{page.contactBody}</p>
+      <p><a href="mailto:alex@sneat.co?subject=Competios%20tech%20stack">{page.contactLabel}</a></p>
+    </div>
+  </section>
+</LandingLayout>

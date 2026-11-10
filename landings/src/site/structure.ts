@@ -19,6 +19,7 @@ export type NavKey =
   | 'pricing'
   | 'howItWorks'
   | 'about'
+  | 'techStack'
   | 'faq'
   | 'privacy'
   | 'terms'
@@ -64,6 +65,9 @@ export const SECTIONS: readonly Section[] = [
   { slug: 'privacy', copyKey: 'privacy' },
   { slug: 'terms', copyKey: 'terms' },
 ];
+
+/** Nested public pages included in the sitemap and bare-URL redirects. */
+export const PUBLIC_NESTED_ROUTES = ['about/tech-stack'] as const;
 
 /** A link somewhere in the chrome: a landing route, or a path the Worker owns. */
 export interface ChromeLink {
@@ -118,6 +122,7 @@ export const FOOTER_GROUPS: readonly {
     copyKey: 'about',
     links: [
       { href: '/about', copyKey: 'about' },
+      { href: '/about/tech-stack', copyKey: 'techStack' },
       { href: '/faq', copyKey: 'faq' },
       { href: '/privacy', copyKey: 'privacy' },
       { href: '/terms', copyKey: 'terms' },

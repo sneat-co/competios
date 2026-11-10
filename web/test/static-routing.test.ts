@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { handleRequest } from "../src/worker";
 import { staticGamePages } from "../src/games";
 import { loadGames, redirectRules } from "../scripts/static-routing.mjs";
+import { PUBLIC_NESTED_ROUTES } from "../../landings/src/site/structure";
 import routeManifest from "../../landings/src/routing/route-manifest.json";
 import routeInventory from "../../landings/src/routing/worker-route-inventory.json";
 
@@ -115,6 +116,7 @@ describe("_redirects", () => {
     expect(lines).toEqual([
       `/${routeManifest.defaultLocale} / 308`,
       ...routeManifest.sections.map((section) => `/${section} /${routeManifest.defaultLocale}/${section} 308`),
+      ...PUBLIC_NESTED_ROUTES.map((route) => `/${route} /${routeManifest.defaultLocale}/${route} 308`),
     ]);
   });
 

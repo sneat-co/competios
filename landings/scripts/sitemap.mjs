@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { LANGUAGES, DEFAULT_LOCALE } from '../src/i18n/languages.ts';
 import { sectionsFrom } from '../src/routing/build-output.ts';
 import { renderSitemapIndex, renderUrlset, sitemapEntries } from '../src/routing/sitemap.ts';
-import { SITE_URL } from '../src/site/structure.ts';
+import { PUBLIC_NESTED_ROUTES, SITE_URL } from '../src/site/structure.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist');
@@ -28,7 +28,7 @@ const sections = sectionsFrom(
   })),
 );
 
-const entries = sitemapEntries(SITE_URL, LANGUAGES, sections, DEFAULT_LOCALE);
+const entries = sitemapEntries(SITE_URL, LANGUAGES, [...sections, ...PUBLIC_NESTED_ROUTES], DEFAULT_LOCALE);
 writeFileSync(join(dist, 'sitemap-0.xml'), renderUrlset(entries));
 writeFileSync(join(dist, 'sitemap-index.xml'), renderSitemapIndex(SITE_URL, ['/sitemap-0.xml']));
 
