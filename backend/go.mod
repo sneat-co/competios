@@ -4,15 +4,15 @@ go 1.27.0
 
 require (
 	cloud.google.com/go/firestore v1.29.0
-	github.com/dal-go/dalgo v0.102.2
+	github.com/dal-go/dalgo v0.102.4
 	github.com/dal-go/dalgo2firestore v0.10.41
 	github.com/dal-go/record v0.1.5
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/sneat-co/sneat-core-modules v0.116.0
+	github.com/sneat-co/sneat-core-modules v0.120.3
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261109072201-29d429b93910
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261115060709-e43f72be49fe
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3
-	github.com/sneat-co/sneat-go-core v0.78.0
+	github.com/sneat-co/sneat-go-core v0.79.0
 	golang.org/x/text v0.43.0
 	google.golang.org/grpc v1.84.0
 )
@@ -39,15 +39,16 @@ require (
 	github.com/strongo/decimal v0.1.2 // indirect
 	github.com/strongo/logus v0.4.8 // indirect
 	github.com/strongo/random v0.0.3 // indirect
-	github.com/strongo/slice v0.3.14 // indirect
-	github.com/strongo/strongoapp v0.31.72 // indirect
+	github.com/strongo/slice v0.3.15 // indirect
+	github.com/strongo/strongoapp v0.31.73 // indirect
 	github.com/strongo/validation v0.0.17 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.68.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.69.0 // indirect
-	go.opentelemetry.io/otel v1.45.0 // indirect
-	go.opentelemetry.io/otel/metric v1.45.0 // indirect
-	go.opentelemetry.io/otel/trace v1.45.0 // indirect
+	go.opentelemetry.io/otel v1.47.0 // indirect
+	go.opentelemetry.io/otel/log v1.47.0 // indirect
+	go.opentelemetry.io/otel/metric v1.47.0 // indirect
+	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
 	golang.org/x/net v0.61.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
