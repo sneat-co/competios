@@ -10,7 +10,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/sneat-co/sneat-core-modules v0.120.9
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261115060709-e43f72be49fe
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261117060303-0172a23d2087
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3
 	github.com/sneat-co/sneat-go-core v0.79.2
 	golang.org/x/text v0.43.0
@@ -41,7 +41,7 @@ require (
 	github.com/strongo/random v0.0.3 // indirect
 	github.com/strongo/slice v0.3.15 // indirect
 	github.com/strongo/strongoapp v0.31.73 // indirect
-	github.com/strongo/validation v0.0.17 // indirect
+	github.com/strongo/validation v0.0.18 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.68.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.69.0 // indirect
