@@ -104,6 +104,8 @@ github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261109072201-29d4
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261109072201-29d429b93910/go.mod h1:ZmmWMvVm/zxxnqqp7yCTISjVMxjqXxywlOgz8DhRk+Y=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261115060709-e43f72be49fe h1:sfX9HQZrnOZDEruM8YizS4KST5YB5V+3igjDtKmzguw=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261115060709-e43f72be49fe/go.mod h1:Z8iFADDHwGde1WA7A5r6plEqrVoY2CtxSaMk8WNiMO8=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261117060303-0172a23d2087 h1:4Hr750aHfIVIavI7P6p7p71BG2sXBPKWYUGXn48mipk=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261117060303-0172a23d2087/go.mod h1:Tc123/Grc69famZfygVjtyZ0SwO8meF9HWa8WKj/5UM=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.1 h1:txkH+SjucfypONn2O5oPUfq36f3GwfI/QOPG/HmSVeU=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.1/go.mod h1:fWKTK86mE+3qojs0r19HxeNhmk4gGKD0p0Hqxg8GV8I=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3 h1:TOrET/ECPBbNzLNx7mYukBRNRbcDym1eGoMS64ANlXI=
@@ -148,6 +150,8 @@ github.com/strongo/strongoapp v0.31.73 h1:jGGOtAsWIQRI0E4/1JvJSTMR6IY530H3AZ/h4x
 github.com/strongo/strongoapp v0.31.73/go.mod h1:0Ltjf42dz/iiOCu6fy0+NhElC4vP6WUWkf8NXTpZWms=
 github.com/strongo/validation v0.0.17 h1:xIYI58B+82ai7vBJc4wKpj2KLDFC9L/PpkzmSZHHRzU=
 github.com/strongo/validation v0.0.17/go.mod h1:95QitYgp3A+Yq5p5dpylCgFi6nglCIkUcF8pC7Xh3qw=
+github.com/strongo/validation v0.0.18 h1:RlSCPsgAYaNU+jl4XDhbaQQn4fNoyNGIUd/fh5EcfXM=
+github.com/strongo/validation v0.0.18/go.mod h1:lyS4a8AddH+6xB7omJN6Ycx/oetqTkQD7vJvDQ71+EI=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
 go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=
 go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.67.0 h1:yI1/OhfEPy7J9eoa6Sj051C7n5dvpj0QX8g4sRchg04=
