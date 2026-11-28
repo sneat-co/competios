@@ -10,7 +10,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/sneat-co/sneat-core-modules v0.128.14
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128023036-d99ea8a8d823
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3
 	github.com/sneat-co/sneat-go-core v0.84.2
 	golang.org/x/text v0.44.0

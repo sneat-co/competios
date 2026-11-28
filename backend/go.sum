@@ -146,6 +146,8 @@ github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261119134019-b455
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261119134019-b4557946578d/go.mod h1:4LoT5kBFrwBtM8prC9JxvJa/KVMixcR9h6wmRwxXmrc=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c h1:T5YKYaZJbKFFllvZSsFpU0I26oN5Y8V5B3v34v/tFDw=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c/go.mod h1:9wzT3BhihlSvwa2iRNrQ5IBBq9cUXmd9tgCIanoVqOc=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128023036-d99ea8a8d823 h1:75wvurw5h55ewgr4lr0KnZPyqwwzY0OJ9LYj5xHD9RI=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128023036-d99ea8a8d823/go.mod h1:tuNJH7bA7LFFKjfalDQh8ibJA2es5GVxCi3rWQ4NpVs=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.1 h1:txkH+SjucfypONn2O5oPUfq36f3GwfI/QOPG/HmSVeU=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.1/go.mod h1:fWKTK86mE+3qojs0r19HxeNhmk4gGKD0p0Hqxg8GV8I=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3 h1:TOrET/ECPBbNzLNx7mYukBRNRbcDym1eGoMS64ANlXI=
