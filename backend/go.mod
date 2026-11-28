@@ -8,7 +8,7 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.4
 	github.com/dal-go/record v0.1.5
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/sneat-co/sneat-core-modules v0.128.14
+	github.com/sneat-co/sneat-core-modules v0.128.15
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128023036-d99ea8a8d823
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3
