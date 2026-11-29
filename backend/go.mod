@@ -4,15 +4,15 @@ go 1.27.0
 
 require (
 	cloud.google.com/go/firestore v1.29.2
-	github.com/dal-go/dalgo v0.104.0
+	github.com/dal-go/dalgo v0.104.1
 	github.com/dal-go/dalgo2firestore v0.11.4
 	github.com/dal-go/record v0.1.5
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/sneat-co/sneat-core-modules v0.132.0
+	github.com/sneat-co/sneat-core-modules v0.132.1
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3
-	github.com/sneat-co/sneat-go-core v0.85.2
+	github.com/sneat-co/sneat-go-core v0.86.0
 	golang.org/x/text v0.44.0
 	google.golang.org/grpc v1.85.0
 )
