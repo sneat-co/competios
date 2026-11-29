@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 type authorityStub struct {
@@ -94,7 +94,7 @@ func TestReferenceBootstrapAuthorizerValidatesTheExactReservationInTheWriteTrans
 		ReservedAt: now, ExpiresAt: now.Add(time.Minute),
 	}
 	observedAt := now.Add(30 * time.Second)
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return authorizer.ValidateReferenceBootstrapAuthorityInTransaction(ctx, tx, value, observedAt)
 	}); err != nil {
@@ -149,7 +149,7 @@ func TestCompetitionCreationAuthorityBindsAndRechecksExactCoreReservation(t *tes
 	}
 	receipt := competios.CompetitionCreationReceipt{Request: request, Authority: reserved.Reservation}
 	observedAt := now.Add(30 * time.Second)
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	if err = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return authority.ValidateCompetitionCreationAuthorityInTransaction(ctx, tx, receipt, observedAt)
 	}); err != nil {

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 // TestResolveEditionIDBySlugRoundTrips proves the slug-to-ID join the
@@ -20,7 +20,7 @@ import (
 func TestResolveEditionIDBySlugRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
-	repository := NewWithReferenceBootstrapClock(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
+	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	service, err := series.NewEditionService(repository, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestResolveEditionIDBySlugRoundTrips(t *testing.T) {
 func TestResolveEditionIDBySlugUnknownSlugNotFound(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
-	repository := NewWithReferenceBootstrapClock(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
+	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	if editionID, err := repository.ResolveEditionIDBySlug(ctx, "series-space", "never-created"); !errors.Is(err, series.ErrEditionNotFound) || editionID != "" {
 		t.Fatalf("ResolveEditionIDBySlug() on an unknown slug = (%q, %v), want (\"\", ErrEditionNotFound)", editionID, err)
 	}
@@ -55,7 +55,7 @@ func TestResolveEditionIDBySlugUnknownSlugNotFound(t *testing.T) {
 func TestResolveEditionIDBySlugWrongSpaceNotFound(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
-	repository := NewWithReferenceBootstrapClock(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
+	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	service, err := series.NewEditionService(repository, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestResolveEditionIDBySlugWrongSpaceNotFound(t *testing.T) {
 func TestEnsureEditionTargetCompetitionRefusesSecondDifferentTargetAndPreservesFirst(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
-	repository := NewWithReferenceBootstrapClock(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
+	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	service, err := series.NewEditionService(repository, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestEnsureEditionTargetCompetitionRefusesSecondDifferentTargetAndPreservesF
 func TestEnsureEditionTargetCompetitionSameTargetIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
-	repository := NewWithReferenceBootstrapClock(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func() time.Time { return now })
+	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	service, err := series.NewEditionService(repository, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)

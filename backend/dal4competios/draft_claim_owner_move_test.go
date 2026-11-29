@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func TestClaimMovedDraftOwnerPageFailureConformanceMemory(t *testing.T) {
 	runClaimMovedDraftOwnerPageFailureConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
 }
 

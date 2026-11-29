@@ -3,13 +3,13 @@ package dal4competios
 import (
 	"testing"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/sneat-co/competios/backend/competiostest"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func TestEventRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckEventRepository(func() competiostest.EventRepositoryHarness {
-		return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+		return New(sneatcoretesting.NewInMemoryTestDB())
 	}) {
 		t.Error(violation)
 	}
@@ -25,7 +25,7 @@ func TestEventRepositoryConformanceRejectsDefectiveStores(t *testing.T) {
 		competiostest.EventDefectForgetsCompetitionMapping,
 	} {
 		if violations := competiostest.CheckEventRepository(func() competiostest.EventRepositoryHarness {
-			return competiostest.WithEventRepositoryDefect(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())), defect)
+			return competiostest.WithEventRepositoryDefect(New(sneatcoretesting.NewInMemoryTestDB()), defect)
 		}); len(violations) == 0 {
 			t.Errorf("conformance suite accepted the %q defect", defect)
 		}

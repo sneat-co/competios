@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func testLegacyScopedCommand(commandID, target, fingerprintByte string) competios.DraftScopedCommand {
@@ -38,7 +38,7 @@ func stageTestLegacyCommandIndex(
 ) {
 	t.Helper()
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftOwner{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
 	namespace, err := competios.NewDraftScopedCommandNamespaceForOwner(principal, "chess-raiders", nil)

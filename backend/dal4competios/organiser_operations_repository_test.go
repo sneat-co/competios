@@ -3,14 +3,14 @@ package dal4competios
 import (
 	"testing"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/sneat-co/competios/backend/api4competiosapp"
 	"github.com/sneat-co/competios/backend/competiostest"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func TestOrganiserOperationHandleRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckOrganiserOperationHandleRepository(func() api4competiosapp.OrganiserOperationHandleRepository {
-		return NewOrganiserOperationsRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+		return NewOrganiserOperationsRepository(sneatcoretesting.NewInMemoryTestDB())
 	}) {
 		t.Error(violation)
 	}

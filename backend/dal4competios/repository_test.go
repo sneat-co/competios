@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/competiostest"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 type fixedIndividualEnrollmentAuthority struct{}
@@ -84,7 +84,7 @@ func (byeRoundTripPorts) CallbackResource(id contract4competios.ExecutionRequest
 
 func TestRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckRepository(func() competios.Repository {
-		return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+		return New(sneatcoretesting.NewInMemoryTestDB())
 	}) {
 		t.Error(violation)
 	}
@@ -92,7 +92,7 @@ func TestRepositoryConformance(t *testing.T) {
 
 func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	ports := byeRoundTripPorts{}
 	service, err := competios.NewService(repository, ports, nil, ports, ports, ports, ports)
 	if err != nil {
@@ -132,7 +132,7 @@ func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
 func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckIndividualEnrollmentApplication(
 		func() competios.Repository {
-			return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+			return New(sneatcoretesting.NewInMemoryTestDB())
 		},
 	) {
 		t.Error(violation)
@@ -142,7 +142,7 @@ func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
 func TestManagedEnrollmentApplicationConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckManagedEnrollmentApplication(
 		func() competios.Repository {
-			return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+			return New(sneatcoretesting.NewInMemoryTestDB())
 		},
 	) {
 		t.Error(violation)
@@ -152,7 +152,7 @@ func TestManagedEnrollmentApplicationConformance(t *testing.T) {
 func TestExecutionPolicyIsolationConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckExecutionPolicyIsolation(
 		func() competios.Repository {
-			return New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+			return New(sneatcoretesting.NewInMemoryTestDB())
 		},
 	) {
 		t.Error(violation)
@@ -164,7 +164,7 @@ func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
 	injected := errors.New("physical write must not run")
 	armed := false
 	repository := NewWithDraftFailureHook(
-		rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())},
+		rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()},
 		func(point string) error {
 			if armed && strings.HasPrefix(point, "before-write:competition-") {
 				return injected
@@ -214,7 +214,7 @@ func TestIndividualEnrollmentReplaySurvivesArmedPhysicalWriteFailure(t *testing.
 	injected := errors.New("physical replay write")
 	armed := false
 	repository := NewWithDraftFailureHook(
-		rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())},
+		rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()},
 		func(point string) error {
 			if armed && strings.HasPrefix(point, "before-write:competition-") {
 				return injected
@@ -287,7 +287,7 @@ func TestIndividualEnrollmentReplaySurvivesArmedPhysicalWriteFailure(t *testing.
 
 func TestDraftRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckMultiDraftRepository(func(hook func(string) error) competios.DraftRepository {
-		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}, hook)
+		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}, hook)
 	}) {
 		t.Error(violation)
 	}
@@ -295,7 +295,7 @@ func TestDraftRepositoryConformance(t *testing.T) {
 
 func TestProvisionalDraftRepositoryConformance(t *testing.T) {
 	for _, violation := range competiostest.CheckProvisionalDraftRepository(func(hook func(string) error) competios.DraftRepository {
-		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}, hook)
+		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}, hook)
 	}) {
 		t.Error(violation)
 	}
@@ -303,13 +303,13 @@ func TestProvisionalDraftRepositoryConformance(t *testing.T) {
 
 func TestScopedCommandNamespaceBusinessMigrationConformanceMemory(t *testing.T) {
 	runScopedCommandNamespaceBusinessMigrationConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
 }
 
 func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "tamper-owner", SpaceID: "tamper-space"}
 	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
@@ -372,7 +372,7 @@ func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *test
 
 func TestPersistedSubmitCompetitionSnapshotFailsClosedWhenTampered(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "snapshot-owner", SpaceID: "snapshot-space"}
 	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
@@ -404,7 +404,7 @@ func TestPersistedSubmitCompetitionSnapshotFailsClosedWhenTampered(t *testing.T)
 
 func TestPersistedPrimarySwitchSnapshotFailsClosedWhenTampered(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "switch-snapshot-owner", SpaceID: "switch-snapshot-space"}
 	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
@@ -543,7 +543,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+			db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 			replaying := false
 			var replayWrites []string
 			repository := NewWithDraftFailureHook(db, func(point string) error {
@@ -647,7 +647,7 @@ func TestSubmitReplayRequiresCompetitionSourceAssociation(t *testing.T) {
 		{name: "association points elsewhere", sourceID: "different-source-draft"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+			db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 			repository := New(db)
 			principal := competios.DraftPrincipal{Subject: "submit-source-owner", SpaceID: "submit-source-space"}
 			start := competios.StartOrResumeDraftCommand{CommandID: "submit-source-start", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "submit-source-draft"}
@@ -707,7 +707,7 @@ func TestSubmitReplayRequiresCompetitionSourceAssociation(t *testing.T) {
 
 func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageDALOwner(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "dal-limit-owner", SpaceID: "dal-limit-space"}
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
@@ -792,7 +792,7 @@ func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageDALOwner(t *testing.
 
 func TestLegacyScopedCommandNamespacePageFailureRollsBackMigration(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	injected := errors.New("second namespace page failed")
 	armed := false
 	repository := NewWithDraftFailureHook(db, func(point string) error {
@@ -878,7 +878,7 @@ func TestLegacyScopedCommandNamespacePageFailureRollsBackMigration(t *testing.T)
 
 func TestLegacyAggregateReceiptMigrationSealsDALNamespaceAndRejectsCollisions(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	var writes []string
 	repository := NewWithDraftFailureHook(db, func(point string) error {
 		writes = append(writes, point)
@@ -1072,7 +1072,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()
-			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+			db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 			var writes []string
 			repository := NewWithDraftFailureHook(db, func(point string) error {
 				writes = append(writes, point)
@@ -1153,7 +1153,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 
 func TestScopedCommandNamespaceDigestRejectsSameCountIDSubstitutionOnAudit(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	var writes []string
 	repository := NewWithDraftFailureHook(db, func(point string) error {
 		writes = append(writes, point)
@@ -1239,7 +1239,7 @@ func TestScopedCommandNamespaceDigestRejectsSameCountIDSubstitutionOnAudit(t *te
 
 func TestLegacyStartReceiptLazilyReservesSharedCommandNamespace(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "legacy-scope-owner", SpaceID: "legacy-scope-space"}
 	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
@@ -1429,7 +1429,7 @@ func TestLegacyReceiptReplaysBackfillScopedLedgerOnce(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+			db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 			repository := New(db)
 			scope, replay := test.seed(repository)
 			if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
@@ -1467,7 +1467,7 @@ func TestLegacyReceiptReplaysBackfillScopedLedgerOnce(t *testing.T) {
 
 func TestLegacySourceLessDraftCompetitionFailsClosed(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	competition := testCompetition(t)
 	competition.ID = competios.DraftCompetitionID("legacy-source-less")
@@ -1523,7 +1523,7 @@ func TestDraftPayloadRoundTripsAcrossChunks(t *testing.T) {
 
 func TestDraftStorageShapeAndTamperFailsClosed(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "storage-owner", SpaceID: "storage-space"}
 	command := competios.StartOrResumeDraftCommand{CommandID: "storage-start", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "storage-draft"}
@@ -1553,7 +1553,7 @@ func TestDraftStorageShapeAndTamperFailsClosed(t *testing.T) {
 
 func TestStartReceiptPinsActiveDraftRuleset(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "ruleset-owner", SpaceID: "ruleset-space"}
 	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
@@ -1600,7 +1600,7 @@ func TestStartReceiptPinsActiveDraftRuleset(t *testing.T) {
 
 func TestStartReceiptPayloadRemainsReadableByMilestoneOne(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "m1-readable-owner", SpaceID: "m1-readable-space"}
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
@@ -1652,7 +1652,7 @@ func TestStartReceiptPayloadRemainsReadableByMilestoneOne(t *testing.T) {
 
 func TestStartResumeDoesNotApplyCreationCeilingToExistingPrimary(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "ceiling-resume-owner", SpaceID: "ceiling-resume-space"}
 	now := time.Date(2026, time.July, 29, 13, 0, 0, 0, time.UTC)
@@ -1703,7 +1703,7 @@ func TestStartResumeDoesNotApplyCreationCeilingToExistingPrimary(t *testing.T) {
 
 func TestSynchronousLegacyNamespaceMigrationLimitDAL(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	var writes []string
 	repository := NewWithDraftFailureHook(db, func(point string) error {
 		writes = append(writes, point)
@@ -1736,7 +1736,7 @@ func TestSynchronousLegacyNamespaceMigrationLimitDAL(t *testing.T) {
 
 func TestDraftOwnerIndexPreservesHistoryBeyondOnePage(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "paged-owner", SpaceID: "paged-space"}
 	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
@@ -1800,7 +1800,7 @@ func TestDraftTransactionRollbackThenRetry(t *testing.T) {
 	ctx := context.Background()
 	injected := errors.New("rollback before draft write")
 	fail := true
-	repository := NewWithDraftFailureHook(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func(point string) error {
+	repository := NewWithDraftFailureHook(sneatcoretesting.NewInMemoryTestDB(), func(point string) error {
 		if fail && point == draftManifestSetPoint() {
 			return injected
 		}
@@ -1824,7 +1824,7 @@ func TestDraftTransactionRollbackThenRetry(t *testing.T) {
 
 func TestAdditionalReplayExpiryClearsPromotedPrimarySlot(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "expiry-replay-owner", SpaceID: "expiry-replay-space"}
 	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
@@ -1870,7 +1870,7 @@ func TestMakePrimaryFailsClosedWhenOwnerIndexOmitsAffectedDraft(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := context.Background()
-			db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+			db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 			repository := New(db)
 			principal := competios.DraftPrincipal{Subject: "index-owner", SpaceID: "index-space"}
 			now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
@@ -1903,7 +1903,7 @@ func TestMakePrimaryFailsClosedWhenOwnerIndexOmitsAffectedDraft(t *testing.T) {
 func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 	ctx := context.Background()
 	var points []string
-	repository := NewWithDraftFailureHook(dalgo2memory.New(dalgo2memory.FirestoreProfile()), func(point string) error {
+	repository := NewWithDraftFailureHook(sneatcoretesting.NewInMemoryTestDB(), func(point string) error {
 		points = append(points, point)
 		return nil
 	})
@@ -2011,7 +2011,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 
 func TestDraftContentionCommitsOnePrimaryDraft(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	principal := competios.DraftPrincipal{Subject: "contention-owner", SpaceID: "contention-space"}
 	const contenders = 32
 	results := make(chan competios.StartOrResumeDraftOutcome, contenders)
@@ -2157,7 +2157,7 @@ func TestRepositoryRoundTripsCompetitionLargerThanFirestoreDocumentLimit(t *test
 		t.Fatalf("large aggregate chunks = %d/%d, want multiple", manifest.ChunkCount, len(chunks))
 	}
 
-	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	ctx := context.Background()
 	if err := repository.Create(ctx, competition); err != nil {
 		t.Fatal(err)
@@ -2240,7 +2240,7 @@ func deterministicText(seed, length int) string {
 
 func TestRepositoryRejectsUnsupportedPersistedSchema(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	competition := testCompetition(t)
 	persisted, chunks, err := encodeCompetition(competition)
@@ -2258,7 +2258,7 @@ func TestRepositoryRejectsUnsupportedPersistedSchema(t *testing.T) {
 
 func TestRepositoryRejectsMalformedPersistedAggregate(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	entry := newPersistedCompetitionEntry("malformed")
 	*entry.Data = persistedCompetitionRecord{SchemaVersion: persistedCompetitionSchemaVersion}
@@ -2274,7 +2274,7 @@ func TestRepositoryRejectsMalformedPersistedAggregate(t *testing.T) {
 
 func TestRepositoryRejectsSemanticallyMalformedPersistedAggregate(t *testing.T) {
 	ctx := context.Background()
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	competition := testCompetition(t)
 	competition.Entries = []competios.Entry{
@@ -2385,7 +2385,7 @@ func TestRepositoryRejectsMissingDatabase(t *testing.T) {
 
 func TestRepositoryRejectsCallbackIdentityChange(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	competition := testCompetition(t)
 	if err := repository.Create(ctx, competition); err != nil {
 		t.Fatal(err)
@@ -2407,7 +2407,7 @@ func TestRepositoryRejectsCallbackIdentityChange(t *testing.T) {
 
 func TestRepositoryUpdateDoesNotReturnProvisionalAggregateAfterCommitFailure(t *testing.T) {
 	ctx := context.Background()
-	backingDB := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	backingDB := sneatcoretesting.NewInMemoryTestDB()
 	competition := testCompetition(t)
 	if err := New(backingDB).Create(ctx, competition); err != nil {
 		t.Fatal(err)
