@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 // These tests target ClaimAndSubmitDraft's three exactly-once invariants
@@ -24,7 +24,7 @@ const claimTransferGameID = "chess-raiders"
 
 func TestClaimAndSubmitDraft_PreservesIncumbentPrimaryAndAttachesAsAdditional(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)
 
 	source := competios.DraftOwner{Kind: competios.DraftOwnerProvisional, Subject: "primary-preserve-source", ContextRef: "primary-preserve-context"}
@@ -90,7 +90,7 @@ func TestClaimAndSubmitDraft_PreservesIncumbentPrimaryAndAttachesAsAdditional(t 
 
 func TestClaimAndSubmitDraft_RepeatedSubmitReturnsOriginalCompetitionOnce(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)
 
 	source := competios.DraftOwner{Kind: competios.DraftOwnerProvisional, Subject: "replay-source", ContextRef: "replay-context"}
@@ -137,7 +137,7 @@ func TestClaimAndSubmitDraft_RepeatedSubmitReturnsOriginalCompetitionOnce(t *tes
 
 func TestClaimAndSubmitDraft_ConsumedProvisionalSlotFailsWithoutMutatingEitherSlot(t *testing.T) {
 	ctx := context.Background()
-	repository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)
 
 	source := competios.DraftOwner{Kind: competios.DraftOwnerProvisional, Subject: "consumed-source", ContextRef: "consumed-context"}

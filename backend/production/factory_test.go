@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/api4competiosapp"
@@ -16,6 +15,7 @@ import (
 	"github.com/sneat-co/competios/backend/dal4competios"
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 type ports struct {
@@ -123,7 +123,7 @@ func (*ports) ReserveCompetitionCreation(context.Context, contract4competios.Cal
 
 func validConfig() Config {
 	p := new(ports)
-	return Config{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile()), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Rulesets: p, Scheduling: p, ExecutionProvider: p, ExecutionEventVerifier: p, ExecutionEventRoute: competios.ExecutionEventRoutePolicy{Issuer: "game", Subject: "service", Audience: "competios", TokenType: contract4competios.GrantTokenTypeAccessJWT, ContentType: "application/json", Method: "POST", Resource: "/events"}, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapCompetitionValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, PlatformCryptoKey: []byte("0123456789abcdef0123456789abcdef"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
+	return Config{DB: sneatcoretesting.NewInMemoryTestDB(), Spaces: p, SeriesAuth: p, Associations: p, Editions: p, Enrollment: p, Teams: p, Adjudication: p, Rulesets: p, Scheduling: p, ExecutionProvider: p, ExecutionEventVerifier: p, ExecutionEventRoute: competios.ExecutionEventRoutePolicy{Issuer: "game", Subject: "service", Audience: "competios", TokenType: contract4competios.GrantTokenTypeAccessJWT, ContentType: "application/json", Method: "POST", Resource: "/events"}, QualificationAuth: p, QualificationEvidence: p, QualificationMirror: p, QualificationOutboxAuthority: p, QualificationOutboxJob: competios.QualificationOutboxJob{DeploymentID: "test-deployment", JobID: "qualification-outbox", Purpose: competios.QualificationOutboxRepairPurpose}, QualificationOutboxLimits: competios.DefaultQualificationOutboxRepairLimits(), OrganiserAuthority: p, BootstrapValidator: p, BootstrapCompetitionValidator: p, BootstrapAuthority: p, BootstrapSpaces: p, BootstrapAssociation: p, BootstrapCompetitionAuthority: p, Presentation: []api4competiosapp.SeriesPresentationConfig{{Slug: "series", CurrentEditionSlug: "season", Competitions: []api4competiosapp.CompetitionPresentationConfig{{Slug: "competition", EditionSlug: "season"}}}}, PlatformCryptoKey: []byte("0123456789abcdef0123456789abcdef"), DeploymentScope: "test-deployment", RateLimit: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 60, Retention: time.Hour}, Now: time.Now}
 }
 
 func TestDeriveKeyMaterialIsStableAndPurposeSeparated(t *testing.T) {

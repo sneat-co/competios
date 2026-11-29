@@ -7,15 +7,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/competiostest"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func TestMakePrimaryDraftFailsClosedForMissingPrimarySlotTarget(t *testing.T) {
 	runMissingPrimarySlotConformance(t, func() dal.DB {
-		return rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
 }
 
@@ -81,7 +81,7 @@ func runMissingPrimarySlotConformance(t *testing.T, newDB func() dal.DB) {
 }
 
 func TestGetDraftRulesetPinRejectsInvalidAndForeignReads(t *testing.T) {
-	repository := New(rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())})
+	repository := New(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()})
 	principal := competios.DraftPrincipal{Subject: "pin-owner", SpaceID: "pin-space"}
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
 	command := competios.StartOrResumeDraftCommand{

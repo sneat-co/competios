@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func TestNewDalgoReplayStoreRejectsNilDB(t *testing.T) {
@@ -17,7 +17,7 @@ func TestNewDalgoReplayStoreRejectsNilDB(t *testing.T) {
 }
 
 func TestDalgoReplayStoreFirstSeenSucceeds(t *testing.T) {
-	store, err := NewDalgoReplayStore(dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil)
+	store, err := NewDalgoReplayStore(sneatcoretesting.NewInMemoryTestDB(), nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestDalgoReplayStoreFirstSeenSucceeds(t *testing.T) {
 }
 
 func TestDalgoReplayStoreSecondSeenConflicts(t *testing.T) {
-	store, err := NewDalgoReplayStore(dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil)
+	store, err := NewDalgoReplayStore(sneatcoretesting.NewInMemoryTestDB(), nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestDalgoReplayStoreSecondSeenConflicts(t *testing.T) {
 }
 
 func TestDalgoReplayStoreDistinctJTIsBothSucceed(t *testing.T) {
-	store, err := NewDalgoReplayStore(dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil)
+	store, err := NewDalgoReplayStore(sneatcoretesting.NewInMemoryTestDB(), nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestDalgoReplayStoreDistinctJTIsBothSucceed(t *testing.T) {
 }
 
 func TestDalgoReplayStoreRejectsEmptyJTI(t *testing.T) {
-	store, err := NewDalgoReplayStore(dalgo2memory.New(dalgo2memory.FirestoreProfile()), nil)
+	store, err := NewDalgoReplayStore(sneatcoretesting.NewInMemoryTestDB(), nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestNilDalgoReplayStoreIsSafe(t *testing.T) {
 // the DB, not in the DalgoReplayStore value itself -- constructing a SECOND
 // handle over the SAME dal.DB still sees the first handle's recorded jti.
 func TestDalgoReplayStoreSurvivesFreshHandle(t *testing.T) {
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	db := sneatcoretesting.NewInMemoryTestDB()
 	first, err := NewDalgoReplayStore(db, nil)
 	if err != nil {
 		t.Fatalf("NewDalgoReplayStore: %v", err)

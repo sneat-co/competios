@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/sneat-co/competios/backend/series"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 // TestGetSeriesBySlugRoundTripsAndRefusesUnknownSlug proves the public
@@ -17,7 +17,7 @@ import (
 // render as if it were real.
 func TestGetSeriesBySlugRoundTripsAndRefusesUnknownSlug(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
+	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	value := persistenceSeriesFixture("slug-space", "slug-cup")
 	if err := repository.Create(ctx, value); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestGetSeriesBySlugRoundTripsAndRefusesUnknownSlug(t *testing.T) {
 // protects against.
 func TestGetSeriesBySlugCollisionCannotBindTwice(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
+	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	first := persistenceSeriesFixture("first-space", "shared-slug")
 	if err := repository.Create(ctx, first); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestGetSeriesBySlugCollisionCannotBindTwice(t *testing.T) {
 // multi-page catalogue would hit.
 func TestListSeriesCataloguePageVisitsEveryRecordExactlyOnce(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
+	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	const total = 5
 	want := make(map[series.SpaceID]bool, total)
 	for i := 0; i < total; i++ {
@@ -123,7 +123,7 @@ func seriesSlugPagingID(index int) string {
 // before its deadline.
 func TestScanPrivateDataRedactionDueReturnsExactlyRecordsAtTheirBoundary(t *testing.T) {
 	ctx := context.Background()
-	repository := NewSeriesRepository(New(dalgo2memory.New(dalgo2memory.FirestoreProfile())))
+	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 
 	atBoundary := persistenceSeriesFixture("at-boundary-space", "at-boundary-cup")

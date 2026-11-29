@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 // rollbackOnCallbackErrorDB defers the primitive writes used by this
@@ -70,7 +70,7 @@ func (tx *rollbackOnCallbackErrorTx) flush(ctx context.Context) error {
 
 func TestRollbackTransactionDiscardsWritesOnCallbackError(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	principal := competios.DraftPrincipal{Subject: "rollback-contract-owner", SpaceID: "rollback-contract-space"}
 	entry := newPersistedDraftSlotEntry(competios.AuthenticatedDraftOwner(principal), "chess-raiders")
 	*entry.Data = persistedDraftSlot{
@@ -97,7 +97,7 @@ func TestRollbackTransactionDiscardsWritesOnCallbackError(t *testing.T) {
 
 func TestSubmitExpiryCommitsWithRollbackTransactions(t *testing.T) {
 	ctx := context.Background()
-	repository := New(rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())})
+	repository := New(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()})
 	principal := competios.DraftPrincipal{Subject: "submit-expiry-owner", SpaceID: "submit-expiry-space"}
 	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
 	start := competios.StartOrResumeDraftCommand{
@@ -134,7 +134,7 @@ func TestSubmitExpiryCommitsWithRollbackTransactions(t *testing.T) {
 
 func TestGetPrimaryExpiryCommitsWithRollbackTransactions(t *testing.T) {
 	ctx := context.Background()
-	db := rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())}
+	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
 	principal := competios.DraftPrincipal{Subject: "primary-expiry-owner", SpaceID: "primary-expiry-space"}
 	now := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
@@ -174,7 +174,7 @@ func TestResponseAfterCommitTakesPrecedenceOverExpiryError(t *testing.T) {
 	responseErr := errors.New("response lost after commit")
 	var failingPoint string
 	repository := NewWithDraftFailureHook(
-		rollbackOnCallbackErrorDB{DB: dalgo2memory.New(dalgo2memory.FirestoreProfile())},
+		rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()},
 		func(point string) error {
 			if point == failingPoint {
 				return responseErr

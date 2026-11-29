@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/api4competiosapp"
 	"github.com/sneat-co/competios/backend/competios"
@@ -16,6 +15,7 @@ import (
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/competios/backend/seriesmemory"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 )
 
 func TestProductionOrganiserOperationsActionFamilyAndRecovery(t *testing.T) {
@@ -27,7 +27,7 @@ func TestProductionOrganiserOperationsActionFamilyAndRecovery(t *testing.T) {
 			return new(api4competiosapp.MemoryOrganiserOperationHandleRepository)
 		}},
 		{name: "dal-handles", handles: func() api4competiosapp.OrganiserOperationHandleRepository {
-			return NewOrganiserOperationsRepository(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+			return NewOrganiserOperationsRepository(sneatcoretesting.NewInMemoryTestDB())
 		}},
 	} {
 		t.Run(adapter.name, func(t *testing.T) {
@@ -234,7 +234,7 @@ func newOrganiserActionFixture(t *testing.T, handles api4competiosapp.OrganiserO
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	spaceID, editionID, competitionID := series.SpaceID("series-space"), series.EditionID("edition-one"), competios.CompetitionID("competition-one")
 	ports := &organiserActionPorts{}
-	domainRepository := New(dalgo2memory.New(dalgo2memory.FirestoreProfile()))
+	domainRepository := New(sneatcoretesting.NewInMemoryTestDB())
 	competitionService, err := competios.NewService(domainRepository, ports, ports, ports, ports, ports, ports)
 	if err != nil {
 		t.Fatal(err)
