@@ -141,7 +141,7 @@ jobs:
     name: Verify backend
     needs: [changes, architecture, firestore-repository]
     if: needs.changes.outputs.backend == 'true'
-    uses: strongo/cicd/.github/workflows/workflow.yml@v1.25.2
+    uses: strongo/cicd/.github/workflows/workflow.yml@v1.26.1
     permissions:
       contents: write
     secrets:
