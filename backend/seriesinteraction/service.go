@@ -315,25 +315,8 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request contract4compe
 		if stored.LastCommandID != "" {
 			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeStale, Handle: handle, Action: action}, nil
 		}
-		commandHash := hashString(commandID)
-		if existing, commandErr := s.repository.GetCommand(ctx, commandHash); commandErr == nil {
-			linked, _, linkErr := s.repository.ReserveAndLinkCommand(ctx, stored.Hash, existing)
-			if linkErr != nil {
-				return contract4competios.InteractionOutcome{}, linkErr
-			}
-			if linked.State == CommandCompleted {
-				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, linked, handle)
-			}
-			settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, linked)
-			if settleErr != nil {
-				return contract4competios.InteractionOutcome{}, settleErr
-			}
-			if settled.State == CommandCompleted {
-				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
-			}
-			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
-		} else if !errors.Is(commandErr, ErrInteractionNotFound) {
-			return contract4competios.InteractionOutcome{}, commandErr
+		if outcome, found, err := s.replayExistingCommand(ctx, request, stored, handle, action, version); found || err != nil {
+			return outcome, err
 		}
 	}
 	projection, err := s.currentProjection(ctx, request.BotProfileID, request.Subject, stored)
@@ -344,6 +327,13 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request contract4compe
 	// expected version is a sealed domain-command precondition and may use a
 	// different representation (for example Series v1 versus composite p1_*).
 	if version != projection.ProjectionVersion {
+		// Another surface can finish the command after our initial receipt miss.
+		// Recheck the exact receipt before declaring the callback stale.
+		if !navigationAction(action) {
+			if outcome, found, err := s.replayExistingCommand(ctx, request, stored, handle, action, version); found || err != nil {
+				return outcome, err
+			}
+		}
 		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeStale, Handle: handle, Action: action, Projection: &projection, ProjectionVersion: projection.ProjectionVersion}, nil
 	}
 	if navigationAction(action) {
@@ -393,6 +383,34 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request contract4compe
 		return contract4competios.InteractionOutcome{}, err
 	}
 	return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, persisted, handle)
+}
+
+// replayExistingCommand reuses an existing receipt without creating a claim.
+func (s *Service) replayExistingCommand(ctx context.Context, request contract4competios.ExecuteInteractionRequest, stored StoredInteraction, handle contract4competios.InteractionHandle, action contract4competios.InteractionAction, version string) (contract4competios.InteractionOutcome, bool, error) {
+	existing, err := s.repository.GetCommand(ctx, hashString(commandID(stored, action, version)))
+	if errors.Is(err, ErrInteractionNotFound) {
+		return contract4competios.InteractionOutcome{}, false, nil
+	}
+	if err != nil {
+		return contract4competios.InteractionOutcome{}, false, err
+	}
+	linked, _, linkErr := s.repository.ReserveAndLinkCommand(ctx, stored.Hash, existing)
+	if linkErr != nil {
+		return contract4competios.InteractionOutcome{}, true, linkErr
+	}
+	if linked.State == CommandCompleted {
+		outcome, err := s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, linked, handle)
+		return outcome, true, err
+	}
+	settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, linked)
+	if settleErr != nil {
+		return contract4competios.InteractionOutcome{}, true, settleErr
+	}
+	if settled.State == CommandCompleted {
+		outcome, err := s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
+		return outcome, true, err
+	}
+	return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, true, nil
 }
 
 func (s *Service) RefreshInteraction(ctx context.Context, request contract4competios.ResolveInteractionRequest) (contract4competios.InteractionOutcome, error) {
