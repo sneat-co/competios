@@ -4,15 +4,15 @@ go 1.27.0
 
 require (
 	cloud.google.com/go/firestore v1.29.2
-	github.com/dal-go/dalgo v0.104.2
+	github.com/dal-go/dalgo v0.104.3
 	github.com/dal-go/dalgo2firestore v0.11.5
-	github.com/dal-go/record v0.1.5
+	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/sneat-co/sneat-core-modules v0.133.0
+	github.com/sneat-co/sneat-core-modules v0.135.8
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
-	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.3
-	github.com/sneat-co/sneat-go-core v0.86.0
+	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.4
+	github.com/sneat-co/sneat-go-core v0.87.3
 	golang.org/x/text v0.44.0
 	google.golang.org/grpc v1.85.0
 )
@@ -24,7 +24,7 @@ require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/longrunning v1.5.0 // indirect
 	github.com/RoaringBitmap/roaring/v2 v2.30.0 // indirect
-	github.com/bits-and-blooms/bitset v1.24.6 // indirect
+	github.com/bits-and-blooms/bitset v1.29.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/crediterra/money v0.4.2 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -39,8 +39,8 @@ require (
 	github.com/strongo/decimal v0.1.2 // indirect
 	github.com/strongo/logus v0.4.9 // indirect
 	github.com/strongo/random v0.0.3 // indirect
-	github.com/strongo/slice v0.3.15 // indirect
-	github.com/strongo/strongoapp v0.31.74 // indirect
+	github.com/strongo/slice v0.3.16 // indirect
+	github.com/strongo/strongoapp v0.31.75 // indirect
 	github.com/strongo/validation v0.0.19 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect

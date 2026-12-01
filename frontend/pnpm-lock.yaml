@@ -33,8 +33,8 @@ importers:
         specifier: 21.2.31
         version: 21.2.31(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@angular/platform-server@21.2.26(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/compiler@21.2.26)(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@angular/platform-browser@21.2.26(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(rxjs@7.8.2))(@angular/router@21.2.26(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@angular/platform-browser@21.2.26(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(rxjs@7.8.2))
       '@sneat/extension-sportius-contract':
-        specifier: 0.3.3
-        version: 0.3.3(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@sneat/dto@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(@sneat/space-models@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(rxjs@7.8.2)(vitest@4.1.12(@types/node@24.19.4)(jsdom@28.1.0)(vite@7.3.8(@types/node@24.19.4)(sass@1.97.3)))
+        specifier: 0.3.4
+        version: 0.3.4(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@sneat/dto@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(@sneat/space-models@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(rxjs@7.8.2)(vitest@4.1.12(@types/node@24.19.4)(jsdom@28.1.0)(vite@7.3.8(@types/node@24.19.4)(sass@1.97.3)))
       primeng:
         specifier: 21.1.10
         version: 21.1.10(40d4aeb63d2b3dbf98fce07f42472ba3)
@@ -1541,14 +1541,14 @@ packages:
       '@angular/common': '>=22.0.0 <23.0.0'
       '@angular/core': '>=22.0.0 <23.0.0'
 
-  '@sneat/extension-sportius-contract@0.3.3':
-    resolution: {integrity: sha512-vc9nTvCuGzFiLEdfELXRnV+tOTckNbr+af5pqxj6mMAuD4RbEDeCCRab8ApsZCvnwx3uEUs31OMsMCC22afi+w==}
+  '@sneat/extension-sportius-contract@0.3.4':
+    resolution: {integrity: sha512-D4kiUTP4vGmzjH5jXF65zj5klcb4guSgqsFz5pA0kK4WhTTlhwumCUUI+4UTaUBgx7wfYy99/dLplBn01kaGaA==}
     peerDependencies:
-      '@angular/core': ^21.0.0
+      '@angular/core': ^21.0.0 || ^22.0.0
       '@sneat/dto': ^0.27.6
       '@sneat/space-models': ^0.27.6
       rxjs: ^7.0.0
-      vitest: 4.1.0
+      vitest: 5.1.2
 
   '@sneat/space-models@0.27.6':
     resolution: {integrity: sha512-uYC1kqaK3KOCDB46OqPjcjdZRSwrx5jPnwkH+6yYSc34JHfzhHnuPde+ViMVvunzAest9BOlfH3b27gtkrSY8A==}
@@ -4227,7 +4227,7 @@ snapshots:
       '@angular/core': 21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)
       tslib: 2.8.1
 
-  '@sneat/extension-sportius-contract@0.3.3(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@sneat/dto@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(@sneat/space-models@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(rxjs@7.8.2)(vitest@4.1.12(@types/node@24.19.4)(jsdom@28.1.0)(vite@7.3.8(@types/node@24.19.4)(sass@1.97.3)))':
+  '@sneat/extension-sportius-contract@0.3.4(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(@sneat/dto@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(@sneat/space-models@0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)))(rxjs@7.8.2)(vitest@4.1.12(@types/node@24.19.4)(jsdom@28.1.0)(vite@7.3.8(@types/node@24.19.4)(sass@1.97.3)))':
     dependencies:
       '@angular/core': 21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2)
       '@sneat/dto': 0.27.6(@angular/common@21.2.26(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@21.2.26(@angular/compiler@21.2.26)(rxjs@7.8.2))
@@ -4253,7 +4253,7 @@ snapshots:
 
   '@tybys/wasm-util@0.10.3':
     dependencies:
-      tslib: 2.8.1
+      tslib: 2.9.1
     optional: true
 
   '@types/chai@5.2.3':
