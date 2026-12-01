@@ -869,3 +869,51 @@ func TestSeriesProjectionSourceUsesAggregateTransactionReceiptConformance(t *tes
 		t.Fatal("conformance accepted deliberately non-idempotent source")
 	}
 }
+
+// delayMissingCommand fixes the race ordering without relying on scheduling.
+type delayMissingCommand struct {
+	Repository
+	once   sync.Once
+	missed chan struct{}
+	resume chan struct{}
+}
+
+func (r *delayMissingCommand) GetCommand(ctx context.Context, hash string) (StoredCommand, error) {
+	command, err := r.Repository.GetCommand(ctx, hash)
+	if errors.Is(err, ErrInteractionNotFound) {
+		r.once.Do(func() { close(r.missed); <-r.resume })
+	}
+	return command, err
+}
+func TestInteractionReplaysCommandCompletedAfterInitialLookup(t *testing.T) {
+	service, repo, _, source, now := newFixture(t)
+	first := issue(t, service, *now, contract4competios.InteractionActionAcceptInvite)
+	second := issue(t, service, *now, contract4competios.InteractionActionAcceptInvite)
+	delayed := &delayMissingCommand{Repository: repo, missed: make(chan struct{}), resume: make(chan struct{})}
+	service.repository = delayed
+	type result struct {
+		outcome contract4competios.InteractionOutcome
+		err     error
+	}
+	results := make(chan result, 1)
+	cb := callback(t, service, second, contract4competios.InteractionActionAcceptInvite, "v1")
+	go func() {
+		outcome, err := service.ExecuteInteraction(context.Background(), contract4competios.ExecuteInteractionRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), Surface: contract4competios.InteractionSurfaceTelegram, Callback: cb})
+		results <- result{outcome, err}
+	}()
+	<-delayed.missed
+	winner := *service
+	winner.repository = repo
+	outcome, err := winner.ExecuteInteraction(context.Background(), contract4competios.ExecuteInteractionRequest{BotProfileID: "chess-raiders-bot", Subject: fixtureTelegramSubject(), Surface: contract4competios.InteractionSurfaceTelegram, Callback: callback(t, &winner, first, contract4competios.InteractionActionAcceptInvite, "v1")})
+	close(delayed.resume)
+	if err != nil || outcome.Status != contract4competios.InteractionOutcomeCompleted {
+		t.Fatalf("winner=%+v err=%v", outcome, err)
+	}
+	got := <-results
+	if got.err != nil || got.outcome.Status != contract4competios.InteractionOutcomeCompleted || got.outcome.Handle != second {
+		t.Fatalf("replay=%+v err=%v", got.outcome, got.err)
+	}
+	if calls, _ := source.calls(); calls != 1 {
+		t.Fatalf("domain calls=%d", calls)
+	}
+}
