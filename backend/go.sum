@@ -64,8 +64,8 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgm
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
 github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
-github.com/sneat-co/sneat-core-modules v0.135.13 h1:/pX8CP8ZsyyV0IqadSvXBdqX5QVqWAUUsriLZDP5esw=
-github.com/sneat-co/sneat-core-modules v0.135.13/go.mod h1:2BeQ0aG6+CbdS8HBr1lyrWQg34EgnQnVb+/mCwoL9+8=
+github.com/sneat-co/sneat-core-modules v0.135.15 h1:9/khvV3uyR57CG+ai0GGqaa9mCe8D4VI7r0DjQxa+AI=
+github.com/sneat-co/sneat-core-modules v0.135.15/go.mod h1:cZFStj1G1xuj4gdZkkaUjeLyer3qJ3D5dds2Ceee0c0=
 github.com/sneat-co/sneat-ext-contracts/competios v0.1.0 h1:EPn3/QHSRTvLY2wlosTikgGK1DV/pAhOjFvq9tgEL8Q=
 github.com/sneat-co/sneat-ext-contracts/competios v0.1.0/go.mod h1:E+OdekEjT3hsP299r8ffZHLcqoFW2qAwrgoJ8uPcvCA=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6 h1:tAVCH3jI8m6360bei+8Z1jzIftWvw2L01M7beQLHg7U=
