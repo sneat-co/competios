@@ -8,11 +8,11 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.7
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/sneat-co/sneat-core-modules v0.138.1
+	github.com/sneat-co/sneat-core-modules v0.138.3
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.4
-	github.com/sneat-co/sneat-go-core v0.88.1
+	github.com/sneat-co/sneat-go-core v0.89.2
 	golang.org/x/text v0.44.0
 	google.golang.org/grpc v1.85.0
 )
@@ -26,7 +26,7 @@ require (
 	github.com/RoaringBitmap/roaring/v2 v2.32.1 // indirect
 	github.com/bits-and-blooms/bitset v1.29.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/crediterra/money v0.4.2 // indirect
+	github.com/crediterra/money v0.4.3 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
