@@ -12,7 +12,7 @@ require (
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.4
-	github.com/sneat-co/sneat-go-core v0.89.4
+	github.com/sneat-co/sneat-go-core v0.90.0
 	golang.org/x/text v0.44.0
 	google.golang.org/grpc v1.85.0
 )
