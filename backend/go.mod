@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	cloud.google.com/go/firestore v1.29.2
-	github.com/dal-go/dalgo v0.105.2
+	github.com/dal-go/dalgo v0.105.3
 	github.com/dal-go/dalgo2firestore v0.11.8
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/golang-jwt/jwt/v5 v5.4.0
@@ -41,7 +41,7 @@ require (
 	github.com/strongo/random v0.0.3 // indirect
 	github.com/strongo/slice v0.3.16 // indirect
 	github.com/strongo/strongoapp v0.31.75 // indirect
-	github.com/strongo/validation v0.0.19 // indirect
+	github.com/strongo/validation v0.0.20 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
