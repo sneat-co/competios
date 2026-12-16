@@ -18,5 +18,35 @@ const copy = copyFor(DEFAULT_LOCALE);
   description={copy.home.description}
   ogSlug="home"
 >
+  <script type="application/ld+json" set:html={JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "Competios",
+        "url": "https://competios.com/",
+        "publisher": {
+          "@id": "https://sneat.co/#organization"
+        }
+      },
+      {
+        "@type": "Organization",
+        "name": "Sneat Co.",
+        "url": "https://sneat.co",
+        "@id": "https://sneat.co/#organization"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "Competios",
+        "url": "https://competios.com/",
+        "publisher": {
+          "@id": "https://sneat.co/#organization"
+        },
+        "description": "Pairings, standings, progression and disputes — handled by the engine instead of by a spreadsheet and a group chat.",
+        "applicationCategory": "SportsApplication",
+        "operatingSystem": "Web"
+      }
+    ]
+  })} />
   <HomeBody locale={DEFAULT_LOCALE} />
 </LandingLayout>
