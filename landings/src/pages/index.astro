@@ -18,7 +18,7 @@ const copy = copyFor(DEFAULT_LOCALE);
   description={copy.home.description}
   ogSlug="home"
 >
-  <script type="application/ld+json" set:html={JSON.stringify({
+  <script slot="head" type="application/ld+json" set:html={JSON.stringify({
     "@context": "https://schema.org",
     "@graph": [
       {
