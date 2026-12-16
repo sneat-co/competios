@@ -54,12 +54,17 @@ test('the build emitted every locale home, section and 404 document', () => {
   }
 });
 
-test('no document contains an inline style, an inline script or a style attribute', () => {
+test('no document contains an inline style, an inline executable script or a style attribute', () => {
   const findings = [];
   for (const path of HTML) {
     const html = readFileSync(path, 'utf8');
     if (/<style[\s>]/i.test(html)) findings.push(`${path}: inline <style>`);
     for (const match of html.matchAll(/<script\b([^>]*)>/gi)) {
+      if (match[1].trim() === 'type="application/ld+json"') {
+        const data = html.slice(match.index + match[0].length).split('</script>')[0];
+        assert.equal(JSON.parse(data)['@context'], 'https://schema.org');
+        continue;
+      }
       if (!/\bsrc\s*=/i.test(match[1])) findings.push(`${path}: inline <script${match[1]}>`);
     }
     if (/\sstyle\s*=\s*["']/i.test(html)) findings.push(`${path}: style attribute`);
