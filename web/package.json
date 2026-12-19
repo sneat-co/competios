@@ -22,11 +22,11 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "0.23.0",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@vitest/coverage-v8": "4.1.12",
     "esbuild": "0.28.2",
     "typescript": "7.0.2",
     "vitest": "4.1.12",
-    "wrangler": "4.169.1"
+    "wrangler": "4.176.0"
   }
 }

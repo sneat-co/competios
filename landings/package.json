@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@sneat/astro": "0.3.1",
-    "astro": "7.4.13"
+    "astro": "7.5.2"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
