@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Draft
 ---
 # Plan: Rating pools and history
@@ -114,4 +114,4 @@ Event/Tournament or ladder, and the public provisional threshold, remain in the
 source Feature. Season 1 Cup results remain separate from the persistent ladder.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

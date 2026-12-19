@@ -1,11 +1,11 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Draft
 ---
 
 # Feature: Paid participant eligibility
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=request-change) |
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/paid-participant-eligibility?op=request-change) |
 **Status:** Draft
 **Source Ideas:** —
 
@@ -78,4 +78,4 @@ None at this time. The initial verification duration is an approved policy value
 rather than a hardcoded lifetime grant.
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*

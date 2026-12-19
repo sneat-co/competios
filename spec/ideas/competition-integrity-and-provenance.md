@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/idea-specification
+format: https://specscore.org/idea-specification
 status: Draft
 ---
 
@@ -101,3 +101,6 @@ conflicting official fact.
   executor, and what measured limit preserves useful bots at acceptable cost?
 - Is signed hosted-build provenance worth making a Season 1 launch gate after
   the unsigned recorded-provenance spike, or should it remain a Season 2 gate?
+
+---
+*This document follows the https://specscore.org/idea-specification*

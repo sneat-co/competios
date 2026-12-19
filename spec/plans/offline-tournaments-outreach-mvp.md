@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Executing
 ---
 # Plan: Offline Tournaments — Outreach MVP
@@ -252,4 +252,7 @@ sessions). Summary binding on this plan:
 ## Resolution
 
 Founder-adopted (2026-08-13); tasks 1-4,6 delivered, merged, and live in prod.
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*
+
+---
+*This document follows the https://specscore.org/plan-specification*

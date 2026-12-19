@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/lesson-specification
+format: https://specscore.org/lesson-specification
 status: Enforced
 ---
 
@@ -44,4 +44,4 @@ is limited to withdrawal: acceptance and organiser approval remain
 enrolling-only.
 
 ---
-*This document follows the https://specscore.md/lesson-specification*
+*This document follows the https://specscore.org/lesson-specification*

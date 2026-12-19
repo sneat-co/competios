@@ -1,11 +1,11 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Implementing
 ---
 
 # Feature: Tournament series and creator programme
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=request-change) |
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-series-and-creator-programme?op=request-change) |
 **Status:** Implementing
 **Source Ideas:** crcc-tournament-series
 
@@ -581,4 +581,4 @@ proactive-notification cadence remain in the owning Chess CRCC Feature beside
 that event's product context.
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*

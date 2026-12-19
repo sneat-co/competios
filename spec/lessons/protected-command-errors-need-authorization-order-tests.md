@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/lesson-specification
+format: https://specscore.org/lesson-specification
 status: Enforced
 ---
 
@@ -59,4 +59,4 @@ detail for authorised organisers.
 
 - 2026-07-30
 
-*This document follows the https://specscore.md/lesson-specification*
+*This document follows the https://specscore.org/lesson-specification*

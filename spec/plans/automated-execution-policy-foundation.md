@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Implemented
 ---
 # Plan: Automated execution policy foundation
@@ -110,4 +110,7 @@ Execution-policy foundation fully delivered & merged.
 All 3 tasks delivered, merged to competios main, consumed in prod.
 
 Evidence: 1472a5bdd, a67b827dd, 025454a57
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*
+
+---
+*This document follows the https://specscore.org/plan-specification*

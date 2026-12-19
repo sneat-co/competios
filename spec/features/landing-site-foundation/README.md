@@ -1,11 +1,11 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Amending
 ---
 
 # Feature: Landing site foundation
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=request-change) |
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-site-foundation?op=request-change) |
 **Status:** Amending
 **Source Ideas:** —
 **Grade:** B
@@ -749,4 +749,4 @@ labelled from `PRODUCT_NAME`.
    design; it affects the pages Feature, not this one.
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*

@@ -1,11 +1,11 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Approved
 ---
 
 # Feature: Tournament format explorer
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=request-change) |
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/tournament-format-explorer?op=request-change) |
 **Status:** Approved
 **Source Ideas:** —
 
@@ -105,4 +105,4 @@ an executing committed delivery plan.
   must remain deliberately separate from authoritative results?
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*

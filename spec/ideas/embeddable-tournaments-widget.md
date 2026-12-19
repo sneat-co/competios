@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/idea-specification
+format: https://specscore.org/idea-specification
 status: Draft
 ---
 # Idea: Embeddable tournaments widget
@@ -175,4 +175,4 @@ results and printed pairings on the same tournament record.
   Idea, resolved as platform-owned on 2026-08-12.)
 
 ---
-*This document follows the https://specscore.md/idea-specification*
+*This document follows the https://specscore.org/idea-specification*

@@ -1,11 +1,11 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Approved
 ---
 
 # Feature: External Competition Coordination
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=request-change) |
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/external-competition-coordination?op=request-change) |
 **Status:** Approved
 **Source Ideas:** —
 
@@ -250,4 +250,4 @@ without allowing payment, RSVP or Bookius state to affect qualification.
 None at this time.
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*

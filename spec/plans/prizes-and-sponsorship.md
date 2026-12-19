@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Draft
 ---
 # Plan: Prizes and sponsorship
@@ -116,4 +116,4 @@ sponsorship remain in the source Feature; the founder approved the Season 1
 €125/€75/€50 target split on 2026-08-11.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*
