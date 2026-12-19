@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Implemented
 ---
 # Plan: Tournament format explorer delivery
@@ -102,4 +102,7 @@ Worker mount; later Angular pilot tasks own the Competition/Tournament cutover.
 Angular route slice, Worker mount, scenario controls and targeted verification completed on angular-hydration-spike.
 
 Evidence: frontend:pnpm-test, web:pnpm-test, web:pnpm-build
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*
+
+---
+*This document follows the https://specscore.org/plan-specification*

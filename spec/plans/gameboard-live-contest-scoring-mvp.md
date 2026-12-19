@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Approved
 ---
 # Plan: GameBoard.live contest scoring MVP
@@ -233,4 +233,4 @@ identities returns to the Feature rather than silently changing or narrowing
 the plan.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

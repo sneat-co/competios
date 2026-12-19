@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Draft
 ---
 # Plan: Provider security and federated identity
@@ -145,4 +145,4 @@ first and clean every WB branch/worktree after remote receipt.
 No plan-local questions. Direct-game OIDC need remains in the source Feature.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

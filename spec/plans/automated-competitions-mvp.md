@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Approved
 ---
 # Plan: Competios automated competitions MVP
@@ -354,4 +354,4 @@ No plan-local product questions. Decisions remain beside their owning Feature:
 and [prizes](../features/automated-competitions/prizes-and-sponsorship/README.md#open-questions).
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

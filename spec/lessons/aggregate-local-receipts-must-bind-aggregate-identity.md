@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/lesson-specification
+format: https://specscore.org/lesson-specification
 status: Enforced
 ---
 
@@ -40,4 +40,4 @@ receipt into another Competition ID and fails the backend gate unless aggregate
 identity remains cryptographically bound.
 
 ---
-*This document follows the https://specscore.md/lesson-specification*
+*This document follows the https://specscore.org/lesson-specification*

@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/idea-specification
+format: https://specscore.org/idea-specification
 status: Implementing
 ---
 
@@ -67,3 +67,6 @@ A public series catalog, applicant lifecycle and redacted projections, consented
 None for promotion. The MVP uses an ordinary `space` Space with the `competios`
 module enabled; its Competios Series record is the semantic
 `tournament-series` capability marker.
+
+---
+*This document follows the https://specscore.org/idea-specification*

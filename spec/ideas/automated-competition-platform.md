@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/idea-specification
+format: https://specscore.org/idea-specification
 status: Specifying
 ---
 
@@ -110,3 +110,6 @@ This Idea's active product decisions have moved to the owning
 [Automated competitions Feature](../features/automated-competitions/README.md#open-questions)
 and its provider-security, rating and prize child Features. The promoted Idea
 retains no duplicate decision owner.
+
+---
+*This document follows the https://specscore.org/idea-specification*

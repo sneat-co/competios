@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Executing
 ---
 # Plan: CRCC tournament series MVP
@@ -224,4 +224,4 @@ task 4 enforces immediate public hiding and the MVP's 90-day post-terminal
 private-data redaction policy.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

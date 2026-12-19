@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/lesson-specification
+format: https://specscore.org/lesson-specification
 status: Enforced
 ---
 
@@ -46,4 +46,4 @@ production chunker. The 32 MiB decompressed safety limit is never mistaken for
 writable capacity.
 
 ---
-*This document follows the https://specscore.md/lesson-specification*
+*This document follows the https://specscore.org/lesson-specification*

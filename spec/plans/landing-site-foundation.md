@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Implemented
 ---
 # Plan: Landing Site Foundation
@@ -280,4 +280,4 @@ target model or prevent their later conversion to visibility-safe aliases under
    before adding a nested section.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

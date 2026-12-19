@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/lesson-specification
+format: https://specscore.org/lesson-specification
 status: Enforced
 ---
 
@@ -39,4 +39,4 @@ The external M4b compatibility suite now compiles the exact released
 shape drift fails the normal repository gate before review.
 
 ---
-*This document follows the https://specscore.md/lesson-specification*
+*This document follows the https://specscore.org/lesson-specification*

@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/plan-specification
+format: https://specscore.org/plan-specification
 status: Approved
 ---
 # Plan: Chess Raiders Bots Cup platform
@@ -360,4 +360,4 @@ domain decisions live in the owning Features:
 - Chess Raiders Bots Cup `## Open Questions` in its owning repository.
 
 ---
-*This document follows the https://specscore.md/plan-specification*
+*This document follows the https://specscore.org/plan-specification*

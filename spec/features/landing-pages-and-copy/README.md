@@ -1,11 +1,11 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Implementing
 ---
 
 # Feature: Landing pages and copy
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=request-change) |
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/landing-pages-and-copy?op=request-change) |
 **Status:** Implementing
 **Source Ideas:** —
 **Grade:** B
@@ -531,4 +531,4 @@ because each one is a decision somebody will want the reasoning for later.**
    `landings/PHOTO_CREDITS.md` rather than being papered over.
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*
