@@ -972,11 +972,9 @@ func (c *Competition) validateResults(contest *Contest, resultIDs map[ResultID]s
 			if result.SubmittedAt.Before(previous.SubmittedAt) {
 				return false
 			}
-			switch {
-			case result.SupersedesResultID == previous.ID:
-			case result.SupersedesResultID == "" &&
-				hasReplayBetween(contest.Adjudications, previous.SubmittedAt, result.SubmittedAt):
-			default:
+			if result.SupersedesResultID != previous.ID &&
+				(result.SupersedesResultID != "" ||
+					!hasReplayBetween(contest.Adjudications, previous.SubmittedAt, result.SubmittedAt)) {
 				return false
 			}
 		}

@@ -425,10 +425,10 @@ func (c *Competition) withdrawManagedEntry(
 			return outcome, ErrEntryTransitionNotAllowed
 		}
 		before, err := CloneCompetition(c)
-		if err != nil {
-			return outcome, ErrInvalidCompetition
+		if err == nil {
+			_, err = c.applyPostLockWithdrawal(command.CommandID, command.EntryID, now.UTC())
 		}
-		if _, err := c.applyPostLockWithdrawal(command.CommandID, command.EntryID, now.UTC()); err != nil {
+		if err != nil {
 			return outcome, err
 		}
 		outcome, err = c.commitManagedEntryMutation(c.withOwnEntryCollections(), command, managedEntryActionWithdraw, withdrawn, nil, nil)

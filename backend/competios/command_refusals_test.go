@@ -450,6 +450,25 @@ func TestIndividualEntryCommandsAreRefused(t *testing.T) {
 	})
 }
 
+func TestWithdrawalAfterTheLockFollowsAnEarlierOne(t *testing.T) {
+	t.Parallel()
+	s := newLedgerScript(t, ParticipantKindPerson, knockout, EnrollmentPolicyOpen)
+	for index := 1; index <= 3; index++ {
+		s.enrollPerson(index)
+	}
+	s.withdrawReleased("leave-1", "entry-1") // promotes 3
+	s.lock()
+	s.withdrawReleased("leave-3", "entry-3")
+	contest := contestAt(s.Competition, 0, 0)
+	last := s.Withdrawals[len(s.Withdrawals)-1]
+	if !last.PostLock || last.EntrySnapshot.ID != "entry-3" || !reflect.DeepEqual(last.AwaitingAdjudicationContestIDs, []ContestID{contest.ID}) || contest.Status != ContestStatusAwaitingAdjudication {
+		t.Errorf("withdrawal = %+v, contest %s", last, contest.Status)
+	}
+	if err := s.Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestSetExecutionPolicy(t *testing.T) {
 	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, knockout)

@@ -81,6 +81,12 @@ type managedEntryStep func(*Competition, managedEntryCommand, time.Time) (Manage
 // itself, or the organiser when actorRole says so.
 func (s *ledgerScript) managed(step managedEntryStep, commandID string, index int, actorRole string) ManagedEntryMutationOutcome {
 	s.t.Helper()
+	command := s.managedCommand(commandID, index, actorRole)
+	return scriptStep(s, func() (ManagedEntryMutationOutcome, error) { return step(s.Competition, command, s.now) })
+}
+
+func (s *ledgerScript) managedCommand(commandID string, index int, actorRole string) managedEntryCommand {
+	s.t.Helper()
 	entryID := EntryID(fmt.Sprintf("managed-entry-%d", index))
 	attempt, position, err := s.managedAttemptByEntryID(entryID)
 	if err != nil {
@@ -113,7 +119,7 @@ func (s *ledgerScript) managed(step managedEntryStep, commandID string, index in
 	case strings.HasPrefix(commandID, "request") && s.ParticipantKind == ParticipantKindPerson:
 		command.AcceptedAt = now
 	}
-	return scriptStep(s, func() (ManagedEntryMutationOutcome, error) { return step(s.Competition, command, now) })
+	return command
 }
 
 func (s *ledgerScript) lock() {
