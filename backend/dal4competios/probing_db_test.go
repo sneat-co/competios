@@ -28,9 +28,13 @@ type probe struct {
 
 // storeProbe collects the faults that no transaction noticed.
 type storeProbe struct {
-	mu        sync.Mutex
+	mu sync.Mutex
+	// seen has the shapes of the transactions and whether one succeeded.
 	seen      map[string]bool
 	unnoticed map[string]bool
+	// lose is the shape of the transaction whose success is not reported, as
+	// when the commit fails. Such a probe does nothing else.
+	lose string
 }
 
 func newStoreProbe() *storeProbe {
@@ -55,39 +59,50 @@ type probingDB struct {
 func (db probingDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
 	db.serial.Lock()
 	defer db.serial.Unlock()
-	db.probe.sweep(func(tx *probedTx) error {
+	shape := db.probe.sweep(func(tx *probedTx) error {
 		return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, real dal.ReadwriteTransaction) error {
 			tx.reads = real
 			tx.result = worker(ctx, tx)
 			return errStoreFault
 		}, options...)
 	})
-	return db.DB.RunReadwriteTransaction(ctx, worker, options...)
+	return db.probe.outcome(shape, db.DB.RunReadwriteTransaction(ctx, worker, options...))
 }
 
 func (db probingDB) RunReadonlyTransaction(ctx context.Context, worker dal.ROTxWorker, options ...dal.TransactionOption) error {
 	db.serial.Lock()
 	defer db.serial.Unlock()
-	db.probe.sweep(func(tx *probedTx) error {
+	shape := db.probe.sweep(func(tx *probedTx) error {
 		return db.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, real dal.ReadTransaction) error {
 			tx.reads = real
 			tx.result = worker(ctx, tx)
 			return errStoreFault
 		}, options...)
 	})
-	return db.DB.RunReadonlyTransaction(ctx, worker, options...)
+	return db.probe.outcome(shape, db.DB.RunReadonlyTransaction(ctx, worker, options...))
 }
 
-func (p *storeProbe) sweep(run func(*probedTx) error) {
+func (p *storeProbe) outcome(shape string, err error) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err == nil && p.lose == shape {
+		p.lose = "done"
+		return errStoreFault
+	}
+	p.seen[shape] = p.seen[shape] || err == nil
+	return err
+}
+
+func (p *storeProbe) sweep(run func(*probedTx) error) string {
 	clean := new(probedTx)
 	_ = run(clean)
 	shape := strings.Join(clean.trace, " ")
 	p.mu.Lock()
-	known := p.seen[shape]
-	p.seen[shape] = true
+	succeeded, known := p.seen[shape]
+	p.seen[shape] = succeeded
 	p.mu.Unlock()
-	if known {
-		return
+	if known || p.lose != "" {
+		return shape
 	}
 	for index, probes := range clean.probes {
 		for _, kind := range probes {
@@ -112,6 +127,7 @@ func (p *storeProbe) sweep(run func(*probedTx) error) {
 			}
 		}
 	}
+	return shape
 }
 
 // probedTx runs a transaction with at most one fault and without writes. The

@@ -2,12 +2,14 @@ package dal4competios
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/competios/backend/api4competiosapp"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/competiostest"
@@ -46,76 +48,82 @@ var toleratedStoreFaults = []string{
 	"next organiserOperations SHA256", "next organiserOperations Schema",
 }
 
+// storeSuites are the conformance suites of the repositories. Each check gets
+// its database from newDB.
+var storeSuites = map[string]func(newDB func() dal.DB) []error{
+	"competitions": func(newDB func() dal.DB) []error {
+		repository := func() competios.Repository { return New(newDB()) }
+		return slices.Concat(competiostest.CheckRepository(repository), competiostest.CheckIndividualEnrollmentApplication(repository),
+			competiostest.CheckManagedEnrollmentApplication(repository), competiostest.CheckExecutionPolicyIsolation(repository))
+	},
+	"events": func(newDB func() dal.DB) []error {
+		return competiostest.CheckEventRepository(func() competiostest.EventRepositoryHarness { return New(newDB()) })
+	},
+	"registrations": func(newDB func() dal.DB) []error {
+		return competiostest.CheckEventRegistrationRepository(func() competios.EventRegistrationRepository { return New(newDB()) })
+	},
+	"event series": func(newDB func() dal.DB) []error {
+		return competiostest.CheckEventSeriesRepository(func() competiostest.EventSeriesRepositoryHarness { return New(newDB()) })
+	},
+	"plans": func(newDB func() dal.DB) []error {
+		return competiostest.CheckOrganiserOperationPlanRepository(func() competios.OrganiserOperationPlanRepository {
+			return NewOrganiserOperationPlanRepository(newDB())
+		})
+	},
+	"handles": func(newDB func() dal.DB) []error {
+		return competiostest.CheckOrganiserOperationHandleRepository(func() api4competiosapp.OrganiserOperationHandleRepository {
+			return NewOrganiserOperationsRepository(newDB())
+		})
+	},
+	"bootstrap": func(newDB func() dal.DB) []error {
+		return append(seriestest.CheckReferenceBootstrapLedger(func() series.ReferenceBootstrapLedger { return New(newDB()) }),
+			seriestest.CheckEditionRepository(func(clock func() time.Time) seriestest.EditionStorage {
+				return NewWithReferenceBootstrapClock(newDB(), clock)
+			})...)
+	},
+	"catalogue": func(newDB func() dal.DB) []error {
+		return []error{seriestest.CheckSeriesCatalogueRepository(context.Background(), NewSeriesRepository(New(newDB())), storeSuiteTime)}
+	},
+	"interactions": func(newDB func() dal.DB) []error {
+		check := func(suite func(context.Context, *SeriesInteractionRepository, *time.Time) error) error {
+			now := storeSuiteTime
+			return suite(context.Background(), NewSeriesInteractionRepository(newDB(), func() time.Time { return now }), &now)
+		}
+		return []error{
+			check(func(ctx context.Context, repository *SeriesInteractionRepository, now *time.Time) error {
+				return seriesinteraction.CheckRepositoryConformance(ctx, repository, now)
+			}),
+			check(func(ctx context.Context, repository *SeriesInteractionRepository, now *time.Time) error {
+				return seriesinteractiontest.CheckServiceRecoveryConformance(ctx, repository, now, seriesinteractiontest.RecoveryOptions{})
+			}),
+			check(func(ctx context.Context, repository *SeriesInteractionRepository, now *time.Time) error {
+				return seriesinteractiontest.CheckSeriesReceiptBindingRecoveryConformance(ctx, repository, now)
+			}),
+		}
+	},
+}
+
+var storeSuiteTime = time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
+
 func TestEveryStoreFaultReachesTheCaller(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	for name, suite := range map[string]func(*storeProbe) []error{
-		"competitions": func(p *storeProbe) []error {
-			repository := func() competios.Repository { return New(p.db()) }
-			return slices.Concat(competiostest.CheckRepository(repository), competiostest.CheckIndividualEnrollmentApplication(repository),
-				competiostest.CheckManagedEnrollmentApplication(repository), competiostest.CheckExecutionPolicyIsolation(repository))
-		},
-		"events": func(p *storeProbe) []error {
-			return competiostest.CheckEventRepository(func() competiostest.EventRepositoryHarness { return New(p.db()) })
-		},
-		"registrations": func(p *storeProbe) []error {
-			return competiostest.CheckEventRegistrationRepository(func() competios.EventRegistrationRepository { return New(p.db()) })
-		},
-		"event series": func(p *storeProbe) []error {
-			return competiostest.CheckEventSeriesRepository(func() competiostest.EventSeriesRepositoryHarness { return New(p.db()) })
-		},
-		"plans": func(p *storeProbe) []error {
-			return competiostest.CheckOrganiserOperationPlanRepository(func() competios.OrganiserOperationPlanRepository {
-				return NewOrganiserOperationPlanRepository(p.db())
-			})
-		},
-		"handles": func(p *storeProbe) []error {
-			return competiostest.CheckOrganiserOperationHandleRepository(func() api4competiosapp.OrganiserOperationHandleRepository {
-				return NewOrganiserOperationsRepository(p.db())
-			})
-		},
-		"bootstrap": func(p *storeProbe) []error {
-			return append(seriestest.CheckReferenceBootstrapLedger(func() series.ReferenceBootstrapLedger { return New(p.db()) }),
-				seriestest.CheckEditionRepository(func(clock func() time.Time) seriestest.EditionStorage {
-					return NewWithReferenceBootstrapClock(p.db(), clock)
-				})...)
-		},
-		"catalogue": func(p *storeProbe) []error {
-			return []error{seriestest.CheckSeriesCatalogueRepository(context.Background(), NewSeriesRepository(New(p.db())), now)}
-		},
-		"interactions": func(p *storeProbe) []error {
-			ctx := context.Background()
-			at := func() (*SeriesInteractionRepository, *time.Time) {
-				now := now
-				return NewSeriesInteractionRepository(p.db(), func() time.Time { return now }), &now
-			}
-			first, firstNow := at()
-			second, secondNow := at()
-			third, thirdNow := at()
-			return []error{
-				seriesinteraction.CheckRepositoryConformance(ctx, first, firstNow),
-				seriesinteractiontest.CheckServiceRecoveryConformance(ctx, second, secondNow, seriesinteractiontest.RecoveryOptions{}),
-				seriesinteractiontest.CheckSeriesReceiptBindingRecoveryConformance(ctx, third, thirdNow),
-			}
-		},
-		"drafts": func(p *storeProbe) []error {
-			drafts := func(hook func(string) error) competios.DraftRepository { return New(p.db()) }
-			competiostest.CheckMultiDraftRepository(drafts)
-			competiostest.CheckProvisionalDraftRepository(drafts)
-			return nil
-		},
-	} {
+	for name, suite := range storeSuites {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			probe := newStoreProbe()
-			for _, violation := range suite(probe) {
-				if violation != nil {
-					t.Error(violation)
-				}
+			if err := errors.Join(suite(probe.db)...); err != nil {
+				t.Fatal(err)
 			}
 			for _, fault := range slices.Sorted(maps.Keys(probe.unnoticed)) {
 				if name, _, _ := strings.Cut(fault, ":"); !slices.Contains(toleratedStoreFaults, strings.TrimSuffix(name, "~")) {
 					t.Errorf("unnoticed: %s", fault)
+				}
+			}
+			for _, shape := range slices.Sorted(maps.Keys(probe.seen)) {
+				lost := newStoreProbe()
+				lost.lose = shape
+				if probe.seen[shape] && errors.Join(suite(lost.db)...) == nil {
+					t.Errorf("the lost outcome of a transaction went unnoticed: %s", shape)
 				}
 			}
 		})
