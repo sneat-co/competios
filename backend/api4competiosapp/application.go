@@ -684,10 +684,11 @@ func (a *Application) EnrollOrganiserEntry(ctx context.Context, principal api4co
 	return a.changeOffline(ctx, principal, slug, editionSlug, func(competitionID competios.CompetitionID) (bool, error) {
 		now := a.now()
 		outcome, err := a.competitions.Enroll(ctx, competitionID, command.IdempotencyKey, competios.Entry{
-			ID:            competios.EntryID(command.EntryID),
-			ParticipantID: competios.ParticipantID(command.EntryID),
-			Kind:          competios.ParticipantKindPerson,
-			DisplayName:   command.DisplayName,
+			ID:                competios.EntryID(command.EntryID),
+			ParticipantID:     competios.ParticipantID(command.EntryID),
+			Kind:              competios.ParticipantKindPerson,
+			DisplayName:       command.DisplayName,
+			PublicDisplayName: command.PublicDisplayName,
 			Acceptance: competios.EntryAcceptance{
 				ActorUserID: principal.Subject,
 				ActorRole:   "organiser",

@@ -255,6 +255,18 @@ func TestOfflineEnrollOrganiserEntry(t *testing.T) {
 	if result.Replayed {
 		t.Fatal("first enroll must not be replayed")
 	}
+	if _, err := f.app.EnrollOrganiserEntry(ctx, f.principal, f.slug, f.editionSlug, api4competios.EnrollOrganiserEntryCommand{
+		IdempotencyKey: "offline-enroll-002", EntryID: "player-y", DisplayName: "Player Y", PublicDisplayName: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	competition, err := f.competitions.GetCompetition(ctx, f.competitionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := publicEntryNames(competition); names["player-x"] != "Contestant 1" || names["player-y"] != "Player Y" {
+		t.Errorf("public names = %v, want only the entrant who agreed", names)
+	}
 	// Idempotent replay.
 	replay, err := f.app.EnrollOrganiserEntry(ctx, f.principal, f.slug, f.editionSlug, api4competios.EnrollOrganiserEntryCommand{
 		IdempotencyKey: "offline-enroll-001",

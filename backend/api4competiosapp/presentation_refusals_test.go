@@ -3,6 +3,7 @@ package api4competiosapp
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,12 +181,17 @@ func TestPresentationHidesUnknownAddresses(t *testing.T) {
 	}
 }
 
-func TestWithdrawnEntrantsAreNotListed(t *testing.T) {
+func TestEntrantsOnPublicPages(t *testing.T) {
 	t.Parallel()
 	entrants, _, _ := buildCompetitionProjection(&competios.Competition{Entries: []competios.Entry{
-		{ID: "a", DisplayName: "Ada"}, {ID: "b", DisplayName: "Bea", WithdrawnAt: time.Unix(1, 0)}}})
-	if len(entrants) != 1 || entrants[0].DisplayName != "Ada" {
-		t.Errorf("entrants = %+v", entrants)
+		{ID: "a", ParticipantID: "a", DisplayName: "Ada", PublicDisplayName: true},
+		{ID: "b", ParticipantID: "b", DisplayName: "Bea", PublicDisplayName: true, WithdrawnAt: time.Unix(1, 0)},
+		{ID: "c", ParticipantID: "c", DisplayName: "Private name"},
+		{ID: "d", ParticipantID: "private-id", PublicDisplayName: true},
+	}})
+	want := []Entrant{{DisplayName: "Ada"}, {DisplayName: "Contestant 3"}, {DisplayName: "Contestant 4"}}
+	if !slices.Equal(entrants, want) {
+		t.Errorf("entrants = %+v, want %+v", entrants, want)
 	}
 }
 

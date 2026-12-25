@@ -33,9 +33,10 @@ POST /v1/series/{slug}/editions/{editionSlug}/offline/entries
 Idempotency-Key: <uuid>
 
 {
-  "expectedVersion": 0,
-  "entryID":         "entry-alice",
-  "displayName":     "Alice"
+  "expectedVersion":   0,
+  "entryID":           "entry-alice",
+  "displayName":       "Alice",
+  "publicDisplayName": true
 }
 ```
 
@@ -44,6 +45,9 @@ Idempotency-Key: <uuid>
 ```json
 { "competitionVersion": 1 }
 ```
+
+Set `publicDisplayName` only if the participant agreed to be named on public
+pages. Without it the pages show them as "Contestant N".
 
 Repeat for each participant.  `entryID` must be unique within the competition.
 

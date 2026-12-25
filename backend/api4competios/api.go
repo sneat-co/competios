@@ -863,7 +863,7 @@ func serveOfflineEnrollEntry(call protectedCall) {
 	serveCommand(call, http.StatusAccepted, func(body *enrollOrganiserEntryBody) bool {
 		return validID(body.EntryID) && validText(body.DisplayName, 120, true) && body.ExpectedVersion >= 0
 	}, func(key string, body enrollOrganiserEntryBody) (OfflineMutationDTO, error) {
-		return call.application.EnrollOrganiserEntry(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, EnrollOrganiserEntryCommand{IdempotencyKey: key, EntryID: body.EntryID, DisplayName: body.DisplayName})
+		return call.application.EnrollOrganiserEntry(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, EnrollOrganiserEntryCommand{IdempotencyKey: key, EntryID: body.EntryID, DisplayName: body.DisplayName, PublicDisplayName: body.PublicDisplayName})
 	})
 }
 
@@ -1094,6 +1094,9 @@ type EnrollOrganiserEntryCommand struct {
 	IdempotencyKey string
 	EntryID        string
 	DisplayName    string
+	// PublicDisplayName is the organiser's attestation that DisplayName may
+	// appear on public pages. Without it the entrant is a "Contestant N" there.
+	PublicDisplayName bool
 }
 
 // RequestMatchScheduleCommand opens a scheduling window for one contest. For
@@ -1152,6 +1155,8 @@ type enrollOrganiserEntryBody struct {
 	ExpectedVersion int64  `json:"expectedVersion"`
 	EntryID         string `json:"entryID"`
 	DisplayName     string `json:"displayName"`
+	// PublicDisplayName attests that the entrant agreed to be named publicly.
+	PublicDisplayName bool `json:"publicDisplayName,omitempty"`
 }
 
 type requestMatchScheduleBody struct {

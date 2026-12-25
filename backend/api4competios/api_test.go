@@ -11,6 +11,7 @@ import (
 )
 
 type fakeApplication struct {
+	enrolled     []EnrollOrganiserEntryCommand
 	calls        []string
 	publicErr    error
 	protectedErr error
@@ -120,6 +121,7 @@ func (f *fakeApplication) OrganiserOperationsWorkspace(_ context.Context, _ Prin
 }
 func (f *fakeApplication) EnrollOrganiserEntry(_ context.Context, _ Principal, _ string, _ string, command EnrollOrganiserEntryCommand) (OfflineMutationDTO, error) {
 	f.calls = append(f.calls, "offline.enroll:"+command.EntryID)
+	f.enrolled = append(f.enrolled, command)
 	return OfflineMutationDTO{CompetitionVersion: 5}, f.protectedErr
 }
 func (f *fakeApplication) RequestMatchSchedule(_ context.Context, _ Principal, _ string, _ string, command RequestMatchScheduleCommand) (OfflineMutationDTO, error) {
@@ -670,6 +672,12 @@ func TestOfflineOrganiserRoutesAreProtectedAndBounded(t *testing.T) {
 	}
 	if got := limiter.requests[len(limiter.requests)-1].Route; got != "offline.enroll" {
 		t.Fatalf("enroll rate route=%q", got)
+	}
+	r = protectedRequest(http.MethodPost, "/v1/series/crcc/editions/season-1/offline/entries", `{"entryID":"entry-abc2","displayName":"Bob","publicDisplayName":true}`)
+	r.Header.Set("Idempotency-Key", "offline-key-12345679")
+	handler.ServeHTTP(httptest.NewRecorder(), r)
+	if len(app.enrolled) != 2 || app.enrolled[0].PublicDisplayName || !app.enrolled[1].PublicDisplayName {
+		t.Fatalf("a name is public only if the request says so: %+v", app.enrolled)
 	}
 
 	// EnrollOrganiserEntry bad inputs: missing Idempotency-Key, invalid entryID, empty displayName

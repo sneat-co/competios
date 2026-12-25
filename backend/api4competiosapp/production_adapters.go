@@ -489,7 +489,7 @@ func (p *RepositoryPublicPresentation) competitionPresentation(ctx context.Conte
 	presentation := CompetitionPresentation{Slug: route.config.Slug, Title: competition.Name, Revision: summary.Revision, Status: summary.Status, Dates: summary.Dates, Capacity: summary.Capacity, SeriesSlug: route.seriesSlug, LegacyAliases: append([]string(nil), route.config.LegacyAliases...), Format: string(competition.Format.Kind), Entrants: entrants, Fixtures: fixtures, Champion: champion}
 	if competition.Format.Kind == competios.FormatKindRoundRobin {
 		if standings, err := competition.ComputeRoundRobinStandings(); err == nil {
-			names := entryNameMap(competition)
+			names := publicEntryNames(competition)
 			rows := make([]StandingRow, 0, len(standings.Rows))
 			for _, row := range standings.Rows {
 				rows = append(rows, StandingRow{EntryID: string(row.EntryID), DisplayName: names[row.EntryID], Rank: row.Rank, Points: row.Points, Wins: row.Wins, Draws: row.Draws, Losses: row.Losses, Played: row.Played})
@@ -530,18 +530,18 @@ func validPublicEditionCompetition(edition series.Edition, competition *competio
 		competition.OwnerSpaceID == competios.SpaceID(edition.SpaceID) && competition.Visibility == competios.VisibilityPublic
 }
 
-// entryNameMap builds an entryID→display-name lookup from the competition's
-// entries. Falls back to string(entry.ParticipantID) when DisplayName is empty.
-func entryNameMap(competition *competios.Competition) map[competios.EntryID]string {
-	m := make(map[competios.EntryID]string, len(competition.Entries))
-	for _, e := range competition.Entries {
-		name := e.DisplayName
-		if name == "" {
-			name = string(e.ParticipantID)
+// publicEntryNames names every entry for anonymous public pages. An entrant who
+// did not agree to be named there is a stable "Contestant N".
+func publicEntryNames(competition *competios.Competition) map[competios.EntryID]string {
+	names := make(map[competios.EntryID]string, len(competition.Entries))
+	for index, entry := range competition.Entries {
+		name := strings.TrimSpace(entry.DisplayName)
+		if !entry.PublicDisplayName || name == "" {
+			name = fmt.Sprintf("Contestant %d", index+1)
 		}
-		m[e.ID] = name
+		names[entry.ID] = name
 	}
-	return m
+	return names
 }
 
 // buildCompetitionProjection derives entrants, fixtures, and champion from the
@@ -550,7 +550,7 @@ func entryNameMap(competition *competios.Competition) map[competios.EntryID]stri
 // (their slots are partially empty). Only non-withdrawn entries appear in
 // the entrant list.
 func buildCompetitionProjection(competition *competios.Competition) (entrants []Entrant, fixtures []Fixture, champion string) {
-	names := entryNameMap(competition)
+	names := publicEntryNames(competition)
 
 	for _, e := range competition.Entries {
 		if !e.WithdrawnAt.IsZero() {

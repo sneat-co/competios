@@ -26,14 +26,7 @@ func mapPublicTournamentProgression(competition *competios.Competition) ([]api4c
 		return nil, nil, "", api4competios.ErrInvalid
 	}
 	known := true
-	labels := make(map[competios.EntryID]string, len(competition.Entries))
-	for index, entry := range competition.Entries {
-		label := fmt.Sprintf("Contestant %d", index+1)
-		if entry.PublicDisplayName && strings.TrimSpace(entry.DisplayName) != "" {
-			label = strings.TrimSpace(entry.DisplayName)
-		}
-		labels[entry.ID] = label
-	}
+	labels := publicEntryNames(competition)
 	// Every contest, standing and champion must name an Entry of this
 	// Competition. One that does not makes the whole page invalid.
 	labelOf := func(id competios.EntryID) string {
