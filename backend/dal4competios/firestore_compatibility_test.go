@@ -35,6 +35,7 @@ func TestProductionFirestoreAdapterCompatibility(_ *testing.T) {
 // protects the global extension boundary: every Competios key must remain
 // below the canonical /ext/competios namespace.
 func TestFirestoreExtensionNamespace(t *testing.T) {
+	t.Parallel()
 	if got, want := contract4competios.ExtensionID, "competios"; got != want {
 		t.Fatalf("Competios contract extension ID = %q, want %q", got, want)
 	}
@@ -101,6 +102,7 @@ func TestFirestoreExtensionNamespace(t *testing.T) {
 }
 
 func TestFirestoreAdapterStorageShape(t *testing.T) {
+	t.Parallel()
 	competition := testCompetition(t)
 	persisted, chunks, err := encodeCompetition(competition)
 	if err != nil {
@@ -148,6 +150,7 @@ func TestFirestoreAdapterStorageShape(t *testing.T) {
 }
 
 func TestFirestoreAdapterDraftStorageShape(t *testing.T) {
+	t.Parallel()
 	principal := competios.DraftPrincipal{Subject: "draft-owner", SpaceID: "draft-space"}
 	owner := competios.AuthenticatedDraftOwner(principal)
 	draftID := competios.DraftID("draft-id")

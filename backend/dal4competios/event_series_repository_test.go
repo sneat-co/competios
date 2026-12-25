@@ -9,6 +9,7 @@ import (
 )
 
 func TestEventSeriesRepositoryConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckEventSeriesRepository(func() competiostest.EventSeriesRepositoryHarness {
 		return New(sneatcoretesting.NewInMemoryTestDB())
 	}) {
@@ -20,6 +21,7 @@ func TestEventSeriesRepositoryConformance(t *testing.T) {
 // fails, so a passing conformance run cannot be an artefact of the DAL adapter
 // answering more loosely than the memory maps.
 func TestEventSeriesRepositoryConformanceRejectsDefectiveStores(t *testing.T) {
+	t.Parallel()
 	for _, defect := range []competiostest.EventSeriesRepositoryDefect{
 		competiostest.SeriesDefectReplaysAsCreated,
 		competiostest.SeriesDefectMovesTotalsOnHistoricalAdd,

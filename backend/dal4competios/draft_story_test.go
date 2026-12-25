@@ -99,20 +99,24 @@ func (s *draftStory) do(command any, replayed bool, want error) {
 // expire moves the clock to when every draft written so far is due.
 func (s *draftStory) expire() { s.now = s.now.AddDate(1, 0, 0) }
 
-// delete removes records behind the repository's back.
-func (s *draftStory) delete(keys ...*record.Key) {
+// change writes to the database behind the repository's back.
+func (s *draftStory) change(write func(context.Context, dal.ReadwriteTransaction) error) {
 	db := s.DB
 	if probing, ok := db.(probingDB); ok {
 		db = probing.DB
 	}
-	s.want("delete", db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	s.want("change", db.RunReadwriteTransaction(context.Background(), write), nil)
+}
+
+func (s *draftStory) delete(keys ...*record.Key) {
+	s.change(func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		for _, key := range keys {
 			if err := tx.Delete(ctx, key); err != nil {
 				return err
 			}
 		}
 		return nil
-	}), nil)
+	})
 }
 
 // forget removes the ledger, as it is for commands of an older version.
@@ -212,6 +216,17 @@ var draftStories = map[string]func(*draftStory){
 		claim := s.claim("g")
 		s.do(claim, false, nil)
 		s.do(claim, true, nil)
+	},
+	"claim across owner pages": func(s *draftStory) {
+		claim := s.claim("g")
+		for index := range maxDraftsPerOwnerPage {
+			_, err := s.CreateAdditionalProvisionalDraft(context.Background(), competios.ProvisionalCreateAdditionalDraftCommand{
+				CommandID: fmt.Sprintf("add-%02d", index), Principal: storyGuest, GameID: storyGame, RulesetVersion: "v1",
+				DraftID: competios.DraftID(fmt.Sprintf("story-draft-page-%02d", index)),
+			}, s.now)
+			s.want("guest addition", err, nil)
+		}
+		s.do(claim, false, nil)
 	},
 	"claim by a new owner": func(s *draftStory) { s.do(s.claim("g"), false, nil) },
 	"late claim": func(s *draftStory) {

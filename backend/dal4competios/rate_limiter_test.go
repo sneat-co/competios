@@ -34,6 +34,7 @@ func rateLimiterOn(t testing.TB, db dal.DB, maximum int) (*RateLimiter, *time.Ti
 }
 
 func TestRateLimiterRetryExpiryAndExactScope(t *testing.T) {
+	t.Parallel()
 	limiter, now, request := rateLimiterFixture(t, 2)
 	ctx := context.Background()
 	if err := limiter.Allow(ctx, request); err != nil {
@@ -82,6 +83,7 @@ func TestRateLimiterRetryExpiryAndExactScope(t *testing.T) {
 }
 
 func TestRateLimiterConcurrencyNeverExceedsCapacity(t *testing.T) {
+	t.Parallel()
 	limiter, _, request := rateLimiterFixture(t, 5)
 	var allowed atomic.Int32
 	var unexpected atomic.Value
@@ -110,6 +112,7 @@ func TestRateLimiterConcurrencyNeverExceedsCapacity(t *testing.T) {
 }
 
 func TestRateLimiterFailsClosedOnCorruptionAndCancelledNullAction(t *testing.T) {
+	t.Parallel()
 	limiter, _, request := rateLimiterFixture(t, 1)
 	ctx := context.Background()
 	bucket := limiter.now().UTC().Truncate(time.Minute)
@@ -133,6 +136,7 @@ func TestRateLimiterFailsClosedOnCorruptionAndCancelledNullAction(t *testing.T) 
 }
 
 func TestRateLimiterCompactsBoundedExpiredWindows(t *testing.T) {
+	t.Parallel()
 	limiter, now, request := rateLimiterFixture(t, 3)
 	if err := limiter.Allow(context.Background(), request); err != nil {
 		t.Fatal(err)
@@ -158,6 +162,7 @@ func TestRateLimiterCompactsBoundedExpiredWindows(t *testing.T) {
 }
 
 func TestRateLimiterPolicyRotationSeparatesCurrentCapacityAndCompactsOldPolicy(t *testing.T) {
+	t.Parallel()
 	oldLimiter, now, request := rateLimiterFixture(t, 1)
 	oldPolicy := oldLimiter.policy
 	oldPolicy.Retention = time.Minute
@@ -209,6 +214,7 @@ func TestRateLimiterPolicyRotationSeparatesCurrentCapacityAndCompactsOldPolicy(t
 }
 
 func TestNewRateLimiterRejectsIncompletePolicy(t *testing.T) {
+	t.Parallel()
 	_, err := NewRateLimiter(RateLimiterConfig{DB: sneatcoretesting.NewInMemoryTestDB(), Policy: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: 1, Retention: time.Hour}, DeploymentScope: "scope", IdentityKey: []byte("rate-limit-test-key-must-be-at-least-32")})
 	if err == nil {
 		t.Fatal("missing clock accepted")

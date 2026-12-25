@@ -105,6 +105,7 @@ func persistenceSeriesFixture(id series.SpaceID, slug string) *series.Series {
 }
 
 func TestSeriesPersistenceStorageShape(t *testing.T) {
+	t.Parallel()
 	if got, want := dalgo2firestore.PathFromKey(seriesKey("space")), "ext/competios/series/space"; got != want {
 		t.Fatalf("series path = %q, want %q", got, want)
 	}
@@ -126,6 +127,7 @@ func TestSeriesPersistenceStorageShape(t *testing.T) {
 }
 
 func TestQualificationOutboxPendingIndexIsBoundedAndFailsClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -180,6 +182,7 @@ func TestQualificationOutboxPendingIndexIsBoundedAndFailsClosed(t *testing.T) {
 }
 
 func TestQualificationOutboxLegacyStateMigratesOnlyOnNormalWrite(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -226,6 +229,7 @@ func TestQualificationOutboxLegacyStateMigratesOnlyOnNormalWrite(t *testing.T) {
 }
 
 func TestSeriesPersistenceRejectsCorruptHugeManifestBeforeChunkAllocation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	persisted := persistedSeriesRecord{SchemaVersion: persistedSeriesSchemaVersion, Encoding: persistedCompetitionEncoding, ChunkCount: maxPersistedSeriesChunks + 1, PayloadSize: 1, PayloadSHA256: "0000000000000000000000000000000000000000000000000000000000000000", Slug: "cup"}
@@ -240,6 +244,7 @@ func TestSeriesPersistenceRejectsCorruptHugeManifestBeforeChunkAllocation(t *tes
 }
 
 func TestSeriesPersistenceCleansObsoleteChunksAndPagesCatalogueDeterministically(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -313,6 +318,7 @@ func TestSeriesPersistenceCleansObsoleteChunksAndPagesCatalogueDeterministically
 }
 
 func TestSeriesCataloguePageRejectsCorruptAggregateBinding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := NewSeriesRepository(New(db))
@@ -335,6 +341,7 @@ func TestSeriesCataloguePageRejectsCorruptAggregateBinding(t *testing.T) {
 }
 
 func TestSeriesCataloguePageRejectsForgedOrDuplicateBindings(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name    string
 		corrupt func(*persistedSeriesCataloguePage)
@@ -618,6 +625,7 @@ func TestFirestoreEmulatorQualificationServiceRejectsCorruptPersistedStateWithou
 }
 
 func TestQualificationEntryLockerSerializesDuplicatePeople(t *testing.T) {
+	t.Parallel()
 	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	ctx := context.Background()
 	competition := testCompetition(t)
@@ -669,6 +677,7 @@ func TestQualificationEntryLockerSerializesDuplicatePeople(t *testing.T) {
 }
 
 func TestCorrectionFenceRejectsUnrelatedAdjudication(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	original := competios.QualificationRelation{ID: "original", TargetCompetitionID: "target", CreatorProgrammeRecordID: "creator-record", CreatorUserID: "creator", ChampionUserID: "champion", RuleVersion: "v1", ActorUserID: "organiser", AuthorityEvidenceID: "proof", CreatedAt: now, Evidence: competios.QualificationEvidence{Kind: competios.QualificationSourceCreated, SourceCompetitionID: "qualifier", SourceResultID: "result", SourceResultRevision: 1}}
 	roster, err := competios.NewEventRosterSnapshot("party", "target", "affected-party", "slot", competios.EventRosterPolicy{Roles: []competios.EventRosterRolePolicy{{Role: "creator", ExactCount: 1}, {Role: "community-champion", ExactCount: 1}}}, []competios.EventRosterMember{{UserID: "creator", Role: "creator", CreatorProgrammeRecordID: "creator-record"}, {UserID: "champion", Role: "community-champion", QualificationRelationID: "original"}}, now)

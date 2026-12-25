@@ -31,6 +31,7 @@ import (
 // one already reserved, which is the "stolen in-flight command" failure the
 // plan calls out.
 func TestReserveAndLinkCommand_ExistingOperationClaimWinsOverNewCandidate(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	ctx := context.Background()
@@ -75,6 +76,7 @@ func TestReserveAndLinkCommand_ExistingOperationClaimWinsOverNewCandidate(t *tes
 // command after this specific crash point is treated as brand new, which
 // would let the operation-key index skip the command that already exists.
 func TestReserveAndLinkCommand_CrashBeforeClaimRepairsFromCommandDocument(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	ctx := context.Background()
@@ -117,6 +119,7 @@ func TestReserveAndLinkCommand_CrashBeforeClaimRepairsFromCommandDocument(t *tes
 // command. Regression caught: a hash-key collision or storage corruption
 // making a retry link to (or report success for) somebody else's command.
 func TestReserveAndLinkCommand_MismatchedCommandUnderReusedHashFailsClosed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	ctx := context.Background()
@@ -147,6 +150,7 @@ func TestReserveAndLinkCommand_MismatchedCommandUnderReusedHashFailsClosed(t *te
 // claim storage causing ReserveAndLinkCommand to link an interaction to an
 // empty or wrong command hash instead of failing the whole reservation.
 func TestReserveAndLinkCommand_CorruptOperationClaimIsTypedError(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	ctx := context.Background()
@@ -192,6 +196,7 @@ func TestReserveAndLinkCommand_CorruptOperationClaimIsTypedError(t *testing.T) {
 // the underlying domain command a second time. Genuinely races two
 // goroutines against the same repository; run with -race.
 func TestSeriesInteractionRepositoryServiceRecoveryConformance(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	if err := seriesinteractiontest.CheckServiceRecoveryConformance(context.Background(), repository, &now, seriesinteractiontest.RecoveryOptions{}); err != nil {
@@ -208,6 +213,7 @@ func TestSeriesInteractionRepositoryServiceRecoveryConformance(t *testing.T) {
 // recovered organiser command silently binding to a different edition or a
 // stale aggregate version than the one the caller actually requested.
 func TestSeriesInteractionRepositorySeriesReceiptBindingRecoveryConformance(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	if err := seriesinteractiontest.CheckSeriesReceiptBindingRecoveryConformance(context.Background(), repository, &now); err != nil {

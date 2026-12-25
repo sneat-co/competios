@@ -77,6 +77,7 @@ func requirePendingQualificationIndex(t *testing.T, value persistedQualification
 }
 
 func TestQualificationOutboxBackfillIsBoundedExclusiveAndNullAfterCompletion(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	for _, target := range []competios.CompetitionID{"legacy-c", "legacy-a", "legacy-b"} {
@@ -108,6 +109,7 @@ func TestQualificationOutboxBackfillIsBoundedExclusiveAndNullAfterCompletion(t *
 }
 
 func TestQualificationOutboxBackfillResumesAfterDeletedCursorDocument(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	seedLegacyQualificationOutbox(t, repository, "deleted-a")
@@ -130,6 +132,7 @@ func TestQualificationOutboxBackfillResumesAfterDeletedCursorDocument(t *testing
 }
 
 func TestQualificationOutboxBackfillCrashRollsBackIndexAndCursorThenRetries(t *testing.T) {
+	t.Parallel()
 	for _, point := range []string{"after-index", "after-cursor"} {
 		t.Run(point, func(t *testing.T) {
 			db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
@@ -165,6 +168,7 @@ func TestQualificationOutboxBackfillCrashRollsBackIndexAndCursorThenRetries(t *t
 }
 
 func TestQualificationOutboxBackfillConcurrentWorkersConverge(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	for i := 0; i < 6; i++ {
@@ -201,6 +205,7 @@ func TestQualificationOutboxBackfillConcurrentWorkersConverge(t *testing.T) {
 }
 
 func TestQualificationOutboxBackfillRejectsCorruptCursorWithoutMutation(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	seedLegacyQualificationOutbox(t, repository, "corrupt-cursor-target")

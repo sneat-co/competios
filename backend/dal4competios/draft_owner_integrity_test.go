@@ -37,6 +37,7 @@ type draftOwnerIntegritySnapshot struct {
 }
 
 func TestDirectDraftPathsRequireAuthoritativeOwnerMembershipBeforeStateChange(t *testing.T) {
+	t.Parallel()
 	type operationCase struct {
 		name       string
 		corruptID  competios.DraftID
@@ -229,6 +230,7 @@ func TestDirectDraftPathsRequireAuthoritativeOwnerMembershipBeforeStateChange(t 
 }
 
 func TestSubmittedCompetitionSourceRequiresAuthoritativeOwnerMembershipBeforeReadOrUpdate(t *testing.T) {
+	t.Parallel()
 	runSubmittedCompetitionSourceOwnerIntegrityConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})

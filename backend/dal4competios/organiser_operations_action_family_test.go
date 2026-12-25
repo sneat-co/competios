@@ -19,6 +19,7 @@ import (
 )
 
 func TestProductionOrganiserOperationsActionFamilyAndRecovery(t *testing.T) {
+	t.Parallel()
 	for _, adapter := range []struct {
 		name    string
 		handles func() api4competiosapp.OrganiserOperationHandleRepository
@@ -122,6 +123,7 @@ func runProductionOrganiserOperationsActionFamilyAndRecovery(t *testing.T, handl
 }
 
 func TestProductionOrganiserOperationsReauthorizesAfterFreshDerivation(t *testing.T) {
+	t.Parallel()
 	fixture := newOrganiserActionFixture(t, new(api4competiosapp.MemoryOrganiserOperationHandleRepository))
 	workspace, err := fixture.operations.ReadOrganiserOperations(context.Background(), fixture.operationContext)
 	if err != nil {
@@ -150,6 +152,7 @@ func TestProductionOrganiserOperationsReauthorizesAfterFreshDerivation(t *testin
 }
 
 func TestProductionOrganiserOperationsFencesCompetitionVersionInsideMutation(t *testing.T) {
+	t.Parallel()
 	fixture := newOrganiserActionFixture(t, new(api4competiosapp.MemoryOrganiserOperationHandleRepository))
 	workspace, err := fixture.operations.ReadOrganiserOperations(context.Background(), fixture.operationContext)
 	if err != nil {
@@ -182,6 +185,7 @@ func TestProductionOrganiserOperationsFencesCompetitionVersionInsideMutation(t *
 // mirror therefore leaves a discoverable, correctly indexed repair item
 // instead of either accepting a stale operation or losing the handoff.
 func TestProductionOrganiserQualificationFencePersistsRepairableOutbox(t *testing.T) {
+	t.Parallel()
 	fixture := newOrganiserActionFixture(t, new(api4competiosapp.MemoryOrganiserOperationHandleRepository))
 	workspace, err := fixture.operations.ReadOrganiserOperations(context.Background(), fixture.operationContext)
 	if err != nil {

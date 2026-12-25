@@ -9,6 +9,7 @@ import (
 )
 
 func TestEventRegistrationRepositoryConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckEventRegistrationRepository(func() competios.EventRegistrationRepository {
 		return New(sneatcoretesting.NewInMemoryTestDB())
 	}) {
@@ -20,6 +21,7 @@ func TestEventRegistrationRepositoryConformance(t *testing.T) {
 // Otherwise a green conformance run would only prove the DAL adapter answers
 // loosely, which is exactly where a duplicate Entry would come from.
 func TestEventRegistrationConformanceRejectsDefectiveStores(t *testing.T) {
+	t.Parallel()
 	for _, defect := range []competiostest.RegistrationRepositoryDefect{
 		competiostest.RegistrationDefectMergesChangedSelection,
 		competiostest.RegistrationDefectWalksSucceededChildBack,

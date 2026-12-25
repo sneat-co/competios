@@ -76,6 +76,7 @@ func stageTestLegacyCommandIndex(
 }
 
 func TestDraftScopedCommandLegacyIndexExactLookup(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-command", "legacy-index-draft", "a")
 	commands := map[string]draftScopedCommandLegacySummary{
 		scope.CommandID: {Scope: scope},
@@ -125,6 +126,7 @@ func TestDraftScopedCommandLegacyIndexExactLookup(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexConflictSummary(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-conflict", "legacy-index-draft", "a")
 	conflicting := scope
 	conflicting.Fingerprint = strings.Repeat("b", 64)
@@ -165,6 +167,7 @@ func (g *legacyHistoryRejectingGetter) Get(ctx context.Context, target record.Re
 }
 
 func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-active", "legacy-index-draft", "a")
 	ctx, db, _, principal, _, active := stageTestLegacyCommandIndex(t, map[string]draftScopedCommandLegacySummary{
 		scope.CommandID: {Scope: scope},
@@ -213,6 +216,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-corrupt", "legacy-index-draft", "a")
 	_, bucketNumber, err := draftScopedCommandLegacyHash(scope.CommandID)
 	if err != nil {
@@ -287,6 +291,7 @@ func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexBuildIsDeterministic(t *testing.T) {
+	t.Parallel()
 	principal := competios.DraftOwner{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
 	namespaceDigest := draftScopedCommandNamespaceDigest(nil)
 	commands := map[string]draftScopedCommandLegacySummary{
@@ -311,6 +316,7 @@ func TestDraftScopedCommandLegacyIndexBuildIsDeterministic(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexDocumentsStayBelowFirestoreLimit(t *testing.T) {
+	t.Parallel()
 	const conservativeDocumentLimit = 900 * 1024
 	pageCount := draftScopedCommandLegacyPageCount(maxPersistedLegacyScopedCommands)
 	bucket := persistedDraftScopedCommandLegacyBucket{

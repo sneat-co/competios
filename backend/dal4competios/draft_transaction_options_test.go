@@ -11,6 +11,7 @@ import (
 )
 
 func TestDraftTransactionsDelegateBoundedAttemptBatchToAdapter(t *testing.T) {
+	t.Parallel()
 	transactionErr := errors.New("stop after capturing options")
 	db := &transactionOptionsCapturingDB{transactionErr: transactionErr}
 	repository := &Repository{DB: db}
@@ -38,6 +39,7 @@ func TestDraftTransactionsDelegateBoundedAttemptBatchToAdapter(t *testing.T) {
 }
 
 func TestDraftTransactionsBoundOuterContentionBatches(t *testing.T) {
+	t.Parallel()
 	db := &transactionOptionsCapturingDB{
 		transactionErr: status.Error(codes.Aborted, "contention"),
 	}

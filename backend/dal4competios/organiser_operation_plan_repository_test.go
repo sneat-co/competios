@@ -9,6 +9,7 @@ import (
 )
 
 func TestOrganiserOperationPlanRepositoryConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckOrganiserOperationPlanRepository(func() competios.OrganiserOperationPlanRepository {
 		return NewOrganiserOperationPlanRepository(sneatcoretesting.NewInMemoryTestDB())
 	}) {

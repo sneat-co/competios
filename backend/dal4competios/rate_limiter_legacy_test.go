@@ -49,6 +49,7 @@ func wellFormedLegacyRecord(limiter *RateLimiter, digest string) persistedRateLi
 // genuinely legacy record, which would strand pre-rotation data and (worse)
 // mask a validator that has stopped checking anything at all.
 func TestValidLegacyStoredRecordRoundTrips(t *testing.T) {
+	t.Parallel()
 	limiter := legacyLimiterFixture(t)
 	digest := strings.Repeat("a", sha256DigestHexLength)
 	value := wellFormedLegacyRecord(limiter, digest)
@@ -63,6 +64,7 @@ func TestValidLegacyStoredRecordRoundTrips(t *testing.T) {
 // legacy row silently continuing to validate, which is exactly the fail-open
 // this function exists to prevent.
 func TestValidLegacyStoredRecordRejectsSignedFieldTampering(t *testing.T) {
+	t.Parallel()
 	limiter := legacyLimiterFixture(t)
 	digest := strings.Repeat("a", sha256DigestHexLength)
 	for _, test := range []struct {
@@ -94,6 +96,7 @@ func TestValidLegacyStoredRecordRejectsSignedFieldTampering(t *testing.T) {
 // rotation-era metadata being treated as a legitimate, current-policy record
 // — the schema-confusion path a keyed signature alone would not stop.
 func TestValidLegacyStoredRecordRejectsRotationEraFields(t *testing.T) {
+	t.Parallel()
 	limiter := legacyLimiterFixture(t)
 	digest := strings.Repeat("a", sha256DigestHexLength)
 	for _, test := range []struct {
@@ -130,6 +133,7 @@ func TestValidLegacyStoredRecordRejectsRotationEraFields(t *testing.T) {
 // less, which would make the record immediately eligible for silent
 // compaction/removal or, worse, immediate reuse.
 func TestValidLegacyStoredRecordRejectsRetireAtOutsideRetention(t *testing.T) {
+	t.Parallel()
 	limiter := legacyLimiterFixture(t)
 	digest := strings.Repeat("a", sha256DigestHexLength)
 	value := wellFormedLegacyRecord(limiter, digest)
@@ -151,6 +155,7 @@ func TestValidLegacyStoredRecordRejectsRetireAtOutsideRetention(t *testing.T) {
 // the retention sweep into treating unverified data as trustworthy — the
 // production-facing edge of this defect class.
 func TestCompactRateLimitsFailsClosedOnTamperedLegacyRecord(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	limiter := legacyLimiterFixture(t)
 	digest := strings.Repeat("a", sha256DigestHexLength)
@@ -188,6 +193,7 @@ func TestCompactRateLimitsFailsClosedOnTamperedLegacyRecord(t *testing.T) {
 // is compacted normally, proving the strict validator is not simply
 // rejecting everything.
 func TestCompactRateLimitsRetiresWellFormedLegacyRecord(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	limiter := legacyLimiterFixture(t)
 	digest := strings.Repeat("a", sha256DigestHexLength)

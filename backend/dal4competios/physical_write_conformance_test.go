@@ -18,6 +18,7 @@ import (
 // Every emitted physical point is failed after the transaction has staged all
 // earlier writes, then retried and read through the public repository API.
 func TestPhysicalWriteRollbackConformance(t *testing.T) {
+	t.Parallel()
 	runPhysicalWriteRollbackConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
