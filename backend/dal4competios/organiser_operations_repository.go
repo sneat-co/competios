@@ -55,17 +55,12 @@ func (r *OrganiserOperationsRepository) CreateOrganiserOperation(ctx context.Con
 	if r == nil || r.DB == nil || !validOrganiserOperationRecord(value) {
 		return api4competios.ErrInvalid
 	}
-	persisted, err := encodeOrganiserOperation(value)
-	if err != nil {
-		return err
-	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		entry := newOrganiserOperationEntry(value.Hash)
 		if err := requireAbsent(ctx, tx, entry.Record, api4competios.ErrConflict); err != nil {
 			return err
 		}
-		*entry.Data = persisted
-		return tx.Insert(ctx, entry.Record)
+		return storeEncoded(ctx, inserting(tx), entry, encodeOrganiserOperation, value)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
@@ -141,12 +136,7 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 		value.RedemptionGeneration++
 		value.LeaseIssuedAt = observed.UTC()
 		value.LeaseUntil = lease.UTC()
-		stored, err := encodeOrganiserOperation(value)
-		if err != nil {
-			return err
-		}
-		*entry.Data = stored
-		if err := tx.Set(ctx, entry.Record); err != nil {
+		if err := storeEncoded(ctx, tx.Set, entry, encodeOrganiserOperation, value); err != nil {
 			return err
 		}
 		result, execute = value, true
@@ -190,12 +180,7 @@ func (r *OrganiserOperationsRepository) CompleteOrganiserOperation(ctx context.C
 		value.Outcome = &outcome
 		value.LeaseIssuedAt = time.Time{}
 		value.LeaseUntil = time.Time{}
-		stored, err := encodeOrganiserOperation(value)
-		if err != nil {
-			return err
-		}
-		*entry.Data = stored
-		return tx.Set(ctx, entry.Record)
+		return storeEncoded(ctx, tx.Set, entry, encodeOrganiserOperation, value)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
@@ -242,13 +227,7 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 				value.Selection = nil
 				value.SeriesSpace, value.EditionID, value.Deployment = "", "", ""
 				value.CompactedAt = observed.UTC()
-				stored, err := encodeOrganiserOperation(value)
-				if err != nil {
-					return err
-				}
-				entry := newOrganiserOperationEntry(hash)
-				*entry.Data = stored
-				if err := tx.Set(ctx, entry.Record); err != nil {
+				if err := storeEncoded(ctx, tx.Set, newOrganiserOperationEntry(hash), encodeOrganiserOperation, value); err != nil {
 					return err
 				}
 			}
@@ -260,10 +239,7 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 }
 
 func encodeOrganiserOperation(value api4competiosapp.OrganiserOperationRecord) (persistedOrganiserOperation, error) {
-	if !validOrganiserOperationRecord(value) {
-		return persistedOrganiserOperation{}, api4competios.ErrInvalid
-	}
-	payload, digest, err := sealJSON(value, maxOrganiserOperationBytes, api4competios.ErrInvalid)
+	payload, digest, err := sealJSON(value, validOrganiserOperationRecord(value), maxOrganiserOperationBytes, api4competios.ErrInvalid)
 	if err != nil {
 		return persistedOrganiserOperation{}, err
 	}

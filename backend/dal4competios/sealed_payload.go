@@ -18,10 +18,11 @@ import (
 )
 
 // sealJSON encodes one single-document payload with the digest that openJSON
-// verifies. It returns invalid for a value that cannot be stored.
-func sealJSON(value any, maxBytes int, invalid error) (payload []byte, digest string, err error) {
+// verifies. It returns invalid for a value that is not valid or cannot be
+// stored.
+func sealJSON(value any, valid bool, maxBytes int, invalid error) (payload []byte, digest string, err error) {
 	payload, err = json.Marshal(value)
-	if err != nil || len(payload) > maxBytes {
+	if err != nil || !valid || len(payload) > maxBytes {
 		return nil, "", invalid
 	}
 	return payload, sha256Hex(payload), nil
@@ -31,6 +32,23 @@ func sealJSON(value any, maxBytes int, invalid error) (payload []byte, digest st
 // intact.
 func openJSON(payload []byte, digest string, maxBytes int, target any) bool {
 	return len(payload) <= maxBytes && sha256Hex(payload) == digest && json.Unmarshal(payload, target) == nil
+}
+
+// storeRecord writes one record, as dal.ReadwriteTransaction.Set does.
+type storeRecord func(ctx context.Context, value record.Record) error
+
+func inserting(tx dal.ReadwriteTransaction) storeRecord {
+	return func(ctx context.Context, value record.Record) error { return tx.Insert(ctx, value) }
+}
+
+// storeEncoded writes a value into its record.
+func storeEncoded[V, P any](ctx context.Context, store storeRecord, entry record.DataWithID[string, *P], encode func(V) (P, error), value V) error {
+	persisted, err := encode(value)
+	if err != nil {
+		return err
+	}
+	*entry.Data = persisted
+	return store(ctx, entry.Record)
 }
 
 func sha256Hex(value []byte) string {

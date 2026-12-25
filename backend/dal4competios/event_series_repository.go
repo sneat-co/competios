@@ -352,18 +352,6 @@ func commitSeriesAttachmentInTransaction(
 		}
 		*slugEntry.Data = persistedEventSlug{SchemaVersion: eventSchemaVersion, Slug: series.Slug, SeriesSpaceID: series.SeriesSpaceID}
 	}
-	persistedSeries, err := encodeEventSeriesRecord(competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt})
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	persistedEvent, err := encodeEventRecord(competios.EventRecord{Event: event, Receipt: eventReceipt})
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	persistedAttachment, err := encodeSeriesEditionAttachment(attachment)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
 	// Write phase — no further Gets.
 	if reserveSeriesSlug {
 		if err = tx.Insert(ctx, slugEntry.Record); err != nil {
@@ -375,19 +363,15 @@ func commitSeriesAttachmentInTransaction(
 			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 		}
 	}
-	seriesEntry := newEventSeriesEntry(series.SeriesSpaceID)
-	*seriesEntry.Data = persistedSeries
-	if err = tx.Set(ctx, seriesEntry.Record); err != nil {
+	storedSeries := competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt}
+	storedEvent := competios.EventRecord{Event: event, Receipt: eventReceipt}
+	if err = storeEncoded(ctx, tx.Set, newEventSeriesEntry(series.SeriesSpaceID), encodeEventSeriesRecord, storedSeries); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
-	eventEntry := newEventEntry(event.ID)
-	*eventEntry.Data = persistedEvent
-	if err = tx.Set(ctx, eventEntry.Record); err != nil {
+	if err = storeEncoded(ctx, tx.Set, newEventEntry(event.ID), encodeEventRecord, storedEvent); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
-	attachmentEntry := newEventSeriesAttachmentEntry(attachment.EventID)
-	*attachmentEntry.Data = persistedAttachment
-	if err = tx.Insert(ctx, attachmentEntry.Record); err != nil {
+	if err = storeEncoded(ctx, inserting(tx), newEventSeriesAttachmentEntry(attachment.EventID), encodeSeriesEditionAttachment, attachment); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
 	command := newEventCommandEntry(attachment.Kind, attachment.CommandID)
@@ -396,9 +380,7 @@ func commitSeriesAttachmentInTransaction(
 	if err = tx.Insert(ctx, command.Record); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
 	}
-	return competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt},
-		competios.EventRecord{Event: event, Receipt: eventReceipt},
-		attachment, nil
+	return storedSeries, storedEvent, attachment, nil
 }
 
 // readEditionRouteClaimsInTransaction verifies that every uniqueness claim is
@@ -448,10 +430,7 @@ func loadSeriesAttachmentInTransaction(ctx context.Context, tx dal.ReadSession, 
 }
 
 func encodeEventSeriesRecord(value competios.EventSeriesRecord) (persistedEventSeriesRecord, error) {
-	if competios.ValidateEventSeriesReceipt(value.Receipt, value.Series) != nil {
-		return persistedEventSeriesRecord{}, competios.ErrInvalidSeriesRecord
-	}
-	payload, digest, err := sealJSON(value, maxEventJSONBytes, competios.ErrInvalidSeriesRecord)
+	payload, digest, err := sealJSON(value, competios.ValidateEventSeriesReceipt(value.Receipt, value.Series) == nil, maxEventJSONBytes, competios.ErrInvalidSeriesRecord)
 	if err != nil {
 		return persistedEventSeriesRecord{}, err
 	}
@@ -477,7 +456,7 @@ func decodeEventSeriesRecord(value persistedEventSeriesRecord, id competios.Seri
 }
 
 func encodeSeriesEditionAttachment(value competios.SeriesEditionAttachment) (persistedSeriesEditionAttachment, error) {
-	payload, digest, err := sealJSON(competios.CloneSeriesEditionAttachment(value), maxEventJSONBytes, competios.ErrInvalidSeriesRecord)
+	payload, digest, err := sealJSON(competios.CloneSeriesEditionAttachment(value), competios.ValidateSeriesContribution(value.Contribution) == nil, maxEventJSONBytes, competios.ErrInvalidSeriesRecord)
 	if err != nil {
 		return persistedSeriesEditionAttachment{}, err
 	}

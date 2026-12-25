@@ -84,18 +84,13 @@ func (r *SeriesInteractionRepository) Create(ctx context.Context, value seriesin
 	if err := r.validateInteraction(value); err != nil {
 		return err
 	}
-	persisted, err := newInteractionPersistence(value)
-	if err != nil {
-		return err
-	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		existing := newSeriesInteractionEntry(value.Hash)
 		if getErr := requireAbsent(ctx, tx, existing.Record, seriesinteraction.ErrInvalidInteraction); getErr != nil {
 			return getErr
 		}
 		entry := newSeriesInteractionEntry(value.Hash)
-		*entry.Data = persisted
-		return tx.Insert(ctx, entry.Record)
+		return storeEncoded(ctx, inserting(tx), entry, newInteractionPersistence, value)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
@@ -146,12 +141,7 @@ func (r *SeriesInteractionRepository) Update(ctx context.Context, hash string, u
 		if err := r.validateInteraction(value); err != nil {
 			return err
 		}
-		stored, err := newInteractionPersistence(value)
-		if err != nil {
-			return err
-		}
-		*entry.Data = stored
-		if err := tx.Set(ctx, entry.Record); err != nil {
+		if err := storeEncoded(ctx, tx.Set, entry, newInteractionPersistence, value); err != nil {
 			return err
 		}
 		result = cloneStoredInteraction(value)
@@ -236,12 +226,7 @@ func (r *SeriesInteractionRepository) ReserveAndLinkCommand(ctx context.Context,
 				return seriesinteraction.ErrInvalidInteraction
 			}
 			interaction.LastCommandID = command.CommandID
-			interactionStored, persistErr := newInteractionPersistence(interaction)
-			if persistErr != nil {
-				return persistErr
-			}
-			*interactionEntry.Data = interactionStored
-			if persistErr := tx.Set(ctx, interactionEntry.Record); persistErr != nil {
+			if persistErr := storeEncoded(ctx, tx.Set, interactionEntry, newInteractionPersistence, interaction); persistErr != nil {
 				return persistErr
 			}
 			result = command
@@ -249,10 +234,7 @@ func (r *SeriesInteractionRepository) ReserveAndLinkCommand(ctx context.Context,
 		} else if !record.IsNotFound(getErr) {
 			return getErr
 		}
-		claimStored, claimErr := newOperationClaimPersistence(persistedOperationClaim{OperationKey: candidate.OperationKey, CommandHash: candidate.Hash})
-		if claimErr != nil {
-			return claimErr
-		}
+		claim := persistedOperationClaim{OperationKey: candidate.OperationKey, CommandHash: candidate.Hash}
 		commandEntry := newSeriesInteractionCommandEntry(candidate.Hash)
 		if getErr := tx.Get(ctx, commandEntry.Record); getErr == nil {
 			command, err := decodeCommandPersistence(*commandEntry.Data, candidate.Hash)
@@ -265,16 +247,10 @@ func (r *SeriesInteractionRepository) ReserveAndLinkCommand(ctx context.Context,
 			// A previous crash can leave a command document without the link.
 			// Repair only an identical command in this same transaction.
 			interaction.LastCommandID = candidate.CommandID
-			interactionStored, persistErr := newInteractionPersistence(interaction)
-			if persistErr != nil {
+			if persistErr := storeEncoded(ctx, tx.Set, interactionEntry, newInteractionPersistence, interaction); persistErr != nil {
 				return persistErr
 			}
-			*interactionEntry.Data = interactionStored
-			if persistErr := tx.Set(ctx, interactionEntry.Record); persistErr != nil {
-				return persistErr
-			}
-			*operationEntry.Data = claimStored
-			if persistErr := tx.Insert(ctx, operationEntry.Record); persistErr != nil {
+			if persistErr := storeEncoded(ctx, inserting(tx), operationEntry, newOperationClaimPersistence, claim); persistErr != nil {
 				return persistErr
 			}
 			result = command
@@ -282,28 +258,17 @@ func (r *SeriesInteractionRepository) ReserveAndLinkCommand(ctx context.Context,
 		} else if !record.IsNotFound(getErr) {
 			return getErr
 		}
-		commandStored, err := newCommandPersistence(candidate)
-		if err != nil {
-			return err
-		}
 		if candidate.State != seriesinteraction.CommandInFlight {
 			return seriesinteraction.ErrInvalidInteraction
 		}
 		interaction.LastCommandID = candidate.CommandID
-		interactionStored, err := newInteractionPersistence(interaction)
-		if err != nil {
+		if err := storeEncoded(ctx, tx.Set, interactionEntry, newInteractionPersistence, interaction); err != nil {
 			return err
 		}
-		*interactionEntry.Data = interactionStored
-		*commandEntry.Data = commandStored
-		*operationEntry.Data = claimStored
-		if err := tx.Set(ctx, interactionEntry.Record); err != nil {
+		if err := storeEncoded(ctx, inserting(tx), commandEntry, newCommandPersistence, candidate); err != nil {
 			return err
 		}
-		if err := tx.Insert(ctx, commandEntry.Record); err != nil {
-			return err
-		}
-		if err := tx.Insert(ctx, operationEntry.Record); err != nil {
+		if err := storeEncoded(ctx, inserting(tx), operationEntry, newOperationClaimPersistence, claim); err != nil {
 			return err
 		}
 		result, created = cloneStoredCommand(candidate), true
@@ -333,12 +298,7 @@ func (r *SeriesInteractionRepository) UpdateCommand(ctx context.Context, hash st
 		if !seriesinteraction.ValidateCommandUpdate(original, value) {
 			return seriesinteraction.ErrInvalidInteraction
 		}
-		stored, err := newCommandPersistence(value)
-		if err != nil {
-			return err
-		}
-		*entry.Data = stored
-		if err := tx.Set(ctx, entry.Record); err != nil {
+		if err := storeEncoded(ctx, tx.Set, entry, newCommandPersistence, value); err != nil {
 			return err
 		}
 		result = cloneStoredCommand(value)
@@ -362,7 +322,7 @@ func (r *SeriesInteractionRepository) validateInteraction(value seriesinteractio
 }
 
 func newInteractionPersistence(value seriesinteraction.StoredInteraction) (persistedSeriesInteraction, error) {
-	payload, digest, err := sealJSON(cloneStoredInteraction(value), maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
+	payload, digest, err := sealJSON(cloneStoredInteraction(value), seriesinteraction.ValidateStoredInteraction(value, time.Time{}, 0), maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
 	if err != nil {
 		return persistedSeriesInteraction{}, err
 	}
@@ -370,18 +330,16 @@ func newInteractionPersistence(value seriesinteraction.StoredInteraction) (persi
 }
 
 func newCommandPersistence(value seriesinteraction.StoredCommand) (persistedSeriesInteraction, error) {
-	payload, digest, err := sealJSON(cloneStoredCommand(value), maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
-	if err != nil || !seriesinteraction.ValidateStoredCommand(value) {
-		return persistedSeriesInteraction{}, seriesinteraction.ErrInvalidInteraction
+	payload, digest, err := sealJSON(cloneStoredCommand(value), seriesinteraction.ValidateStoredCommand(value), maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
+	if err != nil {
+		return persistedSeriesInteraction{}, err
 	}
 	return persistedSeriesInteraction{SchemaVersion: seriesInteractionSchemaVersion, Payload: payload, PayloadSHA256: digest}, nil
 }
 
 func newOperationClaimPersistence(value persistedOperationClaim) (persistedSeriesInteraction, error) {
-	if !seriesinteraction.ValidStorageHash(value.OperationKey) || !seriesinteraction.ValidStorageHash(value.CommandHash) {
-		return persistedSeriesInteraction{}, seriesinteraction.ErrInvalidInteraction
-	}
-	payload, digest, err := sealJSON(value, maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
+	valid := seriesinteraction.ValidStorageHash(value.OperationKey) && seriesinteraction.ValidStorageHash(value.CommandHash)
+	payload, digest, err := sealJSON(value, valid, maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
 	if err != nil {
 		return persistedSeriesInteraction{}, err
 	}

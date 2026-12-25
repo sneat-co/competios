@@ -52,21 +52,15 @@ func (r *OrganiserOperationPlanRepository) CreateOrganiserOperationPlan(ctx cont
 	if r == nil || r.DB == nil {
 		return competios.ErrPortNotConfigured
 	}
-	clone, err := competios.CloneOrganiserOperationPlan(value)
-	if err != nil {
-		return err
-	}
-	persisted, err := encodeOrganiserOperationPlan(clone)
-	if err != nil {
-		return err
+	if value == nil || value.Validate() != nil {
+		return competios.ErrInvalidCommand
 	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		entry := newOrganiserOperationPlanEntry(clone.SeriesSpaceID, clone.EditionID)
+		entry := newOrganiserOperationPlanEntry(value.SeriesSpaceID, value.EditionID)
 		if err := requireAbsent(ctx, tx, entry.Record, competios.ErrCommandConflict); err != nil {
 			return err
 		}
-		*entry.Data = persisted
-		return tx.Insert(ctx, entry.Record)
+		return storeEncoded(ctx, inserting(tx), entry, encodeOrganiserOperationPlan, value)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
@@ -97,26 +91,18 @@ func (r *OrganiserOperationPlanRepository) UpdateOrganiserOperationPlan(ctx cont
 		if err := getRequired(ctx, tx, entry.Record, contract4competios.ErrNotFound); err != nil {
 			return err
 		}
-		current, err := decodeOrganiserOperationPlan(*entry.Data, spaceID, editionID)
+		candidate, err := decodeOrganiserOperationPlan(*entry.Data, spaceID, editionID)
 		if err != nil {
 			return err
 		}
-		candidate, err := competios.CloneOrganiserOperationPlan(current)
-		if err != nil {
-			return err
-		}
+		version := candidate.Version
 		if err := update(candidate); err != nil {
 			return err
 		}
-		if candidate.SeriesSpaceID != spaceID || candidate.EditionID != editionID || candidate.Version != current.Version+1 {
+		if candidate.SeriesSpaceID != spaceID || candidate.EditionID != editionID || candidate.Version != version+1 {
 			return competios.ErrInvalidCommand
 		}
-		persisted, err := encodeOrganiserOperationPlan(candidate)
-		if err != nil {
-			return err
-		}
-		*entry.Data = persisted
-		if err := tx.Set(ctx, entry.Record); err != nil {
+		if err := storeEncoded(ctx, tx.Set, entry, encodeOrganiserOperationPlan, candidate); err != nil {
 			return err
 		}
 		result, err = competios.CloneOrganiserOperationPlan(candidate)
@@ -126,16 +112,12 @@ func (r *OrganiserOperationPlanRepository) UpdateOrganiserOperationPlan(ctx cont
 }
 
 func encodeOrganiserOperationPlan(value *competios.OrganiserOperationPlan) (persistedOrganiserOperationPlan, error) {
-	clone, err := competios.CloneOrganiserOperationPlan(value)
-	if err != nil {
-		return persistedOrganiserOperationPlan{}, err
-	}
-	payload, digest, err := sealJSON(clone, competios.MaxOrganiserOperationPlanBytes, competios.ErrInvalidCommand)
+	payload, digest, err := sealJSON(value, value.Validate() == nil, competios.MaxOrganiserOperationPlanBytes, competios.ErrInvalidCommand)
 	if err != nil {
 		return persistedOrganiserOperationPlan{}, err
 	}
 	return persistedOrganiserOperationPlan{
-		Schema: organiserOperationPlanSchema, SpaceID: clone.SeriesSpaceID, EditionID: clone.EditionID, Version: clone.Version,
+		Schema: organiserOperationPlanSchema, SpaceID: value.SeriesSpaceID, EditionID: value.EditionID, Version: value.Version,
 		Payload: payload, SHA256: digest,
 	}, nil
 }
