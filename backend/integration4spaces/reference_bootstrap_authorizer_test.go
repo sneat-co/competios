@@ -20,6 +20,7 @@ type authorityStub struct {
 	reservation                contract4spaceus.Reservation
 	transactionalReservation   contract4spaceus.Reservation
 	transactionalObservationAt time.Time
+	reserveErr                 error
 	validate                   error
 }
 
@@ -28,7 +29,7 @@ func (s *authorityStub) Reserve(_ facade.ContextWithUser, _ contract4spaceus.Res
 }
 func (s *authorityStub) ReserveRoleCapability(_ facade.ContextWithUser, request contract4spaceus.ReserveRoleCapabilityRequest) (contract4spaceus.Reservation, error) {
 	s.request = request
-	return s.reservation, nil
+	return s.reservation, s.reserveErr
 }
 func (s *authorityStub) ValidateReservation(context.Context, contract4spaceus.Reservation) error {
 	return s.validate
