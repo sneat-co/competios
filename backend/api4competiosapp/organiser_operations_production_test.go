@@ -233,6 +233,8 @@ func coverageOrganiserOption(t *testing.T, workspace api4competios.OrganiserOper
 	return api4competios.OrganiserOperationOptionDTO{}
 }
 
+var errLostCompletion = errors.New("injected crash after domain commit")
+
 type coverageFailFirstCompletionRepository struct {
 	OrganiserOperationHandleRepository
 	mu     sync.Mutex
@@ -247,7 +249,7 @@ func (r *coverageFailFirstCompletionRepository) CompleteOrganiserOperation(ctx c
 		if !r.failed[hash] {
 			r.failed[hash] = true
 			r.mu.Unlock()
-			return errors.New("injected crash after domain commit")
+			return errLostCompletion
 		}
 		r.mu.Unlock()
 	}
@@ -269,6 +271,8 @@ func (r coverageEditionRepository) ResolveEditionIDBySlug(_ context.Context, spa
 	}
 	return r.edition.ID, nil
 }
+
+var errLauncherInterrupted = errors.New("injected launcher interruption")
 
 type coverageOrganiserPorts struct {
 	mu             sync.Mutex
@@ -333,7 +337,7 @@ func (p *coverageOrganiserPorts) LaunchRawExecution(_ context.Context, envelope 
 	defer p.mu.Unlock()
 	if p.failNextLaunch {
 		p.failNextLaunch = false
-		return contract4competios.ExecutionReceipt{}, errors.New("injected launcher interruption")
+		return contract4competios.ExecutionReceipt{}, errLauncherInterrupted
 	}
 	var request contract4competios.ExecutionRequest
 	if err := json.Unmarshal(envelope.RawBody, &request); err != nil {

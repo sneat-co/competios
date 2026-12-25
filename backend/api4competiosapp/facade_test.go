@@ -81,6 +81,11 @@ func (r faultyCompetitions) Get(ctx context.Context, id competios.CompetitionID)
 	return value, r.script.Result("Competitions.Get", err)
 }
 
+func (r faultyCompetitions) Update(ctx context.Context, id competios.CompetitionID, update func(*competios.Competition) error) (*competios.Competition, error) {
+	value, err := r.Repository.Update(ctx, id, update)
+	return value, r.script.Result("Competitions.Update", err)
+}
+
 type faultyOperations struct {
 	workspace api4competios.OrganiserOperationsWorkspaceDTO
 	script    *faulttest.Script
@@ -99,8 +104,23 @@ type seriesFacade struct {
 	*Application
 	presentation *RepositoryPublicPresentation
 	editions     adapterEditionStore
-	series       *series.Service
 	config       SeriesPresentationConfig
+	// seriesOver returns the Series service over another view of the store.
+	seriesOver func(rewrite func(*series.Series)) *series.Service
+}
+
+// rewrittenSeries serves corrupted copies of what is stored.
+type rewrittenSeries struct {
+	*seriesmemory.Repository
+	rewrite func(*series.Series)
+}
+
+func (r rewrittenSeries) GetBySlug(ctx context.Context, slug string) (*series.Series, error) {
+	value, err := r.Repository.GetBySlug(ctx, slug)
+	if err == nil {
+		r.rewrite(value)
+	}
+	return value, err
 }
 
 func newFacade(script *faulttest.Script) (*seriesFacade, error) {
@@ -164,7 +184,20 @@ func newFacade(script *faulttest.Script) (*seriesFacade, error) {
 	}
 	operations := faultyOperations{api4competios.OrganiserOperationsWorkspaceDTO{CompetitionVersion: 1}, script}
 	application, err := New(Config{Service: service, Editions: resolver, Public: presentation, Operations: operations, Now: clock, CursorKey: []byte("facade-test-cursor-key")})
-	return &seriesFacade{application, presentation, editions, service, config}, err
+	seriesOver := func(rewrite func(*series.Series)) *series.Service {
+		service, _ := series.NewService(rewrittenSeries{repository, rewrite}, spaces, authority, associations, documents, clock)
+		return service
+	}
+	return &seriesFacade{application, presentation, editions, config, seriesOver}, err
+}
+
+func quietFacade(t *testing.T) *seriesFacade {
+	t.Helper()
+	app, err := newFacade(&faulttest.Script{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app
 }
 
 func submission(key string) api4competios.SubmitCreatorApplicationCommand {
@@ -306,10 +339,7 @@ func TestEverySeriesStoreFailureReachesTheCaller(t *testing.T) {
 func TestCatalogueRevisionFollowsTheNewestSeries(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	app, err := newFacade(&faulttest.Script{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := quietFacade(t)
 	consents := func(slug string, times int) {
 		t.Helper()
 		creator := api4competios.Principal{Subject: "creator-1"}

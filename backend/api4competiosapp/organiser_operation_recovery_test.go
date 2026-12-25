@@ -12,7 +12,7 @@ import (
 // organiser_operations_qualification_production_test.go one step further than
 // TestProductionOrganiserOperationsRecoverQualificationRosterAndCorrection: they
 // re-derive selections AFTER a correction has been durably committed. That is
-// the only way to reach relationMatchesCorrectionPlan, which is otherwise
+// the only way to match a stored correction with its plan, which is otherwise
 // exercised by nothing -- the existing recovery test only ever reads
 // selections BEFORE the correction lands, and its final replay short-circuits
 // on the cached handle outcome before selections are re-derived at all.
@@ -33,7 +33,7 @@ func TestDeriveOrganiserOperationSelections_AppliedCorrectionStopsOfferingItself
 	fixture.executeWithRecovery(t, api4competios.OrganiserOperationLockQualifiedRoster, "lock-roster-one")
 	fixture.executeWithRecovery(t, api4competios.OrganiserOperationLockQualifiedRoster, "lock-roster-two")
 
-	if err := stageCoverageCorrection(t, fixture); err != nil {
+	if err := stageCoverageCorrection(fixture); err != nil {
 		t.Fatal(err)
 	}
 	fixture.executeWithRecovery(t, api4competios.OrganiserOperationCorrectQualifiedRoster, "correct-roster-one")
@@ -61,14 +61,14 @@ func TestDeriveOrganiserOperationSelections_DriftedCorrectionPlanIsRefused(t *te
 	fixture.executeWithRecovery(t, api4competios.OrganiserOperationLockQualifiedRoster, "lock-roster-one")
 	fixture.executeWithRecovery(t, api4competios.OrganiserOperationLockQualifiedRoster, "lock-roster-two")
 
-	if err := stageCoverageCorrection(t, fixture); err != nil {
+	if err := stageCoverageCorrection(fixture); err != nil {
 		t.Fatal(err)
 	}
 	fixture.executeWithRecovery(t, api4competios.OrganiserOperationCorrectQualifiedRoster, "correct-roster-one")
 
 	// The plan's RelationID still points at the corrected relation (so
 	// derivation takes the "already applied" branch and calls
-	// relationMatchesCorrectionPlan), but its recorded evidence has drifted
+	// relationMatchesPlan), but its recorded evidence has drifted
 	// from what was actually committed -- a corrupted or stale plan entry.
 	if _, err := fixture.plans.UpdateOrganiserOperationPlan(ctx, competios.SpaceID(fixture.context.SeriesSpace), string(fixture.context.EditionID), func(plan *competios.OrganiserOperationPlan) error {
 		plan.Version++
@@ -89,8 +89,7 @@ func TestDeriveOrganiserOperationSelections_DriftedCorrectionPlanIsRefused(t *te
 // TestProductionOrganiserOperationsRecoverQualificationRosterAndCorrection so
 // both tests above reach an identical, already-committed correction before
 // diverging.
-func stageCoverageCorrection(t *testing.T, fixture *coverageQualificationActionFixture) error {
-	t.Helper()
+func stageCoverageCorrection(fixture *coverageQualificationActionFixture) error {
 	_, err := fixture.plans.UpdateOrganiserOperationPlan(context.Background(), competios.SpaceID(fixture.context.SeriesSpace), string(fixture.context.EditionID), func(plan *competios.OrganiserOperationPlan) error {
 		plan.Version++
 		candidate := plan.Qualifications[0]
