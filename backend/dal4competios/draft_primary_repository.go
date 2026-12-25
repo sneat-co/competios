@@ -44,7 +44,10 @@ func (r *Repository) createAdditionalDraftForOwner(ctx context.Context, command 
 		}
 		if receipt != nil {
 			draft, previous, err := loadDraft(ctx, tx, receipt.Receipt.Outcome.DraftID)
-			if err != nil || !ownsDraft(command.Principal, draft) || draft.GameID != command.GameID ||
+			if err != nil {
+				return brokenBy(err, competios.ErrCommandConflict)
+			}
+			if !ownsDraft(command.Principal, draft) || draft.GameID != command.GameID ||
 				receipt.Action != competios.DraftCreationActionAdditional ||
 				competios.ValidateStoredDraftCreationReceiptForOwner(command.Principal, command.GameID, *receipt) != nil {
 				return competios.ErrCommandConflict
@@ -120,19 +123,28 @@ func (r *Repository) createAdditionalDraftForOwner(ctx context.Context, command 
 		if hasIndex {
 			pageNumber = index.PageCount - 1
 			ids, page, hasPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
-			if err != nil || !hasPage || len(ids) != ownerPageExpectedCount(index, pageNumber) {
+			if err != nil {
+				return err
+			}
+			if !hasPage || len(ids) != ownerPageExpectedCount(index, pageNumber) {
 				return competios.ErrInvalidDraft
 			}
 			if len(ids) == maxDraftsPerOwnerPage {
 				pageNumber++
 				ids, page, hasPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
-				if err != nil || hasPage {
+				if err != nil {
+					return err
+				}
+				if hasPage {
 					return competios.ErrInvalidDraft
 				}
 			}
 		} else {
 			ids, page, hasPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
-			if err != nil || hasPage {
+			if err != nil {
+				return err
+			}
+			if hasPage {
 				return competios.ErrInvalidDraft
 			}
 		}

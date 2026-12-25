@@ -1795,7 +1795,10 @@ func (r *Repository) startOrResumeDraftForOwner(ctx context.Context, command com
 		}
 		if receipt != nil {
 			draft, previous, err := loadDraft(ctx, tx, receipt.Receipt.Outcome.DraftID)
-			if err != nil || !ownsDraft(command.Principal, draft) || draft.GameID != command.GameID {
+			if err != nil {
+				return brokenBy(err, competios.ErrCommandConflict)
+			}
+			if !ownsDraft(command.Principal, draft) || draft.GameID != command.GameID {
 				return competios.ErrCommandConflict
 			}
 			if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, command.Principal, draft, previous); err != nil {

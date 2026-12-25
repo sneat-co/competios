@@ -508,11 +508,8 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 			return competios.ErrCompetitionStaleVersion
 		}
 		command := newEventCommandEntry(competios.EventCommandLegacyWrapper, wrapper.Receipt.CommandID)
-		switch getErr := tx.Get(txCtx, command.Record); {
-		case getErr == nil:
-			// One command ID may not adopt two different Competitions.
-			return competios.ErrCommandConflict
-		case !record.IsNotFound(getErr):
+		// One command ID may not adopt two different Competitions.
+		if getErr := requireAbsent(txCtx, tx, command.Record, competios.ErrCommandConflict); getErr != nil {
 			return getErr
 		}
 		// Firestore forbids reading after writing in one transaction: every Get
@@ -806,17 +803,11 @@ type tournamentReservationClaim struct {
 // finish every other Get before calling writeEventReservationInTransaction.
 func readEventReservationInTransaction(ctx context.Context, tx dal.ReadSession, event *competios.Event) (eventReservationClaim, error) {
 	existing := newEventEntry(event.ID)
-	switch getErr := tx.Get(ctx, existing.Record); {
-	case getErr == nil:
-		return eventReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, existing.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return eventReservationClaim{}, getErr
 	}
 	slug := newEventSlugEntry(event.Slug)
-	switch getErr := tx.Get(ctx, slug.Record); {
-	case getErr == nil:
-		return eventReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, slug.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return eventReservationClaim{}, getErr
 	}
 	*slug.Data = persistedEventSlug{SchemaVersion: eventSchemaVersion, Slug: event.Slug, EventID: event.ID}
@@ -844,24 +835,15 @@ func writeEventReservationInTransaction(ctx context.Context, tx dal.ReadwriteTra
 // Get before calling writeTournamentReservationInTransaction.
 func readTournamentReservationInTransaction(ctx context.Context, tx dal.ReadSession, tournament *competios.Tournament) (tournamentReservationClaim, error) {
 	existing := newEventTournamentEntry(tournament.ID)
-	switch getErr := tx.Get(ctx, existing.Record); {
-	case getErr == nil:
-		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, existing.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return tournamentReservationClaim{}, getErr
 	}
 	mapping := newTournamentMappingEntry(tournament.CompetitionID)
-	switch getErr := tx.Get(ctx, mapping.Record); {
-	case getErr == nil:
-		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, mapping.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return tournamentReservationClaim{}, getErr
 	}
 	slug := newTournamentSlugEntry(tournament.EventID, tournament.Slug)
-	switch getErr := tx.Get(ctx, slug.Record); {
-	case getErr == nil:
-		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, slug.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return tournamentReservationClaim{}, getErr
 	}
 	*mapping.Data = persistedTournamentMapping{SchemaVersion: eventSchemaVersion,

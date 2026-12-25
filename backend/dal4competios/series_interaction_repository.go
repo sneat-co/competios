@@ -90,9 +90,7 @@ func (r *SeriesInteractionRepository) Create(ctx context.Context, value seriesin
 	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		existing := newSeriesInteractionEntry(value.Hash)
-		if getErr := tx.Get(ctx, existing.Record); getErr == nil {
-			return seriesinteraction.ErrInvalidInteraction
-		} else if !record.IsNotFound(getErr) {
+		if getErr := requireAbsent(ctx, tx, existing.Record, seriesinteraction.ErrInvalidInteraction); getErr != nil {
 			return getErr
 		}
 		entry := newSeriesInteractionEntry(value.Hash)

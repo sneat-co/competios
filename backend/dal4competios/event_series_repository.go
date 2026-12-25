@@ -110,10 +110,7 @@ func (r *Repository) CreateSeriesFromEvent(
 		// A Series Space is created once. A second creation naming the same
 		// Space is a conflict, never an update of the Series keyed by it.
 		existing := newEventSeriesEntry(creation.Series.SeriesSpaceID)
-		switch getErr := tx.Get(txCtx, existing.Record); {
-		case getErr == nil:
-			return competios.ErrSeriesAlreadyExists
-		case !record.IsNotFound(getErr):
+		if getErr := requireAbsent(txCtx, tx, existing.Record, competios.ErrSeriesAlreadyExists); getErr != nil {
 			return getErr
 		}
 		var commitErr error
@@ -308,10 +305,7 @@ func replaySeriesAttachment(
 	switch getErr := tx.Get(ctx, entry.Record); {
 	case record.IsNotFound(getErr):
 		command := newEventCommandEntry(candidate.Kind, candidate.CommandID)
-		switch commandErr := tx.Get(ctx, command.Record); {
-		case commandErr == nil:
-			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, true, competios.ErrCommandConflict
-		case !record.IsNotFound(commandErr):
+		if commandErr := requireAbsent(ctx, tx, command.Record, competios.ErrCommandConflict); commandErr != nil {
 			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, true, commandErr
 		}
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, nil
@@ -374,10 +368,7 @@ func commitSeriesAttachmentInTransaction(
 	var slugEntry record.DataWithID[string, *persistedEventSlug]
 	if reserveSeriesSlug {
 		slugEntry = newEventSlugEntry(series.Slug)
-		switch getErr := tx.Get(ctx, slugEntry.Record); {
-		case getErr == nil:
-			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, competios.ErrSeriesRouteConflict
-		case !record.IsNotFound(getErr):
+		if getErr := requireAbsent(ctx, tx, slugEntry.Record, competios.ErrSeriesRouteConflict); getErr != nil {
 			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, getErr
 		}
 		*slugEntry.Data = persistedEventSlug{SchemaVersion: eventSchemaVersion, Slug: series.Slug, SeriesSpaceID: series.SeriesSpaceID}
@@ -451,10 +442,7 @@ func readEditionRouteClaimsInTransaction(ctx context.Context, tx dal.ReadwriteTr
 	entries := make([]record.DataWithID[string, *persistedSeriesReservation], 0, len(claims))
 	for _, claim := range claims {
 		entry := newSeriesReservationEntry(claim.key)
-		switch getErr := tx.Get(ctx, entry.Record); {
-		case getErr == nil:
-			return nil, competios.ErrSeriesRouteConflict
-		case !record.IsNotFound(getErr):
+		if getErr := requireAbsent(ctx, tx, entry.Record, competios.ErrSeriesRouteConflict); getErr != nil {
 			return nil, getErr
 		}
 		*entry.Data = persistedSeriesReservation{SchemaVersion: eventSchemaVersion,

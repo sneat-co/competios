@@ -12,6 +12,8 @@ import (
 	"io"
 
 	"github.com/dal-go/record"
+	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/competios/backend/series"
 )
 
 // sealJSON encodes one single-document payload with the digest that openJSON
@@ -132,6 +134,34 @@ func getRequired(ctx context.Context, getter recordGetter, value record.Record, 
 	err := getter.Get(ctx, value)
 	if record.IsNotFound(err) {
 		return missing
+	}
+	return err
+}
+
+// requireAbsent returns taken when the record already exists.
+func requireAbsent(ctx context.Context, getter recordGetter, value record.Record, taken error) error {
+	err := getter.Get(ctx, value)
+	if err == nil {
+		return taken
+	}
+	if record.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// brokenBy reports the failure to load a record that another record depends on.
+// A missing or invalid dependency is the caller's corruption error. A failure
+// of the store itself is kept: Firestore retries a transaction only if it sees
+// its own contention error, and an outage must not look like corrupt data.
+func brokenBy(err, corrupt error) error {
+	for _, invalid := range []error{
+		record.ErrRecordNotFound, competios.ErrDraftNotFound, competios.ErrInvalidDraft, competios.ErrInvalidDraftCommand,
+		competios.ErrCommandConflict, series.ErrInvalidSeries, series.ErrSeriesNotFound,
+	} {
+		if errors.Is(err, invalid) {
+			return corrupt
+		}
 	}
 	return err
 }

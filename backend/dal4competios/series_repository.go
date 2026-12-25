@@ -194,7 +194,10 @@ func validSeriesCataloguePage(page *persistedSeriesCataloguePage, pageIndex, ent
 
 func validateSeriesCatalogueBinding(ctx context.Context, getter recordGetter, entry series.SeriesCatalogueEntry, ordinal int) error {
 	value, persisted, err := loadSeries(ctx, getter, entry.SpaceID)
-	if err != nil || persisted.CatalogueOrdinal != ordinal {
+	if err != nil {
+		return brokenBy(err, series.ErrInvalidSeries)
+	}
+	if persisted.CatalogueOrdinal != ordinal {
 		return series.ErrInvalidSeries
 	}
 	expected, err := series.CatalogueEntry(value)
@@ -202,7 +205,10 @@ func validateSeriesCatalogueBinding(ctx context.Context, getter recordGetter, en
 		return series.ErrInvalidSeries
 	}
 	slug := newPersistedSeriesSlugEntry(value.Slug)
-	if err := getter.Get(ctx, slug.Record); err != nil || slug.Data.SpaceID != value.SpaceID {
+	if err := getRequired(ctx, getter, slug.Record, series.ErrInvalidSeries); err != nil {
+		return err
+	}
+	if slug.Data.SpaceID != value.SpaceID {
 		return series.ErrInvalidSeries
 	}
 	return nil
@@ -837,13 +843,19 @@ func (r *Repository) UpdateSeries(ctx context.Context, id series.SpaceID, update
 			return err
 		}
 		manifest := newPersistedSeriesCatalogueManifestEntry()
-		if err := tx.Get(ctx, manifest.Record); err != nil || !validSeriesCatalogueManifest(manifest.Data) || previous.CatalogueOrdinal < 0 || previous.CatalogueOrdinal >= manifest.Data.EntryCount {
+		if err := getRequired(ctx, tx, manifest.Record, series.ErrInvalidSeries); err != nil {
+			return err
+		}
+		if !validSeriesCatalogueManifest(manifest.Data) || previous.CatalogueOrdinal < 0 || previous.CatalogueOrdinal >= manifest.Data.EntryCount {
 			return series.ErrInvalidSeries
 		}
 		pageIndex := previous.CatalogueOrdinal / seriesCataloguePageSize
 		pageOffset := previous.CatalogueOrdinal % seriesCataloguePageSize
 		page := newPersistedSeriesCataloguePageEntry(pageIndex)
-		if err := tx.Get(ctx, page.Record); err != nil || !validSeriesCataloguePage(page.Data, pageIndex, manifest.Data.EntryCount) || page.Data.SpaceIDs[pageOffset] != id {
+		if err := getRequired(ctx, tx, page.Record, series.ErrInvalidSeries); err != nil {
+			return err
+		}
+		if !validSeriesCataloguePage(page.Data, pageIndex, manifest.Data.EntryCount) || page.Data.SpaceIDs[pageOffset] != id {
 			return series.ErrInvalidSeries
 		}
 		page.Data.Entries[pageOffset] = catalogueEntry

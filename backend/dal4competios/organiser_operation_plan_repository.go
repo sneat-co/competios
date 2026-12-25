@@ -62,9 +62,7 @@ func (r *OrganiserOperationPlanRepository) CreateOrganiserOperationPlan(ctx cont
 	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		entry := newOrganiserOperationPlanEntry(clone.SeriesSpaceID, clone.EditionID)
-		if err := tx.Get(ctx, entry.Record); err == nil {
-			return competios.ErrCommandConflict
-		} else if !record.IsNotFound(err) {
+		if err := requireAbsent(ctx, tx, entry.Record, competios.ErrCommandConflict); err != nil {
 			return err
 		}
 		*entry.Data = persisted

@@ -319,14 +319,14 @@ func loadAndValidateCompetitionSource(
 	}
 	draft, draftRecord, err := loadDraft(ctx, getter, persisted.SourceDraftID)
 	if err != nil {
-		return nil, competios.ErrInvalidCompetition
+		return nil, brokenBy(err, competios.ErrInvalidCompetition)
 	}
 	// The persisted draft shape and natural-key fields are validated by
 	// loadDraft before they are trusted to identify the authoritative owner
 	// index and page.
 	principal := draft.EffectivePrincipal()
 	if _, _, err := loadAndValidateDraftOwnerMembership(ctx, getter, principal, draft, draftRecord); err != nil {
-		return nil, competios.ErrInvalidCompetition
+		return nil, brokenBy(err, competios.ErrInvalidCompetition)
 	}
 	if err := competios.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
 		return nil, competios.ErrInvalidCompetition
@@ -352,9 +352,7 @@ func (r *Repository) Create(ctx context.Context, competition *competios.Competit
 	*entry.Data = persisted
 	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		existing := newPersistedCompetitionEntry(competition.ID)
-		if getErr := tx.Get(ctx, existing.Record); getErr == nil {
-			return competios.ErrCompetitionAlreadyExists
-		} else if !record.IsNotFound(getErr) {
+		if getErr := requireAbsent(ctx, tx, existing.Record, competios.ErrCompetitionAlreadyExists); getErr != nil {
 			return getErr
 		}
 		if err := r.failDraft(competitionManifestInsertPoint()); err != nil {

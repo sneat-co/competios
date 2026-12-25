@@ -61,9 +61,7 @@ func (r *OrganiserOperationsRepository) CreateOrganiserOperation(ctx context.Con
 	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		entry := newOrganiserOperationEntry(value.Hash)
-		if err := tx.Get(ctx, entry.Record); err == nil {
-			return api4competios.ErrConflict
-		} else if !record.IsNotFound(err) {
+		if err := requireAbsent(ctx, tx, entry.Record, api4competios.ErrConflict); err != nil {
 			return err
 		}
 		*entry.Data = persisted
