@@ -1282,7 +1282,7 @@ func validCommandHash(value string) bool {
 func (c *Competition) validateProcessedOutcome(command recordedCommand, timelines entryTimelines) bool {
 	commandID, raw := command.id, command.Outcome
 	switch command.Action {
-	case "create-competition":
+	case createCompetitionAction:
 		var outcome CreateCompetitionOutcome
 		input := c.creationInput()
 		// The create-competition command may omit PostLockWithdrawalPolicy

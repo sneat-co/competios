@@ -1151,12 +1151,12 @@ func validateCompetitionAgainstSubmittedInput(competition *Competition, input Ne
 	}
 
 	createReceipt, exists := competition.ProcessedCommands[commandID]
-	if !exists || createReceipt.Action != "create-competition" ||
+	if !exists || createReceipt.Action != createCompetitionAction ||
 		createReceipt.PreviousAggregateVersion != 0 || createReceipt.ReservedAggregateVersion != 0 ||
 		createReceipt.AggregateVersion != 1 || !createReceipt.ProcessedAt.Equal(input.CreatedAt) {
 		return ErrInvalidCompetition
 	}
-	hash := commandPayloadHash("create-competition", input)
+	hash := commandPayloadHash(createCompetitionAction, input)
 	if createReceipt.PayloadHash != hash {
 		return ErrInvalidCompetition
 	}

@@ -2,7 +2,6 @@ package competios
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -36,6 +35,8 @@ func CloneCompetitionCreationReceipt(receipt CompetitionCreationReceipt) Competi
 	}
 	return receipt
 }
+
+const createCompetitionAction = "create-competition"
 
 const CompetitionCreationDelegationPurposeReferenceBootstrap = "reference-bootstrap-target-competition-v1"
 
@@ -147,7 +148,8 @@ func (s *CompetitionCreationService) ensureCompetition(
 	delegation *CompetitionCreationDelegation,
 	creationRepository CompetitionCreationRepository,
 ) (CreateCompetitionOutcome, *Competition, error) {
-	if commandID == "" || !validAuthenticatedEnrollmentCaller(caller) || validateCompetitionInput(input) != nil {
+	wanted, err := NewCompetition(input)
+	if err != nil || commandID == "" || !validAuthenticatedEnrollmentCaller(caller) {
 		return CreateCompetitionOutcome{}, nil, ErrInvalidCommand
 	}
 	request := CompetitionCreationAuthorityRequest{CommandID: commandID, CompetitionID: input.ID, OwnerSpaceID: input.OwnerSpaceID, ActorID: string(caller.Principal.ActorID)}
@@ -162,7 +164,7 @@ func (s *CompetitionCreationService) ensureCompetition(
 	if creationRepository == nil {
 		creationRepository = s.creations
 		if existing, getErr := s.service.repository.Get(ctx, input.ID); getErr == nil {
-			return ensureExistingCompetition(existing, input)
+			return ensureExistingCompetition(existing, wanted)
 		} else if !errors.Is(getErr, ErrCompetitionNotFound) {
 			return CreateCompetitionOutcome{}, nil, getErr
 		}
@@ -183,7 +185,7 @@ func (s *CompetitionCreationService) ensureCompetition(
 		return CreateCompetitionOutcome{}, nil, err
 	}
 	if !created {
-		return ensureExistingCompetition(stored, input)
+		return ensureExistingCompetition(stored, wanted)
 	}
 	return outcome, stored, nil
 }
@@ -197,12 +199,12 @@ func NewCompetitionGenesisCandidate(input NewCompetitionInput, commandID string)
 	if err != nil {
 		return nil, err
 	}
-	hash, _, err := competition.checkCommand(commandID, "create-competition", input)
+	hash, _, err := competition.checkCommand(commandID, createCompetitionAction, input)
 	if err != nil {
 		return nil, err
 	}
 	outcome := CreateCompetitionOutcome{CompetitionID: competition.ID}
-	competition.recordCommand(commandID, "create-competition", hash, outcome, input.CreatedAt)
+	competition.recordCommand(commandID, createCompetitionAction, hash, outcome, input.CreatedAt)
 	return competition, nil
 }
 
@@ -293,59 +295,29 @@ func ValidCompetitionCreationReceipt(receipt CompetitionCreationReceipt) bool {
 // command. Authority-window freshness is deliberately checked separately at
 // commit time, so replay/repair validation remains possible after expiry.
 func ValidCompetitionGenesisCandidate(candidate *Competition, receipt CompetitionCreationReceipt) bool {
-	if !ValidCompetitionCreationReceipt(receipt) || !validCompetitionCreationAggregate(candidate, receipt) ||
-		candidate.Version != 1 || len(candidate.ProcessedCommands) != 1 {
-		return false
-	}
-	return validCompetitionCreationCommand(candidate, receipt)
+	return ValidLoadedCompetitionCreation(candidate, receipt) &&
+		candidate.Version == 1 && len(candidate.ProcessedCommands) == 1
 }
 
 // ValidLoadedCompetitionCreation verifies an aggregate that may have evolved
 // after genesis still retains its immutable, version-one creation receipt.
 func ValidLoadedCompetitionCreation(candidate *Competition, receipt CompetitionCreationReceipt) bool {
-	return ValidCompetitionCreationReceipt(receipt) && validCompetitionCreationAggregate(candidate, receipt) &&
-		validCompetitionCreationCommand(candidate, receipt)
-}
-
-func validCompetitionCreationAggregate(candidate *Competition, receipt CompetitionCreationReceipt) bool {
-	return candidate != nil && candidate.ID == receipt.Request.CompetitionID &&
-		candidate.OwnerSpaceID == receipt.Request.OwnerSpaceID && candidate.Validate() == nil
-}
-
-func validCompetitionCreationCommand(candidate *Competition, receipt CompetitionCreationReceipt) bool {
-	processed, exists := candidate.ProcessedCommands[receipt.Request.CommandID]
-	if !exists || processed.Action != "create-competition" || processed.PreviousAggregateVersion != 0 ||
-		processed.ReservedAggregateVersion != 0 || processed.AggregateVersion != 1 ||
-		!processed.ProcessedAt.Equal(candidate.CreatedAt) {
-		return false
-	}
-	// The constructor canonicalises an omitted withdrawal policy. The command
-	// hash was intentionally recorded from the caller input, so accept either
-	// the explicit canonical value or the one legacy-equivalent omission.
-	input := candidate.creationInput()
-	if processed.PayloadHash != commandPayloadHash("create-competition", input) {
-		input.PostLockWithdrawalPolicy = ""
-		if processed.PayloadHash != commandPayloadHash("create-competition", input) {
-			return false
-		}
-	}
-	var outcome CreateCompetitionOutcome
-	return json.Unmarshal(processed.Outcome, &outcome) == nil && !outcome.Replayed && outcome.CompetitionID == candidate.ID
+	// Validate proves that a create-competition command made this Competition,
+	// also when its execution policy was selected later.
+	return ValidCompetitionCreationReceipt(receipt) && candidate != nil && candidate.ID == receipt.Request.CompetitionID &&
+		candidate.OwnerSpaceID == receipt.Request.OwnerSpaceID && candidate.Validate() == nil &&
+		candidate.ProcessedCommands[receipt.Request.CommandID].Action == createCompetitionAction
 }
 
 func validCompetitionCreationValue(value string, maximum int) bool {
 	return strings.TrimSpace(value) != "" && len(value) <= maximum
 }
 
-func ensureExistingCompetition(existing *Competition, input NewCompetitionInput) (CreateCompetitionOutcome, *Competition, error) {
+func ensureExistingCompetition(existing, wanted *Competition) (CreateCompetitionOutcome, *Competition, error) {
 	if existing == nil {
 		return CreateCompetitionOutcome{}, nil, ErrInvalidCompetition
 	}
-	candidate, err := NewCompetition(input)
-	if err != nil {
-		return CreateCompetitionOutcome{}, nil, err
-	}
-	if !SameImmutableCompetition(existing, candidate) {
+	if !SameImmutableCompetition(existing, wanted) {
 		return CreateCompetitionOutcome{}, nil, ErrCommandConflict
 	}
 	clone, err := CloneCompetition(existing)
@@ -365,11 +337,14 @@ func SameImmutableCompetition(existing, candidate *Competition) bool {
 }
 
 func sameExecutionPolicy(left, right ExecutionPolicy) bool {
-	if left.Kind != right.Kind || (left.ParticipantScheduled == nil) != (right.ParticipantScheduled == nil) || (left.ProviderExecuted == nil) != (right.ProviderExecuted == nil) {
-		return false
+	return left.Kind == right.Kind && equalValues(left.ParticipantScheduled, right.ParticipantScheduled) &&
+		equalValues(left.ProviderExecuted, right.ProviderExecuted)
+}
+
+// equalValues reports whether both pointers are nil or point to equal values.
+func equalValues[T comparable](left, right *T) bool {
+	if left == nil || right == nil {
+		return left == right
 	}
-	if left.ParticipantScheduled != nil && *left.ParticipantScheduled != *right.ParticipantScheduled {
-		return false
-	}
-	return left.ProviderExecuted == nil || *left.ProviderExecuted == *right.ProviderExecuted
+	return *left == *right
 }

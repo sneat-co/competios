@@ -636,7 +636,7 @@ func (s *Service) replayCreateCompetition(ctx context.Context, commandID string,
 	if err != nil {
 		return CreateCompetitionOutcome{}, nil, err
 	}
-	_, outcome, replayed, err := startCommand[CreateCompetitionOutcome](existing, commandID, "create-competition", input)
+	_, outcome, replayed, err := startCommand[CreateCompetitionOutcome](existing, commandID, createCompetitionAction, input)
 	if err == nil && !replayed {
 		err = ErrCompetitionAlreadyExists
 	}

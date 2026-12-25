@@ -32,11 +32,14 @@ type staleReadRepository struct {
 }
 
 func (r *staleReadRepository) Get(ctx context.Context, id competios.CompetitionID) (*competios.Competition, error) {
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
 	competition, err := r.Repository.Get(ctx, id)
 	if err == nil && r.read != nil {
 		r.read(competition)
 	}
-	return competition, errors.Join(err, r.getErr)
+	return competition, err
 }
 
 func (r *staleReadRepository) Update(ctx context.Context, id competios.CompetitionID, update func(*competios.Competition) error) (*competios.Competition, error) {
