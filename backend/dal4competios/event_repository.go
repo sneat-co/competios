@@ -901,14 +901,8 @@ func loadEventClosureInTransaction(ctx context.Context, tx dal.ReadSession, id c
 // source-integrity check every other Competition read uses, so a Tournament can
 // never hand back a Competition the repository would otherwise refuse.
 func loadEventCompetition(ctx context.Context, tx dal.ReadSession, id competios.CompetitionID) (*competios.Competition, error) {
-	loaded, persisted, err := loadCompetition(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = loadAndValidateCompetitionSource(ctx, tx, id, loaded, persisted); err != nil {
-		return nil, err
-	}
-	return loaded, nil
+	loaded, _, _, err := loadSourcedCompetition(ctx, tx, id)
+	return loaded, err
 }
 
 func eventCompetitionGenesis(

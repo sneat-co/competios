@@ -257,22 +257,13 @@ func decodeCompetition(
 	return &competition, nil
 }
 
-func validatePersistentCompetitionID(competitionID competios.CompetitionID) error {
-	if err := competios.ValidateCompetitionID(competitionID); err != nil {
-		return err
-	}
-	if err := record.ValidateStringID(string(competitionID)); err != nil {
-		return competios.ErrInvalidCompetition
-	}
-	return nil
-}
 
 func loadCompetition(
 	ctx context.Context,
 	getter recordGetter,
 	competitionID competios.CompetitionID,
 ) (*competios.Competition, persistedCompetitionRecord, error) {
-	if err := validatePersistentCompetitionID(competitionID); err != nil {
+	if err := competios.ValidateCompetitionID(competitionID); err != nil {
 		return nil, persistedCompetitionRecord{}, err
 	}
 	entry := newPersistedCompetitionEntry(competitionID)
@@ -307,14 +298,10 @@ func loadCompetition(
 func loadAndValidateCompetitionSource(
 	ctx context.Context,
 	getter recordGetter,
-	competitionID competios.CompetitionID,
 	competition *competios.Competition,
 	persisted persistedCompetitionRecord,
 ) (*competios.Draft, error) {
 	if persisted.SourceDraftID == "" {
-		if competios.IsDraftCompetitionID(competitionID) {
-			return nil, competios.ErrInvalidCompetition
-		}
 		return nil, nil // Ordinary Repository.Create records predate draft submission.
 	}
 	draft, draftRecord, err := loadDraft(ctx, getter, persisted.SourceDraftID)
@@ -334,6 +321,20 @@ func loadAndValidateCompetitionSource(
 	return draft, nil
 }
 
+// loadSourcedCompetition loads a competition and, for one created by
+// SubmitDraft, the draft that proves it.
+func loadSourcedCompetition(ctx context.Context, getter recordGetter, id competios.CompetitionID) (*competios.Competition, persistedCompetitionRecord, *competios.Draft, error) {
+	competition, persisted, err := loadCompetition(ctx, getter, id)
+	if err != nil {
+		return nil, persistedCompetitionRecord{}, nil, err
+	}
+	source, err := loadAndValidateCompetitionSource(ctx, getter, competition, persisted)
+	if err != nil {
+		return nil, persistedCompetitionRecord{}, nil, err
+	}
+	return competition, persisted, source, nil
+}
+
 func (r *Repository) Create(ctx context.Context, competition *competios.Competition) error {
 	persisted, chunks, err := encodeCompetition(competition)
 	if err != nil {
@@ -341,9 +342,6 @@ func (r *Repository) Create(ctx context.Context, competition *competios.Competit
 	}
 	if competios.IsDraftCompetitionID(competition.ID) {
 		return competios.ErrInvalidCompetition
-	}
-	if err := validatePersistentCompetitionID(competition.ID); err != nil {
-		return err
 	}
 	entry := newPersistedCompetitionEntry(competition.ID)
 	*entry.Data = persisted
@@ -376,18 +374,13 @@ func (r *Repository) Get(
 	ctx context.Context,
 	competitionID competios.CompetitionID,
 ) (*competios.Competition, error) {
-	if err := validatePersistentCompetitionID(competitionID); err != nil {
+	if err := competios.ValidateCompetitionID(competitionID); err != nil {
 		return nil, err
 	}
 	var competition *competios.Competition
 	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
-		var persisted persistedCompetitionRecord
-		competition, persisted, loadErr = loadCompetition(ctx, tx, competitionID)
-		if loadErr != nil {
-			return loadErr
-		}
-		_, loadErr = loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, persisted)
+		competition, _, _, loadErr = loadSourcedCompetition(ctx, tx, competitionID)
 		return loadErr
 	})
 	if err != nil {
@@ -404,7 +397,7 @@ func (r *Repository) Update(
 	if update == nil {
 		return nil, competios.ErrInvalidCommand
 	}
-	if err := validatePersistentCompetitionID(competitionID); err != nil {
+	if err := competios.ValidateCompetitionID(competitionID); err != nil {
 		return nil, err
 	}
 	if r == nil || r.DB == nil {
@@ -416,16 +409,12 @@ func (r *Repository) Update(
 	}
 	defer release()
 	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		competition, previous, err := loadCompetition(ctx, tx, competitionID)
+		competition, previous, sourceDraft, err := loadSourcedCompetition(ctx, tx, competitionID)
 		if err != nil {
 			return err
 		}
 		if r.competitionTransactionReadHook != nil {
 			r.competitionTransactionReadHook(competitionID)
-		}
-		sourceDraft, err := loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, previous)
-		if err != nil {
-			return err
 		}
 		if err := update(competition); err != nil {
 			return err
@@ -437,11 +426,7 @@ func (r *Repository) Update(
 				competitionID,
 			)
 		}
-		if sourceDraft != nil {
-			if err := competios.ValidateCompetitionMatchesSubmittedDraft(sourceDraft, competition); err != nil {
-				return competios.ErrInvalidCompetition
-			}
-		} else if competios.IsDraftCompetitionID(competitionID) {
+		if sourceDraft != nil && competios.ValidateCompetitionMatchesSubmittedDraft(sourceDraft, competition) != nil {
 			return competios.ErrInvalidCompetition
 		}
 		persisted, chunks, err := encodeCompetition(competition)

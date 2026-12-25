@@ -159,12 +159,9 @@ func getRequired(ctx context.Context, getter recordGetter, value record.Record, 
 
 // requireAbsent returns taken when the record already exists.
 func requireAbsent(ctx context.Context, getter recordGetter, value record.Record, taken error) error {
-	err := getter.Get(ctx, value)
-	if err == nil {
+	exists, err := getOptional(ctx, getter, value)
+	if exists {
 		return taken
-	}
-	if record.IsNotFound(err) {
-		return nil
 	}
 	return err
 }
@@ -254,4 +251,15 @@ func (w chunkWrite) set(ctx context.Context, tx dal.ReadwriteTransaction) error 
 		}
 	}
 	return nil
+}
+
+// getOptional reads a record that may be missing and reports whether it exists.
+func getOptional(ctx context.Context, getter recordGetter, value record.Record) (exists bool, err error) {
+	if err := getter.Get(ctx, value); err != nil {
+		if record.IsNotFound(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
