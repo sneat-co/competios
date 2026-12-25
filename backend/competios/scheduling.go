@@ -20,36 +20,38 @@ func (c *Competition) requestScheduling(
 	return c.bindScheduling(commandID, intent, requestID, now)
 }
 
-func (c *Competition) reserveScheduling(
+func (c *Competition) reserveScheduling(commandID string, intent SchedulingIntent, now time.Time) (SchedulingOutcome, bool, error) {
+	return c.reserveSchedulingAtVersion(commandID, intent, unfenced, now)
+}
+
+// reserveSchedulingAtVersion records the intent before the scheduling provider
+// is called. The same command may resume its own reservation.
+func (c *Competition) reserveSchedulingAtVersion(
 	commandID string,
 	intent SchedulingIntent,
+	expectedVersion int64,
 	now time.Time,
 ) (SchedulingOutcome, bool, error) {
 	const action = "request-scheduling"
-	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
-	if err != nil {
-		return SchedulingOutcome{}, false, err
+	hash, outcome, replayed, err := startReservedCommand[SchedulingOutcome](c, commandID, action, intent, intent.ContestID)
+	if err != nil || replayed {
+		return outcome, replayed, err
 	}
-	if processed != nil {
-		outcome, err := replayOutcome[SchedulingOutcome](processed)
-		outcome.Replayed = true
-		return outcome, true, err
+	contest := findContestInStages(c.Stages, intent.ContestID)
+	if contest != nil && contest.PendingScheduling != nil && contest.PendingScheduling.CommandID == commandID {
+		if !c.allowsReservation(expectedVersion, contest.PendingScheduling.ReservedAggregateVersion) {
+			return SchedulingOutcome{}, false, ErrCompetitionStaleVersion
+		}
+		return SchedulingOutcome{}, false, nil
 	}
-	if err := c.checkPendingCommand(commandID, action, hash, intent.ContestID); err != nil {
-		return SchedulingOutcome{}, false, err
+	if !c.allowsVersion(expectedVersion) {
+		return SchedulingOutcome{}, false, ErrCompetitionStaleVersion
 	}
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
 		return SchedulingOutcome{}, false, ErrCompetitionNotLocked
 	}
-	contest := findContestInStages(c.Stages, intent.ContestID)
-	if contest == nil {
-		return SchedulingOutcome{}, false, ErrContestNotFound
-	}
-	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) {
-		return SchedulingOutcome{}, false, ErrContestNotReady
-	}
-	if contest.Scheduling.Status != SchedulingStatusNotRequested {
-		return SchedulingOutcome{}, false, ErrContestAlreadyScheduled
+	if err := schedulableContest(contest); err != nil {
+		return SchedulingOutcome{}, false, err
 	}
 	if intent.WindowStartsAt.IsZero() ||
 		!intent.WindowEndsAt.After(intent.WindowStartsAt) ||
@@ -57,11 +59,8 @@ func (c *Competition) reserveScheduling(
 		intent.DeadlineAt.After(intent.WindowEndsAt) {
 		return SchedulingOutcome{}, false, ErrInvalidSchedule
 	}
-	if pending := contest.PendingScheduling; pending != nil {
-		if pending.CommandID != commandID || pending.PayloadHash != hash {
-			return SchedulingOutcome{}, false, ErrCommandConflict
-		}
-		return SchedulingOutcome{}, false, nil
+	if contest.PendingScheduling != nil {
+		return SchedulingOutcome{}, false, ErrCommandConflict
 	}
 	contest.Revision++
 	c.Version++
@@ -75,76 +74,46 @@ func (c *Competition) reserveScheduling(
 	return SchedulingOutcome{}, false, nil
 }
 
-func (c *Competition) reserveSchedulingAtVersion(
+// schedulableContest refuses a contest whose scheduling cannot begin.
+func schedulableContest(contest *Contest) error {
+	switch {
+	case contest == nil:
+		return ErrContestNotFound
+	case contest.Status != ContestStatusReady || !contestSlotsResolved(contest):
+		return ErrContestNotReady
+	case contest.Scheduling.Status != SchedulingStatusNotRequested:
+		return ErrContestAlreadyScheduled
+	}
+	return nil
+}
+
+func (c *Competition) bindScheduling(commandID string, intent SchedulingIntent, requestID string, now time.Time) (SchedulingOutcome, error) {
+	return c.bindSchedulingAtVersion(commandID, intent, unfenced, requestID, now)
+}
+
+// bindSchedulingAtVersion replaces the reservation by the provider's request.
+func (c *Competition) bindSchedulingAtVersion(
 	commandID string,
 	intent SchedulingIntent,
 	expectedVersion int64,
-	now time.Time,
-) (SchedulingOutcome, bool, error) {
-	const action = "request-scheduling"
-	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
-	if err != nil {
-		return SchedulingOutcome{}, false, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
-		outcome.Replayed = true
-		return outcome, true, replayErr
-	}
-	if err := c.checkPendingCommand(commandID, action, hash, intent.ContestID); err != nil {
-		return SchedulingOutcome{}, false, err
-	}
-	contest := findContestInStages(c.Stages, intent.ContestID)
-	if contest != nil && contest.PendingScheduling != nil &&
-		contest.PendingScheduling.CommandID == commandID &&
-		contest.PendingScheduling.PayloadHash == hash {
-		if contest.PendingScheduling.ReservedAggregateVersion != expectedVersion+1 ||
-			c.Version != contest.PendingScheduling.ReservedAggregateVersion {
-			return SchedulingOutcome{}, false, ErrCompetitionStaleVersion
-		}
-		return SchedulingOutcome{}, false, nil
-	}
-	if expectedVersion < 1 || c.Version != expectedVersion {
-		return SchedulingOutcome{}, false, ErrCompetitionStaleVersion
-	}
-	return c.reserveScheduling(commandID, intent, now)
-}
-
-func (c *Competition) bindScheduling(
-	commandID string,
-	intent SchedulingIntent,
 	requestID string,
 	now time.Time,
 ) (SchedulingOutcome, error) {
 	const action = "request-scheduling"
-	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
-	if err != nil {
-		return SchedulingOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[SchedulingOutcome](processed)
-		outcome.Replayed = true
+	hash, outcome, replayed, err := startReservedCommand[SchedulingOutcome](c, commandID, action, intent, intent.ContestID)
+	if err != nil || replayed {
 		return outcome, err
 	}
-	if err := c.checkPendingCommand(commandID, action, hash, intent.ContestID); err != nil {
+	contest := findContestInStages(c.Stages, intent.ContestID)
+	if err := schedulableContest(contest); err != nil {
 		return SchedulingOutcome{}, err
 	}
-	contest := findContestInStages(c.Stages, intent.ContestID)
-	if contest == nil {
-		return SchedulingOutcome{}, ErrContestNotFound
-	}
-	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) {
-		return SchedulingOutcome{}, ErrContestNotReady
-	}
-	if contest.Scheduling.Status != SchedulingStatusNotRequested {
-		return SchedulingOutcome{}, ErrContestAlreadyScheduled
-	}
 	pending := contest.PendingScheduling
-	if requestID == "" ||
-		pending == nil ||
-		pending.CommandID != commandID ||
-		pending.PayloadHash != hash {
+	if requestID == "" || pending == nil || pending.CommandID != commandID {
 		return SchedulingOutcome{}, ErrCommandConflict
+	}
+	if !c.allowsReservation(expectedVersion, pending.ReservedAggregateVersion) {
+		return SchedulingOutcome{}, ErrCompetitionStaleVersion
 	}
 	contest.Scheduling = SchedulingDetails{
 		RequestID:      requestID,
@@ -155,69 +124,31 @@ func (c *Competition) bindScheduling(
 	}
 	contest.PendingScheduling = nil
 	contest.Revision++
-	outcome := SchedulingOutcome{
-		ContestID: intent.ContestID,
-		Status:    SchedulingStatusNegotiating,
-	}
-	if err := c.recordReservedCommand(
-		commandID,
-		action,
-		hash,
-		outcome,
-		pending.ReservedAggregateVersion,
-		now,
-	); err != nil {
-		return SchedulingOutcome{}, err
-	}
+	outcome = SchedulingOutcome{ContestID: intent.ContestID, Status: SchedulingStatusNegotiating}
+	c.recordReservedCommand(commandID, action, hash, outcome, pending.ReservedAggregateVersion, now)
 	return outcome, nil
 }
 
-func (c *Competition) bindSchedulingAtVersion(
-	commandID string,
-	intent SchedulingIntent,
-	expectedVersion int64,
-	requestID string,
-	now time.Time,
-) (SchedulingOutcome, error) {
-	const action = "request-scheduling"
-	hash, processed, err := c.checkReservedCommand(commandID, action, intent)
-	if err != nil {
-		return SchedulingOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
-	}
-	contest := findContestInStages(c.Stages, intent.ContestID)
-	if contest == nil || contest.PendingScheduling == nil ||
-		contest.PendingScheduling.CommandID != commandID ||
-		contest.PendingScheduling.PayloadHash != hash ||
-		contest.PendingScheduling.ReservedAggregateVersion != expectedVersion+1 ||
-		c.Version != contest.PendingScheduling.ReservedAggregateVersion {
-		return SchedulingOutcome{}, ErrCompetitionStaleVersion
-	}
-	return c.bindScheduling(commandID, intent, requestID, now)
+type confirmScheduleCommandPayload struct {
+	ContestID ContestID `json:"contestID"`
+	StartsAt  time.Time `json:"startsAt"`
 }
 
-func (c *Competition) confirmSchedule(
+func (c *Competition) confirmSchedule(commandID string, contestID ContestID, startsAt time.Time, now time.Time) (SchedulingOutcome, error) {
+	return c.confirmScheduleAtVersion(commandID, contestID, startsAt, unfenced, now)
+}
+
+func (c *Competition) confirmScheduleAtVersion(
 	commandID string,
 	contestID ContestID,
 	startsAt time.Time,
+	expectedVersion int64,
 	now time.Time,
 ) (SchedulingOutcome, error) {
 	const action = "confirm-schedule"
-	payload := struct {
-		ContestID ContestID `json:"contestID"`
-		StartsAt  time.Time `json:"startsAt"`
-	}{ContestID: contestID, StartsAt: startsAt}
-	hash, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return SchedulingOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[SchedulingOutcome](processed)
-		outcome.Replayed = true
+	payload := confirmScheduleCommandPayload{ContestID: contestID, StartsAt: startsAt}
+	hash, outcome, replayed, err := startCommandAtVersion[SchedulingOutcome](c, commandID, action, payload, expectedVersion)
+	if err != nil || replayed {
 		return outcome, err
 	}
 	contest := findContestInStages(c.Stages, contestID)
@@ -241,41 +172,12 @@ func (c *Competition) confirmSchedule(
 	contest.Scheduling.Status = SchedulingStatusConfirmed
 	contest.Scheduling.ConfirmedStartAt = startsAt
 	contest.Revision++
-	outcome := SchedulingOutcome{
+	outcome = SchedulingOutcome{
 		ContestID: contestID,
 		Status:    SchedulingStatusConfirmed,
 	}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return SchedulingOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
-}
-
-func (c *Competition) confirmScheduleAtVersion(
-	commandID string,
-	contestID ContestID,
-	startsAt time.Time,
-	expectedVersion int64,
-	now time.Time,
-) (SchedulingOutcome, error) {
-	const action = "confirm-schedule"
-	payload := struct {
-		ContestID ContestID `json:"contestID"`
-		StartsAt  time.Time `json:"startsAt"`
-	}{ContestID: contestID, StartsAt: startsAt}
-	_, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return SchedulingOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[SchedulingOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
-	}
-	if expectedVersion < 1 || c.Version != expectedVersion {
-		return SchedulingOutcome{}, ErrCompetitionStaleVersion
-	}
-	return c.confirmSchedule(commandID, contestID, startsAt, now)
 }
 
 func (c *Competition) markSchedulingDeadlineMissed(
@@ -284,13 +186,8 @@ func (c *Competition) markSchedulingDeadlineMissed(
 	now time.Time,
 ) (SchedulingOutcome, error) {
 	const action = "mark-scheduling-deadline-missed"
-	hash, processed, err := c.checkCommand(commandID, action, contestID)
-	if err != nil {
-		return SchedulingOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[SchedulingOutcome](processed)
-		outcome.Replayed = true
+	hash, outcome, replayed, err := startCommand[SchedulingOutcome](c, commandID, action, contestID)
+	if err != nil || replayed {
 		return outcome, err
 	}
 	contest := findContestInStages(c.Stages, contestID)
@@ -306,13 +203,11 @@ func (c *Competition) markSchedulingDeadlineMissed(
 	contest.Scheduling.Status = SchedulingStatusAwaitingAdjudication
 	contest.Status = ContestStatusAwaitingAdjudication
 	contest.Revision++
-	outcome := SchedulingOutcome{
+	outcome = SchedulingOutcome{
 		ContestID: contestID,
 		Status:    SchedulingStatusAwaitingAdjudication,
 	}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return SchedulingOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
 }
 
@@ -324,13 +219,8 @@ func (c *Competition) lockLineups(
 ) (LockLineupsOutcome, error) {
 	const action = "lock-lineups"
 	payload := lockLineupsCommandPayload{ContestID: contestID, Lineups: lineups}
-	hash, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return LockLineupsOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[LockLineupsOutcome](processed)
-		outcome.Replayed = true
+	hash, outcome, replayed, err := startCommand[LockLineupsOutcome](c, commandID, action, payload)
+	if err != nil || replayed {
 		return outcome, err
 	}
 	contest := findContestInStages(c.Stages, contestID)
@@ -352,10 +242,8 @@ func (c *Competition) lockLineups(
 	}
 	contest.Lineups = normalized
 	contest.Revision++
-	outcome := LockLineupsOutcome{ContestID: contestID}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return LockLineupsOutcome{}, err
-	}
+	outcome = LockLineupsOutcome{ContestID: contestID}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
 }
 
@@ -435,4 +323,20 @@ func lineupMembersAreEligible(entry Entry, members []RosterMember) bool {
 		seen[member.UserID] = struct{}{}
 	}
 	return true
+}
+
+// HasStartedContest reports whether play has begun anywhere in the Competition,
+// which closes the corrections that rewrite who may play.
+func (c *Competition) HasStartedContest() bool {
+	if c == nil {
+		return false
+	}
+	for _, stage := range c.Stages {
+		for _, contest := range stage.Contests {
+			if !contest.StartedAt.IsZero() || contest.Status == ContestStatusStarted {
+				return true
+			}
+		}
+	}
+	return false
 }

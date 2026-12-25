@@ -57,6 +57,7 @@ func legacyMigrationCommand(competitionID competios.CompetitionID, expectedVersi
 // Competition has actually existed, which downstream ordering, retention and
 // "how old is this" displays all depend on.
 func TestMigrateLegacyCompetitionPreservesOriginalCreationTimestamp(t *testing.T) {
+	t.Parallel()
 	competitionCreatedAt := serviceTestNow
 	migratedAt := serviceTestNow.Add(48 * time.Hour)
 	if competitionCreatedAt.Equal(migratedAt) {
@@ -93,6 +94,7 @@ func TestMigrateLegacyCompetitionPreservesOriginalCreationTimestamp(t *testing.T
 // same legacy Competition silently wrapping a version the organiser never saw,
 // rather than being told to reload and resubmit.
 func TestMigrateLegacyCompetitionRefusesStaleExpectedVersion(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	service, _, legacy := legacyMigrationFixture(t, now, now)
 	stale := legacyMigrationCommand(legacy.ID, legacy.Version+1)
@@ -114,6 +116,7 @@ func TestMigrateLegacyCompetitionRefusesStaleExpectedVersion(t *testing.T) {
 // beyond, rather than being refused up front — the same class of hole the
 // authorization-ordering tests elsewhere in this plan defend against.
 func TestMigrateLegacyCompetitionRequiresAuthenticatedCaller(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	service, _, legacy := legacyMigrationFixture(t, now, now)
 	command := legacyMigrationCommand(legacy.ID, legacy.Version)

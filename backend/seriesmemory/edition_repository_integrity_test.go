@@ -96,14 +96,7 @@ func seededEditionRepository(t *testing.T) (*EditionRepository, competios.Compet
 	binding := series.EditionCompetitionBinding{
 		CompetitionID: "competition", Provenance: targetProvenance, Authority: integrityAuthority(targetProvenance, now),
 	}
-	competition, err := competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
-		ID: binding.CompetitionID, Name: "Competition", OwnerSpaceID: "series-space", GameID: "game", RulesetVersion: "v1",
-		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic,
-		EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
-	}, string(targetProvenance.StageCommandID))
-	if err != nil {
-		t.Fatal(err)
-	}
+	competition := integrityCompetition(t, "Competition", binding, now)
 	request := competios.CompetitionCreationAuthorityRequest{
 		CommandID: targetProvenance.StageCommandID, CompetitionID: competition.ID, OwnerSpaceID: competition.OwnerSpaceID, ActorID: targetProvenance.ActorID,
 	}
@@ -121,7 +114,7 @@ func seededEditionRepository(t *testing.T) (*EditionRepository, competios.Compet
 			EvidenceID: binding.Authority.EvidenceID, ReservedAt: binding.Authority.ReservedAt, ExpiresAt: binding.Authority.ExpiresAt,
 		},
 	}
-	if _, _, err = repository.EnsureEditionTargetCompetition(context.Background(), edition.SpaceID, edition.ID, binding, competition, receipt); err != nil {
+	if _, _, err := repository.EnsureEditionTargetCompetition(context.Background(), edition.SpaceID, edition.ID, binding, competition, receipt); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := repository.GetEdition(context.Background(), edition.SpaceID, edition.ID)
@@ -129,6 +122,19 @@ func seededEditionRepository(t *testing.T) (*EditionRepository, competios.Compet
 		t.Fatalf("stored Edition = (%+v, %v)", stored, err)
 	}
 	return repository, competition.ID
+}
+
+func integrityCompetition(t *testing.T, name string, binding series.EditionCompetitionBinding, now time.Time) *competios.Competition {
+	t.Helper()
+	competition, err := competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
+		ID: binding.CompetitionID, Name: name, OwnerSpaceID: "series-space", GameID: "game", RulesetVersion: "v1",
+		ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic,
+		EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2}, CreatedAt: now,
+	}, string(binding.Provenance.StageCommandID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return competition
 }
 
 func integrityProvenance(root string, stage series.BootstrapStage) series.BootstrapProvenance {

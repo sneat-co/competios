@@ -92,6 +92,8 @@ func TestApplicationErrorAndReviewStateMappingsRemainClosed(t *testing.T) {
 		{name: "series conflict", in: series.ErrCommandConflict, want: api4competios.ErrConflict},
 		{name: "series stale", in: series.ErrStaleVersion, want: api4competios.ErrStale},
 		{name: "competition stale", in: competios.ErrCompetitionStaleVersion, want: api4competios.ErrStale},
+		{name: "event stale", in: competios.ErrEventStaleVersion, want: api4competios.ErrStale},
+		{name: "event mapping conflict", in: competios.ErrEventMappingConflict, want: api4competios.ErrConflict},
 		{name: "competition conflict", in: competios.ErrCompetitionFull, want: api4competios.ErrConflict},
 		{name: "invalid qualification", in: competios.ErrInvalidQualification, want: api4competios.ErrInvalid},
 		{name: "missing port", in: series.ErrPortNotConfigured, want: api4competios.ErrInvalid},

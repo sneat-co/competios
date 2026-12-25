@@ -98,6 +98,7 @@ func qualificationCommand(id string) competios.QualificationCommand {
 func qualificationNow() time.Time { return time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC) }
 
 func TestQualificationLedgerConformanceAndNegativeFake(t *testing.T) {
+	t.Parallel()
 	violations := competiostest.CheckQualificationLedger(func() competiostest.QualificationLedger {
 		service, _, _, _, _, _ := qualificationService(t)
 		return service
@@ -119,6 +120,7 @@ func (permissiveQualificationLedger) AssignQualifiedChampion(_ context.Context, 
 }
 
 func TestQualificationProvenanceIdempotencyAndNoFakeResult(t *testing.T) {
+	t.Parallel()
 	service, repository, _, _, mirror, _ := qualificationService(t)
 	ctx := context.Background()
 	command := qualificationCommand("qualifier-one")
@@ -160,6 +162,7 @@ func TestQualificationProvenanceIdempotencyAndNoFakeResult(t *testing.T) {
 }
 
 func TestQualificationServiceRejectsPersistedCorruptionBeforeWriteOrMirror(t *testing.T) {
+	t.Parallel()
 	baseService, baseRepository, _, _, _, _ := qualificationService(t)
 	ctx := context.Background()
 	initial := qualificationCommand("persisted-corruption-base")
@@ -312,6 +315,7 @@ func TestQualificationServiceRejectsPersistedCorruptionBeforeWriteOrMirror(t *te
 }
 
 func TestQualificationManualEvidenceAndAuthorityBeforeReceipt(t *testing.T) {
+	t.Parallel()
 	service, _, authorizer, evidence, _, _ := qualificationService(t)
 	ctx := context.Background()
 	command := qualificationCommand("manual-evidence")
@@ -338,6 +342,7 @@ func TestQualificationManualEvidenceAndAuthorityBeforeReceipt(t *testing.T) {
 }
 
 func TestQualificationCorrectionsRemainAppendOnlyAndNeedAdjudicationAfterStart(t *testing.T) {
+	t.Parallel()
 	service, repository, authorizer, _, _, contests := qualificationService(t)
 	ctx := context.Background()
 	original := qualificationCommand("original")
@@ -368,6 +373,7 @@ func TestQualificationCorrectionsRemainAppendOnlyAndNeedAdjudicationAfterStart(t
 }
 
 func TestQualificationStateRejectsCrossCreatorSupersessionCorruption(t *testing.T) {
+	t.Parallel()
 	now := qualificationNow()
 	first := qualificationCommand("first-corrupt")
 	first.RelationID = "first-relation"
@@ -388,6 +394,7 @@ func TestQualificationStateRejectsCrossCreatorSupersessionCorruption(t *testing.
 }
 
 func TestQualificationDuplicateChampionRequiresExplicitResolution(t *testing.T) {
+	t.Parallel()
 	service, _, authorizer, _, _, _ := qualificationService(t)
 	ctx := context.Background()
 	first := qualificationCommand("first")
@@ -410,6 +417,7 @@ func TestQualificationDuplicateChampionRequiresExplicitResolution(t *testing.T) 
 }
 
 func TestQualificationConcurrentCommandIsOneAppendOnlyFact(t *testing.T) {
+	t.Parallel()
 	service, repository, _, _, _, _ := qualificationService(t)
 	command := qualificationCommand("concurrent")
 	var wg sync.WaitGroup
@@ -436,6 +444,7 @@ func TestQualificationConcurrentCommandIsOneAppendOnlyFact(t *testing.T) {
 }
 
 func TestQualificationStatePersistenceEnvelopeLeavesFirestoreHeadroom(t *testing.T) {
+	t.Parallel()
 	service, repository, _, _, _, _ := qualificationService(t)
 	ctx := context.Background()
 	now := qualificationNow()
@@ -475,6 +484,7 @@ func TestQualificationStatePersistenceEnvelopeLeavesFirestoreHeadroom(t *testing
 }
 
 func TestQualificationMirrorFailureLeavesRepairableOutbox(t *testing.T) {
+	t.Parallel()
 	service, repository, _, _, mirror, _ := qualificationService(t)
 	ctx := context.Background()
 	command := qualificationCommand("mirror-repair")
@@ -490,6 +500,7 @@ func TestQualificationMirrorFailureLeavesRepairableOutbox(t *testing.T) {
 }
 
 func TestEventRosterPolicySnapshotAndSingleParticipantSlot(t *testing.T) {
+	t.Parallel()
 	policy := competios.EventRosterPolicy{Roles: []competios.EventRosterRolePolicy{{Role: "creator", ExactCount: 1}, {Role: "community-champion", ExactCount: 1}}}
 	members := []competios.EventRosterMember{{UserID: "creator", Role: "creator", CreatorProgrammeRecordID: "record"}, {UserID: "champion", Role: "community-champion", QualificationRelationID: "relation"}}
 	snapshot, err := competios.NewEventRosterSnapshot("roster", "event", "party", "slot-1", policy, members, qualificationNow())

@@ -8,6 +8,7 @@ import (
 )
 
 func TestValidateBookOnlineEntryCancellationBeforeLock(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, nil)

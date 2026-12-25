@@ -18,6 +18,7 @@ import (
 // defensive checks would then have to catch — this proves the repository side
 // of that join is sound on its own.
 func TestResolveEditionIDBySlugRoundTrips(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
@@ -39,6 +40,7 @@ func TestResolveEditionIDBySlugRoundTrips(t *testing.T) {
 // refused with a typed not-found error rather than a zero-value ID that a
 // careless caller could treat as real.
 func TestResolveEditionIDBySlugUnknownSlugNotFound(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
@@ -53,6 +55,7 @@ func TestResolveEditionIDBySlugUnknownSlugNotFound(t *testing.T) {
 // being reachable through another Space's slug namespace, which would let an
 // edition-scoped route leak across tenants.
 func TestResolveEditionIDBySlugWrongSpaceNotFound(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
@@ -82,6 +85,7 @@ func TestResolveEditionIDBySlugWrongSpaceNotFound(t *testing.T) {
 // be computed from a Competition belonging to the wrong season, which is
 // exactly the integrity failure this AC exists to prevent.
 func TestEnsureEditionTargetCompetitionRefusesSecondDifferentTargetAndPreservesFirst(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
@@ -121,6 +125,7 @@ func TestEnsureEditionTargetCompetitionRefusesSecondDifferentTargetAndPreservesF
 // binding is a safe replay, not a conflict, and does not create a second
 // Competition record.
 func TestEnsureEditionTargetCompetitionSameTargetIsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	repository := NewWithReferenceBootstrapClock(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })

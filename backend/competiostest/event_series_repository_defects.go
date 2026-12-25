@@ -60,13 +60,9 @@ func (r *defectiveEventSeriesRepository) AttachEventToSeries(
 	case SeriesDefectReplaysAsCreated:
 		created = true
 	case SeriesDefectMovesTotalsOnHistoricalAdd:
-		if series.Series != nil {
-			applied := attachment.Contribution
-			applied.Disposition = competios.SeriesTotalsSeededFirstEdition
-			if totals, applyErr := competios.ApplySeriesContribution(series.Series.Totals, applied); applyErr == nil {
-				series.Series.Totals = totals
-			}
-		}
+		applied := attachment.Contribution
+		applied.Disposition = competios.SeriesTotalsSeededFirstEdition
+		series.Series.Totals = must(competios.ApplySeriesContribution(series.Series.Totals, applied))
 	}
 	return series, event, attachment, created, err
 }

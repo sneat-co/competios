@@ -151,21 +151,20 @@ func (r *Repository) ClaimReferenceBootstrap(
 	claim series.ReferenceBootstrapClaim,
 	authority series.ReferenceBootstrapAuthorityReservation,
 ) error {
-	if r == nil || r.DB == nil {
-		return series.ErrPortNotConfigured
-	}
 	if !series.ValidReferenceBootstrapClaim(claim) {
 		return series.ErrInvalidSeries
 	}
 	provenance := claimProvenance(claim.CommandID, authority.ActorID)
 	observedAt := r.referenceBootstrapNow()
-	return r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	return r.runSeriesReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		if !series.ValidReferenceBootstrapAuthorityReservation(authority, provenance, authority.SpaceID, observedAt) ||
 			r.validateReferenceBootstrapAuthority(txCtx, tx, authority, observedAt) != nil {
 			return series.ErrInvalidSeries
 		}
 		existing := newReferenceBootstrapClaimEntry(claim.CommandID)
-		if err := tx.Get(txCtx, existing.Record); err == nil {
+		if exists, err := getOptional(txCtx, tx, existing.Record); err != nil {
+			return err
+		} else if exists {
 			if !validPersistedReferenceBootstrapClaim(*existing.Data, claim.CommandID) {
 				return series.ErrInvalidSeries
 			}
@@ -173,8 +172,6 @@ func (r *Repository) ClaimReferenceBootstrap(
 				return series.ErrReferenceBootstrapCommandConflict
 			}
 			return nil
-		} else if !record.IsNotFound(err) {
-			return err
 		}
 		candidate := newReferenceBootstrapClaimEntry(claim.CommandID)
 		*candidate.Data = persistedReferenceBootstrapClaim{
@@ -186,7 +183,7 @@ func (r *Repository) ClaimReferenceBootstrap(
 			return err
 		}
 		return r.failReferenceBootstrap(referenceBootstrapAfterClaimWritePoint)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 }
 
 func (r *Repository) validateReferenceBootstrapAuthority(ctx context.Context, tx dal.ReadwriteTransaction, authority series.ReferenceBootstrapAuthorityReservation, observedAt time.Time) error {
@@ -221,41 +218,27 @@ func (r *Repository) EnsureEdition(
 	candidate series.Edition,
 	_ time.Time,
 ) (edition series.Edition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return series.Edition{}, false, series.ErrPortNotConfigured
-	}
 	observedAt := r.referenceBootstrapNow()
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runSeriesReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		edition = series.Edition{}
 		created = false
 		if !series.ValidEditionAtCommit(candidate, observedAt) ||
 			r.validateReferenceBootstrapAuthority(txCtx, tx, candidate.Created.Authority, observedAt) != nil {
 			return series.ErrInvalidSeries
 		}
-		existing := newSeriesEditionEntry(candidate.SpaceID, candidate.ID)
-		if getErr := tx.Get(txCtx, existing.Record); getErr == nil {
-			if !validPersistedSeriesEdition(*existing.Data, candidate.SpaceID, candidate.ID) {
-				return series.ErrInvalidSeries
-			}
-			slug := newSeriesEditionSlugEntry(candidate.SpaceID, existing.Data.Edition.Slug)
-			if getErr := tx.Get(txCtx, slug.Record); getErr != nil ||
-				!seriesEditionSlugMatchesEdition(*slug.Data, existing.Data.Edition) {
-				if getErr != nil && !record.IsNotFound(getErr) {
-					return getErr
-				}
-				return series.ErrInvalidSeries
-			}
-			if closureErr := validateEditionTargetClosure(txCtx, tx, existing.Data.Edition); closureErr != nil {
-				return closureErr
-			}
-			edition = cloneSeriesEdition(existing.Data.Edition)
-			return nil
-		} else if !record.IsNotFound(getErr) {
-			return getErr
+		existing, _, loadErr := loadEdition(txCtx, tx, candidate.SpaceID, candidate.ID, series.ErrEditionNotFound)
+		if loadErr == nil {
+			edition = existing
+			return validateEditionTargetClosure(txCtx, tx, existing)
+		}
+		if !errors.Is(loadErr, series.ErrEditionNotFound) {
+			return loadErr
 		}
 
 		slug := newSeriesEditionSlugEntry(candidate.SpaceID, candidate.Slug)
-		if getErr := tx.Get(txCtx, slug.Record); getErr == nil {
+		if exists, getErr := getOptional(txCtx, tx, slug.Record); getErr != nil {
+			return getErr
+		} else if exists {
 			if !validPersistedSeriesEditionSlug(*slug.Data, candidate.SpaceID, candidate.Slug) {
 				return series.ErrInvalidSeries
 			}
@@ -263,8 +246,6 @@ func (r *Repository) EnsureEdition(
 				return series.ErrCommandConflict
 			}
 			return series.ErrInvalidSeries // slug index without its Edition is corrupt
-		} else if !record.IsNotFound(getErr) {
-			return getErr
 		}
 
 		editionEntry := newSeriesEditionEntry(candidate.SpaceID, candidate.ID)
@@ -285,8 +266,11 @@ func (r *Repository) EnsureEdition(
 		edition = cloneSeriesEdition(candidate)
 		created = true
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return edition, created, err
+	})
+	if err != nil {
+		return series.Edition{}, false, err
+	}
+	return edition, created, nil
 }
 
 func (r *Repository) EnsureEditionTargetCompetition(
@@ -297,21 +281,16 @@ func (r *Repository) EnsureEditionTargetCompetition(
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (stored *competios.Competition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return nil, false, series.ErrPortNotConfigured
-	}
 	receipt = competios.CloneCompetitionCreationReceipt(receipt)
-	if competition == nil || competition.ID != binding.CompetitionID || competition.ID != receipt.Request.CompetitionID ||
-		competition.OwnerSpaceID != receipt.Request.OwnerSpaceID || competios.SpaceID(spaceID) != competition.OwnerSpaceID ||
-		competios.IsDraftCompetitionID(competition.ID) || !competios.ValidCompetitionGenesisCandidate(competition, receipt) || !series.ValidEditionCompetitionCreationReceipt(receipt, binding, spaceID) {
-		return nil, false, competios.ErrInvalidCompetition
-	}
-	persistedCompetition, chunks, err := encodeCompetition(competition)
+	persistedCompetition, chunks, err := encodeCompetitionGenesis(competition, receipt)
 	if err != nil {
 		return nil, false, err
 	}
+	if competition.ID != binding.CompetitionID || competios.SpaceID(spaceID) != competition.OwnerSpaceID || !series.ValidEditionCompetitionCreationReceipt(receipt, binding, spaceID) {
+		return nil, false, competios.ErrInvalidCompetition
+	}
 	observedAt := r.referenceBootstrapNow()
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runSeriesReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored = nil
 		created = false
 		now := observedAt
@@ -321,63 +300,32 @@ func (r *Repository) EnsureEditionTargetCompetition(
 			r.validateCompetitionCreationAuthority(txCtx, tx, receipt, observedAt) != nil {
 			return series.ErrInvalidSeries
 		}
-		editionEntry := newSeriesEditionEntry(spaceID, editionID)
-		if getErr := tx.Get(txCtx, editionEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
-			return getErr
-		}
-		if !validPersistedSeriesEdition(*editionEntry.Data, spaceID, editionID) {
-			return series.ErrInvalidSeries
-		}
-		edition := cloneSeriesEdition(editionEntry.Data.Edition)
-		slugEntry := newSeriesEditionSlugEntry(spaceID, edition.Slug)
-		if getErr := tx.Get(txCtx, slugEntry.Record); getErr != nil || !seriesEditionSlugMatchesEdition(*slugEntry.Data, edition) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
-			return series.ErrInvalidSeries
+		edition, slugEntry, loadErr := loadEdition(txCtx, tx, spaceID, editionID, series.ErrEditionNotFound)
+		if loadErr != nil {
+			return loadErr
 		}
 
 		targetEntry := newSeriesEditionTargetEntry(binding.CompetitionID)
-		targetExists := false
-		if getErr := tx.Get(txCtx, targetEntry.Record); getErr == nil {
-			targetExists = true
-			if !validPersistedSeriesEditionTarget(*targetEntry.Data, binding.CompetitionID) {
-				return series.ErrInvalidSeries
-			}
-		} else if !record.IsNotFound(getErr) {
+		targetExists, getErr := getOptional(txCtx, tx, targetEntry.Record)
+		if getErr != nil {
 			return getErr
 		}
+		if targetExists && !validPersistedSeriesEditionTarget(*targetEntry.Data, binding.CompetitionID) {
+			return series.ErrInvalidSeries
+		}
 
-		var existing *competios.Competition
-		competitionExists := false
-		manifest := newPersistedCompetitionEntry(competition.ID)
-		if getErr := tx.Get(txCtx, manifest.Record); getErr == nil {
-			competitionExists = true
-			var existingPersisted persistedCompetitionRecord
-			var loadErr error
-			existing, existingPersisted, loadErr = loadCompetition(txCtx, tx, competition.ID)
-			if loadErr != nil {
-				return loadErr
-			}
-			if _, loadErr = loadAndValidateCompetitionSource(txCtx, tx, competition.ID, existing, existingPersisted); loadErr != nil {
-				return loadErr
-			}
-		} else if !record.IsNotFound(getErr) {
-			return getErr
+		existing, _, _, loadErr := loadSourcedCompetition(txCtx, tx, competition.ID)
+		if loadErr != nil && !errors.Is(loadErr, competios.ErrCompetitionNotFound) {
+			return loadErr
 		}
 
 		receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
-		receiptExists := false
-		if getErr := tx.Get(txCtx, receiptEntry.Record); getErr == nil {
-			receiptExists = true
-			if !validPersistedCompetitionCreationReceipt(*receiptEntry.Data, competition.ID, competition.OwnerSpaceID) {
-				return competios.ErrInvalidCompetition
-			}
-		} else if !record.IsNotFound(getErr) {
+		receiptExists, getErr := getOptional(txCtx, tx, receiptEntry.Record)
+		if getErr != nil {
 			return getErr
+		}
+		if receiptExists && !validPersistedCompetitionCreationReceipt(*receiptEntry.Data, competition.ID, competition.OwnerSpaceID) {
+			return competios.ErrInvalidCompetition
 		}
 
 		if edition.Target != nil {
@@ -385,7 +333,7 @@ func (r *Repository) EnsureEditionTargetCompetition(
 				return series.ErrEditionTargetConflict
 			}
 			if !targetExists || targetEntry.Data.Reference.SeriesSpaceID != spaceID || targetEntry.Data.Reference.EditionID != editionID ||
-				!competitionExists || existing == nil || existing.OwnerSpaceID != competios.SpaceID(spaceID) || !receiptExists ||
+				existing == nil || existing.OwnerSpaceID != competios.SpaceID(spaceID) || !receiptExists ||
 				!competios.ValidLoadedCompetitionCreation(existing, receiptEntry.Data.Receipt) ||
 				!series.ValidEditionCompetitionCreationReceipt(receiptEntry.Data.Receipt, *edition.Target, spaceID) {
 				return series.ErrInvalidSeries
@@ -393,8 +341,8 @@ func (r *Repository) EnsureEditionTargetCompetition(
 			if !competios.SameImmutableCompetition(existing, competition) {
 				return series.ErrCommandConflict
 			}
-			stored, err = competios.CloneCompetition(existing)
-			return err
+			stored = existing
+			return nil
 		}
 		if targetExists {
 			if targetEntry.Data.Reference.SeriesSpaceID != spaceID || targetEntry.Data.Reference.EditionID != editionID {
@@ -402,18 +350,16 @@ func (r *Repository) EnsureEditionTargetCompetition(
 			}
 			return series.ErrInvalidSeries
 		}
-		if competitionExists || receiptExists {
-			if competitionExists && !competios.SameImmutableCompetition(existing, competition) {
+		if existing != nil || receiptExists {
+			if existing != nil && !competios.SameImmutableCompetition(existing, competition) {
 				return series.ErrCommandConflict
 			}
 			return series.ErrInvalidSeries // pre-existing creation state cannot be retroactively adopted
 		}
 
 		edition.Target = cloneEditionCompetitionBinding(&binding)
-		if series.ValidatePersistedEdition(edition) != nil {
-			return series.ErrInvalidSeries
-		}
-		editionEntry.Data.Edition = cloneSeriesEdition(edition)
+		editionEntry := newSeriesEditionEntry(spaceID, editionID)
+		*editionEntry.Data = persistedSeriesEdition{SchemaVersion: referenceBootstrapSchemaVersion, Edition: edition}
 		*slugEntry.Data = persistedSeriesEditionSlugFromEdition(edition)
 		*targetEntry.Data = persistedSeriesEditionTarget{
 			SchemaVersion: referenceBootstrapSchemaVersion,
@@ -439,103 +385,81 @@ func (r *Repository) EnsureEditionTargetCompetition(
 			return hookErr
 		}
 
-		*receiptEntry.Data = persistedCompetitionCreationReceipt{
-			SchemaVersion: referenceBootstrapSchemaVersion,
-			CompetitionID: competition.ID,
-			Receipt:       competios.CloneCompetitionCreationReceipt(receipt),
-		}
-		if insertErr := tx.Insert(txCtx, receiptEntry.Record); insertErr != nil {
-			return insertErr
-		}
-		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionReceiptWritePoint); hookErr != nil {
-			return hookErr
-		}
-
-		*manifest.Data = persistedCompetition
-		if insertErr := tx.Insert(txCtx, manifest.Record); insertErr != nil {
-			return insertErr
-		}
-		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionManifestWritePoint); hookErr != nil {
-			return hookErr
-		}
-		for index, data := range chunks {
-			chunk := newPersistedCompetitionChunkEntry(competition.ID, index)
-			chunk.Data.Data = data
-			if insertErr := tx.Insert(txCtx, chunk.Record); insertErr != nil {
-				return insertErr
-			}
-			if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionChunkWritePoint(index)); hookErr != nil {
-				return hookErr
-			}
+		creation := newCompetitionCreationClaim(competition, persistedCompetition, chunks, receipt)
+		if writeErr := r.writeCompetitionCreationInTransaction(txCtx, tx, competition.ID, creation); writeErr != nil {
+			return writeErr
 		}
 		stored, err = competios.CloneCompetition(competition)
 		created = true
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return stored, created, err
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return stored, created, nil
+}
+
+// loadEdition loads an Edition with the slug record that agrees with it.
+func loadEdition(ctx context.Context, tx dal.ReadSession, spaceID series.SpaceID, editionID series.EditionID, missing error) (series.Edition, persistedSeriesEditionSlugEntry, error) {
+	entry := newSeriesEditionEntry(spaceID, editionID)
+	if err := getRequired(ctx, tx, entry.Record, missing); err != nil {
+		return series.Edition{}, persistedSeriesEditionSlugEntry{}, err
+	}
+	if !validPersistedSeriesEdition(*entry.Data, spaceID, editionID) {
+		return series.Edition{}, persistedSeriesEditionSlugEntry{}, series.ErrInvalidSeries
+	}
+	slug := newSeriesEditionSlugEntry(spaceID, entry.Data.Edition.Slug)
+	if err := getRequired(ctx, tx, slug.Record, series.ErrInvalidSeries); err != nil {
+		return series.Edition{}, persistedSeriesEditionSlugEntry{}, err
+	}
+	if !seriesEditionSlugMatchesEdition(*slug.Data, entry.Data.Edition) {
+		return series.Edition{}, persistedSeriesEditionSlugEntry{}, series.ErrInvalidSeries
+	}
+	return entry.Data.Edition, slug, nil
 }
 
 func (r *Repository) GetEdition(ctx context.Context, spaceID series.SpaceID, editionID series.EditionID) (edition series.Edition, err error) {
-	if r == nil || r.DB == nil {
-		return series.Edition{}, series.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
-		entry := newSeriesEditionEntry(spaceID, editionID)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
-			return getErr
+	err = r.runSeriesReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+		var loadErr error
+		if edition, _, loadErr = loadEdition(txCtx, tx, spaceID, editionID, series.ErrEditionNotFound); loadErr != nil {
+			return loadErr
 		}
-		if !validPersistedSeriesEdition(*entry.Data, spaceID, editionID) {
-			return series.ErrInvalidSeries
-		}
-		slug := newSeriesEditionSlugEntry(spaceID, entry.Data.Edition.Slug)
-		if getErr := tx.Get(txCtx, slug.Record); getErr != nil || !seriesEditionSlugMatchesEdition(*slug.Data, entry.Data.Edition) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
-			return series.ErrInvalidSeries
-		}
-		if closureErr := validateEditionTargetClosure(txCtx, tx, entry.Data.Edition); closureErr != nil {
-			return closureErr
-		}
-		edition = cloneSeriesEdition(entry.Data.Edition)
-		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return edition, err
+		return validateEditionTargetClosure(txCtx, tx, edition)
+	})
+	return committed(edition, err)
 }
 
 func (r *Repository) GetEditionBySlug(
 	ctx context.Context,
 	spaceID series.SpaceID,
 	slug string,
-) (summary series.EditionSummary, err error) {
-	if r == nil || r.DB == nil {
-		return series.EditionSummary{}, series.ErrPortNotConfigured
+) (series.EditionSummary, error) {
+	edition, err := r.getEditionBySlug(ctx, spaceID, slug)
+	if err != nil {
+		return series.EditionSummary{}, err
 	}
+	return series.EditionSummaryFromEdition(edition)
+}
+
+// getEditionBySlug checks the slug namespace and the loaded aggregate in one
+// serializable read.
+func (r *Repository) getEditionBySlug(ctx context.Context, spaceID series.SpaceID, slug string) (edition series.Edition, err error) {
 	if slug == "" || !series.ValidEditionSummaryPageRequest(spaceID, slug, 1) {
-		return series.EditionSummary{}, series.ErrInvalidSeries
+		return series.Edition{}, series.ErrInvalidSeries
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runSeriesReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		slugEntry := newSeriesEditionSlugEntry(spaceID, slug)
-		if getErr := tx.Get(txCtx, slugEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
+		if getErr := getRequired(txCtx, tx, slugEntry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
 		}
 		if validationErr := validateSeriesEditionSlugNamespace(txCtx, tx, spaceID); validationErr != nil {
 			return validationErr
 		}
-		loaded, loadErr := loadEditionForSlug(txCtx, tx, *slugEntry.Data, spaceID, slug)
-		if loadErr != nil {
-			return loadErr
-		}
-		summary, _ = series.EditionSummaryFromEdition(loaded)
-		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return summary, err
+		var loadErr error
+		edition, loadErr = loadEditionForSlug(txCtx, tx, *slugEntry.Data, spaceID, slug)
+		return loadErr
+	})
+	return committed(edition, err)
 }
 
 // ResolveEditionIDBySlug is the protected identity join behind the public
@@ -545,35 +469,9 @@ func (r *Repository) ResolveEditionIDBySlug(
 	ctx context.Context,
 	spaceID series.SpaceID,
 	slug string,
-) (editionID series.EditionID, err error) {
-	if r == nil || r.DB == nil {
-		return "", series.ErrPortNotConfigured
-	}
-	if slug == "" || !series.ValidEditionSummaryPageRequest(spaceID, slug, 1) {
-		return "", series.ErrInvalidSeries
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
-		slugEntry := newSeriesEditionSlugEntry(spaceID, slug)
-		if getErr := tx.Get(txCtx, slugEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
-			return getErr
-		}
-		if validationErr := validateSeriesEditionSlugNamespace(txCtx, tx, spaceID); validationErr != nil {
-			return validationErr
-		}
-		loaded, loadErr := loadEditionForSlug(txCtx, tx, *slugEntry.Data, spaceID, slug)
-		if loadErr != nil {
-			return loadErr
-		}
-		if loaded.SpaceID != spaceID || loaded.Slug != slug || loaded.ID == "" {
-			return series.ErrInvalidSeries
-		}
-		editionID = loaded.ID
-		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return editionID, err
+) (series.EditionID, error) {
+	edition, err := r.getEditionBySlug(ctx, spaceID, slug)
+	return edition.ID, err
 }
 
 func (r *Repository) ListEditionSummaries(
@@ -582,13 +480,10 @@ func (r *Repository) ListEditionSummaries(
 	pageToken string,
 	limit int,
 ) (page series.EditionSummaryPage, err error) {
-	if r == nil || r.DB == nil {
-		return series.EditionSummaryPage{}, series.ErrPortNotConfigured
-	}
 	if !series.ValidEditionSummaryPageRequest(spaceID, pageToken, limit) {
 		return series.EditionSummaryPage{}, series.ErrInvalidSeries
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runSeriesReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		builder := dal.From(dal.NewCollectionRef(seriesEditionSlugsCollection, "", seriesEditionSlugSpaceKey(spaceID))).NewQuery().
 			OrderBy(dal.AscendingField("slug")).Limit(limit + 1)
 		if pageToken != "" {
@@ -602,10 +497,7 @@ func (r *Repository) ListEditionSummaries(
 		summaries := make([]series.EditionSummary, 0, min(len(records), limit))
 		for _, item := range records {
 			value, ok := item.Data().(*persistedSeriesEditionSlug)
-			if !ok || value == nil {
-				return series.ErrInvalidSeries
-			}
-			if !seriesEditionSlugRecordHasCanonicalKey(item, spaceID, *value) {
+			if !ok || value == nil || !seriesEditionSlugRecordHasCanonicalKey(item, spaceID, *value) {
 				return series.ErrInvalidSeries
 			}
 			loaded, loadErr := loadEditionForSlug(txCtx, tx, *value, spaceID, value.Slug)
@@ -622,7 +514,7 @@ func (r *Repository) ListEditionSummaries(
 			page.NextPageToken = summaries[len(summaries)-1].Slug
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return page, err
 }
 
@@ -662,10 +554,7 @@ func loadEditionForSlug(
 		return series.Edition{}, series.ErrInvalidSeries
 	}
 	editionEntry := newSeriesEditionEntry(slug.SeriesSpaceID, slug.EditionID)
-	if err := tx.Get(ctx, editionEntry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return series.Edition{}, series.ErrInvalidSeries
-		}
+	if err := getRequired(ctx, tx, editionEntry.Record, series.ErrInvalidSeries); err != nil {
 		return series.Edition{}, err
 	}
 	if !validPersistedSeriesEdition(*editionEntry.Data, slug.SeriesSpaceID, slug.EditionID) ||
@@ -684,34 +573,33 @@ func validateEditionTargetClosure(ctx context.Context, tx dal.ReadSession, editi
 	}
 	competitionID := edition.Target.CompetitionID
 	target := newSeriesEditionTargetEntry(competitionID)
-	if err := tx.Get(ctx, target.Record); err != nil {
-		if record.IsNotFound(err) {
-			return series.ErrInvalidSeries
-		}
+	if err := getRequired(ctx, tx, target.Record, series.ErrInvalidSeries); err != nil {
 		return err
 	}
 	if !validPersistedSeriesEditionTarget(*target.Data, competitionID) ||
 		target.Data.Reference.SeriesSpaceID != edition.SpaceID || target.Data.Reference.EditionID != edition.ID {
 		return series.ErrInvalidSeries
 	}
-	competition, persisted, err := loadCompetition(ctx, tx, competitionID)
-	if err != nil || competition == nil || competition.OwnerSpaceID != competios.SpaceID(edition.SpaceID) {
-		if err != nil && !errors.Is(err, competios.ErrCompetitionNotFound) {
-			return err
-		}
+	return validateEditionCompetition(ctx, tx, edition)
+}
+
+// validateEditionCompetition checks that the Competition that an Edition names
+// exists and was created for it.
+func validateEditionCompetition(ctx context.Context, tx dal.ReadSession, edition series.Edition) error {
+	competitionID := edition.Target.CompetitionID
+	competition, _, _, err := loadSourcedCompetition(ctx, tx, competitionID)
+	if errors.Is(err, competios.ErrCompetitionNotFound) {
 		return series.ErrInvalidSeries
 	}
-	if _, err = loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, persisted); err != nil {
+	if err != nil {
 		return err
 	}
 	receipt := newCompetitionCreationReceiptEntry(competitionID)
-	if err = tx.Get(ctx, receipt.Record); err != nil {
-		if !record.IsNotFound(err) {
-			return err
-		}
-		return series.ErrInvalidSeries
+	if err := getRequired(ctx, tx, receipt.Record, series.ErrInvalidSeries); err != nil {
+		return err
 	}
-	if !validPersistedCompetitionCreationReceipt(*receipt.Data, competitionID, competition.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(competition, receipt.Data.Receipt) ||
+	if competition.OwnerSpaceID != competios.SpaceID(edition.SpaceID) ||
+		!validPersistedCompetitionCreationReceipt(*receipt.Data, competitionID, competition.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(competition, receipt.Data.Receipt) ||
 		!series.ValidEditionCompetitionCreationReceipt(receipt.Data.Receipt, *edition.Target, edition.SpaceID) {
 		return series.ErrInvalidSeries
 	}
@@ -722,61 +610,25 @@ func (r *Repository) GetCompetitionSeriesReference(
 	ctx context.Context,
 	competitionID competios.CompetitionID,
 ) (reference series.CompetitionSeriesReference, err error) {
-	if r == nil || r.DB == nil {
-		return series.CompetitionSeriesReference{}, series.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runSeriesReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		target := newSeriesEditionTargetEntry(competitionID)
-		if getErr := tx.Get(txCtx, target.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
+		if getErr := getRequired(txCtx, tx, target.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
 		}
 		if !validPersistedSeriesEditionTarget(*target.Data, competitionID) {
 			return series.ErrInvalidSeries
 		}
-		editionEntry := newSeriesEditionEntry(target.Data.Reference.SeriesSpaceID, target.Data.Reference.EditionID)
-		if getErr := tx.Get(txCtx, editionEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrInvalidSeries
-			}
-			return getErr
-		}
-		if !validPersistedSeriesEdition(*editionEntry.Data, target.Data.Reference.SeriesSpaceID, target.Data.Reference.EditionID) ||
-			editionEntry.Data.Edition.Target == nil || editionEntry.Data.Edition.Target.CompetitionID != competitionID {
-			return series.ErrInvalidSeries
-		}
-		slug := newSeriesEditionSlugEntry(target.Data.Reference.SeriesSpaceID, editionEntry.Data.Edition.Slug)
-		if getErr := tx.Get(txCtx, slug.Record); getErr != nil || !seriesEditionSlugMatchesEdition(*slug.Data, editionEntry.Data.Edition) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
-			return series.ErrInvalidSeries
-		}
-		competition, persisted, loadErr := loadCompetition(txCtx, tx, competitionID)
-		if loadErr != nil || competition.ID != competitionID || competition.OwnerSpaceID != competios.SpaceID(target.Data.Reference.SeriesSpaceID) {
-			if loadErr != nil && !errors.Is(loadErr, competios.ErrCompetitionNotFound) {
-				return loadErr
-			}
-			return series.ErrInvalidSeries
-		}
-		if _, loadErr = loadAndValidateCompetitionSource(txCtx, tx, competitionID, competition, persisted); loadErr != nil {
+		edition, _, loadErr := loadEdition(txCtx, tx, target.Data.Reference.SeriesSpaceID, target.Data.Reference.EditionID, series.ErrInvalidSeries)
+		if loadErr != nil {
 			return loadErr
 		}
-		receipt := newCompetitionCreationReceiptEntry(competitionID)
-		if getErr := tx.Get(txCtx, receipt.Record); getErr != nil ||
-			!validPersistedCompetitionCreationReceipt(*receipt.Data, competitionID, competition.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(competition, receipt.Data.Receipt) ||
-			!series.ValidEditionCompetitionCreationReceipt(receipt.Data.Receipt, *editionEntry.Data.Edition.Target, target.Data.Reference.SeriesSpaceID) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
+		if edition.Target == nil || edition.Target.CompetitionID != competitionID {
 			return series.ErrInvalidSeries
 		}
 		reference = target.Data.Reference
-		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return reference, err
+		return validateEditionCompetition(txCtx, tx, edition)
+	})
+	return committed(reference, err)
 }
 
 func validPersistedSeriesEdition(value persistedSeriesEdition, spaceID series.SpaceID, editionID series.EditionID) bool {
@@ -848,32 +700,32 @@ func cloneEditionCompetitionBinding(value *series.EditionCompetitionBinding) *se
 	return &clone
 }
 
+// encodeCompetitionGenesis encodes a new Competition that a creation receipt
+// covers.
+func encodeCompetitionGenesis(competition *competios.Competition, receipt competios.CompetitionCreationReceipt) (persistedCompetitionRecord, [][]byte, error) {
+	if competition == nil || competition.ID != receipt.Request.CompetitionID || competition.OwnerSpaceID != receipt.Request.OwnerSpaceID ||
+		competios.IsDraftCompetitionID(competition.ID) || !competios.ValidCompetitionGenesisCandidate(competition, receipt) {
+		return persistedCompetitionRecord{}, nil, competios.ErrInvalidCompetition
+	}
+	return encodeCompetition(competition)
+}
+
 func (r *Repository) EnsureCompetitionCreation(
 	ctx context.Context,
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (stored *competios.Competition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return nil, false, competios.ErrPortNotConfigured
-	}
 	receipt = competios.CloneCompetitionCreationReceipt(receipt)
-	if competition == nil || competition.ID != receipt.Request.CompetitionID || competition.OwnerSpaceID != receipt.Request.OwnerSpaceID ||
-		competios.IsDraftCompetitionID(competition.ID) || competios.ValidateCompetitionID(competition.ID) != nil || !competios.ValidCompetitionGenesisCandidate(competition, receipt) {
-		return nil, false, competios.ErrInvalidCompetition
-	}
-	persisted, chunks, err := encodeCompetition(competition)
+	persisted, chunks, err := encodeCompetitionGenesis(competition, receipt)
 	if err != nil {
 		return nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored, created, err = r.ensureCompetitionCreationInTransaction(txCtx, tx, competition, persisted, chunks, receipt)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, false, err
-	}
-	if stored == nil {
-		return nil, false, errors.New("protected competition creation returned no aggregate")
 	}
 	return stored, created, nil
 }
@@ -919,34 +771,28 @@ func (r *Repository) readCompetitionCreationInTransaction(
 		r.validateCompetitionCreationAuthority(txCtx, tx, receipt, observedAt) != nil {
 		return competitionCreationClaim{}, competios.ErrInvalidCompetition
 	}
-	existingEntry := newPersistedCompetitionEntry(competition.ID)
-	if getErr := tx.Get(txCtx, existingEntry.Record); getErr == nil {
-		loaded, persistedExisting, loadErr := loadCompetition(txCtx, tx, competition.ID)
-		if loadErr != nil {
-			return competitionCreationClaim{}, loadErr
-		}
-		if _, loadErr = loadAndValidateCompetitionSource(txCtx, tx, competition.ID, loaded, persistedExisting); loadErr != nil {
-			return competitionCreationClaim{}, loadErr
-		}
-		receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
-		if getErr := tx.Get(txCtx, receiptEntry.Record); getErr != nil ||
-			!validPersistedCompetitionCreationReceipt(*receiptEntry.Data, loaded.ID, loaded.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(loaded, receiptEntry.Data.Receipt) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return competitionCreationClaim{}, getErr
-			}
-			return competitionCreationClaim{}, competios.ErrInvalidCompetition
-		}
-		return competitionCreationClaim{existing: loaded}, nil
-	} else if !record.IsNotFound(getErr) {
+	loaded, _, _, loadErr := loadSourcedCompetition(txCtx, tx, competition.ID)
+	if loadErr != nil && !errors.Is(loadErr, competios.ErrCompetitionNotFound) {
+		return competitionCreationClaim{}, loadErr
+	}
+	claim := newCompetitionCreationClaim(competition, persisted, chunks, receipt)
+	existingReceipt := newCompetitionCreationReceiptEntry(competition.ID)
+	if loaded == nil {
+		// A receipt without its aggregate is a partial-write invariant violation.
+		return claim, requireAbsent(txCtx, tx, existingReceipt.Record, competios.ErrInvalidCompetition)
+	}
+	if getErr := getRequired(txCtx, tx, existingReceipt.Record, competios.ErrInvalidCompetition); getErr != nil {
 		return competitionCreationClaim{}, getErr
 	}
+	if !validPersistedCompetitionCreationReceipt(*existingReceipt.Data, loaded.ID, loaded.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(loaded, existingReceipt.Data.Receipt) {
+		return competitionCreationClaim{}, competios.ErrInvalidCompetition
+	}
+	return competitionCreationClaim{existing: loaded}, nil
+}
 
+// newCompetitionCreationClaim prepares the records of a new Competition.
+func newCompetitionCreationClaim(competition *competios.Competition, persisted persistedCompetitionRecord, chunks [][]byte, receipt competios.CompetitionCreationReceipt) competitionCreationClaim {
 	receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
-	if getErr := tx.Get(txCtx, receiptEntry.Record); getErr == nil {
-		return competitionCreationClaim{}, competios.ErrInvalidCompetition // receipt without aggregate is a partial-write invariant violation
-	} else if !record.IsNotFound(getErr) {
-		return competitionCreationClaim{}, getErr
-	}
 	*receiptEntry.Data = persistedCompetitionCreationReceipt{
 		SchemaVersion: referenceBootstrapSchemaVersion,
 		CompetitionID: competition.ID,
@@ -954,11 +800,9 @@ func (r *Repository) readCompetitionCreationInTransaction(
 	}
 	manifest := newPersistedCompetitionEntry(competition.ID)
 	*manifest.Data = persisted
-	clone, cloneErr := competios.CloneCompetition(competition)
-	if cloneErr != nil {
-		return competitionCreationClaim{}, cloneErr
-	}
-	return competitionCreationClaim{receipt: receiptEntry, manifest: manifest, chunks: chunks, clone: clone}, nil
+	// The competition was validated when it was encoded, so it can be cloned.
+	clone, _ := competios.CloneCompetition(competition)
+	return competitionCreationClaim{receipt: receiptEntry, manifest: manifest, chunks: chunks, clone: clone}
 }
 
 // writeCompetitionCreationInTransaction performs the writes gathered by
@@ -985,17 +829,10 @@ func (r *Repository) writeCompetitionCreationInTransaction(
 	if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionManifestWritePoint); hookErr != nil {
 		return hookErr
 	}
-	for index, data := range claim.chunks {
-		chunk := newPersistedCompetitionChunkEntry(competitionID, index)
-		chunk.Data.Data = data
-		if insertErr := tx.Insert(txCtx, chunk.Record); insertErr != nil {
-			return insertErr
-		}
-		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionChunkWritePoint(index)); hookErr != nil {
-			return hookErr
-		}
-	}
-	return nil
+	return chunkWrite{
+		key: func(index int) *record.Key { return competitionChunkKey(competitionID, index) }, chunks: claim.chunks,
+		after: at(r.failReferenceBootstrap, referenceBootstrapAfterCompetitionChunkWritePoint),
+	}.insert(txCtx, tx)
 }
 
 // ensureCompetitionCreationInTransaction is the single protected

@@ -1,6 +1,6 @@
 package competios
 
-import "encoding/json"
+import "slices"
 
 type EntryBracketPositionKind string
 
@@ -25,7 +25,8 @@ type EntryBracketPosition struct {
 // mistaken for its downstream pending pairing and prevents historical bye
 // evidence from resurfacing after later play.
 func (c *Competition) CurrentEntryBracketPosition(entryID EntryID) (*EntryBracketPosition, error) {
-	if c == nil || entryID == "" || c.Validate() != nil {
+	c, err := CloneCompetition(c)
+	if err != nil || entryID == "" || c.Validate() != nil {
 		return nil, ErrInvalidCompetition
 	}
 	var highest *Contest
@@ -43,35 +44,23 @@ func (c *Competition) CurrentEntryBracketPosition(entryID EntryID) (*EntryBracke
 	if highest == nil {
 		return nil, nil
 	}
-	copy, err := cloneBracketPositionContest(*highest)
-	if err != nil {
-		return nil, err
-	}
+	position := &EntryBracketPosition{Kind: EntryBracketPositionPairing, Contest: *highest}
 	switch highest.Status {
 	case ContestStatusCompleted:
-		qualifiers, ok := highest.qualifiers()
-		if !ok {
-			return nil, ErrInvalidCompetition
+		// The qualifier of a contest before the final already appears in a
+		// higher stage, so only a champion qualifies here.
+		position.Kind = EntryBracketPositionEliminated
+		if slices.Contains(highest.qualifiers(), entryID) {
+			position.Kind = EntryBracketPositionChampion
 		}
-		for _, qualifier := range qualifiers {
-			if qualifier == entryID {
-				if len(highest.Destinations) == 0 {
-					return &EntryBracketPosition{Kind: EntryBracketPositionChampion, Contest: copy}, nil
-				}
-				// A validated completed non-final contest must already have
-				// placed its qualifier in a higher-stage destination.
-				return nil, ErrInvalidCompetition
-			}
-		}
-		return &EntryBracketPosition{Kind: EntryBracketPositionEliminated, Contest: copy}, nil
 	case ContestStatusVoided:
-		return &EntryBracketPosition{Kind: EntryBracketPositionVoided, Contest: copy}, nil
+		position.Kind = EntryBracketPositionVoided
 	case ContestStatusPending:
 		if c.unresolvedByeAt(entryID, highest.ID) {
-			return &EntryBracketPosition{Kind: EntryBracketPositionBye, Contest: copy}, nil
+			position.Kind = EntryBracketPositionBye
 		}
 	}
-	return &EntryBracketPosition{Kind: EntryBracketPositionPairing, Contest: copy}, nil
+	return position, nil
 }
 
 func (c *Competition) unresolvedByeAt(entryID EntryID, contestID ContestID) bool {
@@ -81,16 +70,4 @@ func (c *Competition) unresolvedByeAt(entryID EntryID, contestID ContestID) bool
 		}
 	}
 	return false
-}
-
-func cloneBracketPositionContest(value Contest) (Contest, error) {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return Contest{}, err
-	}
-	var clone Contest
-	if err := json.Unmarshal(encoded, &clone); err != nil {
-		return Contest{}, err
-	}
-	return clone, nil
 }

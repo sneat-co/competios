@@ -2,6 +2,7 @@ package competios
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -79,8 +80,36 @@ type EventRosterLockCommand struct {
 	Entry                      Entry               `json:"entry"`
 }
 
+// snapshot returns the roster that the command stores.
+func (command EventRosterLockCommand) snapshot() (EventRosterSnapshot, error) {
+	roster, err := command.Roster.canonical()
+	if err != nil {
+		return EventRosterSnapshot{}, err
+	}
+	if roster.EntryID == "" {
+		roster.EntryID = command.Entry.ID
+	}
+	return roster.withoutCorrection(), nil
+}
+
+// sortedRosterMembers returns the members in the order in which they are stored.
+func sortedRosterMembers(members []EventRosterMember) []EventRosterMember {
+	members = slices.Clone(members)
+	sort.Slice(members, func(i, j int) bool {
+		return members[i].Role < members[j].Role || (members[i].Role == members[j].Role && members[i].UserID < members[j].UserID)
+	})
+	return members
+}
+
 func (s EventRosterSnapshot) Validate() error {
-	_, err := NewEventRosterSnapshot(
+	_, err := s.canonical()
+	return err
+}
+
+// canonical returns a valid snapshot in the form in which it is stored: its
+// members in order and its times in UTC.
+func (s EventRosterSnapshot) canonical() (EventRosterSnapshot, error) {
+	locked, err := NewEventRosterSnapshot(
 		s.ID,
 		s.TargetCompetitionID,
 		s.ParticipantID,
@@ -90,16 +119,32 @@ func (s EventRosterSnapshot) Validate() error {
 		s.LockedAt,
 	)
 	if err != nil {
-		return err
+		return EventRosterSnapshot{}, err
 	}
 	if s.SupersedesID != "" {
 		if s.CorrectionReason == "" || s.CorrectionCommandID == "" || s.CorrectionActorID == "" || s.AuthorityEvidenceID == "" || s.CorrectedAt.IsZero() {
-			return ErrInvalidEventRoster
+			return EventRosterSnapshot{}, ErrInvalidEventRoster
 		}
-	} else if s.CorrectionReason != "" || s.CorrectionCommandID != "" || s.CorrectionActorID != "" || s.AuthorityEvidenceID != "" || s.AdjudicationID != "" || !s.CorrectedAt.IsZero() {
-		return ErrInvalidEventRoster
+	} else if !eventRosterSnapshotsEqual(s, s.withoutCorrection()) {
+		return EventRosterSnapshot{}, ErrInvalidEventRoster
 	}
-	return nil
+	s.Members, s.Policy, s.LockedAt, s.CorrectedAt = locked.Members, locked.Policy, locked.LockedAt, s.CorrectedAt.UTC()
+	return s, nil
+}
+
+// withoutCorrection returns the snapshot without what explains a correction.
+func (s EventRosterSnapshot) withoutCorrection() EventRosterSnapshot {
+	s.SupersedesID, s.CorrectionReason, s.CorrectionCommandID, s.CorrectionActorID = "", "", "", ""
+	s.AuthorityEvidenceID, s.AdjudicationID, s.CorrectedAt = "", "", time.Time{}
+	return s
+}
+
+// mayBecome reports whether a correction keeps everything about a snapshot
+// that only its members may change.
+func (s EventRosterSnapshot) mayBecome(replacement EventRosterSnapshot) bool {
+	return s.TargetCompetitionID == replacement.TargetCompetitionID && s.ParticipantID == replacement.ParticipantID &&
+		s.SlotID == replacement.SlotID && (s.EntryID == "" || s.EntryID == replacement.EntryID) &&
+		s.LockedAt.Equal(replacement.LockedAt) && eventRosterPoliciesEqual(s.Policy, replacement.Policy)
 }
 
 func NewEventRosterSnapshot(
@@ -134,11 +179,8 @@ func NewEventRosterSnapshot(
 	if len(counts) != len(policy.Roles) {
 		return EventRosterSnapshot{}, ErrInvalidEventRoster
 	}
-	copyMembers := append([]EventRosterMember(nil), members...)
+	copyMembers := sortedRosterMembers(members)
 	copyPolicy := EventRosterPolicy{Roles: append([]EventRosterRolePolicy(nil), policy.Roles...)}
-	sort.Slice(copyMembers, func(i, j int) bool {
-		return copyMembers[i].Role < copyMembers[j].Role || (copyMembers[i].Role == copyMembers[j].Role && copyMembers[i].UserID < copyMembers[j].UserID)
-	})
 	return EventRosterSnapshot{ID: id, TargetCompetitionID: target, ParticipantID: participant, SlotID: slotID, Members: copyMembers, Policy: copyPolicy, LockedAt: lockedAt.UTC()}, nil
 }
 
@@ -149,32 +191,25 @@ type EventRosterBook struct {
 }
 
 func (b EventRosterBook) Validate(target CompetitionID) error {
-	seenIDs := make(map[EventRosterID]struct{}, len(b.Snapshots))
 	byID := make(map[EventRosterID]EventRosterSnapshot, len(b.Snapshots))
 	for _, snapshot := range b.Snapshots {
 		if snapshot.TargetCompetitionID != target || snapshot.Validate() != nil {
 			return ErrInvalidEventRoster
 		}
-		if _, duplicate := seenIDs[snapshot.ID]; duplicate {
+		if _, duplicate := byID[snapshot.ID]; duplicate {
 			return ErrInvalidEventRoster
 		}
-		seenIDs[snapshot.ID] = struct{}{}
 		byID[snapshot.ID] = snapshot
 	}
 	superseded := make(map[EventRosterID]struct{}, len(b.Snapshots))
-	successors := make(map[EventRosterID]EventRosterID, len(b.Snapshots))
 	for _, snapshot := range b.Snapshots {
 		if snapshot.SupersedesID == "" {
 			continue
 		}
 		old, exists := byID[snapshot.SupersedesID]
-		if !exists || old.TargetCompetitionID != snapshot.TargetCompetitionID || old.ParticipantID != snapshot.ParticipantID || old.SlotID != snapshot.SlotID || (old.EntryID != "" && old.EntryID != snapshot.EntryID) || !old.LockedAt.Equal(snapshot.LockedAt) || !eventRosterPoliciesEqual(old.Policy, snapshot.Policy) {
+		if _, duplicate := superseded[snapshot.SupersedesID]; duplicate || !exists || !old.mayBecome(snapshot) {
 			return ErrInvalidEventRoster
 		}
-		if _, duplicate := successors[old.ID]; duplicate {
-			return ErrInvalidEventRoster
-		}
-		successors[old.ID] = snapshot.ID
 		superseded[old.ID] = struct{}{}
 	}
 	for id := range byID {
@@ -214,23 +249,10 @@ func (b EventRosterBook) Validate(target CompetitionID) error {
 // EffectiveSnapshot returns the sole effective snapshot in an append-only
 // supersession chain. Historical snapshots remain available through Snapshot.
 func (b EventRosterBook) EffectiveSnapshot(id EventRosterID) *EventRosterSnapshot {
-	superseded := make(map[EventRosterID]struct{}, len(b.Snapshots))
-	for _, snapshot := range b.Snapshots {
-		if snapshot.SupersedesID != "" {
-			superseded[snapshot.SupersedesID] = struct{}{}
-		}
+	if slices.ContainsFunc(b.Snapshots, func(snapshot EventRosterSnapshot) bool { return snapshot.SupersedesID == id }) {
+		return nil
 	}
-	for i := len(b.Snapshots) - 1; i >= 0; i-- {
-		snapshot := b.Snapshots[i]
-		if snapshot.ID == id {
-			if _, old := superseded[id]; old {
-				return nil
-			}
-			stored := cloneEventRosterSnapshot(snapshot)
-			return &stored
-		}
-	}
-	return nil
+	return b.Snapshot(id)
 }
 
 func (b EventRosterBook) Snapshot(id EventRosterID) *EventRosterSnapshot {
@@ -265,22 +287,11 @@ func (b EventRosterBook) ReferencesRelation(relationID QualificationRelationID) 
 }
 
 func (b *EventRosterBook) Lock(snapshot EventRosterSnapshot) error {
-	if b == nil || snapshot.Validate() != nil {
+	stored, err := snapshot.canonical()
+	if b == nil || err != nil {
 		return ErrInvalidEventRoster
 	}
-	stored, err := NewEventRosterSnapshot(
-		snapshot.ID,
-		snapshot.TargetCompetitionID,
-		snapshot.ParticipantID,
-		snapshot.SlotID,
-		snapshot.Policy,
-		snapshot.Members,
-		snapshot.LockedAt,
-	)
-	if err != nil {
-		return err
-	}
-	stored.EntryID = snapshot.EntryID
+	stored = stored.withoutCorrection()
 	for _, existing := range b.Snapshots {
 		if existing.TargetCompetitionID != stored.TargetCompetitionID {
 			continue
@@ -308,84 +319,54 @@ func (b *EventRosterBook) Lock(snapshot EventRosterSnapshot) error {
 
 // Supersede appends a replacement roster without mutating the old snapshot.
 func (b *EventRosterBook) Supersede(snapshot EventRosterSnapshot) error {
-	if b == nil || snapshot.Validate() != nil || snapshot.SupersedesID == "" || snapshot.CorrectionReason == "" {
+	stored, err := snapshot.canonical()
+	if b == nil || err != nil {
 		return ErrInvalidEventRoster
 	}
-	old := b.EffectiveSnapshot(snapshot.SupersedesID)
-	if old == nil || old.TargetCompetitionID != snapshot.TargetCompetitionID || old.ParticipantID != snapshot.ParticipantID || old.SlotID != snapshot.SlotID || (old.EntryID != "" && old.EntryID != snapshot.EntryID) || !old.LockedAt.Equal(snapshot.LockedAt) || !eventRosterPoliciesEqual(old.Policy, snapshot.Policy) {
+	old := b.EffectiveSnapshot(stored.SupersedesID)
+	if old == nil || !old.mayBecome(stored) {
 		return ErrInvalidEventRoster
 	}
-	for _, existing := range b.Snapshots {
-		if existing.ID == snapshot.ID {
-			return ErrEventRosterAlreadyLocked
-		}
+	if b.Snapshot(stored.ID) != nil {
+		return ErrEventRosterAlreadyLocked
 	}
-	stored, err := NewEventRosterSnapshot(snapshot.ID, snapshot.TargetCompetitionID, snapshot.ParticipantID, snapshot.SlotID, snapshot.Policy, snapshot.Members, snapshot.LockedAt)
-	if err != nil {
-		return err
-	}
-	stored.EntryID = snapshot.EntryID
-	stored.SupersedesID = snapshot.SupersedesID
-	stored.CorrectionReason = snapshot.CorrectionReason
-	stored.CorrectionCommandID = snapshot.CorrectionCommandID
-	stored.CorrectionActorID = snapshot.CorrectionActorID
-	stored.AuthorityEvidenceID = snapshot.AuthorityEvidenceID
-	stored.AdjudicationID = snapshot.AdjudicationID
-	stored.CorrectedAt = snapshot.CorrectedAt.UTC()
 	b.Snapshots = append(b.Snapshots, stored)
-	return b.Validate(snapshot.TargetCompetitionID)
+	return b.Validate(stored.TargetCompetitionID)
 }
 
 // LockQualifiedEventRoster is the domain half of the production atomic
 // transaction. The adapter supplies the transaction; this function keeps all
 // roster and enrolment invariants in Competios.
 func LockQualifiedEventRoster(competition *Competition, book *EventRosterBook, command EventRosterLockCommand) (EnrollOutcome, error) {
-	if competition == nil || command.CommandID == "" || command.Roster.TargetCompetitionID != competition.ID || command.Roster.ParticipantID != command.Entry.ParticipantID || command.Roster.Validate() != nil {
+	roster, err := command.snapshot()
+	if err != nil || competition == nil || command.CommandID == "" || roster.TargetCompetitionID != competition.ID || roster.ParticipantID != command.Entry.ParticipantID {
 		return EnrollOutcome{}, ErrInvalidEventRoster
 	}
-	if command.Roster.EntryID == "" {
-		command.Roster.EntryID = command.Entry.ID
-	}
-	if command.Roster.EntryID != command.Entry.ID {
+	if roster.EntryID != command.Entry.ID || book == nil || book.Validate(competition.ID) != nil {
 		return EnrollOutcome{}, ErrInvalidEventRoster
 	}
-	if book == nil || book.Validate(competition.ID) != nil {
-		return EnrollOutcome{}, ErrInvalidEventRoster
-	}
-	for _, existing := range book.Snapshots {
-		if existing.ID != command.Roster.ID {
-			continue
-		}
-		if existing.ParticipantID != command.Roster.ParticipantID || existing.SlotID != command.Roster.SlotID || !eventRosterSnapshotsEqual(existing, command.Roster) {
+	if existing := book.Snapshot(roster.ID); existing != nil {
+		if !eventRosterSnapshotsEqual(*existing, roster) {
 			return EnrollOutcome{}, ErrEventRosterAlreadyLocked
 		}
-		outcome, err := competition.enroll(command.CommandID, command.Entry, command.Roster.LockedAt)
-		return outcome, err
+		return competition.enroll(command.CommandID, command.Entry, command.Roster.LockedAt)
 	}
 	if command.ExpectedCompetitionVersion > 0 && competition.Version != command.ExpectedCompetitionVersion {
 		return EnrollOutcome{}, ErrCompetitionStaleVersion
 	}
-	if err := book.Lock(command.Roster); err != nil {
+	if err := book.Lock(roster); err != nil {
 		return EnrollOutcome{}, err
 	}
 	return competition.enroll(command.CommandID, command.Entry, command.Roster.LockedAt)
 }
 
 func eventRosterSnapshotsEqual(a, b EventRosterSnapshot) bool {
-	if a.ID != b.ID || a.TargetCompetitionID != b.TargetCompetitionID || a.ParticipantID != b.ParticipantID || a.SlotID != b.SlotID || a.EntryID != b.EntryID || a.SupersedesID != b.SupersedesID || a.CorrectionReason != b.CorrectionReason || a.CorrectionCommandID != b.CorrectionCommandID || a.CorrectionActorID != b.CorrectionActorID || a.AuthorityEvidenceID != b.AuthorityEvidenceID || a.AdjudicationID != b.AdjudicationID || !a.CorrectedAt.Equal(b.CorrectedAt) || !a.LockedAt.Equal(b.LockedAt) || len(a.Members) != len(b.Members) || len(a.Policy.Roles) != len(b.Policy.Roles) {
-		return false
-	}
-	for i := range a.Members {
-		if a.Members[i] != b.Members[i] {
-			return false
-		}
-	}
-	for i := range a.Policy.Roles {
-		if a.Policy.Roles[i] != b.Policy.Roles[i] {
-			return false
-		}
-	}
-	return true
+	return a.ID == b.ID && a.TargetCompetitionID == b.TargetCompetitionID && a.ParticipantID == b.ParticipantID &&
+		a.SlotID == b.SlotID && a.EntryID == b.EntryID && a.SupersedesID == b.SupersedesID &&
+		a.CorrectionReason == b.CorrectionReason && a.CorrectionCommandID == b.CorrectionCommandID &&
+		a.CorrectionActorID == b.CorrectionActorID && a.AuthorityEvidenceID == b.AuthorityEvidenceID &&
+		a.AdjudicationID == b.AdjudicationID && a.CorrectedAt.Equal(b.CorrectedAt) && a.LockedAt.Equal(b.LockedAt) &&
+		slices.Equal(a.Members, b.Members) && slices.Equal(a.Policy.Roles, b.Policy.Roles)
 }
 
 func eventRosterPoliciesEqual(a, b EventRosterPolicy) bool {

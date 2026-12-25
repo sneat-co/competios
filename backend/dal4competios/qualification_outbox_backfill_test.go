@@ -77,6 +77,7 @@ func requirePendingQualificationIndex(t *testing.T, value persistedQualification
 }
 
 func TestQualificationOutboxBackfillIsBoundedExclusiveAndNullAfterCompletion(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	for _, target := range []competios.CompetitionID{"legacy-c", "legacy-a", "legacy-b"} {
@@ -108,6 +109,7 @@ func TestQualificationOutboxBackfillIsBoundedExclusiveAndNullAfterCompletion(t *
 }
 
 func TestQualificationOutboxBackfillResumesAfterDeletedCursorDocument(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	seedLegacyQualificationOutbox(t, repository, "deleted-a")
@@ -130,6 +132,7 @@ func TestQualificationOutboxBackfillResumesAfterDeletedCursorDocument(t *testing
 }
 
 func TestQualificationOutboxBackfillCrashRollsBackIndexAndCursorThenRetries(t *testing.T) {
+	t.Parallel()
 	for _, point := range []string{"after-index", "after-cursor"} {
 		t.Run(point, func(t *testing.T) {
 			db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
@@ -165,6 +168,7 @@ func TestQualificationOutboxBackfillCrashRollsBackIndexAndCursorThenRetries(t *t
 }
 
 func TestQualificationOutboxBackfillConcurrentWorkersConverge(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	for i := 0; i < 6; i++ {
@@ -200,7 +204,28 @@ func TestQualificationOutboxBackfillConcurrentWorkersConverge(t *testing.T) {
 	}
 }
 
+// A worker that listed its targets before another worker finished them must not
+// move the cursor back.
+func TestQualificationOutboxBackfillNeverMovesTheCursorBack(t *testing.T) {
+	t.Parallel()
+	db := sneatcoretesting.NewInMemoryTestDB()
+	repository := New(db)
+	for _, target := range []competios.CompetitionID{"overtaken-a", "overtaken-b"} {
+		seedLegacyQualificationOutbox(t, repository, target)
+	}
+	if err := repository.BackfillLegacyQualificationOutboxIndexes(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.backfillQualificationOutboxIndex(t.Context(), "overtaken-a"); err != nil {
+		t.Fatal(err)
+	}
+	if cursor, exists := readQualificationBackfillCursor(t, db); !exists || cursor != "overtaken-b" {
+		t.Fatalf("cursor after an overtaken worker = %q, exists=%v", cursor, exists)
+	}
+}
+
 func TestQualificationOutboxBackfillRejectsCorruptCursorWithoutMutation(t *testing.T) {
+	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
 	seedLegacyQualificationOutbox(t, repository, "corrupt-cursor-target")

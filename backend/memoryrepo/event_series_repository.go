@@ -51,8 +51,10 @@ func (r *Repository) CreateSeriesFromEvent(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if series, event, attachment, replayed, err := r.replaySeriesAttachmentLocked(creation.Attachment); replayed || err != nil {
-		return series, event, attachment, false, err
+	if attached, replayed, err := r.checkReattachmentLocked(creation.Attachment); err != nil {
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
+	} else if replayed {
+		return r.loadAttachmentLocked(attached, false)
 	}
 	// A Series Space is created once. A second creation naming the same Space
 	// is a conflict, never an update of the Series already keyed by it.
@@ -62,12 +64,8 @@ func (r *Repository) CreateSeriesFromEvent(
 	if r.slugTakenLocked(creation.Series.Slug) {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, competios.ErrSeriesRouteConflict
 	}
-	series, event, attachment, err := r.commitAttachmentLocked(creation.Series, creation.Event, creation.EventReceipt,
+	return r.commitAttachmentLocked(creation.Series, creation.Event, creation.EventReceipt,
 		creation.SeriesReceipt, creation.Attachment, creation.ExpectedEventVersion)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
-	}
-	return series, event, attachment, true, nil
 }
 
 func (r *Repository) AttachEventToSeries(
@@ -79,8 +77,10 @@ func (r *Repository) AttachEventToSeries(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if series, event, attachment, replayed, err := r.replaySeriesAttachmentLocked(addition.Attachment); replayed || err != nil {
-		return series, event, attachment, false, err
+	if attached, replayed, err := r.checkReattachmentLocked(addition.Attachment); err != nil {
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
+	} else if replayed {
+		return r.loadAttachmentLocked(attached, false)
 	}
 	stored, exists := r.series.series[addition.Series.SeriesSpaceID]
 	if !exists {
@@ -95,12 +95,8 @@ func (r *Repository) AttachEventToSeries(
 	if err := competios.ValidateSeriesAppendsEditionOnly(stored.Series, addition.Series, addition.Event.ID); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
-	series, event, attachment, err := r.commitAttachmentLocked(addition.Series, addition.Event, addition.EventReceipt,
+	return r.commitAttachmentLocked(addition.Series, addition.Event, addition.EventReceipt,
 		addition.SeriesReceipt, addition.Attachment, addition.ExpectedEventVersion)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
-	}
-	return series, event, attachment, true, nil
 }
 
 func (r *Repository) GetEventSeries(_ context.Context, id competios.SeriesSpaceID) (competios.EventSeriesRecord, error) {
@@ -176,34 +172,24 @@ func (r *Repository) loadSeriesLocked(id competios.SeriesSpaceID) (competios.Eve
 	return competios.CloneEventSeriesRecord(stored)
 }
 
-// replaySeriesAttachmentLocked answers an already-attached Event. An identical
-// retry of the command that attached it returns the committed outcome; every
-// other command naming that Event is refused as final, which is what makes a
-// reattachment a durable audited rejection rather than a lost race.
-func (r *Repository) replaySeriesAttachmentLocked(
-	candidate competios.SeriesEditionAttachment,
-) (competios.EventSeriesRecord, competios.EventRecord, competios.SeriesEditionAttachment, bool, error) {
+// checkReattachmentLocked answers whether the Event is already attached. Only
+// an identical retry of the command that attached it may read the committed
+// outcome; every other command naming that Event is refused as final, which is
+// what makes a reattachment a durable audited rejection rather than a lost race.
+func (r *Repository) checkReattachmentLocked(candidate competios.SeriesEditionAttachment) (competios.SeriesEditionAttachment, bool, error) {
 	stored, exists := r.series.attachmentsByEvent[candidate.EventID]
-	if !exists {
-		// One durable command ID attaches one Event. Reusing it to attach a
-		// second Event is a conflict, not a resumption of the first.
-		if committed, reused := r.series.commands[seriesCommandKey(candidate)]; reused && committed != candidate.EventID {
-			return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, true, competios.ErrCommandConflict
+	if exists {
+		if stored.Kind != candidate.Kind || stored.CommandID != candidate.CommandID || stored.PayloadHash != candidate.PayloadHash {
+			return competios.SeriesEditionAttachment{}, false, competios.ErrSeriesAssignmentFinal
 		}
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, nil
+		return stored, true, nil
 	}
-	if stored.Kind != candidate.Kind || stored.CommandID != candidate.CommandID || stored.PayloadHash != candidate.PayloadHash {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, true, competios.ErrSeriesAssignmentFinal
+	// One durable command ID attaches one Event. Reusing it to attach a second
+	// Event is a conflict, not a resumption of the first.
+	if _, reused := r.series.commands[seriesCommandKey(candidate)]; reused {
+		return competios.SeriesEditionAttachment{}, false, competios.ErrCommandConflict
 	}
-	series, err := r.loadSeriesLocked(stored.SeriesSpaceID)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, true, err
-	}
-	event, err := r.loadEventLocked(stored.EventID)
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, true, err
-	}
-	return series, event, competios.CloneSeriesEditionAttachment(stored), true, nil
+	return competios.SeriesEditionAttachment{}, false, nil
 }
 
 // slugTakenLocked answers the one shared /events/ slug namespace. Events and
@@ -230,31 +216,22 @@ func (r *Repository) commitAttachmentLocked(
 	seriesReceipt competios.EventSeriesReceipt,
 	attachment competios.SeriesEditionAttachment,
 	expectedEventVersion int64,
-) (competios.EventSeriesRecord, competios.EventRecord, competios.SeriesEditionAttachment, error) {
-	current, exists := r.events.events[event.ID]
-	if !exists {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, competios.ErrEventNotFound
-	}
-	if current.Event.Version != expectedEventVersion {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, competios.ErrEventStaleVersion
+) (competios.EventSeriesRecord, competios.EventRecord, competios.SeriesEditionAttachment, bool, error) {
+	current, err := r.observedEventLocked(event.ID, expectedEventVersion)
+	if err != nil {
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
 	// The attachment is the only change the Event may carry. Anything else
 	// riding along — a rename, a reclassification, a membership edit — is
 	// detected here rather than silently committed.
-	if err := competios.ValidateEventSeriesAttachmentAppliesOnce(current.Event, event); err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+	if err := competios.ValidateEventSeriesAttachmentAppliesOnce(current, event); err != nil {
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
 	if err := r.reserveEditionRoutesLocked(attachment); err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
-	storedEvent, err := storableEventRecord(competios.EventRecord{Event: event, Receipt: eventReceipt})
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
-	storedSeries, err := competios.CloneEventSeriesRecord(competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt})
-	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
-	}
+	storedEvent := validated(competios.CloneEventRecord(competios.EventRecord{Event: event, Receipt: eventReceipt}))
+	storedSeries := validated(competios.CloneEventSeriesRecord(competios.EventSeriesRecord{Series: series, Receipt: seriesReceipt}))
 	r.events.events[storedEvent.Event.ID] = storedEvent
 	r.series.series[storedSeries.Series.SeriesSpaceID] = storedSeries
 	r.series.seriesBySlug[storedSeries.Series.Slug] = storedSeries.Series.SeriesSpaceID
@@ -265,15 +242,21 @@ func (r *Repository) commitAttachmentLocked(
 	if key := attachment.SeasonKey(); key != "" {
 		r.series.seasonKeys[seriesScopedKey{spaceID: attachment.SeriesSpaceID, value: key}] = attachment.EventID
 	}
-	loadedSeries, err := r.loadSeriesLocked(storedSeries.Series.SeriesSpaceID)
+	return r.loadAttachmentLocked(attachment, true)
+}
+
+// loadAttachmentLocked returns the records an attachment binds, for the command
+// that created it or for a replay of that command.
+func (r *Repository) loadAttachmentLocked(attachment competios.SeriesEditionAttachment, created bool) (competios.EventSeriesRecord, competios.EventRecord, competios.SeriesEditionAttachment, bool, error) {
+	series, err := r.loadSeriesLocked(attachment.SeriesSpaceID)
 	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
-	loadedEvent, err := r.loadEventLocked(storedEvent.Event.ID)
+	event, err := r.loadEventLocked(attachment.EventID)
 	if err != nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, err
+		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
-	return loadedSeries, loadedEvent, competios.CloneSeriesEditionAttachment(attachment), nil
+	return series, event, competios.CloneSeriesEditionAttachment(attachment), created, nil
 }
 
 // reserveEditionRoutesLocked refuses a season key or an edition route already

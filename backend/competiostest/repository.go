@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/sneat-co/competios/backend/competios"
 )
@@ -13,223 +12,127 @@ import (
 type RepositoryFactory func() competios.Repository
 
 func CheckRepository(factory RepositoryFactory) []error {
+	return runChecks(factory, checkRepositoryCommands, checkRepositoryCreateRace, checkRepositoryUpdateRace)
+}
+
+func checkRepositoryCommands(repository competios.Repository) (violations []error) {
 	ctx := context.Background()
-	var violations []error
-	repository := factory()
-	if err := repository.Create(ctx, nil); !errors.Is(err, competios.ErrInvalidCompetition) {
-		violations = append(violations, fmt.Errorf(
-			"nil create error = %v, want ErrInvalidCompetition",
-			err,
-		))
-	}
 	competition := contractCompetition()
-	malformed := &competios.Competition{ID: "malformed"}
-	if err := repository.Create(ctx, malformed); !errors.Is(err, competios.ErrInvalidCompetition) {
-		violations = append(violations, fmt.Errorf(
-			"malformed create error = %v, want ErrInvalidCompetition",
-			err,
-		))
-	}
-	unsafeID := contractCompetition()
+	unsafeID, reservedID := contractCompetition(), contractCompetition()
 	unsafeID.ID = "a%2Fb"
-	if err := repository.Create(ctx, unsafeID); !errors.Is(err, competios.ErrInvalidCompetition) {
-		violations = append(violations, fmt.Errorf(
-			"unsafe-ID create error = %v, want ErrInvalidCompetition",
-			err,
-		))
-	}
-	if _, err := repository.Get(ctx, unsafeID.ID); !errors.Is(err, competios.ErrInvalidCompetition) {
-		violations = append(violations, fmt.Errorf(
-			"unsafe-ID get error = %v, want ErrInvalidCompetition",
-			err,
-		))
-	}
-	reservedID := contractCompetition()
 	reservedID.ID = competios.DraftCompetitionID("repository-contract-draft")
-	if err := repository.Create(ctx, reservedID); !errors.Is(err, competios.ErrInvalidCompetition) {
-		violations = append(violations, fmt.Errorf(
-			"reserved draft competition-ID create error = %v, want ErrInvalidCompetition",
-			err,
-		))
+	create := func(value *competios.Competition) func() error {
+		return func() error { return repository.Create(ctx, value) }
 	}
-
-	if err := repository.Create(ctx, competition); err != nil {
-		return []error{fmt.Errorf("create competition: %w", err)}
+	update := func(id competios.CompetitionID, change func(*competios.Competition) error) (*competios.Competition, error) {
+		return repository.Update(ctx, id, change)
 	}
-	if err := repository.Create(ctx, competition); !errors.Is(err, competios.ErrCompetitionAlreadyExists) {
-		violations = append(violations, fmt.Errorf(
-			"duplicate create error = %v, want ErrCompetitionAlreadyExists",
-			err,
-		))
-	}
-
-	competition.Name = "mutated caller value"
-	stored, err := repository.Get(ctx, competition.ID)
-	if err != nil {
-		violations = append(violations, fmt.Errorf("get competition: %w", err))
-	} else if stored.Name != "Contract Cup" {
-		violations = append(violations, errors.New("create did not isolate caller mutations"))
-	}
-
-	if stored != nil {
-		stored.Name = "mutated projection"
-		again, getErr := repository.Get(ctx, competition.ID)
-		if getErr != nil {
-			violations = append(violations, fmt.Errorf("second get competition: %w", getErr))
-		} else if again.Name != "Contract Cup" {
-			violations = append(violations, errors.New("get returned mutable stored state"))
+	rename := func(name string) func(*competios.Competition) error {
+		return func(candidate *competios.Competition) error {
+			candidate.Name = name
+			return nil
 		}
 	}
+	// expect requires the stored name, however callers treat what they are
+	// handed.
+	expect := func(when, name string) {
+		stored, err := repository.Get(ctx, competition.ID)
+		if err != nil || stored.Name != name || stored.ID != competition.ID {
+			violations = append(violations, fmt.Errorf("get %s = (%+v, %v), want %q", when, stored, err, name))
+			return
+		}
+		stored.Name = "mutated projection"
+	}
+
+	violations = checkRefusals([]refusal{
+		{"nil create", competios.ErrInvalidCompetition, create(nil)},
+		{"malformed create", competios.ErrInvalidCompetition, create(&competios.Competition{ID: "malformed"})},
+		{"unsafe-ID create", competios.ErrInvalidCompetition, create(unsafeID)},
+		{"unsafe-ID get", competios.ErrInvalidCompetition, func() error { _, err := repository.Get(ctx, unsafeID.ID); return err }},
+		{"reserved draft competition-ID create", competios.ErrInvalidCompetition, create(reservedID)},
+	})
+	if err := repository.Create(ctx, competition); err != nil {
+		return append(violations, fmt.Errorf("create competition: %w", err))
+	}
+	competition.Name = "mutated caller value"
+	expect("after create", "Contract Cup")
+	expect("after a caller mutation", "Contract Cup")
 
 	sentinel := errors.New("rollback")
-	if _, err := repository.Update(ctx, competition.ID, func(candidate *competios.Competition) error {
-		candidate.Name = "must roll back"
-		return sentinel
-	}); !errors.Is(err, sentinel) {
-		violations = append(violations, fmt.Errorf("update error = %v, want rollback sentinel", err))
-	}
-	afterRollback, err := repository.Get(ctx, competition.ID)
-	if err != nil {
-		violations = append(violations, fmt.Errorf("get after rollback: %w", err))
-	} else if afterRollback.Name != "Contract Cup" {
-		violations = append(violations, errors.New("failed update partially committed"))
-	}
-
-	updated, err := repository.Update(ctx, competition.ID, func(candidate *competios.Competition) error {
-		candidate.Name = "Updated Cup"
-		return nil
-	})
-	if err != nil {
-		violations = append(violations, fmt.Errorf("successful update: %w", err))
-	} else {
-		updated.Name = "mutated update result"
-		afterUpdate, getErr := repository.Get(ctx, competition.ID)
-		if getErr != nil {
-			violations = append(violations, fmt.Errorf("get after update: %w", getErr))
-		} else if afterUpdate.Name != "Updated Cup" {
-			violations = append(violations, errors.New("update returned mutable stored state"))
-		}
-	}
-
-	if _, err := repository.Get(ctx, "missing"); !errors.Is(err, competios.ErrCompetitionNotFound) {
-		violations = append(violations, fmt.Errorf(
-			"missing get error = %v, want ErrCompetitionNotFound",
-			err,
-		))
-	}
-	if _, err := repository.Update(ctx, "missing", func(*competios.Competition) error {
-		return nil
-	}); !errors.Is(err, competios.ErrCompetitionNotFound) {
-		violations = append(violations, fmt.Errorf(
-			"missing update error = %v, want ErrCompetitionNotFound",
-			err,
-		))
-	}
-	if _, err := repository.Update(ctx, competition.ID, nil); !errors.Is(err, competios.ErrInvalidCommand) {
-		violations = append(violations, fmt.Errorf(
-			"nil update callback error = %v, want ErrInvalidCommand",
-			err,
-		))
-	}
-	if result, err := repository.Update(ctx, competition.ID, func(candidate *competios.Competition) error {
+	violations = append(violations, checkRefusals([]refusal{
+		{"duplicate create", competios.ErrCompetitionAlreadyExists, create(contractCompetition())},
+		{"failed update", sentinel, func() error {
+			_, err := update(competition.ID, func(candidate *competios.Competition) error {
+				candidate.Name = "must roll back"
+				return sentinel
+			})
+			return err
+		}},
+		{"missing get", competios.ErrCompetitionNotFound, func() error { _, err := repository.Get(ctx, "missing"); return err }},
+		{"missing update", competios.ErrCompetitionNotFound, func() error { _, err := update("missing", rename("missing")); return err }},
+		{"nil update callback", competios.ErrInvalidCommand, func() error { _, err := update(competition.ID, nil); return err }},
+	})...)
+	if result, err := update(competition.ID, func(candidate *competios.Competition) error {
 		candidate.ID = "changed-by-callback"
 		return nil
 	}); !errors.Is(err, competios.ErrInvalidCompetition) || result != nil {
-		violations = append(violations, fmt.Errorf(
-			"identity-changing update = (%v, %v), want (nil, ErrInvalidCompetition)",
-			result,
-			err,
-		))
+		violations = append(violations, fmt.Errorf("identity-changing update = (%v, %v), want (nil, ErrInvalidCompetition)", result, err))
 	}
-	afterIdentityChange, err := repository.Get(ctx, competition.ID)
-	if err != nil {
-		violations = append(violations, fmt.Errorf("get after identity-changing update: %w", err))
-	} else if afterIdentityChange.ID != competition.ID {
-		violations = append(violations, fmt.Errorf(
-			"identity-changing update stored ID %q under key %q",
-			afterIdentityChange.ID,
-			competition.ID,
-		))
-	}
+	expect("after refused updates", "Contract Cup")
 
-	raceCompetition := contractCompetition()
-	raceCompetition.ID = "repository-create-race"
-	const concurrentCreates = 32
-	var createWaitGroup sync.WaitGroup
-	createErrors := make(chan error, concurrentCreates)
-	for range concurrentCreates {
-		createWaitGroup.Add(1)
-		go func() {
-			defer createWaitGroup.Done()
-			createErrors <- repository.Create(ctx, raceCompetition)
-		}()
+	updated, err := update(competition.ID, rename("Updated Cup"))
+	if err != nil || updated.Name != "Updated Cup" {
+		return append(violations, fmt.Errorf("successful update = (%+v, %v)", updated, err))
 	}
-	createWaitGroup.Wait()
-	close(createErrors)
-	created := 0
-	for createErr := range createErrors {
-		switch {
-		case createErr == nil:
-			created++
-		case errors.Is(createErr, competios.ErrCompetitionAlreadyExists):
-		default:
-			// Serializable stores may surface bounded transaction-abort errors
-			// under same-document contention. The caller can retry them; the
-			// repository invariant is that at most one create commits.
-		}
-	}
-	if created != 1 {
-		violations = append(violations, fmt.Errorf(
-			"concurrent creates produced %d successful creates, want exactly 1",
-			created,
-		))
-	}
-
-	const concurrentUpdates = 32
-	beforeConcurrent, err := repository.Get(ctx, competition.ID)
-	if err != nil {
-		violations = append(violations, fmt.Errorf("get before concurrent updates: %w", err))
-		return violations
-	}
-	var waitGroup sync.WaitGroup
-	updateErrors := make(chan error, concurrentUpdates)
-	for range concurrentUpdates {
-		waitGroup.Add(1)
-		go func() {
-			defer waitGroup.Done()
-			_, updateErr := repository.Update(ctx, competition.ID, func(candidate *competios.Competition) error {
-				candidate.Name += "x"
-				return nil
-			})
-			updateErrors <- updateErr
-		}()
-	}
-	waitGroup.Wait()
-	close(updateErrors)
-	successfulUpdates := 0
-	for updateErr := range updateErrors {
-		if updateErr == nil {
-			successfulUpdates++
-		}
-	}
-	if successfulUpdates == 0 {
-		violations = append(violations, errors.New("all concurrent updates failed"))
-	}
-	afterConcurrent, err := repository.Get(ctx, competition.ID)
-	if err != nil {
-		violations = append(violations, fmt.Errorf("get after concurrent updates: %w", err))
-	} else if want := beforeConcurrent.Name + strings.Repeat("x", successfulUpdates); afterConcurrent.Name != want {
-		violations = append(violations, fmt.Errorf(
-			"concurrent updates produced name %q, want %q; updates were not serializable",
-			afterConcurrent.Name,
-			want,
-		))
-	}
+	updated.Name = "mutated update result"
+	expect("after update", "Updated Cup")
 	return violations
 }
 
+const concurrentCommands = 32
+
+// raced returns how many of the concurrent runs of one command succeeded.
+// Serializable stores may surface bounded transaction-abort errors under
+// same-document contention, so an error alone is not a violation.
+func raced(command func() error) (succeeded int) {
+	for _, err := range race(concurrentCommands, func(int) error { return command() }) {
+		if err == nil {
+			succeeded++
+		}
+	}
+	return succeeded
+}
+
+func checkRepositoryCreateRace(repository competios.Repository) []error {
+	competition := contractCompetition()
+	created := raced(func() error { return repository.Create(context.Background(), competition) })
+	if created != 1 {
+		return []error{fmt.Errorf("concurrent creates produced %d successful creates, want exactly 1", created)}
+	}
+	return nil
+}
+
+func checkRepositoryUpdateRace(repository competios.Repository) []error {
+	ctx, competition := context.Background(), contractCompetition()
+	if err := repository.Create(ctx, competition); err != nil {
+		return []error{fmt.Errorf("create competition: %w", err)}
+	}
+	updated := raced(func() error {
+		_, err := repository.Update(ctx, competition.ID, func(candidate *competios.Competition) error {
+			candidate.Name += "x"
+			return nil
+		})
+		return err
+	})
+	stored, err := repository.Get(ctx, competition.ID)
+	if want := competition.Name + strings.Repeat("x", updated); updated == 0 || err != nil || stored.Name != want {
+		return []error{fmt.Errorf("after %d concurrent updates = (%+v, %v), want name %q; updates were not serializable", updated, stored, err, want)}
+	}
+	return nil
+}
+
 func contractCompetition() *competios.Competition {
-	competition, err := competios.NewCompetition(competios.NewCompetitionInput{
+	return must(competios.NewCompetition(competios.NewCompetitionInput{
 		ID:               "repository-contract-cup",
 		Name:             "Contract Cup",
 		OwnerSpaceID:     "space-1",
@@ -247,9 +150,5 @@ func contractCompetition() *competios.Competition {
 			ParticipantScheduled: &competios.ParticipantScheduledPolicy{},
 		},
 		CreatedAt: testTime,
-	})
-	if err != nil {
-		panic(err)
-	}
-	return competition
+	}))
 }

@@ -50,8 +50,8 @@ func (n *CompetiosTournamentBattleNavigation) IssueTournamentBattleNavigation(ct
 	if n == nil || execution == nil || execution.Receipt.AdapterID == "" || execution.Receipt.ProviderInstanceID == "" {
 		return "", ErrInvalidInteraction
 	}
-	competition, err := n.resolveCompetition(ctx, binding, competitionID)
-	if err != nil {
+	_, competition, err := resolveTargetCompetition(ctx, n.editions, n.competitions, binding.SpaceID, binding.EditionID, binding.EditionSlug)
+	if err != nil || competition.ID != competitionID {
 		return "", ErrInvalidInteraction
 	}
 	position, err := n.currentCreatorPairing(ctx, binding, competition)
@@ -65,7 +65,7 @@ func (n *CompetiosTournamentBattleNavigation) ResolveTournamentBattleNavigation(
 	if n == nil || target.Kind != contract4competios.TournamentNavigationBattle || target.SeriesSlug != binding.SeriesSlug || target.EditionSlug != binding.EditionSlug || !validOpaqueRef(target.OpaqueRef, "nav1") {
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
-	competition, err := n.resolveCompetition(ctx, binding, "")
+	_, competition, err := resolveTargetCompetition(ctx, n.editions, n.competitions, binding.SpaceID, binding.EditionID, binding.EditionSlug)
 	if err != nil {
 		return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 	}
@@ -80,44 +80,12 @@ func (n *CompetiosTournamentBattleNavigation) ResolveTournamentBattleNavigation(
 	return ResolvedTournamentBattleTarget{}, ErrInvalidInteraction
 }
 
-func (n *CompetiosTournamentBattleNavigation) resolveCompetition(ctx context.Context, binding TournamentBinding, requestedID competios.CompetitionID) (*competios.Competition, error) {
-	edition, err := n.editions.GetEdition(ctx, binding.SpaceID, binding.EditionID)
-	if err != nil || edition.SpaceID != binding.SpaceID || edition.ID != binding.EditionID || edition.Slug != binding.EditionSlug || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil || (requestedID != "" && edition.Target.CompetitionID != requestedID) {
-		return nil, ErrInvalidInteraction
-	}
-	competition, err := n.competitions.Get(ctx, edition.Target.CompetitionID)
-	if err != nil || competition == nil || competition.Validate() != nil || competition.ID != edition.Target.CompetitionID || competition.OwnerSpaceID != competios.SpaceID(binding.SpaceID) {
-		return nil, ErrInvalidInteraction
-	}
-	return competition, nil
-}
-
 func (n *CompetiosTournamentBattleNavigation) currentCreatorPairing(ctx context.Context, binding TournamentBinding, competition *competios.Competition) (*competios.EntryBracketPosition, error) {
-	if n == nil || n.qualifications == nil || competition == nil {
+	standing, err := resolveCreatorStanding(ctx, n.qualifications, competition, binding)
+	if err != nil || standing.position == nil || standing.position.Kind != competios.EntryBracketPositionPairing {
 		return nil, ErrInvalidInteraction
 	}
-	qualification, err := n.qualifications.GetQualificationState(ctx, competition.ID)
-	if err != nil || qualification == nil || qualification.TargetCompetitionID != competition.ID || qualification.Validate() != nil {
-		return nil, ErrInvalidInteraction
-	}
-	recordID := series.CreatorProgrammeRecordID(binding.SpaceID, binding.CreatorID)
-	relation := qualification.EffectiveRelationForCreator(recordID)
-	if relation == nil || relation.TargetCompetitionID != competition.ID || relation.CreatorUserID != string(binding.CreatorID) {
-		return nil, ErrInvalidInteraction
-	}
-	roster, err := effectiveCreatorRoster(qualification, recordID, relation.ID)
-	if err != nil || roster == nil {
-		return nil, ErrInvalidInteraction
-	}
-	entry, err := rosterEntry(competition, *roster)
-	if err != nil {
-		return nil, ErrInvalidInteraction
-	}
-	position, err := competition.CurrentEntryBracketPosition(entry.ID)
-	if err != nil || position == nil || position.Kind != competios.EntryBracketPositionPairing {
-		return nil, ErrInvalidInteraction
-	}
-	return position, nil
+	return standing.position, nil
 }
 
 func (n *CompetiosTournamentBattleNavigation) reference(binding TournamentBinding, competitionID competios.CompetitionID, contestID competios.ContestID, execution competios.ExecutionBinding) string {

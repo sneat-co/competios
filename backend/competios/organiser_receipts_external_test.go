@@ -9,6 +9,7 @@ import (
 )
 
 func TestOrganiserReceiptProbesReturnOnlyExactDurableGenericExecutionOutcomes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
@@ -69,6 +70,7 @@ func TestOrganiserReceiptProbesReturnOnlyExactDurableGenericExecutionOutcomes(t 
 }
 
 func TestQualificationReceiptProbeReauthorizesAndRejectsMismatchedReplay(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service, _, authorizer, verifier, _, _ := qualificationService(t)
 	command := qualificationCommand("probe-qualified-champion")

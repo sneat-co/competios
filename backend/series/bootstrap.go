@@ -313,9 +313,6 @@ func (b *ReferenceBootstrapper) ensure(ctx context.Context, command ReferenceBoo
 func (b *ReferenceBootstrapper) reserveAuthority(ctx context.Context, provenance BootstrapProvenance, spaceID SpaceID) (ReferenceBootstrapAuthorityReservation, error) {
 	reservation, err := b.authority.ReserveReferenceBootstrapAuthority(ctx, provenance, spaceID)
 	if err != nil || !ValidReferenceBootstrapAuthorityReservation(reservation, provenance, spaceID, b.clock().UTC()) {
-		if err == nil {
-			err = ErrReferenceBootstrapAuthority
-		}
 		return ReferenceBootstrapAuthorityReservation{}, errors.Join(ErrReferenceBootstrapAuthority, err)
 	}
 	reservation.ReservedAt = reservation.ReservedAt.UTC()

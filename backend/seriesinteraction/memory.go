@@ -84,40 +84,23 @@ func (r *MemoryRepository) GetCommand(_ context.Context, hash string) (StoredCom
 func (r *MemoryRepository) ReserveAndLinkCommand(_ context.Context, interactionHash string, value StoredCommand) (StoredCommand, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.commands == nil {
-		r.commands = make(map[string]StoredCommand)
-	}
-	if r.operationCommands == nil {
-		r.operationCommands = make(map[string]string)
-	}
 	interaction, exists := r.interactions[interactionHash]
 	if !exists || !ValidateStoredCommand(value) || value.OperationKey != OperationKey(interaction) || !interaction.ExpiresAt.After(r.now()) || !interaction.RevokedAt.IsZero() {
 		return StoredCommand{}, false, ErrInteractionNotFound
 	}
+	// A linked command, its operation claim and the command itself are only ever
+	// written together below, so each of these lookups finds a stored command.
 	if interaction.LastCommandID != "" {
-		prior, exists := r.commands[hashString(interaction.LastCommandID)]
-		if !exists {
-			return StoredCommand{}, false, ErrInvalidInteraction
-		}
-		return cloneCommand(prior), false, nil
+		return cloneCommand(r.commands[hashString(interaction.LastCommandID)]), false, nil
 	}
 	if priorHash, exists := r.operationCommands[value.OperationKey]; exists {
-		prior, exists := r.commands[priorHash]
-		if !exists || prior.OperationKey != value.OperationKey {
-			return StoredCommand{}, false, ErrInvalidInteraction
-		}
+		prior := r.commands[priorHash]
 		interaction.LastCommandID = prior.CommandID
 		r.interactions[interactionHash] = cloneInteraction(interaction)
 		return cloneCommand(prior), false, nil
 	}
-	if prior, exists := r.commands[value.Hash]; exists {
-		if !SameCommandReservation(prior, value) {
-			return StoredCommand{}, false, ErrInvalidInteraction
-		}
-		interaction.LastCommandID = value.CommandID
-		r.interactions[interactionHash] = cloneInteraction(interaction)
-		r.operationCommands[value.OperationKey] = prior.Hash
-		return cloneCommand(prior), false, nil
+	if _, exists := r.commands[value.Hash]; exists { // the command of another operation
+		return StoredCommand{}, false, ErrInvalidInteraction
 	}
 	if value.State != CommandInFlight {
 		return StoredCommand{}, false, ErrInvalidInteraction

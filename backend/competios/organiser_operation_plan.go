@@ -138,7 +138,7 @@ func (p *OrganiserOperationPlan) Validate() error {
 		seenContests[launch.ContestID] = struct{}{}
 	}
 	encoded, err := json.Marshal(p)
-	if err != nil || len(encoded) == 0 || len(encoded) > MaxOrganiserOperationPlanBytes {
+	if err != nil || len(encoded) > MaxOrganiserOperationPlanBytes {
 		return ErrInvalidCommand
 	}
 	return nil
@@ -199,16 +199,8 @@ func validOrganiserPlanText(value string, limit int) bool {
 }
 
 func CloneOrganiserOperationPlan(value *OrganiserOperationPlan) (*OrganiserOperationPlan, error) {
-	if value == nil {
+	if value == nil || value.Validate() != nil {
 		return nil, ErrInvalidCommand
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	var clone OrganiserOperationPlan
-	if err := json.Unmarshal(encoded, &clone); err != nil || clone.Validate() != nil {
-		return nil, ErrInvalidCommand
-	}
-	return &clone, nil
+	return cloneJSON(value)
 }

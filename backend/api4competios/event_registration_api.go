@@ -20,11 +20,7 @@ func servePublicRegistrationDraft(c Config, w http.ResponseWriter, r *http.Reque
 		return true
 	}
 	value, err := application.PublicRegistrationDraft(r.Context(), "/"+strings.Join(p[:marker], "/"), p[marker+1:])
-	if err != nil {
-		writeApplicationError(w, err, false)
-		return true
-	}
-	writePublicJSON(w, r, value, "")
+	answerPublic(w, r, value, err)
 	return true
 }
 
@@ -66,12 +62,11 @@ func serveParticipantRegistrations(c Config, w http.ResponseWriter, r *http.Requ
 	if len(p) < 2 || p[0] != "participant" || p[1] != "registrations" {
 		return false
 	}
-	application, ok := c.Application.(EventRegistrationApplication)
-	if !ok || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
+	application, ok := protectedApplication[EventRegistrationApplication](c, w)
+	if !ok {
 		return true
 	}
-	principal, _, authenticated := authenticate(c, w, r, "participant.registrations")
+	principal, authenticated := authenticate(c, w, r, "participant.registrations")
 	if !authenticated {
 		return true
 	}
@@ -79,15 +74,11 @@ func serveParticipantRegistrations(c Config, w http.ResponseWriter, r *http.Requ
 	var err error
 	switch {
 	case r.Method == http.MethodPost && len(p) == 2 && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[SubmitRegistrationCommand](w, r)
+		if !valid {
 			return true
 		}
-		var body SubmitRegistrationCommand
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		body.IdempotencyKey = r.Header.Get("Idempotency-Key")
+		body.IdempotencyKey = key
 		value, err = application.SubmitEventRegistration(r.Context(), principal, body)
 	case r.Method == http.MethodGet && len(p) == 2:
 		eventID := r.URL.Query().Get("eventID")
@@ -99,17 +90,9 @@ func serveParticipantRegistrations(c Config, w http.ResponseWriter, r *http.Requ
 	case r.Method == http.MethodGet && len(p) == 3 && validOpaquePathSegment(p[2]) && r.URL.RawQuery == "":
 		value, err = application.ParticipantRegistration(r.Context(), principal, decodeOpaquePathSegment(p[2]))
 	default:
-		if r.Method != http.MethodGet && r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
-		} else {
-			writeError(w, http.StatusNotFound, "not_found")
-		}
+		writeError(w, http.StatusNotFound, "not_found")
 		return true
 	}
-	if err != nil {
-		writeApplicationError(w, err, true)
-		return true
-	}
-	writePrivateJSON(w, http.StatusOK, value)
+	answer(w, http.StatusOK, value, err)
 	return true
 }

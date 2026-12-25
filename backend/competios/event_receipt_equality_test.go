@@ -7,6 +7,7 @@ import (
 )
 
 func TestEventAndTournamentReceiptEqualityHelpers(t *testing.T) {
+	t.Parallel()
 	left := competios.EventReceipt{CommandID: "c1", EventID: "e1", PayloadHash: "abc"}
 	right := left
 	if !competios.EventReceiptsEqual(left, right) {

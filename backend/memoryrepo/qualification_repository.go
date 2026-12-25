@@ -31,11 +31,7 @@ func (r *QualificationRepository) GetQualificationState(
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	state := r.states[target]
-	if state == nil {
-		return &competios.QualificationState{TargetCompetitionID: target, Receipts: make(map[string]competios.QualificationCommandReceipt)}, nil
-	}
-	return competios.CloneQualificationState(state)
+	return competios.CloneQualificationState(r.stateLocked(target))
 }
 
 func (r *QualificationRepository) UpdateQualificationState(
@@ -48,26 +44,24 @@ func (r *QualificationRepository) UpdateQualificationState(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	state := r.states[target]
-	if state == nil {
-		state = &competios.QualificationState{TargetCompetitionID: target, Receipts: make(map[string]competios.QualificationCommandReceipt)}
-	}
-	candidate, err := competios.CloneQualificationState(state)
-	if err != nil {
-		return nil, err
-	}
-	if err := update(candidate); err != nil {
-		return nil, err
-	}
-	if err := candidate.Validate(); err != nil {
-		return nil, err
-	}
-	committed, err := competios.CloneQualificationState(candidate)
+	return r.reviseLocked(target, update)
+}
+
+func (r *QualificationRepository) reviseLocked(target competios.CompetitionID, update func(*competios.QualificationState) error) (*competios.QualificationState, error) {
+	committed, err := revise(r.stateLocked(target), competios.CloneQualificationState, (*competios.QualificationState).Validate, update)
 	if err != nil {
 		return nil, err
 	}
 	r.states[target] = committed
 	return competios.CloneQualificationState(committed)
+}
+
+// stateLocked returns the stored ledger of a Competition, or an empty one.
+func (r *QualificationRepository) stateLocked(target competios.CompetitionID) *competios.QualificationState {
+	if state := r.states[target]; state != nil {
+		return state
+	}
+	return &competios.QualificationState{TargetCompetitionID: target, Receipts: make(map[string]competios.QualificationCommandReceipt)}
 }
 
 func (r *QualificationRepository) ListPendingQualificationOutboxTargets(_ context.Context, limit int) ([]competios.QualificationOutboxTarget, error) {

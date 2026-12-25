@@ -33,7 +33,7 @@ func WithEventRepositoryDefect(harness EventRepositoryHarness, defect EventRepos
 type defectiveEventRepository struct {
 	EventRepositoryHarness
 	defect EventRepositoryDefect
-	seen   []competios.EventID
+	seen   []competios.EventRecord
 }
 
 func (r *defectiveEventRepository) CreateEvent(
@@ -44,7 +44,7 @@ func (r *defectiveEventRepository) CreateEvent(
 ) (competios.EventRecord, competios.TournamentRecord, *competios.Competition, bool, error) {
 	event, tournament, stored, created, err := r.EventRepositoryHarness.CreateEvent(ctx, creation, competition, receipt)
 	if err == nil {
-		r.seen = append(r.seen, event.Event.ID)
+		r.seen = append(r.seen, event)
 		if r.defect == EventDefectReplaysAsCreated {
 			created = true
 		}
@@ -56,15 +56,7 @@ func (r *defectiveEventRepository) ListPublishedEvents(ctx context.Context) ([]c
 	if r.defect != EventDefectLeaksDraftsPublicly {
 		return r.EventRepositoryHarness.ListPublishedEvents(ctx)
 	}
-	result := make([]competios.EventRecord, 0, len(r.seen))
-	for _, id := range r.seen {
-		record, err := r.GetEvent(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, record)
-	}
-	return result, nil
+	return r.seen, nil
 }
 
 func (r *defectiveEventRepository) GetTournamentByCompetition(ctx context.Context, id competios.CompetitionID) (competios.TournamentRecord, error) {

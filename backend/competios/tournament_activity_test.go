@@ -9,6 +9,7 @@ import (
 )
 
 func TestTournamentActivityCatalogResolvesOnlyServerOwnedRulesets(t *testing.T) {
+	t.Parallel()
 	catalogue := DefaultTournamentActivityCatalog()
 	values, err := catalogue.ListTournamentActivities(t.Context())
 	if err != nil || len(values) != 1 || values[0].Key != OrganiserScoredActivityKey || values[0].GameID != "competios-offline" || values[0].RulesetVersion != "organiser-scored-v1" || !values[0].Supports(contract4competios.ParticipantTeam, "round-robin") {
@@ -27,6 +28,7 @@ func TestTournamentActivityCatalogResolvesOnlyServerOwnedRulesets(t *testing.T) 
 }
 
 func TestOrganiserScoredRulesetIsStructuralAndExact(t *testing.T) {
+	t.Parallel()
 	validator := OrganiserScoredRulesetValidator{}
 	for _, ruleset := range []RulesetRef{
 		{GameID: "competios-offline", RulesetVersion: "organiser-scored-v1", ParticipantKind: ParticipantKindPerson},
@@ -65,6 +67,7 @@ func (v *activityFallbackValidator) ValidateResult(_ context.Context, ruleset Ru
 }
 
 func TestTournamentActivityRulesetCompositionKeepsHostGames(t *testing.T) {
+	t.Parallel()
 	fallback := new(activityFallbackValidator)
 	validator, err := NewTournamentActivityRulesetValidator(fallback)
 	if err != nil {

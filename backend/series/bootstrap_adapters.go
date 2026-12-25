@@ -2,7 +2,6 @@ package series
 
 import (
 	"context"
-	"errors"
 
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
@@ -66,16 +65,10 @@ func (p *ServiceTargetCompetitionBootstrapPort) EnsureTargetCompetition(ctx cont
 		editionID:  request.EditionID,
 		binding:    binding,
 	}
-	outcome, _, err := p.service.EnsureCompetitionWithDelegationUsingRepository(
+	_, _, err := p.service.EnsureCompetitionWithDelegationUsingRepository(
 		ctx, caller, request.Provenance.StageCommandID, request.Spec.Input, delegation, committer,
 	)
-	if err != nil {
-		return err
-	}
-	if outcome.CompetitionID != request.Spec.Input.ID {
-		return errors.Join(ErrInvalidSeries, competios.ErrInvalidCompetition)
-	}
-	return nil
+	return err
 }
 
 type editionTargetCompetitionCommitter struct {

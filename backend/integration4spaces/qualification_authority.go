@@ -3,7 +3,6 @@ package integration4spaces
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
@@ -11,7 +10,6 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 	"github.com/sneat-co/sneat-go-core/coretypes"
-	"github.com/sneat-co/sneat-go-core/facade"
 )
 
 const stageQualificationAuthority = "qualification-authority"
@@ -65,7 +63,7 @@ func (a *QualificationAuthority) ReserveQualificationAuthority(ctx context.Conte
 		command.CommandID == "" || command.TargetCompetitionID == "" || command.ActorUserID == "" {
 		return competios.QualificationAuthorityReservation{}, contract4competios.ErrNotFound
 	}
-	reservation, err := a.authority.ReserveRoleCapability(facade.NewContextWithUserID(ctx, command.ActorUserID), contract4spaceus.ReserveRoleCapabilityRequest{
+	reservation, err := reserveRole(ctx, a.authority, a.now().UTC(), "Core Space qualification authority", command.ActorUserID, contract4spaceus.ReserveRoleCapabilityRequest{
 		ReserveCapabilityRequest: contract4spaceus.ReserveCapabilityRequest{
 			SpaceID:    coretypes.SpaceID(a.spaceID),
 			Capability: CapabilityNamespace(),
@@ -75,19 +73,9 @@ func (a *QualificationAuthority) ReserveQualificationAuthority(ctx context.Conte
 			TTL:        contract4spaceus.MaxReservationTTL,
 		},
 		RequiredRoles: []string{a.requiredRole},
-	})
+	}, contract4competios.ErrNotFound)
 	if err != nil {
-		return competios.QualificationAuthorityReservation{}, fmt.Errorf("reserve Core Space qualification authority: %w", err)
-	}
-	if err = a.authority.ValidateReservation(ctx, reservation); err != nil {
-		return competios.QualificationAuthorityReservation{}, fmt.Errorf("validate Core Space qualification authority: %w", err)
-	}
-	if reservation.SpaceID != coretypes.SpaceID(a.spaceID) || reservation.ActorID != command.ActorUserID ||
-		reservation.Capability != CapabilityNamespace() || reservation.Purpose != authorization.Action || reservation.Stage != stageQualificationAuthority ||
-		reservation.ID == "" || reservation.EvidenceID == "" || reservation.CommandDigest == "" || reservation.IssuedAt.IsZero() || reservation.ExpiresAt.IsZero() ||
-		!reservation.ExpiresAt.After(reservation.IssuedAt) || reservation.ExpiresAt.Sub(reservation.IssuedAt) > contract4spaceus.MaxReservationTTL ||
-		a.now().UTC().Before(reservation.IssuedAt) || !a.now().UTC().Before(reservation.ExpiresAt) {
-		return competios.QualificationAuthorityReservation{}, contract4competios.ErrNotFound
+		return competios.QualificationAuthorityReservation{}, err
 	}
 	return competios.QualificationAuthorityReservation{
 		ID: reservation.ID, CommandID: command.CommandID,

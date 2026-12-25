@@ -2,13 +2,9 @@
 package dal4competios
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"io"
+	"sync"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -23,11 +19,16 @@ const (
 	chunksCollection       = "chunks"
 
 	persistedCompetitionSchemaVersion = 2
-	persistedCompetitionEncoding      = "json+gzip"
+	persistedCompetitionEncoding      = chunkedPayloadEncoding
 	persistedCompetitionChunkSize     = 256 * 1024
 	maxPersistedCompetitionChunks     = 32
 	maxCompetitionJSONBytes           = 32 * 1024 * 1024
 )
+
+var competitionFormat = chunkedFormat{
+	schemaVersion: persistedCompetitionSchemaVersion, chunkSize: persistedCompetitionChunkSize,
+	maxChunks: maxPersistedCompetitionChunks, maxJSONBytes: maxCompetitionJSONBytes,
+}
 
 // extensionKey is the canonical root for every Competios-owned Firestore key.
 // It mirrors the extension-key construction used by other extensions (for
@@ -39,7 +40,9 @@ func extensionKey() *record.Key {
 
 // Repository is the production Competios repository backed by a DALgo database.
 type Repository struct {
-	_                                      noCopy
+	// Lets go vet reject accidental copies: a Repository holds process-local
+	// coordination state and must be passed by pointer.
+	_                                      [0]sync.Mutex
 	DB                                     dal.DB
 	draftFailureHook                       func(string) error
 	draftStarts                            *draftStartContentionGate
@@ -49,11 +52,6 @@ type Repository struct {
 	qualificationOutboxBackfillFailureHook func(string) error
 	bootstrapValidator                     ReferenceBootstrapTransactionValidator
 	competitionCreationValidator           CompetitionCreationTransactionValidator
-	// Transaction read hooks are test seams only. Production constructors leave
-	// them nil; they let emulator tests hold independent transactions after the
-	// same aggregate read and prove Firestore retry behaviour.
-	competitionTransactionReadHook  func(competios.CompetitionID)
-	qualificationCorrectionReadHook func(competios.CompetitionID)
 }
 
 // ReferenceBootstrapTransactionValidator is a narrow provider seam invoked
@@ -183,9 +181,7 @@ type persistedCompetitionRecord struct {
 	SourceDraftID competios.DraftID `json:"sourceDraftID,omitempty" firestore:"sourceDraftID,omitempty"`
 }
 
-type persistedCompetitionChunk struct {
-	Data []byte `json:"data" firestore:"data"`
-}
+type persistedCompetitionChunk = persistedChunk
 
 type persistedCompetitionEntry = record.DataWithID[string, *persistedCompetitionRecord]
 type persistedCompetitionChunkEntry = record.DataWithID[string, *persistedCompetitionChunk]
@@ -224,57 +220,13 @@ func encodeCompetition(
 	if err := competition.Validate(); err != nil {
 		return persistedCompetitionRecord{}, nil, err
 	}
-	competitionJSON, err := json.Marshal(competition)
+	manifest, chunks, err := competitionFormat.seal(competition)
 	if err != nil {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf("encode competition %q: %w", competition.ID, err)
+		return persistedCompetitionRecord{}, nil, fmt.Errorf("%w: encode competition %q: %w", competios.ErrInvalidCompetition, competition.ID, err)
 	}
-	return encodeCompetitionJSON(competition.ID, competitionJSON)
-}
-
-func encodeCompetitionJSON(
-	competitionID competios.CompetitionID,
-	competitionJSON []byte,
-) (persistedCompetitionRecord, [][]byte, error) {
-	if len(competitionJSON) > maxCompetitionJSONBytes {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf(
-			"%w: competition %q JSON is %d bytes",
-			competios.ErrInvalidCompetition,
-			competitionID,
-			len(competitionJSON),
-		)
-	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write(competitionJSON); err != nil {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf("compress competition %q: %w", competitionID, err)
-	}
-	if err := writer.Close(); err != nil {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf("compress competition %q: %w", competitionID, err)
-	}
-	payload := compressed.Bytes()
-	chunkCount := (len(payload) + persistedCompetitionChunkSize - 1) /
-		persistedCompetitionChunkSize
-	if chunkCount < 1 || chunkCount > maxPersistedCompetitionChunks {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf(
-			"%w: competition %q requires %d persistence chunks",
-			competios.ErrInvalidCompetition,
-			competitionID,
-			chunkCount,
-		)
-	}
-	chunks := make([][]byte, chunkCount)
-	for index := range chunks {
-		start := index * persistedCompetitionChunkSize
-		end := min(start+persistedCompetitionChunkSize, len(payload))
-		chunks[index] = append([]byte(nil), payload[start:end]...)
-	}
-	checksum := sha256.Sum256(payload)
 	return persistedCompetitionRecord{
-		SchemaVersion: persistedCompetitionSchemaVersion,
-		Encoding:      persistedCompetitionEncoding,
-		ChunkCount:    chunkCount,
-		PayloadSize:   len(payload),
-		PayloadSHA256: fmt.Sprintf("%x", checksum),
+		SchemaVersion: manifest.SchemaVersion, Encoding: manifest.Encoding, ChunkCount: manifest.ChunkCount,
+		PayloadSize: manifest.PayloadSize, PayloadSHA256: manifest.PayloadSHA256,
 	}, chunks, nil
 }
 
@@ -283,56 +235,11 @@ func decodeCompetition(
 	persisted persistedCompetitionRecord,
 	chunks [][]byte,
 ) (*competios.Competition, error) {
-	if persisted.SchemaVersion != persistedCompetitionSchemaVersion ||
-		persisted.Encoding != persistedCompetitionEncoding ||
-		persisted.ChunkCount < 1 ||
-		persisted.ChunkCount > maxPersistedCompetitionChunks ||
-		persisted.ChunkCount != len(chunks) ||
-		persisted.PayloadSize < 1 ||
-		persisted.PayloadSize > persisted.ChunkCount*persistedCompetitionChunkSize ||
-		persisted.PayloadSize <=
-			(persisted.ChunkCount-1)*persistedCompetitionChunkSize ||
-		len(persisted.PayloadSHA256) != sha256.Size*2 {
-		return nil, fmt.Errorf(
-			"decode competition %q: invalid persistence manifest",
-			competitionID,
-		)
-	}
-	payload := make([]byte, 0, persisted.PayloadSize)
-	for index, chunk := range chunks {
-		if len(chunk) == 0 || len(chunk) > persistedCompetitionChunkSize {
-			return nil, fmt.Errorf("decode competition %q: invalid chunk", competitionID)
-		}
-		if index < len(chunks)-1 &&
-			len(chunk) != persistedCompetitionChunkSize {
-			return nil, fmt.Errorf("decode competition %q: short non-final chunk", competitionID)
-		}
-		payload = append(payload, chunk...)
-	}
-	if len(payload) != persisted.PayloadSize {
-		return nil, fmt.Errorf("decode competition %q: payload size mismatch", competitionID)
-	}
-	checksum := sha256.Sum256(payload)
-	if fmt.Sprintf("%x", checksum) != persisted.PayloadSHA256 {
-		return nil, fmt.Errorf("decode competition %q: payload checksum mismatch", competitionID)
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("decode competition %q: open compressed payload: %w", competitionID, err)
-	}
-	competitionJSON, err := io.ReadAll(io.LimitReader(reader, maxCompetitionJSONBytes+1))
-	closeErr := reader.Close()
-	if err != nil {
-		return nil, fmt.Errorf("decode competition %q: decompress payload: %w", competitionID, err)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("decode competition %q: close compressed payload: %w", competitionID, closeErr)
-	}
-	if len(competitionJSON) > maxCompetitionJSONBytes {
-		return nil, fmt.Errorf("decode competition %q: decompressed payload is too large", competitionID)
-	}
 	var competition competios.Competition
-	if err := json.Unmarshal(competitionJSON, &competition); err != nil {
+	if err := competitionFormat.open(chunkedPayload{
+		SchemaVersion: persisted.SchemaVersion, Encoding: persisted.Encoding, ChunkCount: persisted.ChunkCount,
+		PayloadSize: persisted.PayloadSize, PayloadSHA256: persisted.PayloadSHA256,
+	}, chunks, &competition); err != nil {
 		return nil, fmt.Errorf("decode competition %q: %w", competitionID, err)
 	}
 	if competition.ID != competitionID {
@@ -348,33 +255,16 @@ func decodeCompetition(
 	return &competition, nil
 }
 
-func validatePersistentCompetitionID(competitionID competios.CompetitionID) error {
-	if err := competios.ValidateCompetitionID(competitionID); err != nil {
-		return err
-	}
-	if err := record.ValidateStringID(string(competitionID)); err != nil {
-		return competios.ErrInvalidCompetition
-	}
-	return nil
-}
-
-type competitionGetter interface {
-	Get(ctx context.Context, record record.Record) error
-}
-
 func loadCompetition(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	competitionID competios.CompetitionID,
 ) (*competios.Competition, persistedCompetitionRecord, error) {
-	if err := validatePersistentCompetitionID(competitionID); err != nil {
+	if err := competios.ValidateCompetitionID(competitionID); err != nil {
 		return nil, persistedCompetitionRecord{}, err
 	}
 	entry := newPersistedCompetitionEntry(competitionID)
-	if err := getter.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return nil, persistedCompetitionRecord{}, competios.ErrCompetitionNotFound
-		}
+	if err := getRequired(ctx, getter, entry.Record, competios.ErrCompetitionNotFound); err != nil {
 		return nil, persistedCompetitionRecord{}, err
 	}
 	persisted := *entry.Data
@@ -390,13 +280,9 @@ func loadCompetition(
 	if competios.IsDraftCompetitionID(competitionID) && persisted.SourceDraftID == "" {
 		return nil, persistedCompetitionRecord{}, competios.ErrInvalidCompetition
 	}
-	chunks := make([][]byte, persisted.ChunkCount)
-	for index := range chunks {
-		chunkEntry := newPersistedCompetitionChunkEntry(competitionID, index)
-		if err := getter.Get(ctx, chunkEntry.Record); err != nil {
-			return nil, persistedCompetitionRecord{}, err
-		}
-		chunks[index] = append([]byte(nil), chunkEntry.Data.Data...)
+	chunks, err := loadChunks(ctx, getter, func(index int) *record.Key { return competitionChunkKey(competitionID, index) }, persisted.ChunkCount)
+	if err != nil {
+		return nil, persistedCompetitionRecord{}, err
 	}
 	competition, err := decodeCompetition(competitionID, persisted, chunks)
 	return competition, persisted, err
@@ -408,32 +294,42 @@ func loadCompetition(
 // competition.
 func loadAndValidateCompetitionSource(
 	ctx context.Context,
-	getter competitionGetter,
-	competitionID competios.CompetitionID,
+	getter recordGetter,
 	competition *competios.Competition,
 	persisted persistedCompetitionRecord,
 ) (*competios.Draft, error) {
 	if persisted.SourceDraftID == "" {
-		if competios.IsDraftCompetitionID(competitionID) {
-			return nil, competios.ErrInvalidCompetition
-		}
 		return nil, nil // Ordinary Repository.Create records predate draft submission.
 	}
 	draft, draftRecord, err := loadDraft(ctx, getter, persisted.SourceDraftID)
 	if err != nil {
-		return nil, competios.ErrInvalidCompetition
+		return nil, brokenBy(err, competios.ErrInvalidCompetition)
 	}
 	// The persisted draft shape and natural-key fields are validated by
 	// loadDraft before they are trusted to identify the authoritative owner
 	// index and page.
 	principal := draft.EffectivePrincipal()
 	if _, _, err := loadAndValidateDraftOwnerMembership(ctx, getter, principal, draft, draftRecord); err != nil {
-		return nil, competios.ErrInvalidCompetition
+		return nil, brokenBy(err, competios.ErrInvalidCompetition)
 	}
 	if err := competios.ValidateCompetitionMatchesSubmittedDraft(draft, competition); err != nil {
 		return nil, competios.ErrInvalidCompetition
 	}
 	return draft, nil
+}
+
+// loadSourcedCompetition loads a competition and, for one created by
+// SubmitDraft, the draft that proves it.
+func loadSourcedCompetition(ctx context.Context, getter recordGetter, id competios.CompetitionID) (*competios.Competition, persistedCompetitionRecord, *competios.Draft, error) {
+	competition, persisted, err := loadCompetition(ctx, getter, id)
+	if err != nil {
+		return nil, persistedCompetitionRecord{}, nil, err
+	}
+	source, err := loadAndValidateCompetitionSource(ctx, getter, competition, persisted)
+	if err != nil {
+		return nil, persistedCompetitionRecord{}, nil, err
+	}
+	return competition, persisted, source, nil
 }
 
 func (r *Repository) Create(ctx context.Context, competition *competios.Competition) error {
@@ -444,19 +340,11 @@ func (r *Repository) Create(ctx context.Context, competition *competios.Competit
 	if competios.IsDraftCompetitionID(competition.ID) {
 		return competios.ErrInvalidCompetition
 	}
-	if err := validatePersistentCompetitionID(competition.ID); err != nil {
-		return err
-	}
-	if r == nil || r.DB == nil {
-		return competios.ErrPortNotConfigured
-	}
 	entry := newPersistedCompetitionEntry(competition.ID)
 	*entry.Data = persisted
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		existing := newPersistedCompetitionEntry(competition.ID)
-		if getErr := tx.Get(ctx, existing.Record); getErr == nil {
-			return competios.ErrCompetitionAlreadyExists
-		} else if !record.IsNotFound(getErr) {
+		if getErr := requireAbsent(ctx, tx, existing.Record, competios.ErrCompetitionAlreadyExists); getErr != nil {
 			return getErr
 		}
 		if err := r.failDraft(competitionManifestInsertPoint()); err != nil {
@@ -465,18 +353,14 @@ func (r *Repository) Create(ctx context.Context, competition *competios.Competit
 		if err := tx.Insert(ctx, entry.Record); err != nil {
 			return err
 		}
-		for index, data := range chunks {
-			chunkEntry := newPersistedCompetitionChunkEntry(competition.ID, index)
-			chunkEntry.Data.Data = data
-			if err := r.failDraft(competitionChunkInsertPoint(index)); err != nil {
-				return err
-			}
-			if err := tx.Insert(ctx, chunkEntry.Record); err != nil {
-				return err
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return competitionChunkKey(competition.ID, index) }, chunks: chunks,
+			before: at(r.failDraft, competitionChunkInsertPoint),
+		}).insert(ctx, tx); err != nil {
+			return err
 		}
 		return r.finishDraftCommit()
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return err
 	}
@@ -487,27 +371,16 @@ func (r *Repository) Get(
 	ctx context.Context,
 	competitionID competios.CompetitionID,
 ) (*competios.Competition, error) {
-	if err := validatePersistentCompetitionID(competitionID); err != nil {
+	if err := competios.ValidateCompetitionID(competitionID); err != nil {
 		return nil, err
-	}
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
 	}
 	var competition *competios.Competition
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
-		var persisted persistedCompetitionRecord
-		competition, persisted, loadErr = loadCompetition(ctx, tx, competitionID)
-		if loadErr != nil {
-			return loadErr
-		}
-		_, loadErr = loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, persisted)
+		competition, _, _, loadErr = loadSourcedCompetition(ctx, tx, competitionID)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return competition, nil
+	})
+	return committed(competition, err)
 }
 
 func (r *Repository) Update(
@@ -518,7 +391,7 @@ func (r *Repository) Update(
 	if update == nil {
 		return nil, competios.ErrInvalidCommand
 	}
-	if err := validatePersistentCompetitionID(competitionID); err != nil {
+	if err := competios.ValidateCompetitionID(competitionID); err != nil {
 		return nil, err
 	}
 	if r == nil || r.DB == nil {
@@ -529,15 +402,8 @@ func (r *Repository) Update(
 		return nil, err
 	}
 	defer release()
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		competition, previous, err := loadCompetition(ctx, tx, competitionID)
-		if err != nil {
-			return err
-		}
-		if r.competitionTransactionReadHook != nil {
-			r.competitionTransactionReadHook(competitionID)
-		}
-		sourceDraft, err := loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, previous)
+	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		competition, previous, sourceDraft, err := loadSourcedCompetition(ctx, tx, competitionID)
 		if err != nil {
 			return err
 		}
@@ -551,11 +417,7 @@ func (r *Repository) Update(
 				competitionID,
 			)
 		}
-		if sourceDraft != nil {
-			if err := competios.ValidateCompetitionMatchesSubmittedDraft(sourceDraft, competition); err != nil {
-				return competios.ErrInvalidCompetition
-			}
-		} else if competios.IsDraftCompetitionID(competitionID) {
+		if sourceDraft != nil && competios.ValidateCompetitionMatchesSubmittedDraft(sourceDraft, competition) != nil {
 			return competios.ErrInvalidCompetition
 		}
 		persisted, chunks, err := encodeCompetition(competition)
@@ -579,27 +441,15 @@ func (r *Repository) Update(
 		if err := tx.Set(ctx, entry.Record); err != nil {
 			return err
 		}
-		for index, data := range chunks {
-			chunkEntry := newPersistedCompetitionChunkEntry(competitionID, index)
-			chunkEntry.Data.Data = data
-			if err := r.failDraft(submittedCompetitionChunkSetPoint(index)); err != nil {
-				return err
-			}
-			if err := tx.Set(ctx, chunkEntry.Record); err != nil {
-				return err
-			}
-		}
-		for index := len(chunks); index < previous.ChunkCount; index++ {
-			if err := r.failDraft(competitionChunkDeletePoint(index)); err != nil {
-				return err
-			}
-			if err := tx.Delete(ctx, competitionChunkKey(competitionID, index)); err != nil {
-				return err
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return competitionChunkKey(competitionID, index) }, chunks: chunks, previous: previous.ChunkCount,
+			before: at(r.failDraft, submittedCompetitionChunkSetPoint), beforeDelete: at(r.failDraft, competitionChunkDeletePoint),
+		}).set(ctx, tx); err != nil {
+			return err
 		}
 		result = competition
 		return r.finishDraftCommit()
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		// The callback can finish before an adapter commits its transaction.
 		// Never expose that provisional aggregate when the enclosing transaction
@@ -610,4 +460,20 @@ func (r *Repository) Update(
 		return nil, err
 	}
 	return result, nil
+}
+
+// runReadwrite runs one serializable transaction.
+func (r *Repository) runReadwrite(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
+	if r == nil || r.DB == nil {
+		return competios.ErrPortNotConfigured
+	}
+	return r.DB.RunReadwriteTransaction(ctx, worker, append(options, dal.TxWithIsolationLevel(dal.TxSerializable))...)
+}
+
+// runReadonly runs one consistent read.
+func (r *Repository) runReadonly(ctx context.Context, worker dal.ROTxWorker) error {
+	if r == nil || r.DB == nil {
+		return competios.ErrPortNotConfigured
+	}
+	return r.DB.RunReadonlyTransaction(ctx, worker, dal.TxWithIsolationLevel(dal.TxSerializable))
 }

@@ -18,6 +18,7 @@ import (
 )
 
 func TestSeriesInteractionRepositoryReserveAndLinkIsAtomic(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	interaction := interactionTestValue("interaction", now)
@@ -68,6 +69,7 @@ func TestSeriesInteractionRepositoryReserveAndLinkIsAtomic(t *testing.T) {
 }
 
 func TestSeriesInteractionRepositorySharedConformance(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	if err := seriesinteraction.CheckRepositoryConformance(context.Background(), repository, &now); err != nil {
@@ -76,6 +78,7 @@ func TestSeriesInteractionRepositorySharedConformance(t *testing.T) {
 }
 
 func TestSeriesInteractionRepositoryRejectsExpiredAndCopiesNestedValues(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	expired := interactionTestValue("expired", now)
@@ -96,6 +99,7 @@ func TestSeriesInteractionRepositoryRejectsExpiredAndCopiesNestedValues(t *testi
 }
 
 func TestSeriesInteractionRepositoryOnlyRevocationIsMutableAndPublicNeedsNoPrincipal(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	public := interactionTestValue("public", now)
@@ -127,6 +131,7 @@ func TestSeriesInteractionRepositoryOnlyRevocationIsMutableAndPublicNeedsNoPrinc
 }
 
 func TestSeriesInteractionRepositoryCommandReceiptIsImmutableAfterCompletion(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	interaction := interactionTestValue("command-interaction", now)
@@ -156,6 +161,7 @@ func TestSeriesInteractionRepositoryCommandReceiptIsImmutableAfterCompletion(t *
 }
 
 func TestSeriesInteractionRepositoryRejectsCorruptPayloadAndExpiryManifest(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	interaction := interactionTestValue("corrupt", now)
@@ -179,6 +185,7 @@ func TestSeriesInteractionRepositoryRejectsCorruptPayloadAndExpiryManifest(t *te
 }
 
 func TestSeriesInteractionRepositoryRejectsChecksumValidCorruptCompletedEnvelope(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := NewSeriesInteractionRepository(sneatcoretesting.NewInMemoryTestDB(), func() time.Time { return now })
 	interaction := interactionTestValue("corrupt-command-envelope", now)

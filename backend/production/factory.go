@@ -150,7 +150,7 @@ func New(config Config) (*Application, error) {
 		config.Enrollment == nil || config.Teams == nil || config.Adjudication == nil || config.Rulesets == nil || config.Scheduling == nil || config.ExecutionProvider == nil || config.ExecutionEventVerifier == nil ||
 		config.QualificationAuth == nil || config.QualificationEvidence == nil || config.QualificationMirror == nil || config.QualificationOutboxAuthority == nil || config.OrganiserAuthority == nil || config.BootstrapValidator == nil || config.BootstrapCompetitionValidator == nil ||
 		config.BootstrapAuthority == nil || config.BootstrapSpaces == nil || config.BootstrapCompetitionAuthority == nil ||
-		config.Now == nil || len(config.PlatformCryptoKey) != 32 || config.DeploymentScope == "" || len(config.Presentation) == 0 {
+		config.Now == nil || config.DeploymentScope == "" || len(config.Presentation) == 0 {
 		return nil, errors.New("competios production: incomplete configuration")
 	}
 	cursorKey, identityKey, err := deriveKeyMaterial(config.PlatformCryptoKey)
@@ -161,31 +161,22 @@ func New(config Config) (*Application, error) {
 		return nil, errors.New("competios production: qualification outbox job has another deployment")
 	}
 	if config.Random == nil {
-		config.Random = func(bytes []byte) error { _, err := rand.Read(bytes); return err }
+		config.Random = systemRandom
 	}
+	var wiring wiring
 	rateLimiter, err := dal4competios.NewRateLimiter(dal4competios.RateLimiterConfig{DB: config.DB, Policy: config.RateLimit, DeploymentScope: config.DeploymentScope, IdentityKey: identityKey, Now: config.Now})
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 
 	repository := dal4competios.NewWithTransactionValidators(config.DB, config.BootstrapValidator, config.BootstrapCompetitionValidator)
 	seriesRepository := dal4competios.NewSeriesRepository(repository)
 	seriesService, err := series.NewService(seriesRepository, config.Spaces, config.SeriesAuth, config.Associations, config.Editions, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	rulesets, err := competios.NewTournamentActivityRulesetValidator(config.Rulesets)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	competitionService, err := competios.NewService(repository, config.Enrollment, config.Teams, config.Adjudication, rulesets, config.Scheduling, config.ExecutionProvider)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	creationService, err := competios.NewCompetitionCreationService(competitionService, config.BootstrapCompetitionAuthority, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	// The Event desk is always composed. Nothing about creating an Event, its
 	// primary Tournament and its Competition depends on a calendar capability,
 	// so there is no configuration under which the core create path is absent.
@@ -195,94 +186,61 @@ func New(config Config) (*Application, error) {
 	}
 	eventService, err := competios.NewEventService(repository, competitionService, creationService,
 		productionEventOrganiserAuthorizer{authority: config.OrganiserAuthority}, config.EventIdentities, eventSports, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	// Registration and attendance are composed unconditionally, but their
 	// outbound ports are not. A deployment with no Bookius fails paid children
 	// retryably instead of enrolling an unpaid one, and one with no Eventius
 	// still enrols participants and simply never delivers an invitation.
 	registrationService, err := competios.NewEventRegistrationService(repository, repository, competitionService,
 		config.BookOnlineRegistrar, productionEventOrganiserAuthorizer{authority: config.OrganiserAuthority}, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	attendanceService, err := competios.NewEventAttendanceService(repository, repository, competitionService,
 		config.AttendanceProjector, productionEventOrganiserAuthorizer{authority: config.OrganiserAuthority}, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	// Series conversion is always composed. NewEventSeriesService also teaches
 	// the Event desk to resolve recurring edition URLs through the Series route
 	// index, so a host cannot offer conversion while leaving those paths dark.
 	eventSeriesService, err := competios.NewEventSeriesService(eventService, repository, nil, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	executionEvents, err := competios.NewExecutionEventIngress(competitionService, config.ExecutionEventVerifier, config.ExecutionEventRoute)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	qualificationService, err := competios.NewQualificationService(repository, config.QualificationAuth, config.QualificationEvidence, config.QualificationMirror, repository)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	qualificationOutboxService, err := competios.NewQualificationOutboxRepairService(repository, config.QualificationOutboxAuthority, config.QualificationMirror, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	qualificationOutboxCron, err := api4competiosapp.NewQualificationOutboxCron(api4competiosapp.QualificationOutboxCronConfig{
 		Service: qualificationOutboxService,
 		Job:     config.QualificationOutboxJob,
 		Limits:  config.QualificationOutboxLimits,
 	})
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	editionResolver, err := api4competiosapp.NewProductionEditionSlugResolver(repository)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	public, err := api4competiosapp.NewRepositoryPublicPresentation(api4competiosapp.RepositoryPublicPresentationConfig{SeriesService: seriesService, Editions: repository, Competitions: repository, Series: config.Presentation})
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	plans := dal4competios.NewOrganiserOperationPlanRepository(config.DB)
 	handles := dal4competios.NewOrganiserOperationsRepository(config.DB)
 	operations, err := api4competiosapp.NewProductionOrganiserOperations(api4competiosapp.ProductionOrganiserOperationsConfig{Authority: config.OrganiserAuthority, Series: seriesRepository, Editions: repository, Plans: plans, Handles: handles, Qualifications: qualificationService, Competitions: competitionService, IdentityKey: identityKey, DeploymentScope: config.DeploymentScope, Now: config.Now, Random: config.Random})
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	offline, err := api4competiosapp.NewOfflineTournamentPort(api4competiosapp.OfflineTournamentPortConfig{Authority: config.OrganiserAuthority, Editions: repository})
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	var eventOwnerSpaces api4competiosapp.EventOwnerSpaceDirectory
 	if config.EventOwnerSpaces != nil {
 		eventOwnerSpaces, err = api4competiosapp.NewManagedEventOwnerSpaceDirectory(config.EventOwnerSpaces)
-		if err != nil {
-			return nil, err
-		}
+		wiring.check(err)
 	}
 	api, err := api4competiosapp.New(api4competiosapp.Config{Service: seriesService, Competitions: competitionService, Events: eventService, Registrations: registrationService, Attendance: attendanceService, EventSeries: eventSeriesService, EventOwnerSpaces: eventOwnerSpaces, Editions: editionResolver, Public: public, Operations: operations, Offline: offline, Now: config.Now, CursorKey: cursorKey})
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	seriesPort, err := series.NewServiceCatalogueBootstrapPort(seriesService)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	competitionPort, err := series.NewServiceTargetCompetitionBootstrapPort(creationService, repository)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	editionService, err := series.NewEditionService(repository, config.Now)
-	if err != nil {
-		return nil, err
-	}
+	wiring.check(err)
 	bootstrapper, err := series.NewReferenceBootstrapper(repository, config.BootstrapAuthority, config.BootstrapSpaces, config.BootstrapAssociation, seriesPort, editionService, competitionPort)
-	if err != nil {
-		return nil, err
+	wiring.check(err)
+	if wiring.err != nil {
+		return nil, wiring.err
 	}
 	return &Application{API: api, Series: seriesService, Competitions: competitionService, Events: eventService,
 		Registrations: registrationService, Attendance: attendanceService, EventSeries: eventSeriesService,
@@ -293,6 +251,22 @@ func New(config Config) (*Application, error) {
 		compactHandles:          handles.CompactOrganiserOperations,
 		compactRates:            rateLimiter.CompactRateLimits,
 	}, nil
+}
+
+func systemRandom(bytes []byte) error {
+	_, err := rand.Read(bytes)
+	return err
+}
+
+// wiring keeps the first failure of a sequence of constructors. Every Competios
+// constructor rejects a missing dependency instead of dereferencing it, so New
+// can run the whole sequence and report the failure that started it.
+type wiring struct{ err error }
+
+func (w *wiring) check(err error) {
+	if w.err == nil {
+		w.err = err
+	}
 }
 
 type productionEventOrganiserAuthorizer struct {
@@ -313,13 +287,7 @@ func deriveKeyMaterial(platformRoot []byte) (cursorKey, identityKey []byte, err 
 	if len(platformRoot) != 32 {
 		return nil, nil, errors.New("competios production: platform cryptographic root must be 32 bytes")
 	}
-	cursorKey, err = hkdf.Key(sha256.New, platformRoot, nil, "sneat-co/competios/cursor/v1", 32)
-	if err != nil {
-		return nil, nil, err
-	}
-	identityKey, err = hkdf.Key(sha256.New, platformRoot, nil, "sneat-co/competios/identity/v1", 32)
-	if err != nil {
-		return nil, nil, err
-	}
-	return cursorKey, identityKey, nil
+	cursorKey, cursorErr := hkdf.Key(sha256.New, platformRoot, nil, "sneat-co/competios/cursor/v1", 32)
+	identityKey, identityErr := hkdf.Key(sha256.New, platformRoot, nil, "sneat-co/competios/identity/v1", 32)
+	return cursorKey, identityKey, errors.Join(cursorErr, identityErr)
 }

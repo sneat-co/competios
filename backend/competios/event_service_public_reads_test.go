@@ -7,6 +7,7 @@ import (
 // TestEventServicePublicAndOrganiserReads covers the cold public catalogue and
 // organiser list/path loaders that registration and manage screens share.
 func TestEventServicePublicAndOrganiserReads(t *testing.T) {
+	t.Parallel()
 	desk := newRegistrationDesk(t, nil, nil)
 	sports, err := desk.events.SportDescriptors(t.Context())
 	if err != nil || len(sports) == 0 {

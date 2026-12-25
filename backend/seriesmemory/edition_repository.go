@@ -45,23 +45,22 @@ func (r *EditionRepository) EnsureEdition(_ context.Context, candidate series.Ed
 	}
 	key := editionKey(candidate.SpaceID, candidate.ID)
 	if stored, exists := r.editions[key]; exists {
-		summary, summaryExists := r.slugs[editionSlugKey(stored.SpaceID, stored.Slug)]
-		if series.ValidatePersistedEdition(stored) != nil || !summaryExists || r.slugIDs[editionSlugKey(stored.SpaceID, stored.Slug)] != stored.ID || !series.EditionSummaryMatchesEdition(summary, stored) ||
-			!r.validEditionTargetClosure(stored) {
+		if !r.validEditionClosure(stored) {
 			return series.Edition{}, false, series.ErrInvalidSeries
 		}
 		return cloneEdition(stored), false, nil
 	}
-	if _, exists := r.slugs[editionSlugKey(candidate.SpaceID, candidate.Slug)]; exists {
-		if r.slugIDs[editionSlugKey(candidate.SpaceID, candidate.Slug)] != candidate.ID {
+	slugKey := editionSlugKey(candidate.SpaceID, candidate.Slug)
+	if _, exists := r.slugs[slugKey]; exists {
+		if r.slugIDs[slugKey] != candidate.ID {
 			return series.Edition{}, false, series.ErrCommandConflict
 		}
 		return series.Edition{}, false, series.ErrInvalidSeries
 	}
 	summary, _ := series.EditionSummaryFromEdition(candidate)
 	r.editions[key] = cloneEdition(candidate)
-	r.slugs[editionSlugKey(candidate.SpaceID, candidate.Slug)] = summary
-	r.slugIDs[editionSlugKey(candidate.SpaceID, candidate.Slug)] = candidate.ID
+	r.slugs[slugKey] = summary
+	r.slugIDs[slugKey] = candidate.ID
 	return cloneEdition(candidate), true, nil
 }
 
@@ -76,7 +75,8 @@ func (r *EditionRepository) EnsureEditionTargetCompetition(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	receipt = competios.CloneCompetitionCreationReceipt(receipt)
-	if competition == nil || competition.ID != binding.CompetitionID || competition.ID != receipt.Request.CompetitionID ||
+	persisted, err := competios.CloneCompetition(competition)
+	if err != nil || competition.ID != binding.CompetitionID || competition.ID != receipt.Request.CompetitionID ||
 		competition.OwnerSpaceID != competios.SpaceID(spaceID) || competition.OwnerSpaceID != receipt.Request.OwnerSpaceID ||
 		!competios.ValidCompetitionGenesisCandidate(competition, receipt) || !competios.ValidCompetitionCreationReceiptAt(receipt, r.clock().UTC()) ||
 		!series.ValidEditionCompetitionCreationReceipt(receipt, binding, spaceID) {
@@ -87,24 +87,17 @@ func (r *EditionRepository) EnsureEditionTargetCompetition(
 	if !exists {
 		return nil, false, series.ErrEditionNotFound
 	}
-	if series.ValidatePersistedEdition(edition) != nil || !series.ValidEditionBindingAtCommit(spaceID, editionID, binding, r.clock().UTC()) {
-		return nil, false, series.ErrInvalidSeries
-	}
-	summaryKey := editionSlugKey(spaceID, edition.Slug)
-	summary, summaryExists := r.slugs[summaryKey]
-	if !summaryExists || r.slugIDs[summaryKey] != edition.ID || !series.EditionSummaryMatchesEdition(summary, edition) {
+	if !r.validEditionIndex(edition) || !series.ValidEditionBindingAtCommit(spaceID, editionID, binding, r.clock().UTC()) {
 		return nil, false, series.ErrInvalidSeries
 	}
 	existingCompetition, competitionExists := r.competitions[binding.CompetitionID]
-	existingReceipt, receiptExists := r.receipts[binding.CompetitionID]
+	_, receiptExists := r.receipts[binding.CompetitionID]
 	reference, targetExists := r.targets[binding.CompetitionID]
 	if edition.Target != nil {
 		if edition.Target.CompetitionID != binding.CompetitionID {
 			return nil, false, series.ErrEditionTargetConflict
 		}
-		if !targetExists || reference.SeriesSpaceID != spaceID || reference.EditionID != editionID ||
-			!competitionExists || existingCompetition == nil || existingCompetition.OwnerSpaceID != competios.SpaceID(spaceID) ||
-			!receiptExists || !competios.ValidLoadedCompetitionCreation(existingCompetition, existingReceipt) || !series.ValidEditionCompetitionCreationReceipt(existingReceipt, *edition.Target, spaceID) {
+		if !r.validEditionTargetClosure(edition) {
 			return nil, false, series.ErrInvalidSeries
 		}
 		if !competios.SameImmutableCompetition(existingCompetition, competition) {
@@ -125,23 +118,14 @@ func (r *EditionRepository) EnsureEditionTargetCompetition(
 		}
 		return nil, false, series.ErrInvalidSeries
 	}
-	persistedClone, err := competios.CloneCompetition(competition)
-	if err != nil {
-		return nil, false, err
-	}
-	result, err := competios.CloneCompetition(competition)
-	if err != nil {
-		return nil, false, err
-	}
 	edition.Target = cloneBinding(&binding)
 	r.editions[key] = edition
-	boundSummary, _ := series.EditionSummaryFromEdition(edition)
-	r.slugs[summaryKey] = boundSummary
-	r.slugIDs[summaryKey] = edition.ID
+	// The public summary carries no target, so its index entry stays as it is.
 	r.targets[binding.CompetitionID] = series.CompetitionSeriesReference{SeriesSpaceID: spaceID, EditionID: editionID}
-	r.receipts[binding.CompetitionID] = competios.CloneCompetitionCreationReceipt(receipt)
-	r.competitions[binding.CompetitionID] = persistedClone
-	return result, true, nil
+	r.receipts[binding.CompetitionID] = receipt
+	r.competitions[binding.CompetitionID] = persisted
+	result, err := competios.CloneCompetition(persisted)
+	return result, true, err
 }
 
 func (r *EditionRepository) GetEdition(_ context.Context, spaceID series.SpaceID, editionID series.EditionID) (series.Edition, error) {
@@ -151,11 +135,7 @@ func (r *EditionRepository) GetEdition(_ context.Context, spaceID series.SpaceID
 	if !exists {
 		return series.Edition{}, series.ErrEditionNotFound
 	}
-	if series.ValidatePersistedEdition(edition) != nil {
-		return series.Edition{}, series.ErrInvalidSeries
-	}
-	summary, exists := r.slugs[editionSlugKey(spaceID, edition.Slug)]
-	if !exists || r.slugIDs[editionSlugKey(spaceID, edition.Slug)] != edition.ID || !series.EditionSummaryMatchesEdition(summary, edition) || !r.validEditionTargetClosure(edition) {
+	if !r.validEditionClosure(edition) {
 		return series.Edition{}, series.ErrInvalidSeries
 	}
 	return cloneEdition(edition), nil
@@ -164,19 +144,8 @@ func (r *EditionRepository) GetEdition(_ context.Context, spaceID series.SpaceID
 func (r *EditionRepository) GetEditionBySlug(_ context.Context, spaceID series.SpaceID, slug string) (series.EditionSummary, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if slug == "" || !series.ValidEditionSummaryPageRequest(spaceID, slug, 1) {
-		return series.EditionSummary{}, series.ErrInvalidSeries
-	}
-	summary, exists := r.slugs[editionSlugKey(spaceID, slug)]
-	if !exists {
-		return series.EditionSummary{}, series.ErrEditionNotFound
-	}
-	editionID, indexValid := r.slugIDs[editionSlugKey(spaceID, slug)]
-	edition, exists := r.editions[editionKey(spaceID, editionID)]
-	if !indexValid || edition.Slug != slug || !exists || !series.EditionSummaryMatchesEdition(summary, edition) || !r.validEditionTargetClosure(edition) {
-		return series.EditionSummary{}, series.ErrInvalidSeries
-	}
-	return summary, nil
+	_, summary, err := r.editionBySlug(spaceID, slug)
+	return summary, err
 }
 
 // ResolveEditionIDBySlug is the protected identity join behind the public
@@ -185,21 +154,26 @@ func (r *EditionRepository) GetEditionBySlug(_ context.Context, spaceID series.S
 func (r *EditionRepository) ResolveEditionIDBySlug(_ context.Context, spaceID series.SpaceID, slug string) (series.EditionID, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	edition, _, err := r.editionBySlug(spaceID, slug)
+	return edition.ID, err
+}
+
+// editionBySlug is the one read of the slug index. It fails closed when the
+// indexed summary, the Edition aggregate and its target disagree.
+func (r *EditionRepository) editionBySlug(spaceID series.SpaceID, slug string) (series.Edition, series.EditionSummary, error) {
 	if slug == "" || !series.ValidEditionSummaryPageRequest(spaceID, slug, 1) {
-		return "", series.ErrInvalidSeries
+		return series.Edition{}, series.EditionSummary{}, series.ErrInvalidSeries
 	}
 	key := editionSlugKey(spaceID, slug)
-	editionID, indexed := r.slugIDs[key]
-	edition, exists := r.editions[editionKey(spaceID, editionID)]
-	summary, summaryExists := r.slugs[key]
-	if !indexed || !exists || !summaryExists {
-		return "", series.ErrEditionNotFound
+	summary, exists := r.slugs[key]
+	if !exists {
+		return series.Edition{}, series.EditionSummary{}, series.ErrEditionNotFound
 	}
-	if edition.SpaceID != spaceID || edition.ID != editionID || edition.Slug != slug ||
-		!series.EditionSummaryMatchesEdition(summary, edition) || !r.validEditionTargetClosure(edition) {
-		return "", series.ErrInvalidSeries
+	edition := r.editions[editionKey(spaceID, r.slugIDs[key])]
+	if edition.SpaceID != spaceID || edition.Slug != slug || !r.validEditionClosure(edition) {
+		return series.Edition{}, series.EditionSummary{}, series.ErrInvalidSeries
 	}
-	return editionID, nil
+	return edition, summary, nil
 }
 
 func (r *EditionRepository) ListEditionSummaries(_ context.Context, spaceID series.SpaceID, pageToken string, limit int) (series.EditionSummaryPage, error) {
@@ -210,13 +184,13 @@ func (r *EditionRepository) ListEditionSummaries(_ context.Context, spaceID seri
 	}
 	prefix := string(spaceID) + "\x00"
 	summaries := make([]series.EditionSummary, 0)
-	for key, summary := range r.slugs {
-		if !strings.HasPrefix(key, prefix) {
+	for key := range r.slugs {
+		slug, listed := strings.CutPrefix(key, prefix)
+		if !listed {
 			continue
 		}
-		editionID, indexValid := r.slugIDs[key]
-		edition, exists := r.editions[editionKey(spaceID, editionID)]
-		if !indexValid || edition.Slug != strings.TrimPrefix(key, prefix) || !exists || !series.EditionSummaryMatchesEdition(summary, edition) || !r.validEditionTargetClosure(edition) {
+		_, summary, err := r.editionBySlug(spaceID, slug)
+		if err != nil {
 			return series.EditionSummaryPage{}, series.ErrInvalidSeries
 		}
 		if summary.Slug > pageToken {
@@ -239,19 +213,22 @@ func (r *EditionRepository) GetCompetitionSeriesReference(_ context.Context, com
 	if !exists {
 		return series.CompetitionSeriesReference{}, series.ErrEditionNotFound
 	}
-	edition, editionExists := r.editions[editionKey(reference.SeriesSpaceID, reference.EditionID)]
-	competition, competitionExists := r.competitions[competitionID]
-	receipt, receiptExists := r.receipts[competitionID]
-	if !editionExists || series.ValidatePersistedEdition(edition) != nil || edition.Target == nil || edition.Target.CompetitionID != competitionID ||
-		!competitionExists || competition == nil || competition.OwnerSpaceID != competios.SpaceID(reference.SeriesSpaceID) || !competios.ValidLoadedCompetitionCreation(competition, receipt) ||
-		!receiptExists || !series.ValidEditionCompetitionCreationReceipt(receipt, *edition.Target, reference.SeriesSpaceID) {
-		return series.CompetitionSeriesReference{}, series.ErrInvalidSeries
-	}
-	summary, summaryExists := r.slugs[editionSlugKey(reference.SeriesSpaceID, edition.Slug)]
-	if !summaryExists || r.slugIDs[editionSlugKey(reference.SeriesSpaceID, edition.Slug)] != edition.ID || !series.EditionSummaryMatchesEdition(summary, edition) {
+	edition := r.editions[editionKey(reference.SeriesSpaceID, reference.EditionID)]
+	if edition.Target == nil || edition.Target.CompetitionID != competitionID || !r.validEditionClosure(edition) {
 		return series.CompetitionSeriesReference{}, series.ErrInvalidSeries
 	}
 	return reference, nil
+}
+
+func (r *EditionRepository) validEditionClosure(edition series.Edition) bool {
+	return r.validEditionIndex(edition) && r.validEditionTargetClosure(edition)
+}
+
+// validEditionIndex requires a valid Edition whose slug entry names exactly it.
+func (r *EditionRepository) validEditionIndex(edition series.Edition) bool {
+	key := editionSlugKey(edition.SpaceID, edition.Slug)
+	summary, exists := r.slugs[key]
+	return series.ValidatePersistedEdition(edition) == nil && exists && r.slugIDs[key] == edition.ID && series.EditionSummaryMatchesEdition(summary, edition)
 }
 
 func (r *EditionRepository) validEditionTargetClosure(edition series.Edition) bool {

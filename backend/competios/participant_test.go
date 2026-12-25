@@ -6,6 +6,7 @@ import (
 )
 
 func TestParticipantKindConstants(t *testing.T) {
+	t.Parallel()
 	t.Run("person", func(t *testing.T) {
 		if ParticipantKindPerson != "person" {
 			t.Errorf("ParticipantKindPerson = %q, want %q", ParticipantKindPerson, "person")
@@ -24,6 +25,7 @@ func TestParticipantKindConstants(t *testing.T) {
 }
 
 func TestParticipantKindIsOneOf3(t *testing.T) {
+	t.Parallel()
 	kinds := []ParticipantKind{
 		ParticipantKindPerson,
 		ParticipantKindTeam,
@@ -39,6 +41,7 @@ func TestParticipantKindIsOneOf3(t *testing.T) {
 }
 
 func TestDisclosureStatusConstants(t *testing.T) {
+	t.Parallel()
 	for _, s := range []DisclosureStatus{
 		DisclosureStatusPending,
 		DisclosureStatusVerified,
@@ -52,6 +55,7 @@ func TestDisclosureStatusConstants(t *testing.T) {
 }
 
 func TestFrozenEntrySnapshotFields(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 	s := FrozenEntrySnapshot{
 		EntryID:          "entry-1",
@@ -75,6 +79,7 @@ func TestFrozenEntrySnapshotFields(t *testing.T) {
 }
 
 func TestVersionSelectionEntryFields(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 	v := VersionSelectionEntry{
 		CommandID:  "cmd-1",
@@ -90,6 +95,7 @@ func TestVersionSelectionEntryFields(t *testing.T) {
 }
 
 func TestParticipantFields(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 	p := Participant{
 		ID:              "participant-1",
@@ -109,6 +115,7 @@ func TestParticipantFields(t *testing.T) {
 }
 
 func TestParticipantVersionFields(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 	v := ParticipantVersion{
 		ID:                 "version-1",
@@ -128,6 +135,7 @@ func TestParticipantVersionFields(t *testing.T) {
 }
 
 func TestNewCompetitionAcceptsProviderEntity(t *testing.T) {
+	t.Parallel()
 	// provider-entity competitions use provider-executed policy (no roster).
 	comp, err := NewCompetition(NewCompetitionInput{
 		ID:               "bots-cup-s1",
@@ -150,6 +158,7 @@ func TestNewCompetitionAcceptsProviderEntity(t *testing.T) {
 }
 
 func TestEntryVersionSelectionHistory(t *testing.T) {
+	t.Parallel()
 	// Verify the new Entry fields are structurally correct and round-trip cleanly.
 	now := testNow
 	e := Entry{

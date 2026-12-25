@@ -16,6 +16,7 @@ import (
 // not-found error rather than a zero-value Series a careless caller could
 // render as if it were real.
 func TestGetSeriesBySlugRoundTripsAndRefusesUnknownSlug(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	value := persistenceSeriesFixture("slug-space", "slug-cup")
@@ -38,6 +39,7 @@ func TestGetSeriesBySlugRoundTripsAndRefusesUnknownSlug(t *testing.T) {
 // served under a second Series' slug, which is the exact leak this join
 // protects against.
 func TestGetSeriesBySlugCollisionCannotBindTwice(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	first := persistenceSeriesFixture("first-space", "shared-slug")
@@ -66,6 +68,7 @@ func TestGetSeriesBySlugCollisionCannotBindTwice(t *testing.T) {
 // cursors — invisible in a single-page test, but exactly what a real
 // multi-page catalogue would hit.
 func TestListSeriesCataloguePageVisitsEveryRecordExactlyOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	const total = 5
@@ -122,6 +125,7 @@ func seriesSlugPagingID(index int) string {
 // silently returns nothing for this adapter — or, just as bad, redacting data
 // before its deadline.
 func TestScanPrivateDataRedactionDueReturnsExactlyRecordsAtTheirBoundary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := NewSeriesRepository(New(sneatcoretesting.NewInMemoryTestDB()))
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)

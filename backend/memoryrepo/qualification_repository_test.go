@@ -462,3 +462,52 @@ func TestQualificationServiceRejectsCorruptPersistedMemoryStateWithoutWriteOrMir
 		})
 	}
 }
+
+func TestQualificationOutboxRefusals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repository := NewQualificationRepository()
+	at := time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC)
+	if err := repository.MarkQualificationOutboxDelivered(ctx, "cup", "", at); !errors.Is(err, competios.ErrInvalidQualification) {
+		t.Errorf("delivery of no relation = %v", err)
+	}
+	if err := repository.MarkQualificationOutboxDelivered(ctx, "cup", "unknown", at); !errors.Is(err, competios.ErrInvalidQualification) {
+		t.Errorf("delivery of an unknown relation = %v", err)
+	}
+	repository.states["cup"] = &competios.QualificationState{}
+	if targets, err := repository.ListPendingQualificationOutboxTargets(ctx, 1); !errors.Is(err, competios.ErrInvalidQualification) || targets != nil {
+		t.Errorf("pending targets of a corrupt state = (%+v, %v)", targets, err)
+	}
+}
+
+// A ledger that cannot be stored must not leave the Competition revision that
+// was prepared with it behind.
+func TestRosterRevisionsCommitTogetherOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	competitions, competition, _ := protectedCompetition(t)
+	if err := competitions.Create(ctx, competition); err != nil {
+		t.Fatal(err)
+	}
+	repository := NewAtomicQualificationRepository(competitions)
+	for name, spoil := range map[string]func(*competios.QualificationState){
+		"invalid ledger": func(state *competios.QualificationState) { state.TargetCompetitionID = "" },
+		"unencodable ledger": func(state *competios.QualificationState) {
+			state.Outbox = []competios.QualificationOutboxItem{{DeliveredAt: unencodable}}
+		},
+	} {
+		if _, err := reviseTarget(repository, competition.ID, func(candidate *competios.Competition, state *competios.QualificationState) (struct{}, error) {
+			candidate.Name = "Changed"
+			spoil(state)
+			return struct{}{}, nil
+		}); err == nil {
+			t.Errorf("%s was committed", name)
+		}
+		if stored, err := competitions.Get(ctx, competition.ID); err != nil || stored.Name != competition.Name {
+			t.Errorf("%s: Competition = (%+v, %v)", name, stored, err)
+		}
+		if len(repository.states) != 0 {
+			t.Errorf("%s: ledger = %+v", name, repository.states)
+		}
+	}
+}

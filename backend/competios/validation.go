@@ -49,22 +49,7 @@ func (c *Competition) Validate() error {
 	if c == nil || c.PostLockWithdrawalPolicy == "" || c.Version < 0 {
 		return ErrInvalidCompetition
 	}
-	if err := validateCompetitionInput(NewCompetitionInput{
-		ID:                       c.ID,
-		Name:                     c.Name,
-		OwnerSpaceID:             c.OwnerSpaceID,
-		LeagueSpaceID:            c.LeagueSpaceID,
-		GameID:                   c.GameID,
-		RulesetVersion:           c.RulesetVersion,
-		ParticipantKind:          c.ParticipantKind,
-		Visibility:               c.Visibility,
-		EnrollmentPolicy:         c.EnrollmentPolicy,
-		Format:                   c.Format,
-		RosterPolicy:             c.RosterPolicy,
-		PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
-		ExecutionPolicy:          c.ExecutionPolicy,
-		CreatedAt:                c.CreatedAt,
-	}); err != nil {
+	if err := validateCompetitionInput(c.creationInput()); err != nil {
 		return ErrInvalidCompetition
 	}
 
@@ -153,14 +138,11 @@ func (c *Competition) Validate() error {
 			return ErrInvalidCompetition
 		}
 	}
-	managed, err := c.managedEntryValidationProjection()
+	commands := c.commandsInOrder()
+	managed, err := c.managedEntryLedger(commands)
 	if err != nil ||
-		!c.validateProcessedCommandsWithManaged(
-			managed.lifecycle,
-		) ||
-		!c.validateManagedEntryAttemptsFromProjection(
-			managed.attempts,
-		) {
+		!c.validateProcessedCommands(commands, c.entryTimelinesOf(commands, managed)) ||
+		!c.validateManagedEntryAttempts(managed.attempts) {
 		return ErrInvalidCompetition
 	}
 	return nil
@@ -193,11 +175,7 @@ func (c *Competition) validateWaitlistOrder() bool {
 	legacyHashes := make(map[string]EntryID, len(c.Waitlist))
 	for _, entry := range c.Waitlist {
 		waitlisted[entry.ID] = struct{}{}
-		hash, err := commandPayloadHash("enroll", entry)
-		if err != nil {
-			return false
-		}
-		legacyHashes[hash] = entry.ID
+		legacyHashes[commandPayloadHash("enroll", entry)] = entry.ID
 	}
 	enqueueVersions := make(map[EntryID]int64, len(c.Waitlist))
 	for _, processed := range c.ProcessedCommands {
@@ -264,8 +242,8 @@ func entriesContainWithdrawal(entries []Entry) bool {
 }
 
 func (c *Competition) validateEntries() bool {
-	entryIDs := make(map[EntryID]struct{}, len(c.Entries)+len(c.Waitlist))
-	participantIDs := make(map[ParticipantID]struct{}, len(c.Entries)+len(c.Waitlist))
+	entryIDs := make(map[EntryID]struct{}, len(c.Entries))
+	participantIDs := make(map[ParticipantID]struct{}, len(c.Entries))
 	historicalParticipants := make(map[EntryID]ParticipantID, len(c.Withdrawals))
 	for _, withdrawal := range c.Withdrawals {
 		entry := withdrawal.EntrySnapshot
@@ -352,10 +330,9 @@ func (c *Competition) validateWithdrawals() bool {
 			return false
 		}
 		var payloadHash string
-		var err error
 		switch processed.Action {
 		case "withdraw":
-			payloadHash, err = commandPayloadHash("withdraw", withdrawal.EntrySnapshot.ID)
+			payloadHash = commandPayloadHash("withdraw", withdrawal.EntrySnapshot.ID)
 		case entryActionWithdrawIndividual:
 			var outcome IndividualEntryMutationOutcome
 			if json.Unmarshal(processed.Outcome, &outcome) != nil ||
@@ -363,7 +340,7 @@ func (c *Competition) validateWithdrawals() bool {
 				return false
 			}
 			transition := outcome.Entry.History[len(outcome.Entry.History)-1]
-			payloadHash, err = commandPayloadHash(
+			payloadHash = commandPayloadHash(
 				entryActionWithdrawIndividual,
 				individualEntryCommandPayload{
 					ExpectedAggregateVersion: processed.PreviousAggregateVersion,
@@ -379,7 +356,7 @@ func (c *Competition) validateWithdrawals() bool {
 				receipt.Schema != managedEntryReceiptSchema {
 				return false
 			}
-			payloadHash, err = commandPayloadHash(
+			payloadHash = commandPayloadHash(
 				managedEntryActionWithdraw,
 				managedMutationPayloadForReceipt(
 					c.ID,
@@ -390,7 +367,7 @@ func (c *Competition) validateWithdrawals() bool {
 		default:
 			return false
 		}
-		if err != nil || processed.PayloadHash != payloadHash ||
+		if processed.PayloadHash != payloadHash ||
 			!processed.ProcessedAt.Equal(withdrawal.WithdrawnAt) {
 			return false
 		}
@@ -449,13 +426,10 @@ func (c *Competition) validateStages() bool {
 	if c.Format.Kind == FormatKindRoundRobin {
 		return c.validateRoundRobinStages()
 	}
-	if len(c.Stages) == 0 || validateStageGraph(c.Format, c.Stages) != nil {
+	if validateStageGraph(c.Format, c.Stages) != nil {
 		return false
 	}
-	if c.Seeding == nil {
-		return false
-	}
-	generatedStages, generatedByes, err := buildStagesWithByeAdvances(c.ID, c.Format, c.Seeding.Placements)
+	generatedStages, _, err := buildStagesWithByeAdvances(c.ID, c.Format, c.Seeding.Placements)
 	if err != nil ||
 		!stagesMatchGeneratedTopology(c.Stages, generatedStages) {
 		return false
@@ -472,7 +446,6 @@ func (c *Competition) validateStages() bool {
 		}
 	}
 
-	seededEntries := make(map[EntryID]struct{}, len(c.Entries))
 	resultIDs := make(map[ResultID]struct{})
 	adjudicationIDs := make(map[string]struct{})
 	executionEventIDs := make(map[string]struct{})
@@ -499,57 +472,21 @@ func (c *Competition) validateStages() bool {
 					return false
 				}
 			}
-			for slotIndex, slot := range contest.Slots {
-				if slot.EntryID != "" {
-					if _, exists := entries[slot.EntryID]; !exists {
-						return false
-					}
-				}
-				if stageIndex == 0 {
-					if slot.EntryID == "" || slot.Source != nil {
-						return false
-					}
-					if _, duplicate := seededEntries[slot.EntryID]; duplicate {
-						return false
-					}
-					seededEntries[slot.EntryID] = struct{}{}
-				}
-				if stageIndex > 0 && slot.Source == nil {
-					if slot.EntryID == "" ||
-						!byeAdvanceMatchesSlot(generatedByes, slot.EntryID, contest.ID, slotIndex) {
-						return false
-					}
-					if _, duplicate := seededEntries[slot.EntryID]; duplicate {
-						return false
-					}
-					seededEntries[slot.EntryID] = struct{}{}
+			for _, slot := range contest.Slots {
+				if _, exists := entries[slot.EntryID]; !exists && slot.EntryID != "" {
+					return false
 				}
 			}
-		}
-	}
-	if len(seededEntries) != len(entries) {
-		return false
-	}
-	for entryID := range entries {
-		if _, exists := seededEntries[entryID]; !exists {
-			return false
 		}
 	}
 
 	for _, contest := range contests {
 		for _, destination := range contest.Destinations {
-			target := contests[destination.DestinationContestID]
-			if target == nil {
-				return false
-			}
-			slot := target.Slots[destination.SlotIndex]
+			var qualifier EntryID
 			if contest.Status == ContestStatusCompleted {
-				qualifiers, ok := contest.qualifiers()
-				if !ok || destination.QualifierIndex >= len(qualifiers) ||
-					slot.EntryID != qualifiers[destination.QualifierIndex] {
-					return false
-				}
-			} else if slot.EntryID != "" {
+				qualifier = contest.qualifiers()[destination.QualifierIndex]
+			}
+			if contests[destination.DestinationContestID].Slots[destination.SlotIndex].EntryID != qualifier {
 				return false
 			}
 		}
@@ -557,6 +494,9 @@ func (c *Competition) validateStages() bool {
 	return true
 }
 
+// stagesMatchGeneratedTopology compares stages that form a valid graph with the
+// generated ones. The graph ties every source to a destination, so equal
+// destinations imply equal sources.
 func stagesMatchGeneratedTopology(actual, generated []Stage) bool {
 	if len(actual) != len(generated) {
 		return false
@@ -587,31 +527,10 @@ func stagesMatchGeneratedTopology(actual, generated []Stage) bool {
 					actualSlot.EntryID != generatedSlot.EntryID {
 					return false
 				}
-				switch {
-				case actualSlot.Source == nil && generatedSlot.Source == nil:
-				case actualSlot.Source == nil || generatedSlot.Source == nil:
-					return false
-				case *actualSlot.Source != *generatedSlot.Source:
-					return false
-				}
 			}
 		}
 	}
 	return true
-}
-
-func byeAdvanceMatchesSlot(
-	byes []ByeAdvance,
-	entryID EntryID,
-	contestID ContestID,
-	slotIndex int,
-) bool {
-	for _, bye := range byes {
-		if bye.DestinationContestID == contestID && bye.SlotIndex == slotIndex {
-			return bye.EntryID == entryID && bye.DestinationContestID == contestID && bye.SlotIndex == slotIndex
-		}
-	}
-	return false
 }
 
 func registerProviderInstanceOwner(
@@ -622,8 +541,8 @@ func registerProviderInstanceOwner(
 	instanceID contract4competios.ProviderInstanceID,
 ) bool {
 	key := string(providerID) + "\x00" + string(adapterID) + "\x00" + string(instanceID)
-	if owner, exists := owners[key]; exists {
-		return owner == contestID
+	if _, taken := owners[key]; taken {
+		return false
 	}
 	owners[key] = contestID
 	return true
@@ -634,40 +553,26 @@ func registerProviderInstanceOwner(
 // after the policy is frozen (status != enrolling); during enrolment both paths
 // are still unreachable because no contests exist yet.
 func (c *Competition) validateContestExecutionPolicy(contest *Contest) bool {
-	switch c.ExecutionPolicy.Kind {
-	case ExecutionPolicyKindParticipantScheduled:
-		// A participant-scheduled contest may have scheduling state,
-		// confirmed start and lineups, but must never carry a provider-executed
-		// execution binding.
-		for _, binding := range contest.executionBindings() {
-			if binding.Request.Profile.Kind == contract4competios.ExecutionProfileProviderExecuted {
-				return false
-			}
-		}
-		if contest.PendingExecution != nil &&
-			contest.PendingExecution.Request.Profile.Kind == contract4competios.ExecutionProfileProviderExecuted {
-			return false
-		}
-	case ExecutionPolicyKindProviderExecuted:
-		// A provider-executed contest must never carry a scheduling request
-		// identifier, a confirmed human start, or lineup snapshots.
-		if contest.Scheduling.Status != SchedulingStatusNotRequested ||
+	providerExecuted := c.ExecutionPolicy.Kind == ExecutionPolicyKindProviderExecuted
+	// A provider-executed contest must never carry a scheduling request
+	// identifier, a confirmed human start, or lineup snapshots.
+	if providerExecuted &&
+		(contest.Scheduling.Status != SchedulingStatusNotRequested ||
 			contest.Scheduling.RequestID != "" ||
 			len(contest.Lineups) != 0 ||
-			contest.PendingScheduling != nil {
-			return false
-		}
-		for _, binding := range contest.executionBindings() {
-			if binding.Request.Profile.Kind != contract4competios.ExecutionProfileProviderExecuted {
-				return false
-			}
-		}
-		if contest.PendingExecution != nil &&
-			contest.PendingExecution.Request.Profile.Kind != contract4competios.ExecutionProfileProviderExecuted {
-			return false
-		}
+			contest.PendingScheduling != nil) {
+		return false
 	}
-	return true
+	requests := make([]contract4competios.ExecutionRequest, 0, len(contest.ExecutionHistory))
+	for _, binding := range contest.executionBindings() {
+		requests = append(requests, binding.Request)
+	}
+	if contest.PendingExecution != nil {
+		requests = append(requests, contest.PendingExecution.Request)
+	}
+	return !slices.ContainsFunc(requests, func(request contract4competios.ExecutionRequest) bool {
+		return (request.Profile.Kind == contract4competios.ExecutionProfileProviderExecuted) != providerExecuted
+	})
 }
 
 func (c *Competition) validateContest(
@@ -677,7 +582,7 @@ func (c *Competition) validateContest(
 	adjudicationIDs map[string]struct{},
 	executionEventIDs map[string]struct{},
 ) bool {
-	if contest == nil || contest.Revision < 0 || !validateScheduling(contest.Scheduling) ||
+	if contest.Revision < 0 || !validateScheduling(contest.Scheduling) ||
 		!c.validateLineups(contest, entries) ||
 		!validateAdjudications(c, contest, adjudicationIDs) ||
 		!c.validateExecutionEvents(contest, executionEventIDs) ||
@@ -692,12 +597,8 @@ func (c *Competition) validateContest(
 	if !validatePendingScheduling(c, contest) || !validatePendingExecution(c, contest) {
 		return false
 	}
-	if contest.ExecutionBinding != nil && contest.PendingExecution != nil {
-		return false
-	}
 	bindings := contest.executionBindings()
 	seenRequests := make(map[contract4competios.ExecutionRequestID]struct{}, len(bindings))
-	seenInstances := make(map[string]struct{}, len(bindings))
 	for index := range bindings {
 		binding := &bindings[index]
 		if binding.BoundAt.IsZero() ||
@@ -711,11 +612,6 @@ func (c *Competition) validateContest(
 			return false
 		}
 		seenRequests[binding.Request.ID] = struct{}{}
-		instance := string(binding.Receipt.ProviderID) + "\x00" + string(binding.Receipt.AdapterID) + "\x00" + string(binding.Receipt.ProviderInstanceID)
-		if _, duplicate := seenInstances[instance]; duplicate {
-			return false
-		}
-		seenInstances[instance] = struct{}{}
 	}
 	if contest.ExecutionBinding == nil && len(contest.ExecutionHistory) != 0 && !hasReplayAfterBindings(contest) {
 		return false
@@ -809,9 +705,6 @@ func (c *Competition) validateContest(
 }
 
 func (c *Competition) validateExecutionBindingReceipt(contest *Contest, binding *ExecutionBinding) bool {
-	if contest == nil || binding == nil {
-		return false
-	}
 	processed, exists := c.ProcessedCommands[string(binding.Request.CommandID)]
 	if !exists || processed.Action != "launch-contest" ||
 		!processed.ProcessedAt.Equal(binding.BoundAt) {
@@ -853,8 +746,8 @@ func (c *Competition) validateExecutionEvents(contest *Contest, globalIDs map[st
 		if !exists || processed.Action != executionEventAction || !processed.ProcessedAt.Equal(event.OccurredAt) {
 			return false
 		}
-		hash, err := commandPayloadHash(executionEventAction, event)
-		if err != nil || hash != processed.PayloadHash {
+		hash := commandPayloadHash(executionEventAction, event)
+		if hash != processed.PayloadHash {
 			return false
 		}
 		var outcome EventAcknowledgementOutcome
@@ -882,7 +775,7 @@ func (c *Competition) validateExecutionEvents(contest *Contest, globalIDs map[st
 }
 
 func (contest *Contest) executionBindings() []ExecutionBinding {
-	bindings := make([]ExecutionBinding, 0, len(contest.ExecutionHistory)+1)
+	bindings := make([]ExecutionBinding, 0, len(contest.ExecutionHistory))
 	bindings = append(bindings, contest.ExecutionHistory...)
 	if contest.ExecutionBinding != nil {
 		bindings = append(bindings, *contest.ExecutionBinding)
@@ -911,9 +804,6 @@ func (contest *Contest) executionBindingForEvent(event contract4competios.Execut
 }
 
 func hasReplayAfterBindings(contest *Contest) bool {
-	if len(contest.ExecutionHistory) == 0 {
-		return false
-	}
 	latest := contest.ExecutionHistory[len(contest.ExecutionHistory)-1].BoundAt
 	for _, adjudication := range contest.Adjudications {
 		if adjudication.Action == AdjudicationActionReplay && !adjudication.CreatedAt.Before(latest) {
@@ -928,36 +818,20 @@ func hasReplayAfterBindings(contest *Contest) bool {
 // completion must follow that start, terminal facts close the stream, and
 // provider timestamps cannot move backwards.
 func validateExecutionEventSequence(events []contract4competios.ExecutionEvent, binding *ExecutionBinding, contest *Contest) bool {
-	if len(events) == 0 || binding == nil || contest == nil {
-		return true
-	}
-	started := 0
+	started := false
 	terminal := false
 	var previous time.Time
 	for _, event := range events {
-		if !previous.IsZero() && event.OccurredAt.Before(previous) {
+		if terminal || event.OccurredAt.Before(previous) {
 			return false
 		}
 		previous = event.OccurredAt
-		if terminal {
+		starts := event.Kind == contract4competios.LifecycleEventStarted
+		if starts == started && (starts || event.Kind == contract4competios.LifecycleEventCompleted) {
 			return false
 		}
-		switch event.Kind {
-		case contract4competios.LifecycleEventStarted:
-			started++
-			if started != 1 {
-				return false
-			}
-		case contract4competios.LifecycleEventCompleted:
-			if started != 1 {
-				return false
-			}
-			terminal = true
-		case contract4competios.LifecycleEventFailed, contract4competios.LifecycleEventCancelled:
-			terminal = true
-		default:
-			return false
-		}
+		started = started || starts
+		terminal = !starts
 	}
 	if contest.ExecutionBinding != nil && contest.ExecutionBinding.Request.ID == binding.Request.ID {
 		last := events[len(events)-1]
@@ -966,7 +840,7 @@ func validateExecutionEventSequence(events []contract4competios.ExecutionEvent, 
 			return (contest.Status == ContestStatusStarted || contest.Status == ContestStatusAwaitingAdjudication) && contest.StartedAt.Equal(last.OccurredAt) && len(contest.Results) == 0
 		case contract4competios.LifecycleEventCompleted:
 			return (contest.Status == ContestStatusCompleted || contest.Status == ContestStatusAwaitingTiebreak) && resultWithID(contest.Results, ResultID(last.ID)) != nil
-		case contract4competios.LifecycleEventFailed, contract4competios.LifecycleEventCancelled:
+		default:
 			return contest.Status == ContestStatusAwaitingAdjudication
 		}
 	}
@@ -1004,11 +878,11 @@ func validatePendingScheduling(c *Competition, contest *Contest) bool {
 		return true
 	}
 	intent := pending.Intent
-	expectedHash, err := commandPayloadHash("request-scheduling", intent)
+	expectedHash := commandPayloadHash("request-scheduling", intent)
 	return contest.Status == ContestStatusReady && contestSlotsResolved(contest) &&
 		contest.Scheduling.Status == SchedulingStatusNotRequested && contest.ExecutionBinding == nil &&
 		contest.PendingExecution == nil && pending.CommandID != "" &&
-		err == nil && pending.PayloadHash == expectedHash && intent.ContestID == contest.ID &&
+		pending.PayloadHash == expectedHash && intent.ContestID == contest.ID &&
 		pending.ReservedAggregateVersion > 0 &&
 		pending.ReservedAggregateVersion <= c.Version &&
 		!intent.WindowStartsAt.IsZero() && intent.WindowEndsAt.After(intent.WindowStartsAt) &&
@@ -1022,7 +896,7 @@ func validatePendingExecution(c *Competition, contest *Contest) bool {
 	if pending == nil {
 		return true
 	}
-	expectedHash, err := commandPayloadHash(
+	expectedHash := commandPayloadHash(
 		"launch-contest",
 		executionCommandPayload{AdapterID: pending.AdapterID, Request: pending.Request},
 	)
@@ -1031,7 +905,7 @@ func validatePendingExecution(c *Competition, contest *Contest) bool {
 		contest.PendingScheduling == nil && pending.CommandID != "" && pending.AdapterID != "" &&
 		pending.ReservedAggregateVersion > 0 &&
 		pending.ReservedAggregateVersion <= c.Version &&
-		err == nil && pending.PayloadHash == expectedHash && !pending.RequestedAt.IsZero() &&
+		pending.PayloadHash == expectedHash && !pending.RequestedAt.IsZero() &&
 		validateExecutionRequest(c, contest, pending.CommandID, pending.Request) == nil &&
 		c.ProcessedCommands[pending.CommandID].Action == ""
 }
@@ -1098,11 +972,9 @@ func (c *Competition) validateResults(contest *Contest, resultIDs map[ResultID]s
 			if result.SubmittedAt.Before(previous.SubmittedAt) {
 				return false
 			}
-			switch {
-			case result.SupersedesResultID == previous.ID:
-			case result.SupersedesResultID == "" &&
-				hasReplayBetween(contest.Adjudications, previous.SubmittedAt, result.SubmittedAt):
-			default:
+			if result.SupersedesResultID != previous.ID &&
+				(result.SupersedesResultID != "" ||
+					!hasReplayBetween(contest.Adjudications, previous.SubmittedAt, result.SubmittedAt)) {
 				return false
 			}
 		}
@@ -1114,9 +986,6 @@ func (c *Competition) validateResults(contest *Contest, resultIDs map[ResultID]s
 }
 
 func (c *Competition) validateResultEventReceipt(result OrderedResult) bool {
-	if result.ExecutionCommandID == "" {
-		return false
-	}
 	occurrences := 0
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {
@@ -1136,10 +1005,6 @@ func (c *Competition) validateResultEventReceipt(result OrderedResult) bool {
 	}
 	attestation := executionEventForCommand(c, string(result.ExecutionCommandID))
 	if attestation == nil || attestation.Event.Kind != contract4competios.LifecycleEventCompleted || attestation.Event.ID != result.ExecutionEventID || !processed.ProcessedAt.Equal(attestation.Event.OccurredAt) {
-		return false
-	}
-	payloadHash, err := commandPayloadHash(executionEventAction, attestation.Event)
-	if err != nil || processed.PayloadHash != payloadHash {
 		return false
 	}
 	var outcome EventAcknowledgementOutcome
@@ -1222,31 +1087,24 @@ func hasReplayBetween(adjudications []Adjudication, after, before time.Time) boo
 	return false
 }
 
+// validPlacementsForContest requires one placement for every slot in the order
+// of the ranks, and that the entries which advance have finished.
 func validPlacementsForContest(contest *Contest, placements []Placement) bool {
-	if len(placements) != len(contest.Slots) {
-		return false
-	}
 	expected := make(map[EntryID]struct{}, len(contest.Slots))
 	for _, slot := range contest.Slots {
-		if slot.EntryID == "" {
-			return false
-		}
 		expected[slot.EntryID] = struct{}{}
 	}
-	previousRank := 0
+	previousRank := 1
 	for index, placement := range placements {
-		if placement.EntryID == "" || placement.Rank < 1 || placement.Rank < previousRank ||
-			!validPlacementStatus(placement.Status) {
-			return false
-		}
-		if index < contest.AdvanceCount &&
-			placement.Status != PlacementStatusFinished {
+		_, exists := expected[placement.EntryID]
+		if !exists ||
+			placement.EntryID == "" ||
+			placement.Rank < previousRank ||
+			!validPlacementStatus(placement.Status) ||
+			index < contest.AdvanceCount && placement.Status != PlacementStatusFinished {
 			return false
 		}
 		previousRank = placement.Rank
-		if _, exists := expected[placement.EntryID]; !exists {
-			return false
-		}
 		delete(expected, placement.EntryID)
 	}
 	return len(expected) == 0
@@ -1335,23 +1193,19 @@ func validateAdjudications(
 	return true
 }
 
-func (contest *Contest) qualifiers() ([]EntryID, bool) {
-	if contest.EffectiveResultID == "" {
-		return nil, false
-	}
+// qualifiers returns who advances from a completed contest: its effective result
+// or, without one, its forfeit decides.
+func (contest *Contest) qualifiers() []EntryID {
 	if result := resultWithID(contest.Results, contest.EffectiveResultID); result != nil {
-		if tieCrossesCutoff(orderedPlacements(result.Placements), contest.AdvanceCount) {
-			return nil, false
-		}
-		return qualifierIDs(result.Placements, contest.AdvanceCount), true
+		return qualifierIDs(result.Placements, contest.AdvanceCount)
 	}
-	for _, adjudication := range contest.Adjudications {
-		if adjudication.Action == AdjudicationActionForfeit &&
-			adjudication.EffectiveResultID == contest.EffectiveResultID {
-			return qualifierIDs(adjudication.Placements, contest.AdvanceCount), true
-		}
+	index := slices.IndexFunc(contest.Adjudications, func(adjudication Adjudication) bool {
+		return adjudication.Action == AdjudicationActionForfeit && adjudication.EffectiveResultID == contest.EffectiveResultID
+	})
+	if index < 0 {
+		return nil
 	}
-	return nil, false
+	return qualifierIDs(contest.Adjudications[index].Placements, contest.AdvanceCount)
 }
 
 func qualifierIDs(placements []Placement, advanceCount int) []EntryID {
@@ -1363,18 +1217,8 @@ func qualifierIDs(placements []Placement, advanceCount int) []EntryID {
 	return qualifiers
 }
 
-func (c *Competition) validateProcessedCommands() bool {
-	managed, err := c.managedEntryValidationProjection()
-	if err != nil {
-		return false
-	}
-	return c.validateProcessedCommandsWithManaged(managed.lifecycle)
-}
-
-func (c *Competition) validateProcessedCommandsWithManaged(
-	managed managedLifecycleEventIndex,
-) bool {
-	occupiedVersions := make(map[int64]struct{}, len(c.ProcessedCommands)*2)
+func (c *Competition) validateProcessedCommands(commands []recordedCommand, timelines entryTimelines) bool {
+	occupiedVersions := make(map[int64]struct{}, len(c.ProcessedCommands))
 	pendingCommandIDs := make(map[string]struct{})
 	occupy := func(version int64) bool {
 		if version < 1 || version > c.Version {
@@ -1386,18 +1230,12 @@ func (c *Competition) validateProcessedCommandsWithManaged(
 		occupiedVersions[version] = struct{}{}
 		return true
 	}
-	for commandID, command := range c.ProcessedCommands {
-		if commandID == "" || !validCommandAction(command.Action) ||
+	for _, command := range commands {
+		if command.id == "" ||
 			!validCommandHash(command.PayloadHash) ||
 			command.PreviousAggregateVersion != command.AggregateVersion-1 ||
 			command.ProcessedAt.IsZero() ||
-			!validateProcessedOutcome(
-				c,
-				commandID,
-				command.Action,
-				command.Outcome,
-				managed,
-			) ||
+			!c.validateProcessedOutcome(command, timelines) ||
 			!occupy(command.AggregateVersion) {
 			return false
 		}
@@ -1415,54 +1253,22 @@ func (c *Competition) validateProcessedCommandsWithManaged(
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {
 			contest := c.Stages[stageIndex].Contests[contestIndex]
+			reserved := make(map[string]int64, 1)
 			if contest.PendingScheduling != nil {
-				commandID := contest.PendingScheduling.CommandID
-				if _, processed := c.ProcessedCommands[commandID]; processed {
-					return false
-				}
-				if _, duplicate := pendingCommandIDs[commandID]; duplicate {
-					return false
-				}
-				pendingCommandIDs[commandID] = struct{}{}
-				if !occupy(contest.PendingScheduling.ReservedAggregateVersion) {
-					return false
-				}
+				reserved[contest.PendingScheduling.CommandID] = contest.PendingScheduling.ReservedAggregateVersion
 			}
 			if contest.PendingExecution != nil {
-				commandID := contest.PendingExecution.CommandID
-				if _, processed := c.ProcessedCommands[commandID]; processed {
-					return false
-				}
-				if _, duplicate := pendingCommandIDs[commandID]; duplicate {
+				reserved[contest.PendingExecution.CommandID] = contest.PendingExecution.ReservedAggregateVersion
+			}
+			for commandID, version := range reserved {
+				if _, duplicate := pendingCommandIDs[commandID]; duplicate || !occupy(version) {
 					return false
 				}
 				pendingCommandIDs[commandID] = struct{}{}
-				if !occupy(contest.PendingExecution.ReservedAggregateVersion) {
-					return false
-				}
 			}
 		}
 	}
 	return int64(len(occupiedVersions)) == c.Version
-}
-
-func validCommandAction(action string) bool {
-	switch action {
-	case "create-competition", "enroll", "withdraw",
-		entryActionRequestIndividual, entryActionWithdrawIndividual,
-		managedEntryActionInvite, managedEntryActionRequest,
-		managedEntryActionAccept, managedEntryActionApprove,
-		managedEntryActionReject, managedEntryActionRevoke,
-		managedEntryActionWithdraw,
-		"lock-enrollment",
-		"request-scheduling", "confirm-schedule", "mark-scheduling-deadline-missed",
-		"lock-lineups", executionEventAction, "launch-contest",
-		"adjudicate-contest", qualifiedEventRosterCorrectionAction,
-		"record-organiser-result":
-		return true
-	default:
-		return false
-	}
 }
 
 func validCommandHash(value string) bool {
@@ -1473,59 +1279,32 @@ func validCommandHash(value string) bool {
 	return err == nil
 }
 
-func validateProcessedOutcome(
-	c *Competition,
-	commandID, action string,
-	raw json.RawMessage,
-	managed managedLifecycleEventIndex,
-) bool {
-	switch action {
-	case "create-competition":
+func (c *Competition) validateProcessedOutcome(command recordedCommand, timelines entryTimelines) bool {
+	commandID, raw := command.id, command.Outcome
+	switch command.Action {
+	case createCompetitionAction:
 		var outcome CreateCompetitionOutcome
-		input := NewCompetitionInput{
-			ID:                       c.ID,
-			Name:                     c.Name,
-			OwnerSpaceID:             c.OwnerSpaceID,
-			LeagueSpaceID:            c.LeagueSpaceID,
-			GameID:                   c.GameID,
-			RulesetVersion:           c.RulesetVersion,
-			ParticipantKind:          c.ParticipantKind,
-			Visibility:               c.Visibility,
-			EnrollmentPolicy:         c.EnrollmentPolicy,
-			Format:                   c.Format,
-			RosterPolicy:             c.RosterPolicy,
-			PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
-			ExecutionPolicy:          c.ExecutionPolicy,
-			CreatedAt:                c.CreatedAt,
-		}
-		processed, exists := c.ProcessedCommands[commandID]
-		hash, err := commandPayloadHash("create-competition", input)
+		input := c.creationInput()
 		// The create-competition command may omit PostLockWithdrawalPolicy
 		// (normalized in NewCompetition) and/or ExecutionPolicy (optional at
 		// creation, selected before freeze). Its recorded payload hash is over
 		// the input as sent, so validate the current aggregate against all four
 		// as-sent forms. This is optional-at-creation normalization, not
 		// legacy-data compatibility (the cutover is greenfield, no pre-policy
-		// records exist):
-		//   1. Input without PostLockWithdrawalPolicy.
-		//   2. Input without ExecutionPolicy.
-		//   3. Both omitted.
-		inputBeforeDefault := input
-		inputBeforeDefault.PostLockWithdrawalPolicy = ""
-		beforeDefaultHash, beforeDefaultErr := commandPayloadHash("create-competition", inputBeforeDefault)
-		inputNoPolicy := input
-		inputNoPolicy.ExecutionPolicy = ExecutionPolicy{}
-		noPolicyHash, noPolicyErr := commandPayloadHash("create-competition", inputNoPolicy)
-		inputNoPolicyNoDefault := inputNoPolicy
-		inputNoPolicyNoDefault.PostLockWithdrawalPolicy = ""
-		noPolicyNoDefaultHash, noPolicyNoDefaultErr := commandPayloadHash("create-competition", inputNoPolicyNoDefault)
-		hashMatches := err == nil && processed.PayloadHash == hash ||
-			(beforeDefaultErr == nil && processed.PayloadHash == beforeDefaultHash) ||
-			(noPolicyErr == nil && processed.PayloadHash == noPolicyHash) ||
-			(noPolicyNoDefaultErr == nil && processed.PayloadHash == noPolicyNoDefaultHash)
-		return exists && hashMatches &&
-			processed.PreviousAggregateVersion == 0 && processed.AggregateVersion == 1 &&
-			processed.ProcessedAt.Equal(c.CreatedAt) &&
+		// records exist).
+		withoutWithdrawalPolicy, withoutExecutionPolicy := input, input
+		withoutWithdrawalPolicy.PostLockWithdrawalPolicy = ""
+		withoutExecutionPolicy.ExecutionPolicy = ExecutionPolicy{}
+		withoutBoth := withoutExecutionPolicy
+		withoutBoth.PostLockWithdrawalPolicy = ""
+		return slices.ContainsFunc(
+			[]NewCompetitionInput{input, withoutWithdrawalPolicy, withoutExecutionPolicy, withoutBoth},
+			func(sent NewCompetitionInput) bool {
+				return command.PayloadHash == commandPayloadHash(command.Action, sent)
+			},
+		) &&
+			command.PreviousAggregateVersion == 0 && command.AggregateVersion == 1 &&
+			command.ProcessedAt.Equal(c.CreatedAt) &&
 			decodeOutcome(raw, &outcome, "Replayed", "CompetitionID") && !outcome.Replayed && outcome.CompetitionID == c.ID
 	case "enroll":
 		var outcome EnrollOutcome
@@ -1544,29 +1323,7 @@ func validateProcessedOutcome(
 			) &&
 			validContestIDs(c, outcome.AwaitingAdjudicationContestIDs)
 	case entryActionRequestIndividual, entryActionWithdrawIndividual:
-		processed, exists := c.ProcessedCommands[commandID]
-		return exists &&
-			c.validateIndividualEntryMutationOutcome(
-				commandID,
-				action,
-				processed,
-				raw,
-				managed,
-			)
-	case managedEntryActionInvite, managedEntryActionRequest,
-		managedEntryActionAccept, managedEntryActionApprove,
-		managedEntryActionReject, managedEntryActionRevoke,
-		managedEntryActionWithdraw:
-		var receipt managedEntryMutationReceipt
-		processed, exists := c.ProcessedCommands[commandID]
-		return exists &&
-			len(raw) > 0 &&
-			len(raw) <= maxManagedDeltaJSONBytes &&
-			json.Unmarshal(raw, &receipt) == nil &&
-			receipt.Schema == managedEntryReceiptSchema &&
-			!receipt.Replayed &&
-			receipt.AggregateVersion == processed.AggregateVersion &&
-			receipt.ContentRevision == processed.AggregateVersion
+		return c.validateIndividualEntryMutationOutcome(command, timelines)
 	case "lock-enrollment":
 		var outcome LockEnrollmentOutcome
 		required, err := c.Format.RequiredEntries()
@@ -1578,14 +1335,13 @@ func validateProcessedOutcome(
 			findContestInStages(c.Stages, outcome.ContestID) != nil && validSchedulingStatus(outcome.Status)
 	case "confirm-schedule":
 		var outcome SchedulingOutcome
-		processed := c.ProcessedCommands[commandID]
 		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "Status") &&
 			!outcome.Replayed &&
 			findContestInStages(c.Stages, outcome.ContestID) != nil &&
 			validSchedulingStatus(outcome.Status) &&
 			!c.hasPostLockWithdrawalForContestAt(
 				outcome.ContestID,
-				processed.ProcessedAt,
+				command.ProcessedAt,
 			)
 	case "lock-lineups":
 		var outcome LockLineupsOutcome
@@ -1621,7 +1377,8 @@ func validateProcessedOutcome(
 			outcome.EntryID != "" && outcome.Relation.ID != "" && outcome.Roster.ID != "" &&
 			c.findEntry(outcome.EntryID) != nil
 	default:
-		return false
+		// managedEntryLedger has validated the receipt of every managed command.
+		return isManagedEntryAction(command.Action)
 	}
 }
 

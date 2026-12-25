@@ -518,11 +518,8 @@ func (c *Competition) ByeAdvances() []ByeAdvance {
 	if c == nil || c.Seeding == nil {
 		return nil
 	}
-	_, byes, err := buildStagesWithByeAdvances(c.ID, c.Format, c.Seeding.Placements)
-	if err != nil {
-		return nil
-	}
-	return append([]ByeAdvance(nil), byes...)
+	_, byes, _ := buildStagesWithByeAdvances(c.ID, c.Format, c.Seeding.Placements)
+	return byes
 }
 
 type NewCompetitionInput struct {

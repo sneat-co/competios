@@ -3,6 +3,8 @@ package competios
 import (
 	"context"
 	"errors"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -94,7 +96,11 @@ func (s *EventRegistrationService) PrepareEventRegistration(ctx context.Context,
 	if err != nil {
 		return EventRegistrationDraft{}, err
 	}
-	selected, err := selectedRegistrationTournaments(workspace, request.TournamentIDs)
+	return registrationDraft(workspace, request.TournamentIDs)
+}
+
+func registrationDraft(workspace EventWorkspace, ids []TournamentID) (EventRegistrationDraft, error) {
+	selected, err := selectedRegistrationTournaments(workspace, ids)
 	if err != nil {
 		return EventRegistrationDraft{}, err
 	}
@@ -121,7 +127,7 @@ func (s *EventRegistrationService) PrepareEventRegistrationAtPath(ctx context.Co
 		return EventRegistrationDraft{}, ErrRegistrationSelectionInvalid
 	}
 	record, err := s.events.GetEventBySlug(ctx, strings.TrimPrefix(eventPath, "/events/"))
-	if err != nil || record.Event == nil {
+	if err != nil {
 		return EventRegistrationDraft{}, ErrEventNotFound
 	}
 	workspace, err := s.registrationWorkspace(ctx, record.Event.ID)
@@ -130,19 +136,13 @@ func (s *EventRegistrationService) PrepareEventRegistrationAtPath(ctx context.Co
 	}
 	ids := make([]TournamentID, 0, len(tournamentSlugs))
 	for _, slug := range tournamentSlugs {
-		found := false
-		for _, tournament := range workspace.Tournaments {
-			if tournament.Tournament.Slug != slug {
-				continue
-			}
-			ids, found = append(ids, tournament.Tournament.ID), true
-			break
-		}
-		if !found {
+		index := slices.IndexFunc(workspace.Tournaments, func(tournament TournamentWorkspace) bool { return tournament.Tournament.Slug == slug })
+		if index < 0 {
 			return EventRegistrationDraft{}, ErrRegistrationSelectionInvalid
 		}
+		ids = append(ids, workspace.Tournaments[index].Tournament.ID)
 	}
-	return s.PrepareEventRegistration(ctx, EventRegistrationDraftRequest{EventID: record.Event.ID, TournamentIDs: ids})
+	return registrationDraft(workspace, ids)
 }
 
 // SubmitEventRegistration is both the first submit and the retry. A first
@@ -164,10 +164,7 @@ func (s *EventRegistrationService) SubmitEventRegistration(ctx context.Context, 
 	if err != nil {
 		return EventRegistrationOutcome{}, err
 	}
-	payloadHash, err := registrationPayloadHash(command, account, selections)
-	if err != nil {
-		return EventRegistrationOutcome{}, ErrInvalidRegistrationCommand
-	}
+	payloadHash := registrationPayloadHash(command, account, selections)
 	stored, replayed, err := s.openRegistration(ctx, command, account, selections, payloadHash)
 	if err != nil {
 		return EventRegistrationOutcome{}, err
@@ -212,9 +209,6 @@ func (s *EventRegistrationService) openRegistration(
 	for _, child := range plan.Children {
 		receipt.Children = append(receipt.Children, RegistrationChildReceipt{Plan: child,
 			Outcome: RegistrationChildOutcome{Status: RegistrationChildInProgress, Phase: RegistrationPhasePlanned, UpdatedAt: now}})
-	}
-	if err = ValidateEventRegistrationReceipt(receipt); err != nil {
-		return EventRegistrationReceipt{}, false, err
 	}
 	stored, created, err := s.registrations.EnsureEventRegistrationReceipt(ctx, receipt)
 	if err != nil {
@@ -276,25 +270,15 @@ func (s *EventRegistrationService) resolveRegistrationChild(
 	if selection.AcceptedOffer != tournament.Tournament.Price {
 		return RegistrationChildPlan{}, ErrInvalidParticipationOffer
 	}
-	if err := ValidateParticipationOffer(tournament.Tournament.Price, tournament.Tournament.FulfilmentMode); err != nil {
-		return RegistrationChildPlan{}, err
-	}
 	kind := tournament.Tournament.ParticipantKind
 	if err := validateRegistrationParticipant(kind, selection, account); err != nil {
 		return RegistrationChildPlan{}, err
 	}
-	payerRole, err := registrationPayerRole(kind)
-	if err != nil {
-		return RegistrationChildPlan{}, err
-	}
-	childCommandID, err := derivedIdentity(registrationChildIdentityDomain, "rgc", commandID, string(tournament.Tournament.ID))
-	if err != nil {
-		return RegistrationChildPlan{}, ErrInvalidRegistrationCommand
-	}
-	proposedEntryID, err := derivedIdentity(registrationEntryIdentityDomain, "ent", commandID, string(tournament.Tournament.ID))
-	if err != nil {
-		return RegistrationChildPlan{}, ErrInvalidRegistrationCommand
-	}
+	// A kind without a payer or an ID that could not be derived leaves a plan
+	// that is refused below.
+	payerRole, _ := registrationPayerRole(kind)
+	childCommandID, _ := derivedIdentity(registrationChildIdentityDomain, "rgc", commandID, string(tournament.Tournament.ID))
+	proposedEntryID, _ := derivedIdentity(registrationEntryIdentityDomain, "ent", commandID, string(tournament.Tournament.ID))
 	plan := RegistrationChildPlan{TournamentID: tournament.Tournament.ID, CompetitionID: tournament.Tournament.CompetitionID,
 		CompetitionVersion: tournament.Competition.Version, TournamentVersion: tournament.Tournament.Version,
 		ChildCommandID: childCommandID, ProposedEntryID: EntryID(proposedEntryID), ParticipantKind: kind,
@@ -302,10 +286,8 @@ func (s *EventRegistrationService) resolveRegistrationChild(
 		PublicDisplayName: selection.PublicDisplayName, Roster: append([]RosterMember(nil), selection.Roster...),
 		Price: tournament.Tournament.Price, FulfilmentMode: tournament.Tournament.FulfilmentMode,
 		Payer: EntryPayerAuthority{AccountID: account, Role: payerRole}}
-	if plan.Fingerprint, err = NewRegistrationChildFingerprint(plan); err != nil {
-		return RegistrationChildPlan{}, err
-	}
-	if err = ValidateRegistrationChildPlan(plan); err != nil {
+	plan.Fingerprint, _ = NewRegistrationChildFingerprint(plan)
+	if err := ValidateRegistrationChildPlan(plan); err != nil {
 		return RegistrationChildPlan{}, err
 	}
 	return plan, nil
@@ -322,7 +304,7 @@ func (s *EventRegistrationService) dispatchRegistration(ctx context.Context, rec
 			// A succeeded child still re-ensures its attendance intention:
 			// enqueueing is idempotent, so a retry repairs an outbox row that
 			// a crash between Entry and enqueue would otherwise have lost.
-			if err := s.ensureAttendanceIntention(ctx, current, child); err != nil {
+			if err := s.ensureAttendanceIntention(ctx, current, child.Plan.TournamentID); err != nil {
 				return EventRegistrationReceipt{}, err
 			}
 			continue
@@ -333,10 +315,8 @@ func (s *EventRegistrationService) dispatchRegistration(ctx context.Context, rec
 			return EventRegistrationReceipt{}, err
 		}
 		current = updated
-		if next, found := current.Child(child.Plan.TournamentID); found && next.Outcome.Status == RegistrationChildSucceeded {
-			if err = s.ensureAttendanceIntention(ctx, current, next); err != nil {
-				return EventRegistrationReceipt{}, err
-			}
+		if err = s.ensureAttendanceIntention(ctx, current, child.Plan.TournamentID); err != nil {
+			return EventRegistrationReceipt{}, err
 		}
 	}
 	return current, nil
@@ -468,32 +448,10 @@ func (s *EventRegistrationService) registrationWorkspace(ctx context.Context, ev
 		return EventWorkspace{}, ErrEventNotFound
 	}
 	record, err := s.events.GetEvent(ctx, eventID)
-	if err != nil || record.Event == nil || record.Event.Lifecycle != EventLifecyclePublished ||
-		record.Event.Visibility != VisibilityPublic {
+	if err != nil || !publiclyAddressable(record.Event) {
 		return EventWorkspace{}, ErrEventNotFound
 	}
-	tournaments, err := s.events.ListEventTournaments(ctx, record.Event.ID)
-	if err != nil {
-		return EventWorkspace{}, err
-	}
-	if len(tournaments) != len(record.Event.TournamentIDs) {
-		return EventWorkspace{}, ErrEventMappingConflict
-	}
-	workspace := EventWorkspace{Event: *record.Event, Tournaments: make([]TournamentWorkspace, 0, len(tournaments))}
-	for _, tournament := range tournaments {
-		if tournament.Tournament == nil || tournament.Tournament.EventID != record.Event.ID ||
-			!record.Event.HasTournament(tournament.Tournament.ID) {
-			return EventWorkspace{}, ErrEventMappingConflict
-		}
-		competition, getErr := s.competitions.GetCompetition(ctx, tournament.Tournament.CompetitionID)
-		if getErr != nil || competition == nil || competition.ID != tournament.Tournament.CompetitionID ||
-			competition.OwnerSpaceID != record.Event.OwnerSpaceID {
-			return EventWorkspace{}, ErrEventMappingConflict
-		}
-		workspace.Tournaments = append(workspace.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament,
-			EventCanonicalPath: record.Event.CanonicalPath(), Competition: competition})
-	}
-	return workspace, nil
+	return loadEventWorkspace(ctx, s.events, s.competitions, record.Event)
 }
 
 // selectedRegistrationTournaments is the whole selection prevalidation rule in
@@ -511,18 +469,11 @@ func selectedRegistrationTournaments(workspace EventWorkspace, ids []TournamentI
 	seen := make(map[TournamentID]struct{}, len(ids))
 	result := make([]TournamentWorkspace, 0, len(ids))
 	for _, id := range ids {
-		if ValidateTournamentID(id) != nil {
-			return nil, ErrRegistrationSelectionInvalid
-		}
 		if _, duplicate := seen[id]; duplicate {
 			return nil, ErrRegistrationSelectionInvalid
 		}
 		tournament, member := byID[id]
-		if !member || !workspace.Event.HasTournament(id) {
-			return nil, ErrRegistrationSelectionInvalid
-		}
-		if tournament.Tournament.Lifecycle != EventLifecyclePublished || tournament.Competition == nil ||
-			tournament.Competition.ID != tournament.Tournament.CompetitionID {
+		if !member || tournament.Tournament.Lifecycle != EventLifecyclePublished {
 			return nil, ErrRegistrationSelectionInvalid
 		}
 		seen[id] = struct{}{}
@@ -555,7 +506,7 @@ func canonicalRegistrationSelections(values []RegistrationSelection, account Acc
 // registrationPayloadHash digests the participant's own selection and nothing
 // volatile. Competition versions move whenever anybody else registers, so
 // binding them here would make an honest retry look like a changed command.
-func registrationPayloadHash(command EventRegistrationCommand, account AccountID, selections []RegistrationSelection) (string, error) {
+func registrationPayloadHash(command EventRegistrationCommand, account AccountID, selections []RegistrationSelection) string {
 	return commandPayloadHash("event-registration", struct {
 		EventID              EventID                 `json:"eventId"`
 		ExpectedEventVersion int64                   `json:"expectedEventVersion"`
@@ -604,16 +555,9 @@ func registrationEntry(plan RegistrationChildPlan, acceptedAt time.Time) (Entry,
 }
 
 func bookOnlineRequest(plan RegistrationChildPlan, eventID EventID, tournament *Tournament, competition *Competition) (BookOnlineEntryRequest, error) {
-	capacity, err := registrationCapacity(competition)
+	capacity, policy, err := bookOnlineAdmission(competition)
 	if err != nil {
 		return BookOnlineEntryRequest{}, err
-	}
-	policy, err := contractEnrolmentPolicy(competition.EnrollmentPolicy)
-	if err != nil {
-		return BookOnlineEntryRequest{}, err
-	}
-	if tournament.Version < 1 {
-		return BookOnlineEntryRequest{}, ErrEventStaleVersion
 	}
 	return BookOnlineEntryRequest{RequestID: plan.ChildCommandID,
 		Tournament:        registrationTournamentIdentity(plan, eventID),
@@ -624,19 +568,15 @@ func bookOnlineRequest(plan RegistrationChildPlan, eventID EventID, tournament *
 		EnrolmentPolicy: policy, Capacity: capacity}, nil
 }
 
-// registrationCapacity reports the Competition's own bounded capacity as the
-// published uint16. A format with no ceiling reports the maximum rather than
-// zero, because zero means "no capacity" in the published validation.
-func registrationCapacity(competition *Competition) (uint16, error) {
+// bookOnlineAdmission reports how a Competition admits Book Online entries:
+// its own bounded capacity as the published uint16, and its enrolment policy.
+func bookOnlineAdmission(competition *Competition) (uint16, contract4competios.EnrolmentPolicy, error) {
 	capacity, err := competition.Format.RequiredEntries()
-	if err != nil || capacity < 1 {
-		return 0, ErrInvalidFormat
+	if err != nil {
+		return 0, "", err
 	}
-	const maxPublishedCapacity = 1<<16 - 1
-	if capacity > maxPublishedCapacity {
-		capacity = maxPublishedCapacity
-	}
-	return uint16(capacity), nil
+	policy, err := contractEnrolmentPolicy(competition.EnrollmentPolicy)
+	return uint16(min(capacity, math.MaxUint16)), policy, err
 }
 
 func contractEnrolmentPolicy(value EnrollmentPolicy) (contract4competios.EnrolmentPolicy, error) {

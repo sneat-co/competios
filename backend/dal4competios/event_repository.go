@@ -2,9 +2,7 @@ package dal4competios
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -216,9 +214,6 @@ func (r *Repository) CreateEvent(
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (event competios.EventRecord, tournament competios.TournamentRecord, stored *competios.Competition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventCreation(creation); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -226,7 +221,7 @@ func (r *Repository) CreateEvent(
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournament, stored, created = competios.EventRecord{}, competios.TournamentRecord{}, nil, false
 		command := newEventCommandEntry(competios.EventCommandCreateEvent, creation.EventReceipt.CommandID)
 		switch getErr := tx.Get(txCtx, command.Record); {
@@ -273,7 +268,7 @@ func (r *Repository) CreateEvent(
 			competios.TournamentRecord{Tournament: creation.PrimaryTournament, Receipt: creation.TournamentReceipt})
 		created = commitErr == nil
 		return commitErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -286,9 +281,6 @@ func (r *Repository) AddTournament(
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (event competios.EventRecord, tournament competios.TournamentRecord, stored *competios.Competition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateTournamentAddition(addition); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -296,7 +288,7 @@ func (r *Repository) AddTournament(
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournament, stored, created = competios.EventRecord{}, competios.TournamentRecord{}, nil, false
 		command := newEventCommandEntry(competios.EventCommandAddTournament, addition.EventReceipt.CommandID)
 		switch getErr := tx.Get(txCtx, command.Record); {
@@ -346,7 +338,7 @@ func (r *Repository) AddTournament(
 			competios.TournamentRecord{Tournament: addition.Tournament, Receipt: addition.TournamentReceipt})
 		created = commitErr == nil
 		return commitErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -360,13 +352,10 @@ func (r *Repository) PublishEvent(
 	ctx context.Context,
 	publication competios.EventPublication,
 ) (event competios.EventRecord, tournaments []competios.TournamentRecord, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, nil, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventPublication(publication); err != nil {
 		return competios.EventRecord{}, nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournaments, created = competios.EventRecord{}, nil, false
 		command := newEventCommandEntry(competios.EventCommandPublishEvent, publication.EventReceipt.CommandID)
 		switch getErr := tx.Get(txCtx, command.Record); {
@@ -402,48 +391,28 @@ func (r *Repository) PublishEvent(
 				return identityErr
 			}
 		}
-		entry, encodeErr := encodeEventRecord(competios.EventRecord{Event: publication.Event, Receipt: publication.EventReceipt})
-		if encodeErr != nil {
-			return encodeErr
-		}
-		// Firestore forbids reading after writing in a transaction, so the
-		// committed closure is cloned from the publication arguments now,
-		// before the write phase below, rather than reloaded afterward.
-		committedEvent, cloneErr := competios.CloneEventRecord(competios.EventRecord{Event: publication.Event, Receipt: publication.EventReceipt})
-		if cloneErr != nil {
-			return cloneErr
-		}
-		committedTournaments := make([]competios.TournamentRecord, 0, len(publication.Tournaments))
-		for _, transition := range publication.Tournaments {
-			committedTournament, tournamentCloneErr := competios.CloneTournamentRecord(competios.TournamentRecord{
-				Tournament: transition.Tournament, Receipt: transition.Receipt})
-			if tournamentCloneErr != nil {
-				return tournamentCloneErr
-			}
-			committedTournaments = append(committedTournaments, committedTournament)
-		}
-		// Write phase — no further Gets.
-		eventEntry := newEventEntry(publication.Event.ID)
-		*eventEntry.Data = entry
-		if setErr := tx.Set(txCtx, eventEntry.Record); setErr != nil {
+		// Write phase — no further Gets. The committed closure is cloned from the
+		// publication arguments because Firestore forbids reading after writing
+		// in a transaction.
+		published := competios.EventRecord{Event: publication.Event, Receipt: publication.EventReceipt}
+		if setErr := storeEncoded(txCtx, tx.Set, newEventEntry(publication.Event.ID), encodeEventRecord, published); setErr != nil {
 			return setErr
 		}
+		committedEvent, cloneErr := competios.CloneEventRecord(published)
+		committedTournaments := make([]competios.TournamentRecord, 0, len(publication.Tournaments))
 		for _, transition := range publication.Tournaments {
-			tournamentEntry := newEventTournamentEntry(transition.Tournament.ID)
-			persisted, encodeTournamentErr := encodeTournamentRecord(competios.TournamentRecord{
-				Tournament: transition.Tournament, Receipt: transition.Receipt})
-			if encodeTournamentErr != nil {
-				return encodeTournamentErr
-			}
-			*tournamentEntry.Data = persisted
-			if setErr := tx.Set(txCtx, tournamentEntry.Record); setErr != nil {
+			tournament := competios.TournamentRecord{Tournament: transition.Tournament, Receipt: transition.Receipt}
+			if setErr := storeEncoded(txCtx, tx.Set, newEventTournamentEntry(tournament.Tournament.ID), encodeTournamentRecord, tournament); setErr != nil {
 				return setErr
 			}
+			committedTournament, tournamentCloneErr := competios.CloneTournamentRecord(tournament)
+			cloneErr = errors.Join(cloneErr, tournamentCloneErr)
+			committedTournaments = append(committedTournaments, committedTournament)
 		}
-		published := newPublishedEventEntry(publication.Event.ID)
-		*published.Data = persistedEventIndexEntry{SchemaVersion: eventSchemaVersion,
+		index := newPublishedEventEntry(publication.Event.ID)
+		*index.Data = persistedEventIndexEntry{SchemaVersion: eventSchemaVersion,
 			EventID: publication.Event.ID, Slug: publication.Event.Slug}
-		if setErr := tx.Set(txCtx, published.Record); setErr != nil {
+		if setErr := tx.Set(txCtx, index.Record); setErr != nil {
 			return setErr
 		}
 		*command.Data = persistedEventCommand{SchemaVersion: eventSchemaVersion,
@@ -453,8 +422,8 @@ func (r *Repository) PublishEvent(
 			return insertErr
 		}
 		event, tournaments, created = committedEvent, committedTournaments, true
-		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+		return cloneErr
+	})
 	if err != nil {
 		return competios.EventRecord{}, nil, false, err
 	}
@@ -470,13 +439,10 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 	wrapper competios.LegacyCompetitionWrapper,
 ) (event competios.EventRecord, tournament competios.TournamentRecord, competition *competios.Competition,
 	stored competios.LegacyCompetitionWrapperReceipt, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateLegacyCompetitionWrapper(wrapper); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournament, competition, stored, created = competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false
 		wrapperEntry := newLegacyCompetitionWrapperEntry(wrapper.Competition.ID)
 		switch getErr := tx.Get(txCtx, wrapperEntry.Record); {
@@ -511,11 +477,8 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 			return competios.ErrCompetitionStaleVersion
 		}
 		command := newEventCommandEntry(competios.EventCommandLegacyWrapper, wrapper.Receipt.CommandID)
-		switch getErr := tx.Get(txCtx, command.Record); {
-		case getErr == nil:
-			// One command ID may not adopt two different Competitions.
-			return competios.ErrCommandConflict
-		case !record.IsNotFound(getErr):
+		// One command ID may not adopt two different Competitions.
+		if getErr := requireAbsent(txCtx, tx, command.Record, competios.ErrCommandConflict); getErr != nil {
 			return getErr
 		}
 		// Firestore forbids reading after writing in one transaction: every Get
@@ -528,10 +491,6 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 		if claimErr != nil {
 			return claimErr
 		}
-		persisted, encodeErr := encodeLegacyCompetitionWrapper(wrapper.Receipt)
-		if encodeErr != nil {
-			return encodeErr
-		}
 		// Write phase — no further Gets.
 		if writeErr := writeEventReservationInTransaction(txCtx, tx, eventClaim); writeErr != nil {
 			return writeErr
@@ -539,8 +498,7 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 		if writeErr := writeTournamentReservationInTransaction(txCtx, tx, tournamentClaim); writeErr != nil {
 			return writeErr
 		}
-		*wrapperEntry.Data = persisted
-		if insertErr := tx.Insert(txCtx, wrapperEntry.Record); insertErr != nil {
+		if insertErr := storeEncoded(txCtx, inserting(tx), wrapperEntry, encodeLegacyCompetitionWrapper, wrapper.Receipt); insertErr != nil {
 			return insertErr
 		}
 		var commitErr error
@@ -552,7 +510,7 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 		}
 		competition, stored, created = existing, competios.CloneLegacyCompetitionWrapperReceipt(wrapper.Receipt), true
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false, err
 	}
@@ -563,58 +521,37 @@ func (r *Repository) GetLegacyCompetitionWrapper(
 	ctx context.Context,
 	competitionID competios.CompetitionID,
 ) (result competios.LegacyCompetitionWrapperReceipt, err error) {
-	if r == nil || r.DB == nil {
-		return competios.LegacyCompetitionWrapperReceipt{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateCompetitionID(competitionID); err != nil {
 		return competios.LegacyCompetitionWrapperReceipt{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newLegacyCompetitionWrapperEntry(competitionID)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrEventNotFound
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrEventNotFound); getErr != nil {
 			return getErr
 		}
 		var decodeErr error
 		result, decodeErr = decodeLegacyCompetitionWrapper(*entry.Data, competitionID)
 		return decodeErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.LegacyCompetitionWrapperReceipt{}, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func (r *Repository) GetEvent(ctx context.Context, id competios.EventID) (result competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventID(id); err != nil {
 		return competios.EventRecord{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		result, loadErr = loadEventInTransaction(txCtx, tx, id)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.EventRecord{}, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newEventSlugEntry(slug)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrEventNotFound
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrEventNotFound); getErr != nil {
 			return getErr
 		}
 		if entry.Data.SchemaVersion != eventSchemaVersion || entry.Data.Slug != slug {
@@ -636,44 +573,29 @@ func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result co
 		}
 		result = loaded
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.EventRecord{}, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func (r *Repository) GetTournament(ctx context.Context, id competios.TournamentID) (result competios.TournamentRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.TournamentRecord{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateTournamentID(id); err != nil {
 		return competios.TournamentRecord{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		result, loadErr = loadTournamentInTransaction(txCtx, tx, id)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.TournamentRecord{}, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func (r *Repository) GetTournamentByCompetition(ctx context.Context, id competios.CompetitionID) (result competios.TournamentRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.TournamentRecord{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateCompetitionID(id); err != nil {
 		return competios.TournamentRecord{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		mapping := newTournamentMappingEntry(id)
-		if getErr := tx.Get(txCtx, mapping.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrTournamentNotFound
-			}
+		if getErr := getRequired(txCtx, tx, mapping.Record, competios.ErrTournamentNotFound); getErr != nil {
 			return getErr
 		}
 		if mapping.Data.SchemaVersion != eventSchemaVersion || mapping.Data.CompetitionID != id {
@@ -688,39 +610,27 @@ func (r *Repository) GetTournamentByCompetition(ctx context.Context, id competio
 		}
 		result = loaded
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.TournamentRecord{}, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func (r *Repository) ListEventTournaments(ctx context.Context, id competios.EventID) (result []competios.TournamentRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventID(id); err != nil {
 		return nil, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		_, tournaments, loadErr := loadEventClosureInTransaction(txCtx, tx, id)
 		result = tournaments
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func (r *Repository) ListEventsByOwner(ctx context.Context, spaceID competios.SpaceID) (result []competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if spaceID == "" {
 		return nil, competios.ErrInvalidCommand
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		query := dal.From(dal.NewCollectionRef(eventOwnerIndexCollection, "", eventOwnerSpaceKey(spaceID))).NewQuery().
 			OrderBy(dal.AscendingField("slug")).
 			SelectIntoRecord(func() record.Record { return newEventOwnerIndexQueryRecord(spaceID) })
@@ -732,21 +642,15 @@ func (r *Repository) ListEventsByOwner(ctx context.Context, spaceID competios.Sp
 		})
 		result = loaded
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 // ListPublishedEvents reads only the public index. A draft Event has no row
 // there, so it is absent rather than redacted and an anonymous caller cannot
 // distinguish it from an Event that does not exist.
 func (r *Repository) ListPublishedEvents(ctx context.Context) (result []competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		query := dal.From(dal.NewCollectionRef(publishedEventsCollection, "", extensionKey())).NewQuery().
 			OrderBy(dal.AscendingField("slug")).
 			SelectIntoRecord(newPublishedEventQueryRecord)
@@ -758,11 +662,8 @@ func (r *Repository) ListPublishedEvents(ctx context.Context) (result []competio
 		})
 		result = loaded
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func loadIndexedEvents(
@@ -818,17 +719,11 @@ type tournamentReservationClaim struct {
 // finish every other Get before calling writeEventReservationInTransaction.
 func readEventReservationInTransaction(ctx context.Context, tx dal.ReadSession, event *competios.Event) (eventReservationClaim, error) {
 	existing := newEventEntry(event.ID)
-	switch getErr := tx.Get(ctx, existing.Record); {
-	case getErr == nil:
-		return eventReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, existing.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return eventReservationClaim{}, getErr
 	}
 	slug := newEventSlugEntry(event.Slug)
-	switch getErr := tx.Get(ctx, slug.Record); {
-	case getErr == nil:
-		return eventReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, slug.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return eventReservationClaim{}, getErr
 	}
 	*slug.Data = persistedEventSlug{SchemaVersion: eventSchemaVersion, Slug: event.Slug, EventID: event.ID}
@@ -856,24 +751,15 @@ func writeEventReservationInTransaction(ctx context.Context, tx dal.ReadwriteTra
 // Get before calling writeTournamentReservationInTransaction.
 func readTournamentReservationInTransaction(ctx context.Context, tx dal.ReadSession, tournament *competios.Tournament) (tournamentReservationClaim, error) {
 	existing := newEventTournamentEntry(tournament.ID)
-	switch getErr := tx.Get(ctx, existing.Record); {
-	case getErr == nil:
-		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, existing.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return tournamentReservationClaim{}, getErr
 	}
 	mapping := newTournamentMappingEntry(tournament.CompetitionID)
-	switch getErr := tx.Get(ctx, mapping.Record); {
-	case getErr == nil:
-		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, mapping.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return tournamentReservationClaim{}, getErr
 	}
 	slug := newTournamentSlugEntry(tournament.EventID, tournament.Slug)
-	switch getErr := tx.Get(ctx, slug.Record); {
-	case getErr == nil:
-		return tournamentReservationClaim{}, competios.ErrEventMappingConflict
-	case !record.IsNotFound(getErr):
+	if getErr := requireAbsent(ctx, tx, slug.Record, competios.ErrEventMappingConflict); getErr != nil {
 		return tournamentReservationClaim{}, getErr
 	}
 	*mapping.Data = persistedTournamentMapping{SchemaVersion: eventSchemaVersion,
@@ -904,39 +790,21 @@ func commitEventInTransaction(
 	event competios.EventRecord,
 	tournament competios.TournamentRecord,
 ) (competios.EventRecord, competios.TournamentRecord, error) {
-	persistedEvent, err := encodeEventRecord(event)
-	if err != nil {
+	if err := storeEncoded(ctx, tx.Set, newEventEntry(event.Event.ID), encodeEventRecord, event); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, err
 	}
-	persistedTournament, err := encodeTournamentRecord(tournament)
-	if err != nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, err
-	}
-	committedEvent, err := competios.CloneEventRecord(event)
-	if err != nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, err
-	}
-	committedTournament, err := competios.CloneTournamentRecord(tournament)
-	if err != nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, err
-	}
-	eventEntry := newEventEntry(event.Event.ID)
-	*eventEntry.Data = persistedEvent
-	if err = tx.Set(ctx, eventEntry.Record); err != nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, err
-	}
-	tournamentEntry := newEventTournamentEntry(tournament.Tournament.ID)
-	*tournamentEntry.Data = persistedTournament
-	if err = tx.Insert(ctx, tournamentEntry.Record); err != nil {
+	if err := storeEncoded(ctx, inserting(tx), newEventTournamentEntry(tournament.Tournament.ID), encodeTournamentRecord, tournament); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, err
 	}
 	*command.Data = persistedEventCommand{SchemaVersion: eventSchemaVersion, Kind: string(event.Receipt.Kind),
 		CommandID: event.Receipt.CommandID, PayloadHash: payloadHash, EventID: event.Event.ID,
 		TournamentID: tournament.Tournament.ID}
-	if err = tx.Insert(ctx, command.Record); err != nil {
+	if err := tx.Insert(ctx, command.Record); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, err
 	}
-	return committedEvent, committedTournament, nil
+	committedEvent, eventErr := competios.CloneEventRecord(event)
+	committedTournament, tournamentErr := competios.CloneTournamentRecord(tournament)
+	return committedEvent, committedTournament, errors.Join(eventErr, tournamentErr)
 }
 
 func replayEventCommand(
@@ -972,10 +840,7 @@ func replayEventCommand(
 
 func loadEventInTransaction(ctx context.Context, tx dal.ReadSession, id competios.EventID) (competios.EventRecord, error) {
 	entry := newEventEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.EventRecord{}, competios.ErrEventNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrEventNotFound); err != nil {
 		return competios.EventRecord{}, err
 	}
 	return decodeEventRecord(*entry.Data, id)
@@ -983,10 +848,7 @@ func loadEventInTransaction(ctx context.Context, tx dal.ReadSession, id competio
 
 func loadTournamentInTransaction(ctx context.Context, tx dal.ReadSession, id competios.TournamentID) (competios.TournamentRecord, error) {
 	entry := newEventTournamentEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.TournamentRecord{}, competios.ErrTournamentNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrTournamentNotFound); err != nil {
 		return competios.TournamentRecord{}, err
 	}
 	return decodeTournamentRecord(*entry.Data, id)
@@ -1015,14 +877,8 @@ func loadEventClosureInTransaction(ctx context.Context, tx dal.ReadSession, id c
 // source-integrity check every other Competition read uses, so a Tournament can
 // never hand back a Competition the repository would otherwise refuse.
 func loadEventCompetition(ctx context.Context, tx dal.ReadSession, id competios.CompetitionID) (*competios.Competition, error) {
-	loaded, persisted, err := loadCompetition(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = loadAndValidateCompetitionSource(ctx, tx, id, loaded, persisted); err != nil {
-		return nil, err
-	}
-	return loaded, nil
+	loaded, _, _, err := loadSourcedCompetition(ctx, tx, id)
+	return loaded, err
 }
 
 func eventCompetitionGenesis(
@@ -1041,44 +897,28 @@ func eventCompetitionGenesis(
 		return nil, persistedCompetitionRecord{}, nil, competios.ErrInvalidCompetition
 	}
 	persisted, chunks, err := encodeCompetition(candidate)
-	if err != nil {
-		return nil, persistedCompetitionRecord{}, nil, err
-	}
-	return candidate, persisted, chunks, nil
+	return candidate, persisted, chunks, err
 }
 
 func encodeEventRecord(value competios.EventRecord) (persistedEventRecord, error) {
-	if competios.ValidateEventReceipt(value.Receipt, value.Event) != nil {
-		return persistedEventRecord{}, competios.ErrInvalidEventRecord
-	}
-	clone, err := competios.CloneEventRecord(value)
+	payload, digest, err := sealJSON(value, competios.ValidateEventReceipt(value.Receipt, value.Event) == nil, maxEventJSONBytes, competios.ErrInvalidEventRecord)
 	if err != nil {
 		return persistedEventRecord{}, err
 	}
-	payload, err := json.Marshal(clone)
-	if err != nil || len(payload) == 0 || len(payload) > maxEventJSONBytes {
-		return persistedEventRecord{}, competios.ErrInvalidEventRecord
-	}
-	digest := sha256.Sum256(payload)
-	return persistedEventRecord{SchemaVersion: eventSchemaVersion, EventID: clone.Event.ID,
-		OwnerSpaceID: clone.Event.OwnerSpaceID, Slug: clone.Event.Slug, Lifecycle: string(clone.Event.Lifecycle),
-		Version: clone.Event.Version, Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+	return persistedEventRecord{SchemaVersion: eventSchemaVersion, EventID: value.Event.ID,
+		OwnerSpaceID: value.Event.OwnerSpaceID, Slug: value.Event.Slug, Lifecycle: string(value.Event.Lifecycle),
+		Version: value.Event.Version, Payload: payload, SHA256: digest}, nil
 }
 
 // decodeEventRecord re-derives every indexed field from the payload. A record
 // whose index disagrees with its own payload is refused rather than trusted,
 // so an out-of-band edit to an index field cannot change a read.
 func decodeEventRecord(value persistedEventRecord, id competios.EventID) (competios.EventRecord, error) {
-	if value.SchemaVersion != eventSchemaVersion || value.EventID != id || len(value.Payload) == 0 ||
-		len(value.Payload) > maxEventJSONBytes {
-		return competios.EventRecord{}, competios.ErrInvalidEventRecord
-	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
+	if value.SchemaVersion != eventSchemaVersion || value.EventID != id {
 		return competios.EventRecord{}, competios.ErrInvalidEventRecord
 	}
 	var decoded competios.EventRecord
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.Event == nil || decoded.Event.ID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxEventJSONBytes, &decoded) || decoded.Event == nil || decoded.Event.ID != id ||
 		decoded.Event.OwnerSpaceID != value.OwnerSpaceID || decoded.Event.Slug != value.Slug ||
 		string(decoded.Event.Lifecycle) != value.Lifecycle || decoded.Event.Version != value.Version ||
 		competios.ValidateEventReceipt(decoded.Receipt, decoded.Event) != nil {
@@ -1088,34 +928,21 @@ func decodeEventRecord(value persistedEventRecord, id competios.EventID) (compet
 }
 
 func encodeTournamentRecord(value competios.TournamentRecord) (persistedTournamentRecord, error) {
-	if competios.ValidateTournamentReceipt(value.Receipt, value.Tournament) != nil {
-		return persistedTournamentRecord{}, competios.ErrInvalidEventRecord
-	}
-	clone, err := competios.CloneTournamentRecord(value)
+	payload, digest, err := sealJSON(value, competios.ValidateTournamentReceipt(value.Receipt, value.Tournament) == nil, maxEventJSONBytes, competios.ErrInvalidEventRecord)
 	if err != nil {
 		return persistedTournamentRecord{}, err
 	}
-	payload, err := json.Marshal(clone)
-	if err != nil || len(payload) == 0 || len(payload) > maxEventJSONBytes {
-		return persistedTournamentRecord{}, competios.ErrInvalidEventRecord
-	}
-	digest := sha256.Sum256(payload)
-	return persistedTournamentRecord{SchemaVersion: eventSchemaVersion, TournamentID: clone.Tournament.ID,
-		EventID: clone.Tournament.EventID, CompetitionID: clone.Tournament.CompetitionID, Slug: clone.Tournament.Slug,
-		Version: clone.Tournament.Version, Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+	return persistedTournamentRecord{SchemaVersion: eventSchemaVersion, TournamentID: value.Tournament.ID,
+		EventID: value.Tournament.EventID, CompetitionID: value.Tournament.CompetitionID, Slug: value.Tournament.Slug,
+		Version: value.Tournament.Version, Payload: payload, SHA256: digest}, nil
 }
 
 func decodeTournamentRecord(value persistedTournamentRecord, id competios.TournamentID) (competios.TournamentRecord, error) {
-	if value.SchemaVersion != eventSchemaVersion || value.TournamentID != id || len(value.Payload) == 0 ||
-		len(value.Payload) > maxEventJSONBytes {
-		return competios.TournamentRecord{}, competios.ErrInvalidEventRecord
-	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
+	if value.SchemaVersion != eventSchemaVersion || value.TournamentID != id {
 		return competios.TournamentRecord{}, competios.ErrInvalidEventRecord
 	}
 	var decoded competios.TournamentRecord
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.Tournament == nil || decoded.Tournament.ID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxEventJSONBytes, &decoded) || decoded.Tournament == nil || decoded.Tournament.ID != id ||
 		decoded.Tournament.EventID != value.EventID || decoded.Tournament.CompetitionID != value.CompetitionID ||
 		decoded.Tournament.Slug != value.Slug || decoded.Tournament.Version != value.Version ||
 		competios.ValidateTournamentReceipt(decoded.Receipt, decoded.Tournament) != nil {
@@ -1125,29 +952,20 @@ func decodeTournamentRecord(value persistedTournamentRecord, id competios.Tourna
 }
 
 func encodeLegacyCompetitionWrapper(value competios.LegacyCompetitionWrapperReceipt) (persistedLegacyCompetitionWrapper, error) {
-	if competios.ValidateLegacyCompetitionWrapperReceipt(value) != nil {
-		return persistedLegacyCompetitionWrapper{}, competios.ErrInvalidEventRecord
+	payload, digest, err := sealJSON(competios.CloneLegacyCompetitionWrapperReceipt(value), competios.ValidateLegacyCompetitionWrapperReceipt(value) == nil, maxEventJSONBytes, competios.ErrInvalidEventRecord)
+	if err != nil {
+		return persistedLegacyCompetitionWrapper{}, err
 	}
-	payload, err := json.Marshal(competios.CloneLegacyCompetitionWrapperReceipt(value))
-	if err != nil || len(payload) == 0 || len(payload) > maxEventJSONBytes {
-		return persistedLegacyCompetitionWrapper{}, competios.ErrInvalidEventRecord
-	}
-	digest := sha256.Sum256(payload)
 	return persistedLegacyCompetitionWrapper{SchemaVersion: eventSchemaVersion, CompetitionID: value.CompetitionID,
-		Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+		Payload: payload, SHA256: digest}, nil
 }
 
 func decodeLegacyCompetitionWrapper(value persistedLegacyCompetitionWrapper, id competios.CompetitionID) (competios.LegacyCompetitionWrapperReceipt, error) {
-	if value.SchemaVersion != eventSchemaVersion || value.CompetitionID != id || len(value.Payload) == 0 ||
-		len(value.Payload) > maxEventJSONBytes {
-		return competios.LegacyCompetitionWrapperReceipt{}, competios.ErrInvalidEventRecord
-	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
+	if value.SchemaVersion != eventSchemaVersion || value.CompetitionID != id {
 		return competios.LegacyCompetitionWrapperReceipt{}, competios.ErrInvalidEventRecord
 	}
 	var decoded competios.LegacyCompetitionWrapperReceipt
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.CompetitionID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxEventJSONBytes, &decoded) || decoded.CompetitionID != id ||
 		competios.ValidateLegacyCompetitionWrapperReceipt(decoded) != nil {
 		return competios.LegacyCompetitionWrapperReceipt{}, competios.ErrInvalidEventRecord
 	}

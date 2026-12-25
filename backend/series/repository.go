@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -105,11 +105,7 @@ func decodePrivateDataRedactionCursor(cursor PrivateDataRedactionCursor) (privat
 		return privateDataRedactionCursorState{}, ErrInvalidCommand
 	}
 	var state privateDataRedactionCursorState
-	if err := json.Unmarshal(raw, &state); err != nil || state.Version != 1 {
-		return privateDataRedactionCursorState{}, ErrInvalidCommand
-	}
-	canonical, err := json.Marshal(state)
-	if err != nil || base64.RawURLEncoding.EncodeToString(canonical) != string(cursor) {
+	if err := json.Unmarshal(raw, &state); err != nil || state.Version != 1 || encodePrivateDataRedactionCursor(state) != cursor {
 		return privateDataRedactionCursorState{}, ErrInvalidCommand
 	}
 	if _, err := SeriesCatalogueCursorOffset(state.CatalogueCursor); err != nil {
@@ -118,16 +114,12 @@ func decodePrivateDataRedactionCursor(cursor PrivateDataRedactionCursor) (privat
 	return state, nil
 }
 
-func encodePrivateDataRedactionCursor(state privateDataRedactionCursorState) (PrivateDataRedactionCursor, error) {
+// encodePrivateDataRedactionCursor returns the one canonical spelling of a
+// position. A state of strings and an integer always encodes.
+func encodePrivateDataRedactionCursor(state privateDataRedactionCursorState) PrivateDataRedactionCursor {
 	state.Version = 1
-	if state.CatalogueCursor == "" && state.AfterCreatorID == "" {
-		return "", nil
-	}
-	raw, err := json.Marshal(state)
-	if err != nil {
-		return "", ErrInvalidCommand
-	}
-	return PrivateDataRedactionCursor(base64.RawURLEncoding.EncodeToString(raw)), nil
+	raw, _ := json.Marshal(state)
+	return PrivateDataRedactionCursor(base64.RawURLEncoding.EncodeToString(raw))
 }
 
 // ScanPrivateDataRedactionDueFromSource is the shared bounded scanner used by
@@ -156,24 +148,12 @@ func ScanPrivateDataRedactionDueFromSource(ctx context.Context, source privateDa
 			return PrivateDataRedactionScan{}, err
 		}
 		result.ScannedAggregates++
-		creatorIDs := make([]string, 0, len(value.Applications))
-		for creatorID := range value.Applications {
-			if state.AfterCreatorID == "" || creatorID > state.AfterCreatorID {
-				creatorIDs = append(creatorIDs, string(creatorID))
-			}
-		}
-		sort.Strings(creatorIDs)
-		for _, rawCreatorID := range creatorIDs {
-			creatorID := CreatorID(rawCreatorID)
+		for _, creatorID := range value.creatorIDsAfter(state.AfterCreatorID) {
 			application := value.Applications[creatorID]
 			if PrivateDataRedactionDue(application, before) {
 				result.Targets = append(result.Targets, PrivateDataRedactionTarget{SpaceID: value.SpaceID, CreatorID: creatorID, ExpectedVersion: value.Version})
 				if len(result.Targets) == limit {
-					next, err := encodePrivateDataRedactionCursor(privateDataRedactionCursorState{CatalogueCursor: state.CatalogueCursor, AfterCreatorID: creatorID})
-					if err != nil {
-						return PrivateDataRedactionScan{}, err
-					}
-					result.NextCursor = next
+					result.NextCursor = encodePrivateDataRedactionCursor(privateDataRedactionCursorState{CatalogueCursor: state.CatalogueCursor, AfterCreatorID: creatorID})
 					return result, nil
 				}
 			}
@@ -184,12 +164,21 @@ func ScanPrivateDataRedactionDueFromSource(ctx context.Context, source privateDa
 			return result, nil
 		}
 	}
-	next, err := encodePrivateDataRedactionCursor(state)
-	if err != nil {
-		return PrivateDataRedactionScan{}, err
-	}
-	result.NextCursor = next
+	result.NextCursor = encodePrivateDataRedactionCursor(state)
 	return result, nil
+}
+
+// creatorIDsAfter lists the creators with an application in stable order,
+// starting behind the given one.
+func (s Series) creatorIDsAfter(after CreatorID) []CreatorID {
+	ids := make([]CreatorID, 0, len(s.Applications))
+	for id := range s.Applications {
+		if id > after {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // Repository serializes every callback for one Series aggregate. A callback
@@ -240,11 +229,7 @@ func ValidSeriesCatalogueBootstrapCandidateAt(value *Series, receipt SeriesCatal
 		return false
 	}
 	stored, exists := value.Commands[command.CommandID]
-	if !exists || stored.Action != "create-series" || stored.Outcome != (Outcome{SeriesVersion: 1}) {
-		return false
-	}
-	fingerprint, err := commandFingerprint("create-series", command)
-	return err == nil && stored.Fingerprint == fingerprint
+	return exists && stored == createSeriesReceipt(command)
 }
 
 // SameSeriesCatalogueBootstrapCandidate compares the immutable catalogue
@@ -299,9 +284,6 @@ func Clone(value *Series) (*Series, error) {
 	if err != nil {
 		return nil, err
 	}
-	var clone Series
-	if err := json.Unmarshal(encoded, &clone); err != nil {
-		return nil, err
-	}
-	return &clone, nil
+	clone := new(Series)
+	return clone, json.Unmarshal(encoded, clone)
 }

@@ -109,6 +109,7 @@ func createSeriesCommand(commandID string, event competios.EventWorkspace, slug 
 // an identical retry returns that same Series rather than counting the Event
 // again.
 func TestCreateSeriesFromEventSeedsExactTotalsOnce(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	event := desk.completedEvent(t, "summer-games", "ada")
 	command := createSeriesCommand("convert-summer", event, "summer-cup", "2026")
@@ -159,6 +160,7 @@ func TestCreateSeriesFromEventSeedsExactTotalsOnce(t *testing.T) {
 // Series as a historical edition: its delta is derived and receipted, but not
 // one existing total moves, now or on replay.
 func TestAddExistingSeriesIsNonRetroactive(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	first := desk.completedEvent(t, "summer-games", "ada")
 	created, err := desk.series.CreateSeriesFromEvent(t.Context(), eventDeskCaller(),
@@ -203,6 +205,7 @@ func TestAddExistingSeriesIsNonRetroactive(t *testing.T) {
 // already attached Event is refused, and refused without changing the Event,
 // the Series, the routes or the totals.
 func TestSeriesAssignmentAndReattachmentAreFinal(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	event := desk.completedEvent(t, "summer-games", "ada")
 	created, err := desk.series.CreateSeriesFromEvent(t.Context(), eventDeskCaller(),
@@ -253,6 +256,7 @@ func TestSeriesAssignmentAndReattachmentAreFinal(t *testing.T) {
 // attachment gate. An Event whose Competition is still running cannot seed
 // totals, because a result arriving afterwards would have nowhere to go.
 func TestSeriesAttachmentRefusesANonTerminalEvent(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	created, err := desk.events.CreateEvent(t.Context(), eventDeskCaller(), createEventCommand("create-summer", "summer-games"))
 	if err != nil {
@@ -273,6 +277,7 @@ func TestSeriesAttachmentRefusesANonTerminalEvent(t *testing.T) {
 // route registry: one Series may not hold two editions at the same address, and
 // two Series may not hold the same slug.
 func TestSeriesAttachmentRefusesARouteCollision(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	first := desk.completedEvent(t, "summer-games", "ada")
 	created, err := desk.series.CreateSeriesFromEvent(t.Context(), eventDeskCaller(),
@@ -304,6 +309,7 @@ func TestSeriesAttachmentRefusesARouteCollision(t *testing.T) {
 // attached Event answers its recurring path, and the one-off path it was shared
 // under before conversion still resolves — as a redirect to the new address.
 func TestAttachedEventKeepsServingItsOldLink(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	event := desk.completedEvent(t, "summer-games", "ada")
 	if _, err := desk.series.CreateSeriesFromEvent(t.Context(), eventDeskCaller(),
@@ -340,6 +346,7 @@ func TestAttachedEventKeepsServingItsOldLink(t *testing.T) {
 // vocabulary rule at its input. The choice is committed forever, so a command
 // that leaves it unstated, or states it twice, is refused rather than defaulted.
 func TestSeriesConversionRequiresAnExplicitSeasonChoice(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	event := desk.completedEvent(t, "summer-games", "ada")
 	base := createSeriesCommand("convert-summer", event, "summer-cup")
@@ -368,6 +375,7 @@ func TestSeriesConversionRequiresAnExplicitSeasonChoice(t *testing.T) {
 // TestSeriesConversionNeedsAuthorityOverBothSpaces proves authority over an
 // Event is not authority over the Series it joins.
 func TestSeriesConversionNeedsAuthorityOverBothSpaces(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	event := desk.completedEvent(t, "summer-games", "ada")
 	anonymous := contract4competios.CallerContext{}
@@ -385,6 +393,7 @@ func TestSeriesConversionNeedsAuthorityOverBothSpaces(t *testing.T) {
 // binding: creation selects a published definition, and adding to an existing
 // Series uses that Series's already-bound policy with nothing to select.
 func TestSeriesScoringPolicyIsBoundOnceAndCannotBeReselected(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	event := desk.completedEvent(t, "summer-games", "ada")
 	unpublished := createSeriesCommand("convert-summer", event, "summer-cup", "2026")
@@ -410,6 +419,7 @@ func TestSeriesScoringPolicyIsBoundOnceAndCannotBeReselected(t *testing.T) {
 // conversion: the Series slug becomes a page of its own that lists every
 // edition attached so far, while a slug nobody converted stays unfindable.
 func TestPublicSeriesPageIndexesItsEditions(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	first := desk.completedEvent(t, "summer-games", "ada")
 	created, err := desk.series.CreateSeriesFromEvent(t.Context(), eventDeskCaller(),
@@ -455,6 +465,7 @@ func TestPublicSeriesPageIndexesItsEditions(t *testing.T) {
 // conversion form has something to offer: every published definition resolves
 // back to itself, so a browser can only ever bind one that exists.
 func TestSeriesScoringPolicyCatalogueIsPublishedAndSelfDescribing(t *testing.T) {
+	t.Parallel()
 	desk := newSeriesDesk(t, serviceTestNow)
 	policies := desk.series.SeriesScoringPolicies()
 	if len(policies) == 0 {

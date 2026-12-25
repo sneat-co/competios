@@ -25,6 +25,7 @@ func newCorrectionCompetition(t *testing.T) *competios.Competition {
 }
 
 func TestQualifiedEventRosterCorrectionIsAtomicAndAppendOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	competitions := memoryrepo.New()
 	competition := newCorrectionCompetition(t)
@@ -162,6 +163,7 @@ func TestQualifiedEventRosterCorrectionIsAtomicAndAppendOnly(t *testing.T) {
 }
 
 func TestBareQualificationCorrectionCannotSupersedeLockedRoster(t *testing.T) {
+	t.Parallel()
 	service, repository, _, _, _, _ := qualificationService(t)
 	ctx := context.Background()
 	original := qualificationCommand("bare-correction-original")

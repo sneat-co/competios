@@ -7,6 +7,7 @@ import (
 )
 
 func TestEventRosterSupersessionRejectsCorruptIdentityAndCycles(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	policy := EventRosterPolicy{Roles: []EventRosterRolePolicy{{Role: "one", ExactCount: 1}, {Role: "two", ExactCount: 1}}}
 	old, err := NewEventRosterSnapshot("old", "target", "party", "slot", policy, []EventRosterMember{{UserID: "creator", Role: "one", CreatorProgrammeRecordID: "record"}, {UserID: "champion", Role: "two", QualificationRelationID: "relation-old"}}, now)
@@ -50,6 +51,7 @@ func TestEventRosterSupersessionRejectsCorruptIdentityAndCycles(t *testing.T) {
 }
 
 func TestEventRosterSnapshotReadersDoNotExposeMutableHistory(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	policy := EventRosterPolicy{Roles: []EventRosterRolePolicy{{Role: "one", ExactCount: 1}, {Role: "two", ExactCount: 1}}}
 	snapshot, err := NewEventRosterSnapshot("roster", "target", "party", "slot", policy, []EventRosterMember{{UserID: "creator", Role: "one", CreatorProgrammeRecordID: "record"}, {UserID: "champion", Role: "two", QualificationRelationID: "relation"}}, now)

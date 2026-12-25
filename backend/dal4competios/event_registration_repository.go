@@ -2,9 +2,6 @@ package dal4competios
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"time"
@@ -193,17 +190,10 @@ func (r *Repository) EnsureEventRegistrationReceipt(
 	ctx context.Context,
 	receipt competios.EventRegistrationReceipt,
 ) (stored competios.EventRegistrationReceipt, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRegistrationReceipt{}, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventRegistrationReceipt(receipt); err != nil {
 		return competios.EventRegistrationReceipt{}, false, err
 	}
-	persisted, err := encodeRegistrationReceipt(receipt)
-	if err != nil {
-		return competios.EventRegistrationReceipt{}, false, err
-	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored, created = competios.EventRegistrationReceipt{}, false
 		entry := newEventRegistrationEntry(receipt.CommandID)
 		switch getErr := tx.Get(txCtx, entry.Record); {
@@ -220,8 +210,7 @@ func (r *Repository) EnsureEventRegistrationReceipt(
 		case !record.IsNotFound(getErr):
 			return getErr
 		}
-		*entry.Data = persisted
-		if insertErr := tx.Insert(txCtx, entry.Record); insertErr != nil {
+		if insertErr := storeEncoded(txCtx, inserting(tx), entry, encodeRegistrationReceipt, receipt); insertErr != nil {
 			return insertErr
 		}
 		index := newRegistrationAccountIndexEntry(receipt.ApplicantAccountID, receipt.CommandID)
@@ -232,7 +221,7 @@ func (r *Repository) EnsureEventRegistrationReceipt(
 		}
 		stored, created = competios.CloneEventRegistrationReceipt(receipt), true
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRegistrationReceipt{}, false, err
 	}
@@ -240,18 +229,12 @@ func (r *Repository) EnsureEventRegistrationReceipt(
 }
 
 func (r *Repository) GetEventRegistrationReceipt(ctx context.Context, commandID string) (stored competios.EventRegistrationReceipt, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRegistrationReceipt{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		stored, loadErr = loadRegistrationReceiptInTransaction(txCtx, tx, commandID)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.EventRegistrationReceipt{}, err
-	}
-	return stored, nil
+	})
+	return committed(stored, err)
 }
 
 func (r *Repository) ListEventRegistrationReceipts(
@@ -259,13 +242,10 @@ func (r *Repository) ListEventRegistrationReceipts(
 	eventID competios.EventID,
 	account competios.AccountID,
 ) (result []competios.EventRegistrationReceipt, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if competios.ValidateEventID(eventID) != nil || account == "" {
 		return nil, competios.ErrInvalidRegistrationCommand
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		query := dal.From(dal.NewCollectionRef(registrationAccountIndexCollectio, "", registrationAccountKey(account))).NewQuery().
 			OrderBy(dal.AscendingField("commandID")).
 			SelectIntoRecord(func() record.Record { return newRegistrationAccountQueryRecord(account) })
@@ -294,11 +274,8 @@ func (r *Repository) ListEventRegistrationReceipts(
 			result = append(result, loaded)
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 // RecordRegistrationChildOutcome re-reads the receipt inside the transaction
@@ -311,19 +288,13 @@ func (r *Repository) RecordRegistrationChildOutcome(
 	tournamentID competios.TournamentID,
 	outcome competios.RegistrationChildOutcome,
 ) (stored competios.EventRegistrationReceipt, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRegistrationReceipt{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateRegistrationChildOutcome(outcome); err != nil {
 		return competios.EventRegistrationReceipt{}, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored = competios.EventRegistrationReceipt{}
 		entry := newEventRegistrationEntry(commandID)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrRegistrationNotFound
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrRegistrationNotFound); getErr != nil {
 			return getErr
 		}
 		current, decodeErr := decodeRegistrationReceipt(*entry.Data, commandID)
@@ -334,34 +305,23 @@ func (r *Repository) RecordRegistrationChildOutcome(
 		if applyErr != nil {
 			return applyErr
 		}
-		persisted, encodeErr := encodeRegistrationReceipt(updated)
-		if encodeErr != nil {
-			return encodeErr
-		}
-		*entry.Data = persisted
-		if setErr := tx.Set(txCtx, entry.Record); setErr != nil {
+		if setErr := storeEncoded(txCtx, tx.Set, entry, encodeRegistrationReceipt, updated); setErr != nil {
 			return setErr
 		}
 		stored = updated
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.EventRegistrationReceipt{}, err
-	}
-	return stored, nil
+	})
+	return committed(stored, err)
 }
 
 func (r *Repository) PutPaidParticipationAttempt(
 	ctx context.Context,
 	attempt competios.PaidParticipationAttempt,
 ) (stored competios.PaidParticipationAttempt, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.PaidParticipationAttempt{}, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidatePaidParticipationAttemptProjection(attempt); err != nil {
 		return competios.PaidParticipationAttempt{}, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored, created = competios.PaidParticipationAttempt{}, false
 
 		// Collect: every read happens before any write, or dalgo2memory (and
@@ -401,11 +361,6 @@ func (r *Repository) PutPaidParticipationAttempt(
 			}
 		}
 
-		persisted, encodeErr := encodePaidAttempt(attempt)
-		if encodeErr != nil {
-			return encodeErr
-		}
-
 		// Apply: every write happens after every read above.
 		if !bookingExists {
 			*booking.Data = persistedBookingIndex{SchemaVersion: registrationSchemaVersion,
@@ -414,13 +369,12 @@ func (r *Repository) PutPaidParticipationAttempt(
 				return insertErr
 			}
 		}
-		*entry.Data = persisted
-		if setErr := tx.Set(txCtx, entry.Record); setErr != nil {
+		if setErr := storeEncoded(txCtx, tx.Set, entry, encodePaidAttempt, attempt); setErr != nil {
 			return setErr
 		}
 		stored = attempt
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.PaidParticipationAttempt{}, false, err
 	}
@@ -431,33 +385,21 @@ func (r *Repository) GetPaidParticipationAttempt(
 	ctx context.Context,
 	id competios.ParticipationPaymentAttemptID,
 ) (stored competios.PaidParticipationAttempt, err error) {
-	if r == nil || r.DB == nil {
-		return competios.PaidParticipationAttempt{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		stored, loadErr = loadPaidAttemptInTransaction(txCtx, tx, id)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.PaidParticipationAttempt{}, err
-	}
-	return stored, nil
+	})
+	return committed(stored, err)
 }
 
 func (r *Repository) GetPaidParticipationAttemptByBooking(
 	ctx context.Context,
 	reference competios.BookingReference,
 ) (stored competios.PaidParticipationAttempt, err error) {
-	if r == nil || r.DB == nil {
-		return competios.PaidParticipationAttempt{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		booking := newParticipationBookingEntry(reference)
-		if getErr := tx.Get(txCtx, booking.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrRegistrationAttemptNotFound
-			}
+		if getErr := getRequired(txCtx, tx, booking.Record, competios.ErrRegistrationAttemptNotFound); getErr != nil {
 			return getErr
 		}
 		if booking.Data.SchemaVersion != registrationSchemaVersion || booking.Data.BookingReference != reference {
@@ -472,11 +414,8 @@ func (r *Repository) GetPaidParticipationAttemptByBooking(
 		}
 		stored = loaded
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.PaidParticipationAttempt{}, err
-	}
-	return stored, nil
+	})
+	return committed(stored, err)
 }
 
 // EnqueueAttendanceProjection writes the projection row, its Event index row
@@ -487,13 +426,10 @@ func (r *Repository) EnqueueAttendanceProjection(
 	ctx context.Context,
 	value competios.AttendanceProjectionRecord,
 ) (stored competios.AttendanceProjectionRecord, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.AttendanceProjectionRecord{}, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateAttendanceProjectionRecord(value); err != nil {
 		return competios.AttendanceProjectionRecord{}, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored, created = competios.AttendanceProjectionRecord{}, false
 		entry := newAttendanceProjectionEntry(value.EntryID)
 		switch getErr := tx.Get(txCtx, entry.Record); {
@@ -512,12 +448,7 @@ func (r *Repository) EnqueueAttendanceProjection(
 		case !record.IsNotFound(getErr):
 			return getErr
 		}
-		persisted, encodeErr := encodeAttendanceProjection(value)
-		if encodeErr != nil {
-			return encodeErr
-		}
-		*entry.Data = persisted
-		if insertErr := tx.Insert(txCtx, entry.Record); insertErr != nil {
+		if insertErr := storeEncoded(txCtx, inserting(tx), entry, encodeAttendanceProjection, value); insertErr != nil {
 			return insertErr
 		}
 		index := newAttendanceEventIndexEntry(value.EventID, value.EntryID)
@@ -533,7 +464,7 @@ func (r *Repository) EnqueueAttendanceProjection(
 		}
 		stored, created = competios.CloneAttendanceProjectionRecord(value), true
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.AttendanceProjectionRecord{}, false, err
 	}
@@ -541,13 +472,10 @@ func (r *Repository) EnqueueAttendanceProjection(
 }
 
 func (r *Repository) ListPendingAttendanceProjections(ctx context.Context, limit int) (result []competios.AttendanceProjectionRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if limit < 1 {
 		limit = competios.MaxAttendanceProjectionBatch
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		query := dal.From(dal.NewCollectionRef(attendanceOutboxCollection, "", extensionKey())).NewQuery().
 			OrderBy(dal.AscendingField("enqueuedAt")).Limit(limit).
 			SelectIntoRecord(newAttendanceOutboxQueryRecord)
@@ -574,11 +502,8 @@ func (r *Repository) ListPendingAttendanceProjections(ctx context.Context, limit
 			result = append(result, loaded)
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 // SettleAttendanceProjection advances one row and keeps the outbox index in
@@ -591,16 +516,10 @@ func (r *Repository) SettleAttendanceProjection(
 	projection competios.AttendanceProjection,
 	at time.Time,
 ) (stored competios.AttendanceProjectionRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.AttendanceProjectionRecord{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored = competios.AttendanceProjectionRecord{}
 		entry := newAttendanceProjectionEntry(entryID)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrAttendanceProjectionMissing
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrAttendanceProjectionMissing); getErr != nil {
 			return getErr
 		}
 		current, decodeErr := decodeAttendanceProjection(*entry.Data, entryID)
@@ -615,12 +534,7 @@ func (r *Repository) SettleAttendanceProjection(
 		if transitionErr := competios.ValidateAttendanceProjectionTransition(current, next); transitionErr != nil {
 			return transitionErr
 		}
-		persisted, encodeErr := encodeAttendanceProjection(next)
-		if encodeErr != nil {
-			return encodeErr
-		}
-		*entry.Data = persisted
-		if setErr := tx.Set(txCtx, entry.Record); setErr != nil {
+		if setErr := storeEncoded(txCtx, tx.Set, entry, encodeAttendanceProjection, next); setErr != nil {
 			return setErr
 		}
 		outbox := newAttendanceOutboxEntry(entryID)
@@ -635,36 +549,24 @@ func (r *Repository) SettleAttendanceProjection(
 		}
 		stored = next
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.AttendanceProjectionRecord{}, err
-	}
-	return stored, nil
+	})
+	return committed(stored, err)
 }
 
 func (r *Repository) GetAttendanceProjection(ctx context.Context, entryID competios.EntryID) (stored competios.AttendanceProjectionRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.AttendanceProjectionRecord{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		stored, loadErr = loadAttendanceProjectionInTransaction(txCtx, tx, entryID)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return competios.AttendanceProjectionRecord{}, err
-	}
-	return stored, nil
+	})
+	return committed(stored, err)
 }
 
 func (r *Repository) ListEventAttendanceProjections(ctx context.Context, eventID competios.EventID) (result []competios.AttendanceProjectionRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if competios.ValidateEventID(eventID) != nil {
 		return nil, competios.ErrInvalidAttendanceProjection
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		query := dal.From(dal.NewCollectionRef(attendanceEventIndexCollection, "", attendanceEventKey(eventID))).NewQuery().
 			OrderBy(dal.AscendingField("entryID")).
 			SelectIntoRecord(func() record.Record { return newAttendanceEventQueryRecord(eventID) })
@@ -688,19 +590,13 @@ func (r *Repository) ListEventAttendanceProjections(ctx context.Context, eventID
 			result = append(result, loaded)
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	})
+	return committed(result, err)
 }
 
 func loadRegistrationReceiptInTransaction(ctx context.Context, tx dal.ReadSession, commandID string) (competios.EventRegistrationReceipt, error) {
 	entry := newEventRegistrationEntry(commandID)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.EventRegistrationReceipt{}, competios.ErrRegistrationNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrRegistrationNotFound); err != nil {
 		return competios.EventRegistrationReceipt{}, err
 	}
 	return decodeRegistrationReceipt(*entry.Data, commandID)
@@ -708,10 +604,7 @@ func loadRegistrationReceiptInTransaction(ctx context.Context, tx dal.ReadSessio
 
 func loadPaidAttemptInTransaction(ctx context.Context, tx dal.ReadSession, id competios.ParticipationPaymentAttemptID) (competios.PaidParticipationAttempt, error) {
 	entry := newPaidParticipationEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.PaidParticipationAttempt{}, competios.ErrRegistrationAttemptNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrRegistrationAttemptNotFound); err != nil {
 		return competios.PaidParticipationAttempt{}, err
 	}
 	return decodePaidAttempt(*entry.Data, id)
@@ -719,40 +612,28 @@ func loadPaidAttemptInTransaction(ctx context.Context, tx dal.ReadSession, id co
 
 func loadAttendanceProjectionInTransaction(ctx context.Context, tx dal.ReadSession, id competios.EntryID) (competios.AttendanceProjectionRecord, error) {
 	entry := newAttendanceProjectionEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.AttendanceProjectionRecord{}, competios.ErrAttendanceProjectionMissing
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrAttendanceProjectionMissing); err != nil {
 		return competios.AttendanceProjectionRecord{}, err
 	}
 	return decodeAttendanceProjection(*entry.Data, id)
 }
 
 func encodeRegistrationReceipt(value competios.EventRegistrationReceipt) (persistedRegistrationReceipt, error) {
-	if competios.ValidateEventRegistrationReceipt(value) != nil {
-		return persistedRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
+	payload, digest, err := sealJSON(competios.CloneEventRegistrationReceipt(value), competios.ValidateEventRegistrationReceipt(value) == nil, maxRegistrationJSONBytes, competios.ErrInvalidRegistrationCommand)
+	if err != nil {
+		return persistedRegistrationReceipt{}, err
 	}
-	payload, err := json.Marshal(competios.CloneEventRegistrationReceipt(value))
-	if err != nil || len(payload) == 0 || len(payload) > maxRegistrationJSONBytes {
-		return persistedRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
-	}
-	digest := sha256.Sum256(payload)
 	return persistedRegistrationReceipt{SchemaVersion: registrationSchemaVersion, CommandID: value.CommandID,
 		EventID: value.EventID, AccountID: value.ApplicantAccountID, PayloadHash: value.PayloadHash,
-		Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+		Payload: payload, SHA256: digest}, nil
 }
 
 func decodeRegistrationReceipt(value persistedRegistrationReceipt, commandID string) (competios.EventRegistrationReceipt, error) {
-	if value.SchemaVersion != registrationSchemaVersion || value.CommandID != commandID ||
-		len(value.Payload) == 0 || len(value.Payload) > maxRegistrationJSONBytes {
-		return competios.EventRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
-	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
+	if value.SchemaVersion != registrationSchemaVersion || value.CommandID != commandID {
 		return competios.EventRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
 	}
 	var decoded competios.EventRegistrationReceipt
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.CommandID != commandID ||
+	if !openJSON(value.Payload, value.SHA256, maxRegistrationJSONBytes, &decoded) || decoded.CommandID != commandID ||
 		decoded.EventID != value.EventID || decoded.ApplicantAccountID != value.AccountID ||
 		decoded.PayloadHash != value.PayloadHash ||
 		competios.ValidateEventRegistrationReceipt(decoded) != nil {
@@ -762,30 +643,21 @@ func decodeRegistrationReceipt(value persistedRegistrationReceipt, commandID str
 }
 
 func encodePaidAttempt(value competios.PaidParticipationAttempt) (persistedPaidAttempt, error) {
-	if competios.ValidatePaidParticipationAttemptProjection(value) != nil {
-		return persistedPaidAttempt{}, competios.ErrInvalidRegistrationCommand
+	payload, digest, err := sealJSON(value, competios.ValidatePaidParticipationAttemptProjection(value) == nil, maxRegistrationJSONBytes, competios.ErrInvalidRegistrationCommand)
+	if err != nil {
+		return persistedPaidAttempt{}, err
 	}
-	payload, err := json.Marshal(value)
-	if err != nil || len(payload) == 0 || len(payload) > maxRegistrationJSONBytes {
-		return persistedPaidAttempt{}, competios.ErrInvalidRegistrationCommand
-	}
-	digest := sha256.Sum256(payload)
 	return persistedPaidAttempt{SchemaVersion: registrationSchemaVersion, AttemptID: value.AttemptID,
 		BookingReference: value.BookingReference, State: string(value.State), Payload: payload,
-		SHA256: hex.EncodeToString(digest[:])}, nil
+		SHA256: digest}, nil
 }
 
 func decodePaidAttempt(value persistedPaidAttempt, id competios.ParticipationPaymentAttemptID) (competios.PaidParticipationAttempt, error) {
-	if value.SchemaVersion != registrationSchemaVersion || value.AttemptID != id ||
-		len(value.Payload) == 0 || len(value.Payload) > maxRegistrationJSONBytes {
+	if value.SchemaVersion != registrationSchemaVersion || value.AttemptID != id {
 		return competios.PaidParticipationAttempt{}, competios.ErrRegistrationAttemptNotFound
 	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
-		return competios.PaidParticipationAttempt{}, competios.ErrInvalidRegistrationCommand
-	}
 	var decoded competios.PaidParticipationAttempt
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.AttemptID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxRegistrationJSONBytes, &decoded) || decoded.AttemptID != id ||
 		decoded.BookingReference != value.BookingReference || string(decoded.State) != value.State ||
 		competios.ValidatePaidParticipationAttemptProjection(decoded) != nil {
 		return competios.PaidParticipationAttempt{}, competios.ErrInvalidRegistrationCommand
@@ -794,30 +666,21 @@ func decodePaidAttempt(value persistedPaidAttempt, id competios.ParticipationPay
 }
 
 func encodeAttendanceProjection(value competios.AttendanceProjectionRecord) (persistedAttendanceProjection, error) {
-	if competios.ValidateAttendanceProjectionRecord(value) != nil {
-		return persistedAttendanceProjection{}, competios.ErrInvalidAttendanceProjection
+	payload, digest, err := sealJSON(value, competios.ValidateAttendanceProjectionRecord(value) == nil, maxRegistrationJSONBytes, competios.ErrInvalidAttendanceProjection)
+	if err != nil {
+		return persistedAttendanceProjection{}, err
 	}
-	payload, err := json.Marshal(value)
-	if err != nil || len(payload) == 0 || len(payload) > maxRegistrationJSONBytes {
-		return persistedAttendanceProjection{}, competios.ErrInvalidAttendanceProjection
-	}
-	digest := sha256.Sum256(payload)
 	return persistedAttendanceProjection{SchemaVersion: registrationSchemaVersion, EntryID: value.EntryID,
 		EventID: value.EventID, State: string(value.State), EnqueuedAt: value.EnqueuedAt.UTC(),
-		Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+		Payload: payload, SHA256: digest}, nil
 }
 
 func decodeAttendanceProjection(value persistedAttendanceProjection, id competios.EntryID) (competios.AttendanceProjectionRecord, error) {
-	if value.SchemaVersion != registrationSchemaVersion || value.EntryID != id ||
-		len(value.Payload) == 0 || len(value.Payload) > maxRegistrationJSONBytes {
+	if value.SchemaVersion != registrationSchemaVersion || value.EntryID != id {
 		return competios.AttendanceProjectionRecord{}, competios.ErrAttendanceProjectionMissing
 	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
-		return competios.AttendanceProjectionRecord{}, competios.ErrInvalidAttendanceProjection
-	}
 	var decoded competios.AttendanceProjectionRecord
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.EntryID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxRegistrationJSONBytes, &decoded) || decoded.EntryID != id ||
 		decoded.EventID != value.EventID || string(decoded.State) != value.State ||
 		competios.ValidateAttendanceProjectionRecord(decoded) != nil {
 		return competios.AttendanceProjectionRecord{}, competios.ErrInvalidAttendanceProjection

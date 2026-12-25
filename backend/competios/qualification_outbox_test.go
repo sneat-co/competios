@@ -83,6 +83,7 @@ func onePendingOutbox(t *testing.T, repository *memoryrepo.QualificationReposito
 }
 
 func TestQualificationOutboxRepairToleratesPendingCountInterleavings(t *testing.T) {
+	t.Parallel()
 	t.Run("acknowledged after scan", func(t *testing.T) {
 		repository := &outboxRepository{QualificationRepository: memoryrepo.NewQualificationRepository()}
 		mirror := &qualificationMirror{}
@@ -114,6 +115,7 @@ func TestQualificationOutboxRepairToleratesPendingCountInterleavings(t *testing.
 }
 
 func TestQualificationOutboxRepairRejectsEmptyJobBeforeAuthorityOrScan(t *testing.T) {
+	t.Parallel()
 	repository := &outboxRepository{QualificationRepository: memoryrepo.NewQualificationRepository()}
 	authority := &outboxAuthority{}
 	worker := newOutboxWorker(t, repository, authority, &qualificationMirror{})
@@ -126,6 +128,7 @@ func TestQualificationOutboxRepairRejectsEmptyJobBeforeAuthorityOrScan(t *testin
 }
 
 func TestQualificationOutboxRepairDeliversCommittedPendingItem(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.NewQualificationRepository()
 	mirror := &qualificationMirror{}
 	onePendingOutbox(t, repository, mirror, "one", "event-one")
@@ -145,6 +148,7 @@ func TestQualificationOutboxRepairDeliversCommittedPendingItem(t *testing.T) {
 }
 
 func TestQualificationOutboxRepairRetriesMirrorFailureAndCrashBeforeAcknowledgement(t *testing.T) {
+	t.Parallel()
 	repository := &outboxRepository{QualificationRepository: memoryrepo.NewQualificationRepository()}
 	mirror := &qualificationMirror{}
 	onePendingOutbox(t, repository.QualificationRepository, mirror, "retry", "event-retry")
@@ -190,6 +194,7 @@ func (m *barrierMirror) MirrorQualification(context.Context, competios.Qualifica
 }
 
 func TestQualificationOutboxRepairConcurrentWorkersMayDuplicateButNeverLose(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.NewQualificationRepository()
 	seedMirror := &qualificationMirror{}
 	onePendingOutbox(t, repository, seedMirror, "concurrent", "event-concurrent")
@@ -218,6 +223,7 @@ func TestQualificationOutboxRepairConcurrentWorkersMayDuplicateButNeverLose(t *t
 }
 
 func TestQualificationOutboxRepairIsBoundedAndPendingIndexDoesNotStarve(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.NewQualificationRepository()
 	mirror := &qualificationMirror{}
 	for i := 0; i < 3; i++ {

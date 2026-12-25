@@ -21,6 +21,7 @@ import (
 )
 
 func TestReferenceBootstrapDALRepositoryConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range seriestest.CheckReferenceBootstrapLedger(func() series.ReferenceBootstrapLedger {
 		return New(sneatcoretesting.NewInMemoryTestDB())
 	}) {
@@ -34,6 +35,7 @@ func TestReferenceBootstrapDALRepositoryConformance(t *testing.T) {
 }
 
 func TestReferenceBootstrapFirestoreStorageShape(t *testing.T) {
+	t.Parallel()
 	paths := map[string]string{
 		dalgo2firestore.PathFromKey(referenceBootstrapClaimKey("command/with/unsafe/path")): "ext/competios/referenceBootstrapClaims/claim-",
 		dalgo2firestore.PathFromKey(seriesEditionKey("space", "edition")):                   "ext/competios/seriesEditions/edition-",
@@ -57,6 +59,7 @@ func TestReferenceBootstrapFirestoreStorageShape(t *testing.T) {
 }
 
 func TestEnsureSeriesCatalogueBootstrapClosesPersistentGenesisAndRejectsCorruptReplay(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	newService := func(db dal.DB) *series.Service {
@@ -222,6 +225,7 @@ func TestEnsureSeriesCatalogueBootstrapClosesPersistentGenesisAndRejectsCorruptR
 }
 
 func TestSeriesCreateAndBootstrapRejectMultiMiBDisplayNameInMemoryAndDAL(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	oversizedName := strings.Repeat("x", 4*1024*1024)
@@ -263,6 +267,7 @@ func TestSeriesCreateAndBootstrapRejectMultiMiBDisplayNameInMemoryAndDAL(t *test
 }
 
 func TestSeriesCatalogueBootstrapEveryPhysicalWriteRollsBackAndCleanRetrySucceeds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	for _, point := range []string{
@@ -306,6 +311,7 @@ func TestSeriesCatalogueBootstrapEveryPhysicalWriteRollsBackAndCleanRetrySucceed
 }
 
 func TestSeriesCatalogueBootstrapRejectsMissingOrInvalidFinalCataloguePageWithoutWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
@@ -351,7 +357,7 @@ func TestSeriesCatalogueBootstrapRejectsMissingOrInvalidFinalCataloguePageWithou
 	}
 }
 
-func newSeriesCatalogueBootstrapTestService(t *testing.T, repository series.Repository, now time.Time) *series.Service {
+func newSeriesCatalogueBootstrapTestService(t testing.TB, repository series.Repository, now time.Time) *series.Service {
 	t.Helper()
 	service, err := series.NewService(
 		repository,
@@ -438,6 +444,7 @@ func seriesCatalogueBootstrapPhysicalState(t *testing.T, ctx context.Context, db
 // A payload copy at another valid slug key must not become a second public
 // summary or be silently ignored by the singular lookup.
 func TestPublicEditionSlugRejectsCrossKeyDuplicateSummary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	db := sneatcoretesting.NewInMemoryTestDB()
@@ -470,10 +477,12 @@ func TestPublicEditionSlugRejectsCrossKeyDuplicateSummary(t *testing.T) {
 }
 
 func TestReferenceBootstrapReferenceIntegrity(t *testing.T) {
+	t.Parallel()
 	runReferenceBootstrapReferenceIntegrity(t, func() dal.DB { return sneatcoretesting.NewInMemoryTestDB() })
 }
 
 func TestEnsureEditionTargetCompetitionRejectsCorruptLoadedGenesisWithoutWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	db := sneatcoretesting.NewInMemoryTestDB()
@@ -617,6 +626,7 @@ func referenceBootstrapCompetitionPhysicalState(ctx context.Context, db dal.DB, 
 }
 
 func TestReferenceBootstrapCrossRepositoryConcurrency(t *testing.T) {
+	t.Parallel()
 	runReferenceBootstrapCrossRepositoryConcurrency(t, func() dal.DB { return sneatcoretesting.NewInMemoryTestDB() })
 }
 
@@ -824,12 +834,14 @@ func runReferenceBootstrapCrossRepositoryConcurrency(t *testing.T, newDB func() 
 const sha256HexLength = 64
 
 func TestReferenceBootstrapEditionWritesRollbackAtomically(t *testing.T) {
+	t.Parallel()
 	runReferenceBootstrapEditionWritesRollback(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
 }
 
 func TestReferenceBootstrapRollbackConformance(t *testing.T) {
+	t.Parallel()
 	runReferenceBootstrapRollbackConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
@@ -890,6 +902,7 @@ func runReferenceBootstrapRollbackConformance(t *testing.T, newDB func() dal.DB)
 }
 
 func TestReferenceBootstrapClaimWritesRollbackAtomically(t *testing.T) {
+	t.Parallel()
 	runReferenceBootstrapClaimRollback(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
@@ -927,6 +940,7 @@ func runReferenceBootstrapClaimRollback(t *testing.T, newDB func() dal.DB) {
 }
 
 func TestEditionTargetCompetitionRollsBackAfterEveryPhysicalWrite(t *testing.T) {
+	t.Parallel()
 	runEditionTargetCompetitionRollback(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
@@ -995,6 +1009,7 @@ func runEditionTargetCompetitionRollback(t *testing.T, newDB func() dal.DB) {
 }
 
 func TestProtectedCompetitionCreationWritesRollbackAtomically(t *testing.T) {
+	t.Parallel()
 	runProtectedCompetitionCreationRollback(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
@@ -1181,6 +1196,7 @@ func (f *competitionCreationRevocationFence) ValidateCompetitionCreationAuthorit
 }
 
 func TestReferenceBootstrapTransactionValidatorRejectsRevocationBeforeClaimWrite(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	fence := &revocationFence{err: errors.New("membership revoked")}
@@ -1198,6 +1214,7 @@ func TestReferenceBootstrapTransactionValidatorRejectsRevocationBeforeClaimWrite
 }
 
 func TestCompetitionCreationTransactionValidatorRejectsRevocationBeforeAggregateWrite(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	fence := &competitionCreationRevocationFence{err: errors.New("organiser role revoked")}

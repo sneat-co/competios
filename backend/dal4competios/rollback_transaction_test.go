@@ -69,6 +69,7 @@ func (tx *rollbackOnCallbackErrorTx) flush(ctx context.Context) error {
 }
 
 func TestRollbackTransactionDiscardsWritesOnCallbackError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	principal := competios.DraftPrincipal{Subject: "rollback-contract-owner", SpaceID: "rollback-contract-space"}
@@ -96,6 +97,7 @@ func TestRollbackTransactionDiscardsWritesOnCallbackError(t *testing.T) {
 }
 
 func TestSubmitExpiryCommitsWithRollbackTransactions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()})
 	principal := competios.DraftPrincipal{Subject: "submit-expiry-owner", SpaceID: "submit-expiry-space"}
@@ -133,6 +135,7 @@ func TestSubmitExpiryCommitsWithRollbackTransactions(t *testing.T) {
 }
 
 func TestGetPrimaryExpiryCommitsWithRollbackTransactions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -170,6 +173,7 @@ func TestGetPrimaryExpiryCommitsWithRollbackTransactions(t *testing.T) {
 }
 
 func TestResponseAfterCommitTakesPrecedenceOverExpiryError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	responseErr := errors.New("response lost after commit")
 	var failingPoint string

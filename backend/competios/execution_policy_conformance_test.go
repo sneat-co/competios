@@ -17,6 +17,7 @@ import (
 // TestAutomatedExecutionPreservesHumanScheduling is the conformance test for
 // competitions#ac:automated-execution-preserves-human-scheduling.
 func TestAutomatedExecutionPreservesHumanScheduling(t *testing.T) {
+	t.Parallel()
 	t.Run("participant-scheduled contest is blocked without confirmed schedule", func(t *testing.T) {
 		// Given: a locked participant-scheduled competition with no confirmed start time.
 		competition := newTestCompetitionWithPolicy(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1},

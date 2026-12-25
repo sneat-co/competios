@@ -24,15 +24,11 @@ type QualificationOutboxJob struct {
 	Purpose      string
 }
 
-func (j QualificationOutboxJob) valid() bool {
-	return validQualificationOutboxJobID(j.DeploymentID) && validQualificationOutboxJobID(j.JobID) && j.Purpose == QualificationOutboxRepairPurpose
-}
-
 // Valid reports whether the fixed scheduler identity has the bounded shape
 // required by the Competios repair worker. Production composition uses it to
 // reject an incomplete cron before any host can schedule it.
 func (j QualificationOutboxJob) Valid() bool {
-	return j.valid()
+	return validQualificationOutboxJobID(j.DeploymentID) && validQualificationOutboxJobID(j.JobID) && j.Purpose == QualificationOutboxRepairPurpose
 }
 
 func validQualificationOutboxJobID(value string) bool {
@@ -106,15 +102,11 @@ func DefaultQualificationOutboxRepairLimits() QualificationOutboxRepairLimits {
 	return QualificationOutboxRepairLimits{TargetLimit: MaxQualificationOutboxRepairTargets, DeliveryLimit: MaxQualificationOutboxRepairDeliveries, MaxRuntime: MaxQualificationOutboxRepairRuntime}
 }
 
-func (l QualificationOutboxRepairLimits) valid() bool {
+// Valid reports whether a scheduler page is bounded by Competios' hard limits.
+func (l QualificationOutboxRepairLimits) Valid() bool {
 	return l.TargetLimit > 0 && l.TargetLimit <= MaxQualificationOutboxRepairTargets &&
 		l.DeliveryLimit > 0 && l.DeliveryLimit <= MaxQualificationOutboxRepairDeliveries &&
 		l.MaxRuntime > 0 && l.MaxRuntime <= MaxQualificationOutboxRepairRuntime
-}
-
-// Valid reports whether a scheduler page is bounded by Competios' hard limits.
-func (l QualificationOutboxRepairLimits) Valid() bool {
-	return l.valid()
 }
 
 // QualificationOutboxRepairStats deliberately contains no target IDs or
@@ -148,7 +140,7 @@ func NewQualificationOutboxRepairService(repository QualificationOutboxRepairRep
 // once outside DAL retry callbacks, and MirrorQualification is always called
 // outside a DAL transaction.
 func (s *QualificationOutboxRepairService) RepairQualificationOutbox(ctx context.Context, job QualificationOutboxJob, limits QualificationOutboxRepairLimits) (QualificationOutboxRepairStats, error) {
-	if s == nil || !job.valid() || !limits.valid() {
+	if s == nil || !job.Valid() || !limits.Valid() {
 		return QualificationOutboxRepairStats{}, ErrInvalidQualification
 	}
 	// Capture the delivery timestamp before any repository operation. DAL may
@@ -178,7 +170,7 @@ func (s *QualificationOutboxRepairService) RepairQualificationOutbox(ctx context
 	}
 	stats := QualificationOutboxRepairStats{ScannedTargets: len(targets)}
 	for _, target := range targets {
-		if target.CompetitionID == "" || ValidateCompetitionID(target.CompetitionID) != nil || target.PendingCount < 1 {
+		if ValidateCompetitionID(target.CompetitionID) != nil || target.PendingCount < 1 {
 			return stats, ErrInvalidQualification
 		}
 		state, err := s.repository.GetQualificationState(jobCtx, target.CompetitionID)

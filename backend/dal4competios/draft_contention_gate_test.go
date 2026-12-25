@@ -10,6 +10,7 @@ import (
 )
 
 func TestDraftStartContentionGateSerializesOnlyMatchingOwnerAndGame(t *testing.T) {
+	t.Parallel()
 	var gate draftStartContentionGate
 	owner := competios.DraftOwner{
 		Subject: "owner",
@@ -53,6 +54,7 @@ func TestDraftStartContentionGateSerializesOnlyMatchingOwnerAndGame(t *testing.T
 }
 
 func TestDraftStartContentionGateHonorsCancellationAndOwnerDimensions(t *testing.T) {
+	t.Parallel()
 	var gate draftStartContentionGate
 	contextOwner := competios.DraftOwner{
 		Kind:       competios.DraftOwnerProvisional,
@@ -91,6 +93,7 @@ func TestDraftStartContentionGateHonorsCancellationAndOwnerDimensions(t *testing
 }
 
 func TestDraftStartContentionKeyCanonicalizesAuthenticatedOwnerKind(t *testing.T) {
+	t.Parallel()
 	implicit := competios.DraftOwner{Subject: "owner", SpaceID: "space"}
 	explicit := implicit
 	explicit.Kind = competios.DraftOwnerAuthenticated
@@ -142,6 +145,7 @@ func TestCompetitionUpdateContentionGateSerializesOnlyMatchingCompetition(
 }
 
 func TestRepositoryConstructorsInstallIndependentContentionGates(t *testing.T) {
+	t.Parallel()
 	first := New(nil)
 	second := NewWithDraftFailureHook(nil, nil)
 	if first.draftStarts == nil || second.draftStarts == nil ||

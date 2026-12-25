@@ -7,6 +7,7 @@ import (
 )
 
 func TestDraftCreationReceiptsPinHistoricalAuthenticatedAndAdditionalDrafts(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	start := StartOrResumeDraftCommand{CommandID: "receipt-start", Principal: principal, GameID: draft.GameID, RulesetVersion: draft.RulesetVersion, DraftID: draft.ID}
 	receipt, err := NewDraftCreationReceipt(start, DraftCreationActionStartOrResume, draft, now)
@@ -78,6 +79,7 @@ func TestDraftCreationReceiptsPinHistoricalAuthenticatedAndAdditionalDrafts(t *t
 }
 
 func TestProvisionalDraftReceiptValidationBindsOpaqueOwnerContext(t *testing.T) {
+	t.Parallel()
 	_, _, now := draftTestFixture(t)
 	owner := DraftOwner{Kind: DraftOwnerProvisional, Subject: "telegram-owner-1", ContextRef: "telegram-chat-1"}
 	draft, err := NewProvisionalChessRaidersDraft(NewProvisionalDraftInput{ID: "provisional-receipt-draft", Owner: owner, RulesetVersion: "rules-v1", CreatedAt: now})
@@ -143,6 +145,7 @@ func TestProvisionalDraftReceiptValidationBindsOpaqueOwnerContext(t *testing.T) 
 }
 
 func TestDraftPrimarySwitchAndMutationResultsArePinnedToBothHistories(t *testing.T) {
+	t.Parallel()
 	previous, principal, now := draftTestFixture(t)
 	target, err := NewChessRaidersDraft(NewDraftInput{ID: "primary-target-draft", OwnerSubject: principal.Subject, OwnerSpaceID: principal.SpaceID, RulesetVersion: previous.RulesetVersion, CreatedAt: now})
 	if err != nil {

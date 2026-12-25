@@ -14,19 +14,12 @@ func mapPublicEventSeries(value competios.SeriesWorkspace) (api4competios.EventS
 	if competios.ValidateEventSeries(&series) != nil {
 		return api4competios.EventSeriesDTO{}, api4competios.ErrInvalid
 	}
-	result := api4competios.EventSeriesDTO{Slug: series.Slug, CanonicalPath: series.CanonicalPath(),
+	editions, err := mapEach(value.Editions, mapSeriesEdition)
+	return api4competios.EventSeriesDTO{Slug: series.Slug, CanonicalPath: series.CanonicalPath(),
 		Name: series.Name, Status: string(series.Visibility), Version: series.Version,
 		ScoringPolicy: api4competios.SeriesScoringPolicyRefDTO{PolicyID: string(series.ScoringPolicy.PolicyID),
 			Version: series.ScoringPolicy.Version},
-		Editions: make([]api4competios.SeriesEditionDTO, len(value.Editions))}
-	for index, edition := range value.Editions {
-		mapped, err := mapSeriesEdition(edition)
-		if err != nil {
-			return api4competios.EventSeriesDTO{}, err
-		}
-		result.Editions[index] = mapped
-	}
-	return result, nil
+		Editions: editions}, err
 }
 
 // mapManageEventSeries adds exactly the identities an organiser command
@@ -79,8 +72,5 @@ func mapSeriesMutation(workspace competios.SeriesWorkspace, outcome competios.Se
 		return api4competios.EventSeriesMutationDTO{}, err
 	}
 	event, err := mapManageEvent(outcome.Event)
-	if err != nil {
-		return api4competios.EventSeriesMutationDTO{}, err
-	}
-	return api4competios.EventSeriesMutationDTO{Series: series, Event: event, Replayed: outcome.Replayed}, nil
+	return api4competios.EventSeriesMutationDTO{Series: series, Event: event, Replayed: outcome.Replayed}, err
 }

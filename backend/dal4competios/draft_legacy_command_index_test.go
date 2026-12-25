@@ -76,6 +76,7 @@ func stageTestLegacyCommandIndex(
 }
 
 func TestDraftScopedCommandLegacyIndexExactLookup(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-command", "legacy-index-draft", "a")
 	commands := map[string]draftScopedCommandLegacySummary{
 		scope.CommandID: {Scope: scope},
@@ -125,6 +126,7 @@ func TestDraftScopedCommandLegacyIndexExactLookup(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexConflictSummary(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-conflict", "legacy-index-draft", "a")
 	conflicting := scope
 	conflicting.Fingerprint = strings.Repeat("b", 64)
@@ -145,7 +147,7 @@ func TestDraftScopedCommandLegacyIndexConflictSummary(t *testing.T) {
 }
 
 type legacyHistoryRejectingGetter struct {
-	competitionGetter
+	recordGetter
 	reads []string
 }
 
@@ -161,10 +163,11 @@ func (g *legacyHistoryRejectingGetter) Get(ctx context.Context, target record.Re
 			return fmt.Errorf("active command lookup read legacy history: %s", path)
 		}
 	}
-	return g.competitionGetter.Get(ctx, target)
+	return g.recordGetter.Get(ctx, target)
 }
 
 func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-active", "legacy-index-draft", "a")
 	ctx, db, _, principal, _, active := stageTestLegacyCommandIndex(t, map[string]draftScopedCommandLegacySummary{
 		scope.CommandID: {Scope: scope},
@@ -174,8 +177,8 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		txCtx = context.WithValue(txCtx, draftScopedCommandNamespaceSnapshotContextKey{}, active)
-		getter := &legacyHistoryRejectingGetter{competitionGetter: tx}
-		matched, err := checkDraftScopedCommand(txCtx, getter, principal, scope)
+		getter := &legacyHistoryRejectingGetter{recordGetter: tx}
+		_, matched, err := findDraftScopedCommand(txCtx, getter, principal, scope)
 		if err != nil {
 			return err
 		}
@@ -188,7 +191,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 		getter.reads = nil
 		conflicting := scope
 		conflicting.Fingerprint = strings.Repeat("b", 64)
-		if _, err := checkDraftScopedCommand(txCtx, getter, principal, conflicting); !errors.Is(err, competios.ErrCommandConflict) {
+		if _, _, err := findDraftScopedCommand(txCtx, getter, principal, conflicting); !errors.Is(err, competios.ErrCommandConflict) {
 			return fmt.Errorf("active conflicting lookup = %v, want ErrCommandConflict", err)
 		}
 		if len(getter.reads) > 6 {
@@ -196,7 +199,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 		}
 		getter.reads = nil
 		absent := testLegacyScopedCommand("legacy-index-active-absent", "legacy-index-absent-draft", "c")
-		matched, err = checkDraftScopedCommand(txCtx, getter, principal, absent)
+		_, matched, err = findDraftScopedCommand(txCtx, getter, principal, absent)
 		if err != nil {
 			return err
 		}
@@ -213,6 +216,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
+	t.Parallel()
 	scope := testLegacyScopedCommand("legacy-index-corrupt", "legacy-index-draft", "a")
 	_, bucketNumber, err := draftScopedCommandLegacyHash(scope.CommandID)
 	if err != nil {
@@ -287,6 +291,7 @@ func TestDraftScopedCommandLegacyIndexCorruptionFailsClosed(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexBuildIsDeterministic(t *testing.T) {
+	t.Parallel()
 	principal := competios.DraftOwner{Subject: "legacy-index-owner", SpaceID: "legacy-index-space"}
 	namespaceDigest := draftScopedCommandNamespaceDigest(nil)
 	commands := map[string]draftScopedCommandLegacySummary{
@@ -311,6 +316,7 @@ func TestDraftScopedCommandLegacyIndexBuildIsDeterministic(t *testing.T) {
 }
 
 func TestDraftScopedCommandLegacyIndexDocumentsStayBelowFirestoreLimit(t *testing.T) {
+	t.Parallel()
 	const conservativeDocumentLimit = 900 * 1024
 	pageCount := draftScopedCommandLegacyPageCount(maxPersistedLegacyScopedCommands)
 	bucket := persistedDraftScopedCommandLegacyBucket{

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"time"
@@ -56,19 +55,12 @@ func (r *OrganiserOperationsRepository) CreateOrganiserOperation(ctx context.Con
 	if r == nil || r.DB == nil || !validOrganiserOperationRecord(value) {
 		return api4competios.ErrInvalid
 	}
-	persisted, err := encodeOrganiserOperation(value)
-	if err != nil {
-		return err
-	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		entry := newOrganiserOperationEntry(value.Hash)
-		if err := tx.Get(ctx, entry.Record); err == nil {
-			return api4competios.ErrConflict
-		} else if !record.IsNotFound(err) {
+		if err := requireAbsent(ctx, tx, entry.Record, api4competios.ErrConflict); err != nil {
 			return err
 		}
-		*entry.Data = persisted
-		return tx.Insert(ctx, entry.Record)
+		return storeEncoded(ctx, inserting(tx), entry, encodeOrganiserOperation, value)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
@@ -79,10 +71,7 @@ func (r *OrganiserOperationsRepository) GetOrganiserOperation(ctx context.Contex
 	var result api4competiosapp.OrganiserOperationRecord
 	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		entry := newOrganiserOperationEntry(hash)
-		if err := tx.Get(ctx, entry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return api4competios.ErrNotFound
-			}
+		if err := getRequired(ctx, tx, entry.Record, api4competios.ErrNotFound); err != nil {
 			return err
 		}
 		value, err := decodeOrganiserOperation(*entry.Data, hash)
@@ -92,7 +81,7 @@ func (r *OrganiserOperationsRepository) GetOrganiserOperation(ctx context.Contex
 		result = value
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 // Reserve is one serializable transition. An expired lease can be reclaimed
@@ -111,10 +100,7 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 		// into an attempt that takes a different, non-executing path.
 		execute = false
 		entry := newOrganiserOperationEntry(hash)
-		if err := tx.Get(ctx, entry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return api4competios.ErrNotFound
-			}
+		if err := getRequired(ctx, tx, entry.Record, api4competios.ErrNotFound); err != nil {
 			return err
 		}
 		value, err := decodeOrganiserOperation(*entry.Data, hash)
@@ -140,9 +126,6 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 			result = value
 			return nil
 		}
-		if value.Selection == nil || value.RedeemedAt.IsZero() || !value.ExpiresAt.After(value.RedeemedAt) {
-			return api4competios.ErrInvalid
-		}
 		if value.LeaseUntil.After(observed) {
 			result = value
 			return nil
@@ -150,18 +133,16 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 		value.RedemptionGeneration++
 		value.LeaseIssuedAt = observed.UTC()
 		value.LeaseUntil = lease.UTC()
-		stored, err := encodeOrganiserOperation(value)
-		if err != nil {
-			return err
-		}
-		*entry.Data = stored
-		if err := tx.Set(ctx, entry.Record); err != nil {
+		if err := storeEncoded(ctx, tx.Set, entry, encodeOrganiserOperation, value); err != nil {
 			return err
 		}
 		result, execute = value, true
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, execute, err
+	if err != nil {
+		return api4competiosapp.OrganiserOperationRecord{}, false, err
+	}
+	return result, execute, nil
 }
 
 func (r *OrganiserOperationsRepository) CompleteOrganiserOperation(ctx context.Context, hash, commandDigest string, generation int64, outcome api4competios.OrganiserOperationDTO, observed time.Time) error {
@@ -170,10 +151,7 @@ func (r *OrganiserOperationsRepository) CompleteOrganiserOperation(ctx context.C
 	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		entry := newOrganiserOperationEntry(hash)
-		if err := tx.Get(ctx, entry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return api4competios.ErrNotFound
-			}
+		if err := getRequired(ctx, tx, entry.Record, api4competios.ErrNotFound); err != nil {
 			return err
 		}
 		value, err := decodeOrganiserOperation(*entry.Data, hash)
@@ -202,12 +180,7 @@ func (r *OrganiserOperationsRepository) CompleteOrganiserOperation(ctx context.C
 		value.Outcome = &outcome
 		value.LeaseIssuedAt = time.Time{}
 		value.LeaseUntil = time.Time{}
-		stored, err := encodeOrganiserOperation(value)
-		if err != nil {
-			return err
-		}
-		*entry.Data = stored
-		return tx.Set(ctx, entry.Record)
+		return storeEncoded(ctx, tx.Set, entry, encodeOrganiserOperation, value)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
@@ -234,18 +207,12 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 			if index == limit {
 				break
 			}
-			persisted, ok := item.Data().(*persistedOrganiserOperation)
-			if !ok || persisted == nil {
-				return api4competios.ErrInvalid
-			}
 			hash := fmt.Sprint(item.Key().ID)
-			value, err := decodeOrganiserOperation(*persisted, hash)
+			value, err := decodeOrganiserOperation(*item.Data().(*persistedOrganiserOperation), hash)
 			if err != nil || !item.Key().Equal(organiserOperationKey(hash)) {
 				return api4competios.ErrInvalid
 			}
-			if value.LeaseUntil.After(observed) {
-				continue
-			}
+			// retireAt is never before the end of a lease, so no command runs.
 			if value.Outcome == nil || value.Selection == nil {
 				if err := tx.Delete(ctx, item.Key()); err != nil {
 					return err
@@ -254,13 +221,7 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 				value.Selection = nil
 				value.SeriesSpace, value.EditionID, value.Deployment = "", "", ""
 				value.CompactedAt = observed.UTC()
-				stored, err := encodeOrganiserOperation(value)
-				if err != nil {
-					return err
-				}
-				entry := newOrganiserOperationEntry(hash)
-				*entry.Data = stored
-				if err := tx.Set(ctx, entry.Record); err != nil {
+				if err := storeEncoded(ctx, tx.Set, newOrganiserOperationEntry(hash), encodeOrganiserOperation, value); err != nil {
 					return err
 				}
 			}
@@ -268,27 +229,20 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 		}
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 func encodeOrganiserOperation(value api4competiosapp.OrganiserOperationRecord) (persistedOrganiserOperation, error) {
-	if !validOrganiserOperationRecord(value) {
-		return persistedOrganiserOperation{}, api4competios.ErrInvalid
+	payload, digest, err := sealJSON(value, validOrganiserOperationRecord(value), maxOrganiserOperationBytes, api4competios.ErrInvalid)
+	if err != nil {
+		return persistedOrganiserOperation{}, err
 	}
-	payload, err := json.Marshal(value)
-	if err != nil || len(payload) == 0 || len(payload) > maxOrganiserOperationBytes {
-		return persistedOrganiserOperation{}, api4competios.ErrInvalid
-	}
-	sum := sha256.Sum256(payload)
-	return persistedOrganiserOperation{Schema: organiserOperationSchema, Payload: append([]byte(nil), payload...), SHA256: hex.EncodeToString(sum[:]), ExpiresAt: value.ExpiresAt.UTC(), RetireAt: organiserOperationRetireAt(value)}, nil
+	return persistedOrganiserOperation{Schema: organiserOperationSchema, Payload: payload, SHA256: digest, ExpiresAt: value.ExpiresAt.UTC(), RetireAt: organiserOperationRetireAt(value)}, nil
 }
 func decodeOrganiserOperation(value persistedOrganiserOperation, expected string) (api4competiosapp.OrganiserOperationRecord, error) {
 	var result api4competiosapp.OrganiserOperationRecord
-	if value.Schema != organiserOperationSchema || len(value.Payload) == 0 || len(value.Payload) > maxOrganiserOperationBytes || !validHash(value.SHA256) {
-		return result, api4competios.ErrInvalid
-	}
-	sum := sha256.Sum256(value.Payload)
-	if json.Unmarshal(value.Payload, &result) != nil || hex.EncodeToString(sum[:]) != value.SHA256 || result.Hash != expected || !validOrganiserOperationRecord(result) || !value.ExpiresAt.Equal(result.ExpiresAt) || !value.RetireAt.Equal(organiserOperationRetireAt(result)) {
+	if value.Schema != organiserOperationSchema || !openJSON(value.Payload, value.SHA256, maxOrganiserOperationBytes, &result) ||
+		result.Hash != expected || !validOrganiserOperationRecord(result) || !value.ExpiresAt.Equal(result.ExpiresAt) || !value.RetireAt.Equal(organiserOperationRetireAt(result)) {
 		return api4competiosapp.OrganiserOperationRecord{}, api4competios.ErrInvalid
 	}
 	return result, nil

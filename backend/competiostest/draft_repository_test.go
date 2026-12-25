@@ -2,7 +2,6 @@ package competiostest
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -374,6 +373,7 @@ func TestDraftRepositoryConformanceRejectsUnsafeImplementation(t *testing.T) {
 }
 
 func TestDraftRepositoryConformanceAcceptsMemoryImplementation(t *testing.T) {
+	t.Parallel()
 	violations := CheckMultiDraftRepository(func(hook func(string) error) competios.DraftRepository {
 		return memoryrepo.NewWithDraftFailureHook(func(point memoryrepo.DraftFailurePoint) error {
 			if hook == nil {
@@ -416,6 +416,7 @@ func TestProvisionalConformanceRejectsRollbackLeakBeforeRetry(t *testing.T) {
 }
 
 func TestLegacyScopedCommandBoundaryConformanceRejectsBrickingImplementation(t *testing.T) {
+	t.Parallel()
 	violations := checkLegacyScopedCommandBoundary(func(func(string) error) competios.DraftRepository {
 		return overBoundaryCommandRejectingRepository{Repository: memoryrepo.New()}
 	}, competios.DraftPrincipal{Subject: "limit-negative-owner", SpaceID: "limit-negative-space"}, time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC))
@@ -428,6 +429,7 @@ func TestLegacyScopedCommandBoundaryConformanceRejectsBrickingImplementation(t *
 }
 
 func TestLegacyScopedCommandBoundaryConformanceRequiresLedgerBackedReplay(t *testing.T) {
+	t.Parallel()
 	violations := checkLegacyScopedCommandBoundary(func(func(string) error) competios.DraftRepository {
 		return &overBoundaryReplayRejectingRepository{Repository: memoryrepo.New()}
 	}, competios.DraftPrincipal{Subject: "limit-replay-negative-owner", SpaceID: "limit-replay-negative-space"}, time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC))
@@ -452,12 +454,12 @@ func TestOutcomeIsolationConformanceRejectsAliasingImplementation(t *testing.T) 
 }
 
 func TestMilestoneTwoFaultConformanceRejectsHookBlindImplementation(t *testing.T) {
-	violations := checkMilestoneTwoFaultRecovery(func(func(string) error) competios.DraftRepository {
+	violations := runDraftChecks(func(func(string) error) competios.DraftRepository {
 		// This implementation is otherwise a real repository, but it drops the
 		// M2 hook entirely. The M2 assertions themselves (not M1's violation
 		// count) must reject that missing crash-boundary evidence.
 		return memoryrepo.New()
-	}, competios.DraftPrincipal{Subject: "m2-hook-owner", SpaceID: "m2-hook-space"}, time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC), errors.New("injected failure"))
+	}, checkAdditionalFaultRecovery, checkPrimarySwitchFaultRecovery)
 	for _, violation := range violations {
 		if strings.Contains(violation.Error(), "M2 fault discovery omitted all before-write/before-commit/after-commit points") {
 			return
@@ -524,7 +526,7 @@ func TestSubmitExpiryReplayConformanceRejectsStaleLedgerOutcome(t *testing.T) {
 }
 
 func TestMilestoneTwoFaultConformanceRequiresBothPrimaryDraftWrites(t *testing.T) {
-	violations := checkMilestoneTwoFaultRecovery(func(hook func(string) error) competios.DraftRepository {
+	violations := runDraftChecks(func(hook func(string) error) competios.DraftRepository {
 		draftWrites := 0
 		return memoryrepo.NewWithDraftFailureHook(func(point memoryrepo.DraftFailurePoint) error {
 			if point == memoryrepo.DraftFailureBeforeDraftWrite {
@@ -541,7 +543,7 @@ func TestMilestoneTwoFaultConformanceRequiresBothPrimaryDraftWrites(t *testing.T
 			}
 			return hook(string(point))
 		})
-	}, competios.DraftPrincipal{Subject: "m2-write-owner", SpaceID: "m2-write-space"}, time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC), errors.New("injected failure"))
+	}, checkAdditionalFaultRecovery, checkPrimarySwitchFaultRecovery)
 	for _, violation := range violations {
 		if strings.Contains(violation.Error(), "primary switch M2 fault discovery omitted one of both draft aggregate writes") {
 			return

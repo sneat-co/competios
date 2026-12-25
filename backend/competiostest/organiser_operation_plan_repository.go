@@ -3,7 +3,6 @@ package competiostest
 import (
 	"context"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
@@ -12,11 +11,11 @@ import (
 type OrganiserOperationPlanRepositoryFactory func() competios.OrganiserOperationPlanRepository
 
 func CheckOrganiserOperationPlanRepository(factory OrganiserOperationPlanRepositoryFactory) []error {
-	if factory == nil {
-		return []error{fmt.Errorf("organiser plan repository factory is nil")}
-	}
+	return runChecks(factory, checkOrganiserOperationPlanRepository)
+}
+
+func checkOrganiserOperationPlanRepository(repository competios.OrganiserOperationPlanRepository) []error {
 	ctx := context.Background()
-	repository := factory()
 	plan := organiserPlanConformanceValue()
 	if err := repository.CreateOrganiserOperationPlan(ctx, plan); err != nil {
 		return []error{fmt.Errorf("create: %w", err)}
@@ -44,26 +43,16 @@ func CheckOrganiserOperationPlanRepository(factory OrganiserOperationPlanReposit
 	}
 
 	const workers = 8
-	var wait sync.WaitGroup
-	errs := make(chan error, workers)
-	for range workers {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			_, err := repository.UpdateOrganiserOperationPlan(ctx, "space", "edition", func(candidate *competios.OrganiserOperationPlan) error {
-				candidate.Version++
-				candidate.Qualifications[0].AuthorityEvidenceID = fmt.Sprintf("authority-%d", candidate.Version)
-				return nil
-			})
-			errs <- err
-		}()
-	}
-	wait.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
-			return []error{fmt.Errorf("serialized concurrent update: %w", err)}
-		}
+	errs := race(workers, func(int) error {
+		_, err := repository.UpdateOrganiserOperationPlan(ctx, "space", "edition", func(candidate *competios.OrganiserOperationPlan) error {
+			candidate.Version++
+			candidate.Qualifications[0].AuthorityEvidenceID = fmt.Sprintf("authority-%d", candidate.Version)
+			return nil
+		})
+		return err
+	})
+	if violations := checkRace("serialized concurrent update", workers, nil, errs); violations != nil {
+		return violations
 	}
 	final, err := repository.GetOrganiserOperationPlan(ctx, "space", "edition")
 	if err != nil || final.Version != 1+workers {

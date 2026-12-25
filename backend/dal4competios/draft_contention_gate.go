@@ -8,13 +8,6 @@ import (
 	"github.com/sneat-co/competios/backend/competios"
 )
 
-// noCopy lets go vet reject accidental Repository value copies. Repositories
-// contain process-local coordination state and must be passed by pointer.
-type noCopy struct{}
-
-func (*noCopy) Lock()   {}
-func (*noCopy) Unlock() {}
-
 // draftStartContentionGate collapses same-process start/resume herds before
 // they reach Firestore's hot owner/slot records. Firestore transactions remain
 // the cross-process authority; this gate is only a contention-control layer.

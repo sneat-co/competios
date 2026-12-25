@@ -19,27 +19,24 @@ type EventRegistrationRepositoryFactory func() competios.EventRegistrationReposi
 // are the ones a race or a duplicate delivery attacks, and an implementation
 // that enforces them only in memory would fail exactly where it counts.
 func CheckEventRegistrationRepository(factory EventRegistrationRepositoryFactory) []error {
-	if factory == nil {
-		return []error{fmt.Errorf("event registration repository factory is nil")}
-	}
-	var violations []error
-	for _, check := range []func(competios.EventRegistrationRepository) []error{
-		checkRegistrationReceiptIdempotency,
-		checkRegistrationSelectionConflict,
-		checkRegistrationChildIsolation,
-		checkRegistrationSucceededChildIsFinal,
-		checkRegistrationReceiptScoping,
-		checkPaidAttemptMonotonicity,
-		checkPaidAttemptBookingIndex,
-		checkAttendanceOutboxDrain,
-		checkAttendanceDeliveredIsNotReopened,
-		checkAttendancePrivacyFence,
-		checkRegistrationLookupMisses,
-		checkRegistrationReadsDoNotAlias,
-	} {
-		violations = append(violations, check(factory())...)
-	}
-	return violations
+	return runChecks(factory, eventRegistrationRepositoryChecks...)
+}
+
+var eventRegistrationRepositoryChecks = []func(competios.EventRegistrationRepository) []error{
+	checkRegistrationReceiptIdempotency,
+	checkRegistrationSelectionConflict,
+	checkRegistrationChildIsolation,
+	checkRegistrationSucceededChildIsFinal,
+	checkRegistrationReceiptScoping,
+	checkPaidAttemptMonotonicity,
+	checkPaidAttemptBookingIndex,
+	checkAttendanceOutboxDrain,
+	checkAttendanceDeliveredIsNotReopened,
+	checkAttendancePrivacyFence,
+	checkRegistrationLookupMisses,
+	checkRegistrationReadsDoNotAlias,
+	checkRegistrationListOrder,
+	checkRegistrationRefusals,
 }
 
 // checkRegistrationReceiptIdempotency proves the umbrella receipt is written
@@ -48,10 +45,7 @@ func CheckEventRegistrationRepository(factory EventRegistrationRepositoryFactory
 func checkRegistrationReceiptIdempotency(repository competios.EventRegistrationRepository) []error {
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
-	receipt, err := fixture.receipt("reg-idempotent", "evt-registration", "acc-participant", []string{"free", "paid"}, []int64{0, 2500})
-	if err != nil {
-		return []error{fmt.Errorf("idempotency fixture: %w", err)}
-	}
+	receipt := fixture.receipt("reg-idempotent", "evt-registration", "acc-participant", []string{"free", "paid"}, []int64{0, 2500})
 	first, created, err := repository.EnsureEventRegistrationReceipt(ctx, receipt)
 	if err != nil || !created {
 		return []error{fmt.Errorf("first ensure = (created=%v, %v)", created, err)}
@@ -82,26 +76,20 @@ func checkRegistrationReceiptIdempotency(repository competios.EventRegistrationR
 func checkRegistrationSelectionConflict(repository competios.EventRegistrationRepository) []error {
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
-	original, err := fixture.receipt("reg-conflict", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
-	if err != nil {
-		return []error{fmt.Errorf("conflict fixture: %w", err)}
-	}
-	if _, _, err = repository.EnsureEventRegistrationReceipt(ctx, original); err != nil {
+	original := fixture.receipt("reg-conflict", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
+	if _, _, err := repository.EnsureEventRegistrationReceipt(ctx, original); err != nil {
 		return []error{fmt.Errorf("seed ensure: %w", err)}
 	}
 	var violations []error
-	changed, err := fixture.receipt("reg-conflict", "evt-registration", "acc-participant", []string{"other"}, []int64{0})
-	if err != nil {
-		return []error{fmt.Errorf("changed selection fixture: %w", err)}
-	}
-	if _, _, err = repository.EnsureEventRegistrationReceipt(ctx, changed); !errors.Is(err, competios.ErrCommandConflict) {
+	changed := fixture.receipt("reg-conflict", "evt-registration", "acc-participant", []string{"other"}, []int64{0})
+	if _, _, err := repository.EnsureEventRegistrationReceipt(ctx, changed); !errors.Is(err, competios.ErrCommandConflict) {
 		violations = append(violations, fmt.Errorf("changed selection under the same command ID = %v, want ErrCommandConflict", err))
 	}
 	// A different account reusing the ID is the same conflict: the receipt
 	// carries the payer authority, so adopting it would move who pays.
 	hijacked := competios.CloneEventRegistrationReceipt(original)
 	hijacked.ApplicantAccountID = "acc-other"
-	if _, _, err = repository.EnsureEventRegistrationReceipt(ctx, hijacked); !errors.Is(err, competios.ErrCommandConflict) {
+	if _, _, err := repository.EnsureEventRegistrationReceipt(ctx, hijacked); !errors.Is(err, competios.ErrCommandConflict) {
 		violations = append(violations, fmt.Errorf("foreign account under the same command ID = %v, want ErrCommandConflict", err))
 	}
 	stored, err := repository.GetEventRegistrationReceipt(ctx, original.CommandID)
@@ -117,10 +105,7 @@ func checkRegistrationSelectionConflict(repository competios.EventRegistrationRe
 func checkRegistrationChildIsolation(repository competios.EventRegistrationRepository) []error {
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
-	receipt, err := fixture.receipt("reg-partial", "evt-registration", "acc-participant", []string{"free", "paid"}, []int64{0, 2500})
-	if err != nil {
-		return []error{fmt.Errorf("partial fixture: %w", err)}
-	}
+	receipt := fixture.receipt("reg-partial", "evt-registration", "acc-participant", []string{"free", "paid"}, []int64{0, 2500})
 	stored, _, err := repository.EnsureEventRegistrationReceipt(ctx, receipt)
 	if err != nil {
 		return []error{fmt.Errorf("seed ensure: %w", err)}
@@ -137,11 +122,8 @@ func checkRegistrationChildIsolation(repository competios.EventRegistrationRepos
 		violations = append(violations, fmt.Errorf("free child did not succeed: %+v", settled.Outcome))
 	}
 	untouched, found := updated.Child(paid.Plan.TournamentID)
-	if !found || untouched.Outcome != paid.Outcome {
-		violations = append(violations, fmt.Errorf("recording one child disturbed the other: %+v want %+v", untouched.Outcome, paid.Outcome))
-	}
-	if updated.Complete() || updated.Succeeded() {
-		violations = append(violations, fmt.Errorf("a receipt with one in-progress child is neither complete nor succeeded: %+v", updated))
+	if !found || untouched.Outcome != paid.Outcome || updated.Complete() || updated.Succeeded() {
+		violations = append(violations, fmt.Errorf("recording one child disturbed or settled the other: %+v want %+v", untouched.Outcome, paid.Outcome))
 	}
 	// The paid child then reaches its own answer without re-touching the free
 	// one, which is the whole shape of a resumed partial registration.
@@ -169,10 +151,7 @@ func checkRegistrationChildIsolation(repository competios.EventRegistrationRepos
 func checkRegistrationSucceededChildIsFinal(repository competios.EventRegistrationRepository) []error {
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
-	receipt, err := fixture.receipt("reg-final", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
-	if err != nil {
-		return []error{fmt.Errorf("final fixture: %w", err)}
-	}
+	receipt := fixture.receipt("reg-final", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
 	stored, _, err := repository.EnsureEventRegistrationReceipt(ctx, receipt)
 	if err != nil {
 		return []error{fmt.Errorf("seed ensure: %w", err)}
@@ -206,16 +185,10 @@ func checkRegistrationSucceededChildIsFinal(repository competios.EventRegistrati
 func checkRegistrationReceiptScoping(repository competios.EventRegistrationRepository) []error {
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
-	mine, err := fixture.receipt("reg-mine", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
-	if err != nil {
-		return []error{fmt.Errorf("scoping fixture: %w", err)}
-	}
-	theirs, err := fixture.receipt("reg-theirs", "evt-registration", "acc-somebody-else", []string{"paid"}, []int64{2500})
-	if err != nil {
-		return []error{fmt.Errorf("scoping fixture: %w", err)}
-	}
+	mine := fixture.receipt("reg-mine", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
+	theirs := fixture.receipt("reg-theirs", "evt-registration", "acc-somebody-else", []string{"paid"}, []int64{2500})
 	for _, seed := range []competios.EventRegistrationReceipt{mine, theirs} {
-		if _, _, err = repository.EnsureEventRegistrationReceipt(ctx, seed); err != nil {
+		if _, _, err := repository.EnsureEventRegistrationReceipt(ctx, seed); err != nil {
 			return []error{fmt.Errorf("seed ensure: %w", err)}
 		}
 	}
@@ -242,17 +215,15 @@ func checkPaidAttemptMonotonicity(repository competios.EventRegistrationReposito
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
 	expires := fixture.now.Add(15 * time.Minute)
-	held, err := fixture.attempt("hold", "reg-paid", contract4competios.ParticipationPaymentHeld, &expires)
-	if err != nil {
-		return []error{fmt.Errorf("attempt fixture: %w", err)}
-	}
+	held := fixture.attempt("hold", "reg-paid", contract4competios.ParticipationPaymentHeld, &expires)
 	stored, created, err := repository.PutPaidParticipationAttempt(ctx, held)
 	if err != nil || !created {
 		return []error{fmt.Errorf("first put = (created=%v, %v)", created, err)}
 	}
 	var violations []error
-	if stored.State != contract4competios.ParticipationPaymentHeld {
-		violations = append(violations, fmt.Errorf("stored state = %q", stored.State))
+	read, err := repository.GetPaidParticipationAttempt(ctx, held.AttemptID)
+	if err != nil || stored.State != contract4competios.ParticipationPaymentHeld || read.State != stored.State {
+		violations = append(violations, fmt.Errorf("stored state = %q, read = (%q, %v)", stored.State, read.State, err))
 	}
 	paid := held
 	paid.State, paid.ExpiresAt = contract4competios.ParticipationPaymentPaid, nil
@@ -272,10 +243,7 @@ func checkPaidAttemptMonotonicity(repository competios.EventRegistrationReposito
 	}
 	// An expired hold is the late-payment case: it may be closed out as a
 	// refund and never reopened as a payment.
-	expired, err := fixture.attempt("expired", "reg-paid", contract4competios.ParticipationPaymentExpired, nil)
-	if err != nil {
-		return append(violations, fmt.Errorf("expired fixture: %w", err))
-	}
+	expired := fixture.attempt("expired", "reg-paid", contract4competios.ParticipationPaymentExpired, nil)
 	if _, _, err = repository.PutPaidParticipationAttempt(ctx, expired); err != nil {
 		return append(violations, fmt.Errorf("seed expired attempt: %w", err))
 	}
@@ -299,11 +267,8 @@ func checkPaidAttemptBookingIndex(repository competios.EventRegistrationReposito
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
 	expires := fixture.now.Add(15 * time.Minute)
-	attempt, err := fixture.attempt("booking", "reg-booking", contract4competios.ParticipationPaymentHeld, &expires)
-	if err != nil {
-		return []error{fmt.Errorf("booking fixture: %w", err)}
-	}
-	if _, _, err = repository.PutPaidParticipationAttempt(ctx, attempt); err != nil {
+	attempt := fixture.attempt("booking", "reg-booking", contract4competios.ParticipationPaymentHeld, &expires)
+	if _, _, err := repository.PutPaidParticipationAttempt(ctx, attempt); err != nil {
 		return []error{fmt.Errorf("seed attempt: %w", err)}
 	}
 	var violations []error
@@ -487,10 +452,7 @@ func checkRegistrationLookupMisses(repository competios.EventRegistrationReposit
 func checkRegistrationReadsDoNotAlias(repository competios.EventRegistrationRepository) []error {
 	ctx := context.Background()
 	fixture := newRegistrationFixture()
-	receipt, err := fixture.receipt("reg-alias", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
-	if err != nil {
-		return []error{fmt.Errorf("alias fixture: %w", err)}
-	}
+	receipt := fixture.receipt("reg-alias", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
 	stored, _, err := repository.EnsureEventRegistrationReceipt(ctx, receipt)
 	if err != nil {
 		return []error{fmt.Errorf("seed ensure: %w", err)}
@@ -507,4 +469,98 @@ func checkRegistrationReadsDoNotAlias(repository competios.EventRegistrationRepo
 		violations = append(violations, fmt.Errorf("a returned receipt aliases storage: %+v", reloaded.Children[0]))
 	}
 	return violations
+}
+
+// checkRegistrationListOrder proves that lists answer in a stable order, scoped
+// to the Event, and that a bounded outbox pass starts with the oldest intention.
+func checkRegistrationListOrder(repository competios.EventRegistrationRepository) []error {
+	ctx := context.Background()
+	fixture := newRegistrationFixture()
+	for _, commandID := range []string{"reg-c", "reg-a", "reg-b"} {
+		receipt := fixture.receipt(commandID, "evt-registration", "acc-participant", []string{"free"}, []int64{0})
+		if _, _, err := repository.EnsureEventRegistrationReceipt(ctx, receipt); err != nil {
+			return []error{fmt.Errorf("order seed %s: %w", commandID, err)}
+		}
+	}
+	elsewhere := fixture.attendance("elsewhere", "reg-order", fixture.now)
+	elsewhere.EventID = "evt-elsewhere"
+	for _, record := range []competios.AttendanceProjectionRecord{
+		fixture.attendance("newest", "reg-order", fixture.now.Add(time.Minute)),
+		fixture.attendance("oldest-b", "reg-order", fixture.now.Add(-time.Minute)),
+		fixture.attendance("oldest-a", "reg-order", fixture.now.Add(-time.Minute)),
+		elsewhere,
+	} {
+		if _, _, err := repository.EnqueueAttendanceProjection(ctx, record); err != nil {
+			return []error{fmt.Errorf("order seed %s: %w", record.EntryID, err)}
+		}
+	}
+	entries := func(records []competios.AttendanceProjectionRecord, err error) string {
+		names := make([]string, 0, len(records))
+		for _, record := range records {
+			names = append(names, string(record.EntryID))
+		}
+		return fmt.Sprint(names, err)
+	}
+	receipts, err := repository.ListEventRegistrationReceipts(ctx, "evt-registration", "acc-participant")
+	commands := make([]string, 0, len(receipts))
+	for _, receipt := range receipts {
+		commands = append(commands, receipt.CommandID)
+	}
+	var violations []error
+	for _, list := range []struct{ name, got, want string }{
+		{"receipts", fmt.Sprint(commands, err), "[reg-a reg-b reg-c] <nil>"},
+		{"bounded outbox pass", entries(repository.ListPendingAttendanceProjections(ctx, 2)), "[ent-oldest-a ent-oldest-b] <nil>"},
+		{"unbounded outbox pass", entries(repository.ListPendingAttendanceProjections(ctx, 0)), "[ent-oldest-a ent-oldest-b ent-elsewhere ent-newest] <nil>"},
+		{"attendance of the Event", entries(repository.ListEventAttendanceProjections(ctx, "evt-registration")), "[ent-newest ent-oldest-a ent-oldest-b] <nil>"},
+	} {
+		if list.got != list.want {
+			violations = append(violations, fmt.Errorf("%s = %s, want %s", list.name, list.got, list.want))
+		}
+	}
+	return violations
+}
+
+// checkRegistrationRefusals proves that malformed records and lookups are
+// refused before they reach storage.
+func checkRegistrationRefusals(repository competios.EventRegistrationRepository) []error {
+	ctx := context.Background()
+	fixture := newRegistrationFixture()
+	receipt := fixture.receipt("reg-refused", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
+	return checkRefusals([]refusal{
+		{"receipt without children", competios.ErrInvalidRegistrationCommand, func() error {
+			receipt.Children = nil
+			_, _, err := repository.EnsureEventRegistrationReceipt(ctx, receipt)
+			return err
+		}},
+		{"unknown outcome", competios.ErrInvalidRegistrationCommand, func() error {
+			_, err := repository.RecordRegistrationChildOutcome(ctx, receipt.CommandID, "trn-free", competios.RegistrationChildOutcome{Status: "unknown"})
+			return err
+		}},
+		{"receipts of no account", competios.ErrInvalidRegistrationCommand, func() error {
+			_, err := repository.ListEventRegistrationReceipts(ctx, "evt-registration", "")
+			return err
+		}},
+		{"receipts of no Event", competios.ErrInvalidRegistrationCommand, func() error {
+			_, err := repository.ListEventRegistrationReceipts(ctx, "", "acc-participant")
+			return err
+		}},
+		{"attempt without a price", competios.ErrInvalidRegistrationCommand, func() error {
+			attempt := fixture.attempt("refused", "reg-refused", contract4competios.ParticipationPaymentPaid, nil)
+			attempt.Price = competios.ParticipationPrice{}
+			_, _, err := repository.PutPaidParticipationAttempt(ctx, attempt)
+			return err
+		}},
+		{"attendance of no Event", competios.ErrInvalidAttendanceProjection, func() error {
+			_, err := repository.ListEventAttendanceProjections(ctx, "")
+			return err
+		}},
+		{"receipt after refused commands", competios.ErrRegistrationNotFound, func() error {
+			_, err := repository.GetEventRegistrationReceipt(ctx, receipt.CommandID)
+			return err
+		}},
+		{"attempt after refused commands", competios.ErrRegistrationAttemptNotFound, func() error {
+			_, err := repository.GetPaidParticipationAttempt(ctx, "att-refused")
+			return err
+		}},
+	})
 }

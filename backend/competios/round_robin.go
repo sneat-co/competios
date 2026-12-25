@@ -78,9 +78,6 @@ func roundRobinContestID(competitionID CompetitionID, sideA, sideB EntryID) Cont
 // slice against a freshly generated schedule and validates each battle's
 // structural invariants. Called only when len(c.Stages) > 0 (i.e. n >= 2).
 func (c *Competition) validateRoundRobinStages() bool {
-	if c.Seeding == nil || len(c.Stages) == 0 {
-		return false
-	}
 	placements := c.Seeding.Placements
 	expectedStage := buildRoundRobinStage(c.ID, placements)
 	if len(c.Stages) != 1 {
@@ -93,9 +90,6 @@ func (c *Competition) validateRoundRobinStages() bool {
 	// advance counts). Slot assignments are re-derived; runtime state
 	// (Status, Scheduling, Results, etc.) is not compared here because it
 	// evolves after lock.
-	if len(c.Stages[0].Contests) != len(expectedStage.Contests) {
-		return false
-	}
 	for i, generated := range expectedStage.Contests {
 		actual := c.Stages[0].Contests[i]
 		if actual.ID != generated.ID ||

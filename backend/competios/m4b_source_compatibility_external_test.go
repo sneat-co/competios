@@ -13,6 +13,7 @@ import (
 // milestone; update the literal here whenever a new top-level field is
 // appended so downstream positional callers remain source-compatible.
 func TestReleasedCompetitionPositionalLiteralCompiles(t *testing.T) {
+	t.Parallel()
 	// Fixed-knockout callers may use positional literals for the released
 	// descriptor and slot shapes. Bye evidence is exposed through an additive
 	// API, so this guard proves their source layouts remain intact.

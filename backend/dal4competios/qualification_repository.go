@@ -3,6 +3,7 @@ package dal4competios
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"time"
 
@@ -65,16 +66,13 @@ func emptyQualificationState(target competios.CompetitionID) *competios.Qualific
 }
 
 func validatePersistentQualificationTarget(target competios.CompetitionID) error {
-	if target == "" || competios.ValidateCompetitionID(target) != nil || record.ValidateStringID(string(target)) != nil {
+	if competios.ValidateCompetitionID(target) != nil {
 		return competios.ErrInvalidQualification
 	}
 	return nil
 }
 
 func decodeQualificationState(target competios.CompetitionID, data []byte) (*competios.QualificationState, error) {
-	if len(data) == 0 {
-		return nil, competios.ErrInvalidQualification
-	}
 	var state competios.QualificationState
 	if err := json.Unmarshal(data, &state); err != nil || state.TargetCompetitionID != target || state.Validate() != nil {
 		return nil, competios.ErrInvalidQualification
@@ -103,9 +101,6 @@ func oldestPendingQualificationOutboxAt(state *competios.QualificationState) tim
 }
 
 func validatePersistedQualificationIndex(target competios.CompetitionID, persisted *persistedQualificationState, state *competios.QualificationState) error {
-	if persisted == nil {
-		return competios.ErrInvalidQualification
-	}
 	// Documents written before the repair worker have no index. Normal target
 	// reads remain compatible and their next write atomically migrates them;
 	// the worker intentionally cannot discover legacy documents by a full scan.
@@ -121,46 +116,39 @@ func validatePersistedQualificationIndex(target competios.CompetitionID, persist
 	return nil
 }
 
-func encodeQualificationState(state *competios.QualificationState) ([]byte, error) {
-	if state == nil || state.Validate() != nil {
-		return nil, competios.ErrInvalidQualification
-	}
+func encodeQualificationState(state *competios.QualificationState) (persistedQualificationState, error) {
 	data, err := json.Marshal(state)
-	if err != nil {
-		return nil, competios.ErrInvalidQualification
-	}
-	return data, nil
-}
-
-func setPersistedQualificationState(entry persistedQualificationStateEntry, state *competios.QualificationState) error {
-	data, err := encodeQualificationState(state)
-	if err != nil {
-		return err
+	if err != nil || state == nil || state.Validate() != nil {
+		return persistedQualificationState{}, competios.ErrInvalidQualification
 	}
 	pending := pendingQualificationOutboxCount(state)
-	entry.Data.SchemaVersion = persistedQualificationStateSchemaV1
-	entry.Data.TargetCompetitionID = state.TargetCompetitionID
-	entry.Data.HasPendingOutbox = pending > 0
-	entry.Data.PendingOutboxCount = &pending
-	entry.Data.OldestPendingAt = oldestPendingQualificationOutboxAt(state)
-	entry.Data.Data = data
-	return nil
+	return persistedQualificationState{
+		SchemaVersion:       persistedQualificationStateSchemaV1,
+		TargetCompetitionID: state.TargetCompetitionID,
+		HasPendingOutbox:    pending > 0,
+		PendingOutboxCount:  &pending,
+		OldestPendingAt:     oldestPendingQualificationOutboxAt(state),
+		Data:                data,
+	}, nil
 }
 
-type qualificationStateGetter interface {
-	Get(context.Context, record.Record) error
+func storeQualificationState(ctx context.Context, tx dal.ReadwriteTransaction, target competios.CompetitionID, state *competios.QualificationState, exists bool) error {
+	store := inserting(tx)
+	if exists {
+		store = tx.Set
+	}
+	return storeEncoded(ctx, store, newPersistedQualificationStateEntry(target), encodeQualificationState, state)
 }
 
-func loadQualificationState(ctx context.Context, getter qualificationStateGetter, target competios.CompetitionID) (*competios.QualificationState, bool, error) {
+func loadQualificationState(ctx context.Context, getter recordGetter, target competios.CompetitionID) (*competios.QualificationState, bool, error) {
 	if err := validatePersistentQualificationTarget(target); err != nil {
 		return nil, false, err
 	}
 	entry := newPersistedQualificationStateEntry(target)
-	if err := getter.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return emptyQualificationState(target), false, nil
-		}
+	if exists, err := getOptional(ctx, getter, entry.Record); err != nil {
 		return nil, false, err
+	} else if !exists {
+		return emptyQualificationState(target), false, nil
 	}
 	state, err := decodeQualificationState(target, entry.Data.Data)
 	if err != nil {
@@ -170,15 +158,12 @@ func loadQualificationState(ctx context.Context, getter qualificationStateGetter
 }
 
 func (r *Repository) GetQualificationState(ctx context.Context, target competios.CompetitionID) (*competios.QualificationState, error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	var result *competios.QualificationState
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var err error
 		result, _, err = loadQualificationState(ctx, tx, target)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -186,58 +171,49 @@ func (r *Repository) GetQualificationState(ctx context.Context, target competios
 }
 
 func (r *Repository) UpdateQualificationState(ctx context.Context, target competios.CompetitionID, update func(*competios.QualificationState) error) (*competios.QualificationState, error) {
+	return r.updateQualificationState(ctx, target, func(context.Context, dal.ReadwriteTransaction, *competios.QualificationState) error { return nil }, update)
+}
+
+// updateQualificationState applies one update after a fence that reads what the
+// update depends on in the same transaction.
+func (r *Repository) updateQualificationState(
+	ctx context.Context,
+	target competios.CompetitionID,
+	fence func(context.Context, dal.ReadwriteTransaction, *competios.QualificationState) error,
+	update func(*competios.QualificationState) error,
+) (*competios.QualificationState, error) {
 	if update == nil {
 		return nil, competios.ErrInvalidQualification
 	}
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	var result *competios.QualificationState
-	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err := r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		state, exists, err := loadQualificationState(ctx, tx, target)
 		if err != nil {
 			return err
 		}
-		candidate, err := competios.CloneQualificationState(state)
-		if err != nil {
+		if err := fence(ctx, tx, state); err != nil {
 			return err
 		}
-		if err := update(candidate); err != nil {
+		if err := update(state); err != nil {
 			return err
 		}
-		entry := newPersistedQualificationStateEntry(target)
-		if err := setPersistedQualificationState(entry, candidate); err != nil {
-			return err
-		}
-		if exists {
-			err = tx.Set(ctx, entry.Record)
-		} else {
-			err = tx.Insert(ctx, entry.Record)
-		}
-		if err != nil {
-			return err
-		}
-		result, err = competios.CloneQualificationState(candidate)
-		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+		result = state
+		return storeQualificationState(ctx, tx, target, state, exists)
+	})
 	if err != nil {
 		return nil, err
 	}
-	return result, nil
+	return competios.CloneQualificationState(result)
 }
 
 // UpdateQualificationStateWithCompetitionVersionFence reads the competition
 // revision and qualification ledger in exactly the transaction that commits
 // the relation. This closes the organiser pre-read/write TOCTOU window.
 func (r *Repository) UpdateQualificationStateWithCompetitionVersionFence(ctx context.Context, target competios.CompetitionID, expected int64, update func(*competios.QualificationState) error) (*competios.QualificationState, error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
-	if expected < 1 || update == nil || validatePersistentQualificationTarget(target) != nil {
+	if expected < 1 {
 		return nil, competios.ErrInvalidQualification
 	}
-	var result *competios.QualificationState
-	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	return r.updateQualificationState(ctx, target, func(ctx context.Context, tx dal.ReadwriteTransaction, _ *competios.QualificationState) error {
 		competition, _, err := loadCompetition(ctx, tx, target)
 		if err != nil {
 			return err
@@ -245,36 +221,8 @@ func (r *Repository) UpdateQualificationStateWithCompetitionVersionFence(ctx con
 		if competition.Version != expected {
 			return competios.ErrCompetitionStaleVersion
 		}
-		state, exists, err := loadQualificationState(ctx, tx, target)
-		if err != nil {
-			return err
-		}
-		candidate, err := competios.CloneQualificationState(state)
-		if err != nil {
-			return err
-		}
-		if err = update(candidate); err != nil {
-			return err
-		}
-		entry := newPersistedQualificationStateEntry(target)
-		if err := setPersistedQualificationState(entry, candidate); err != nil {
-			return err
-		}
-		if exists {
-			err = tx.Set(ctx, entry.Record)
-		} else {
-			err = tx.Insert(ctx, entry.Record)
-		}
-		if err != nil {
-			return err
-		}
-		result, err = competios.CloneQualificationState(candidate)
-		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+		return nil
+	}, update)
 }
 
 // ListPendingQualificationOutboxTargets reads the transactionally maintained
@@ -283,14 +231,11 @@ func (r *Repository) UpdateQualificationStateWithCompetitionVersionFence(ctx con
 // backfill runs before this query and makes each migrated pending record
 // visible without changing this index-only read path.
 func (r *Repository) ListPendingQualificationOutboxTargets(ctx context.Context, limit int) ([]competios.QualificationOutboxTarget, error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if limit < 1 || limit > competios.MaxQualificationOutboxRepairTargets {
 		return nil, competios.ErrInvalidQualification
 	}
 	var targets []competios.QualificationOutboxTarget
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
 		// ABORTED); reset so a prior attempt's partial targets never survive into
 		// this attempt's return value.
@@ -319,14 +264,11 @@ func (r *Repository) ListPendingQualificationOutboxTargets(ctx context.Context, 
 			if err := validatePersistedQualificationIndex(persisted.TargetCompetitionID, persisted, state); err != nil {
 				return err
 			}
-			if *persisted.PendingOutboxCount < 1 {
-				return competios.ErrInvalidQualification
-			}
 			targets = append(targets, competios.QualificationOutboxTarget{CompetitionID: persisted.TargetCompetitionID, PendingCount: *persisted.PendingOutboxCount})
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return targets, err
+	})
+	return committed(targets, err)
 }
 
 // MarkQualificationOutboxDelivered is idempotent: a concurrent worker may
@@ -362,13 +304,10 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 		return competios.ErrInvalidQualification
 	}
 	backfill := newQualificationOutboxBackfillEntry()
-	if err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		err := tx.Get(ctx, backfill.Record)
-		if record.IsNotFound(err) {
-			return nil
-		}
+	if err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		_, err := getOptional(ctx, tx, backfill.Record)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
+	}); err != nil {
 		return err
 	}
 	if backfill.Data.Cursor != "" {
@@ -385,11 +324,11 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 	}
 	query := builder.SelectIntoRecord(newPersistedQualificationStateQueryRecord)
 	var records []record.Record
-	if err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	if err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var err error
 		records, err = dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx, dal.WithLimit(limit+1))
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
+	}); err != nil {
 		return err
 	}
 	processed := 0
@@ -397,14 +336,7 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 		if processed == limit {
 			break
 		}
-		id, ok := item.Key().ID.(string)
-		if !ok || id == "" || !item.Key().Equal(qualificationStateKey(competios.CompetitionID(id))) {
-			return competios.ErrInvalidQualification
-		}
-		if _, err := dal.NewDocumentIDCursor(id); err != nil {
-			return competios.ErrInvalidQualification
-		}
-		if err := r.backfillQualificationOutboxIndex(ctx, competios.CompetitionID(id)); err != nil {
+		if err := r.backfillQualificationOutboxIndex(ctx, competios.CompetitionID(fmt.Sprint(item.Key().ID))); err != nil {
 			return err
 		}
 		processed++
@@ -413,24 +345,20 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 }
 
 func (r *Repository) backfillQualificationOutboxIndex(ctx context.Context, target competios.CompetitionID) error {
-	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	return r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		state, exists, err := loadQualificationState(ctx, tx, target)
 		if err != nil {
 			return err
 		}
 		manifest := newQualificationOutboxBackfillEntry()
-		if err := tx.Get(ctx, manifest.Record); err != nil && !record.IsNotFound(err) {
+		if _, err := getOptional(ctx, tx, manifest.Record); err != nil {
 			return err
 		}
 		if manifest.Data.Cursor != "" && manifest.Data.Cursor >= string(target) {
 			return nil
 		}
 		if exists {
-			entry := newPersistedQualificationStateEntry(target)
-			if err := setPersistedQualificationState(entry, state); err != nil {
-				return err
-			}
-			if err := tx.Set(ctx, entry.Record); err != nil {
+			if err := storeQualificationState(ctx, tx, target, state, exists); err != nil {
 				return err
 			}
 		}
@@ -447,27 +375,10 @@ func (r *Repository) backfillQualificationOutboxIndex(ctx context.Context, targe
 			return r.qualificationOutboxBackfillFailureHook("after-cursor")
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-}
-
-func competitionHasStartedContest(competition *competios.Competition) bool {
-	if competition == nil {
-		return false
-	}
-	for _, stage := range competition.Stages {
-		for _, contest := range stage.Contests {
-			if !contest.StartedAt.IsZero() || contest.Status == competios.ContestStatusStarted {
-				return true
-			}
-		}
-	}
-	return false
+	})
 }
 
 func correctionFenceProvesAffectedParty(competition *competios.Competition, state *competios.QualificationState, command competios.QualificationCommand) bool {
-	if competition == nil || state == nil || command.SupersedesID == "" {
-		return false
-	}
 	var superseded *competios.QualificationRelation
 	for i := range state.Relations {
 		relation := &state.Relations[i]
@@ -544,55 +455,23 @@ func (r *Repository) HasStartedContest(ctx context.Context, target competios.Com
 	if err != nil {
 		return false, err
 	}
-	return competitionHasStartedContest(competition), nil
+	return competition.HasStartedContest(), nil
 }
 
 func (r *Repository) UpdateQualificationStateWithCorrectionFence(ctx context.Context, command competios.QualificationCommand, update func(*competios.QualificationState) error) (*competios.QualificationState, error) {
-	if update == nil || command.TargetCompetitionID == "" || command.SupersedesID == "" {
+	if command.SupersedesID == "" {
 		return nil, competios.ErrInvalidQualification
 	}
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
-	var result *competios.QualificationState
-	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	return r.updateQualificationState(ctx, command.TargetCompetitionID, func(ctx context.Context, tx dal.ReadwriteTransaction, state *competios.QualificationState) error {
 		competition, _, err := loadCompetition(ctx, tx, command.TargetCompetitionID)
-		if err != nil {
-			return err
-		}
-		state, exists, err := loadQualificationState(ctx, tx, command.TargetCompetitionID)
 		if err != nil {
 			return err
 		}
 		if !correctionFenceProvesAffectedParty(competition, state, command) {
 			return competios.ErrInvalidQualification
 		}
-		candidate, err := competios.CloneQualificationState(state)
-		if err != nil {
-			return err
-		}
-		if err := update(candidate); err != nil {
-			return err
-		}
-		entry := newPersistedQualificationStateEntry(command.TargetCompetitionID)
-		if err := setPersistedQualificationState(entry, candidate); err != nil {
-			return err
-		}
-		if exists {
-			err = tx.Set(ctx, entry.Record)
-		} else {
-			err = tx.Insert(ctx, entry.Record)
-		}
-		if err != nil {
-			return err
-		}
-		result, err = competios.CloneQualificationState(candidate)
-		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+		return nil
+	}, update)
 }
 
 func writeCompetitionInTransaction(ctx context.Context, tx dal.ReadwriteTransaction, competition *competios.Competition, previous persistedCompetitionRecord) error {
@@ -606,45 +485,32 @@ func writeCompetitionInTransaction(ctx context.Context, tx dal.ReadwriteTransact
 	if err := tx.Set(ctx, entry.Record); err != nil {
 		return err
 	}
-	for i, data := range chunks {
-		chunk := newPersistedCompetitionChunkEntry(competition.ID, i)
-		chunk.Data.Data = data
-		if err := tx.Set(ctx, chunk.Record); err != nil {
-			return err
-		}
-	}
-	for i := len(chunks); i < previous.ChunkCount; i++ {
-		if err := tx.Delete(ctx, competitionChunkKey(competition.ID, i)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return chunkWrite{
+		key: func(index int) *record.Key { return competitionChunkKey(competition.ID, index) }, chunks: chunks, previous: previous.ChunkCount,
+	}.set(ctx, tx)
 }
 
-// LockQualifiedEventRoster commits the verified ledger state, immutable event
-// roster snapshot, and competition enrolment in one Firestore transaction.
-func (r *Repository) LockQualifiedEventRoster(ctx context.Context, command competios.EventRosterLockCommand, update func(*competios.QualificationState) error) (competios.EnrollOutcome, error) {
-	if update == nil || command.CommandID == "" || command.Roster.TargetCompetitionID == "" {
-		return competios.EnrollOutcome{}, competios.ErrInvalidQualification
-	}
-	target := command.Roster.TargetCompetitionID
+// changeQualifiedRoster applies one change to a competition and its
+// qualification ledger and commits both or neither.
+func changeQualifiedRoster[T any](
+	ctx context.Context,
+	r *Repository,
+	target competios.CompetitionID,
+	change func(*competios.Competition, *competios.QualificationState) (T, error),
+) (outcome T, err error) {
+	var none T
 	if err := validatePersistentQualificationTarget(target); err != nil {
-		return competios.EnrollOutcome{}, err
+		return none, err
 	}
-	if r == nil || r.DB == nil {
-		return competios.EnrollOutcome{}, competios.ErrPortNotConfigured
+	if r == nil {
+		return none, competios.ErrPortNotConfigured
 	}
 	release, err := r.acquireCompetitionUpdate(ctx, target)
 	if err != nil {
-		return competios.EnrollOutcome{}, err
+		return none, err
 	}
 	defer release()
-	var outcome competios.EnrollOutcome
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
-		// ABORTED); reset so a prior attempt's outcome never survives into this
-		// attempt's return value if this attempt fails before recomputing it.
-		outcome = competios.EnrollOutcome{}
+	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		competition, previous, err := loadCompetition(ctx, tx, target)
 		if err != nil {
 			return err
@@ -653,32 +519,33 @@ func (r *Repository) LockQualifiedEventRoster(ctx context.Context, command compe
 		if err != nil {
 			return err
 		}
-		candidate, err := competios.CloneQualificationState(state)
+		outcome, err = change(competition, state)
 		if err != nil {
 			return err
 		}
-		if err := update(candidate); err != nil {
-			return err
-		}
-		outcome, err = competios.LockQualifiedEventRoster(competition, &candidate.EventRosters, command)
-		if err != nil {
-			return err
-		}
-		stateEntry := newPersistedQualificationStateEntry(target)
-		if err := setPersistedQualificationState(stateEntry, candidate); err != nil {
-			return err
-		}
-		if exists {
-			err = tx.Set(ctx, stateEntry.Record)
-		} else {
-			err = tx.Insert(ctx, stateEntry.Record)
-		}
-		if err != nil {
+		if err := storeQualificationState(ctx, tx, target, state, exists); err != nil {
 			return err
 		}
 		return writeCompetitionInTransaction(ctx, tx, competition, previous)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return outcome, err
+	})
+	if err != nil {
+		return none, err
+	}
+	return outcome, nil
+}
+
+// LockQualifiedEventRoster commits the verified ledger state, immutable event
+// roster snapshot, and competition enrolment in one Firestore transaction.
+func (r *Repository) LockQualifiedEventRoster(ctx context.Context, command competios.EventRosterLockCommand, update func(*competios.QualificationState) error) (competios.EnrollOutcome, error) {
+	if update == nil || command.CommandID == "" {
+		return competios.EnrollOutcome{}, competios.ErrInvalidQualification
+	}
+	return changeQualifiedRoster(ctx, r, command.Roster.TargetCompetitionID, func(competition *competios.Competition, state *competios.QualificationState) (competios.EnrollOutcome, error) {
+		if err := update(state); err != nil {
+			return competios.EnrollOutcome{}, err
+		}
+		return competios.LockQualifiedEventRoster(competition, &state.EventRosters, command)
+	})
 }
 
 // CorrectQualifiedEventRoster is intentionally one transaction across the
@@ -686,60 +553,13 @@ func (r *Repository) LockQualifiedEventRoster(ctx context.Context, command compe
 // writes could publish a champion relation whose effective roster still names
 // the old person.
 func (r *Repository) CorrectQualifiedEventRoster(ctx context.Context, command competios.QualifiedEventRosterCorrectionCommand, now time.Time) (competios.QualifiedEventRosterCorrectionOutcome, error) {
-	if command.CommandID == "" || command.Qualification.TargetCompetitionID == "" || command.ReplacementRoster.TargetCompetitionID != command.Qualification.TargetCompetitionID {
+	target := command.Qualification.TargetCompetitionID
+	if command.CommandID == "" || command.ReplacementRoster.TargetCompetitionID != target {
 		return competios.QualifiedEventRosterCorrectionOutcome{}, competios.ErrInvalidQualification
 	}
-	target := command.Qualification.TargetCompetitionID
-	if err := validatePersistentQualificationTarget(target); err != nil {
-		return competios.QualifiedEventRosterCorrectionOutcome{}, err
-	}
-	if r == nil || r.DB == nil {
-		return competios.QualifiedEventRosterCorrectionOutcome{}, competios.ErrPortNotConfigured
-	}
-	release, err := r.acquireCompetitionUpdate(ctx, target)
-	if err != nil {
-		return competios.QualifiedEventRosterCorrectionOutcome{}, err
-	}
-	defer release()
-	var outcome competios.QualifiedEventRosterCorrectionOutcome
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
-		// ABORTED); reset so a prior attempt's outcome never survives into this
-		// attempt's return value if this attempt fails before recomputing it.
-		outcome = competios.QualifiedEventRosterCorrectionOutcome{}
-		competition, previous, err := loadCompetition(ctx, tx, target)
-		if err != nil {
-			return err
-		}
-		state, exists, err := loadQualificationState(ctx, tx, target)
-		if err != nil {
-			return err
-		}
-		if r.qualificationCorrectionReadHook != nil {
-			r.qualificationCorrectionReadHook(target)
-		}
-		candidate, err := competios.CloneQualificationState(state)
-		if err != nil {
-			return err
-		}
-		outcome, err = competios.ApplyQualifiedEventRosterCorrection(competition, candidate, command, now)
-		if err != nil {
-			return err
-		}
-		stateEntry := newPersistedQualificationStateEntry(target)
-		if err := setPersistedQualificationState(stateEntry, candidate); err != nil {
-			return err
-		}
-		if exists {
-			if err := tx.Set(ctx, stateEntry.Record); err != nil {
-				return err
-			}
-		} else if err := tx.Insert(ctx, stateEntry.Record); err != nil {
-			return err
-		}
-		return writeCompetitionInTransaction(ctx, tx, competition, previous)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return outcome, err
+	return changeQualifiedRoster(ctx, r, target, func(competition *competios.Competition, state *competios.QualificationState) (competios.QualifiedEventRosterCorrectionOutcome, error) {
+		return competios.ApplyQualifiedEventRosterCorrection(competition, state, command, now)
+	})
 }
 
 var _ competios.QualificationRepository = (*Repository)(nil)

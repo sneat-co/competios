@@ -55,6 +55,7 @@ func executionArtifactDigest(char string) contract4competios.ArtifactDigest {
 }
 
 func TestProviderExecutedRequestIsFrozenProfileTruthWithoutHumanLineups(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderExecutionFixture(t)
 	competition, contest := fixture.competition, fixture.contest
 	if len(contest.Lineups) != 0 || contest.Scheduling.Status != SchedulingStatusNotRequested || contest.ExecutionBinding.Request.Profile.Kind != contract4competios.ExecutionProfileProviderExecuted {
@@ -64,6 +65,7 @@ func TestProviderExecutedRequestIsFrozenProfileTruthWithoutHumanLineups(t *testi
 }
 
 func TestProviderExecutedCompletionPreservesProfileEvidence(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderExecutionFixture(t)
 	competition, contest := fixture.competition, fixture.contest
 	started := mustExecutionEvent(t, executionStartedPayload(competition, contest, "provider-started", testNow.Add(time.Minute)))
@@ -107,6 +109,7 @@ func TestProviderExecutedCompletionPreservesProfileEvidence(t *testing.T) {
 }
 
 func TestExecutionTerminalFailuresAndEventConflicts(t *testing.T) {
+	t.Parallel()
 	newScheduledBinding := func(t *testing.T) (*Competition, *Contest) {
 		t.Helper()
 		competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
@@ -206,6 +209,7 @@ func TestExecutionTerminalFailuresAndEventConflicts(t *testing.T) {
 }
 
 func TestExecutionReservationRetriesAndProfileValidationFailClosed(t *testing.T) {
+	t.Parallel()
 	t.Run("bound command replays at every reservation seam", func(t *testing.T) {
 		fixture := newProviderExecutionFixture(t)
 		reserved, completed, err := fixture.competition.reserveExecution("provider-launch", fixture.request, testNow.Add(time.Hour))
@@ -341,6 +345,7 @@ func TestExecutionReservationRetriesAndProfileValidationFailClosed(t *testing.T)
 }
 
 func TestExecutionEventRejectsInvalidCommandAndMissingResult(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	if _, err := competition.acceptExecutionEvent("", contract4competios.ExecutionEvent{}); !errors.Is(err, ErrInvalidCommand) {
 		t.Fatalf("empty event command = %v", err)

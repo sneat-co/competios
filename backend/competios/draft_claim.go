@@ -1,8 +1,8 @@
 package competios
 
 import (
+	"bytes"
 	"encoding/json"
-	"reflect"
 	"time"
 )
 
@@ -46,97 +46,73 @@ func ValidateDraftClaimAndSubmitCommand(command DraftClaimAndSubmitCommand) erro
 	return nil
 }
 
-func draftClaimCanonicalPayload(command DraftClaimAndSubmitCommand, draft *Draft) (json.RawMessage, error) {
-	if ValidateDraftClaimAndSubmitCommand(command) != nil || draft == nil ||
-		draft.ID != command.DraftID || draft.GameID != chessRaidersGameID ||
-		!command.Source.Equal(draft.SourcePrincipal()) ||
-		validateDraftContent(draft.Content) != nil {
-		return nil, ErrInvalidDraftCommand
-	}
-	return canonicalDraftPayload(draftClaimPayload{
+// draftClaimRecord describes the claim of one version of a Draft.
+func draftClaimRecord(command DraftClaimAndSubmitCommand, version *DraftOutcomeSnapshot) (payload json.RawMessage, fingerprint string) {
+	payload, _ = canonicalDraftPayload(draftClaimPayload{
 		Source:           canonicalDraftPrincipal(command.Source),
 		Target:           canonicalDraftPrincipal(command.Target),
-		CompetitionID:    DraftCompetitionID(draft.ID),
-		Title:            draft.Content.Title,
-		GameID:           draft.GameID,
-		RulesetVersion:   draft.RulesetVersion,
-		ParticipantKind:  draft.Content.ParticipantKind,
-		Visibility:       draft.Content.Visibility,
-		EnrollmentPolicy: draft.Content.EnrollmentPolicy,
-		Format:           draft.Content.Format,
-		RosterPolicy:     draft.Content.RosterPolicy,
-		SeedingPolicy:    draft.Content.SeedingPolicy,
-		SchedulingPolicy: draft.Content.SchedulingPolicy,
-		EconomicMode:     draft.Content.EconomicMode,
+		CompetitionID:    DraftCompetitionID(version.DraftID),
+		Title:            version.Content.Title,
+		GameID:           version.GameID,
+		RulesetVersion:   version.RulesetVersion,
+		ParticipantKind:  version.Content.ParticipantKind,
+		Visibility:       version.Content.Visibility,
+		EnrollmentPolicy: version.Content.EnrollmentPolicy,
+		Format:           version.Content.Format,
+		RosterPolicy:     version.Content.RosterPolicy,
+		SeedingPolicy:    version.Content.SeedingPolicy,
+		SchedulingPolicy: version.Content.SchedulingPolicy,
+		EconomicMode:     version.Content.EconomicMode,
 	})
+	fingerprint, _ = draftCommandFingerprintFromCanonical(command.Target, draftActionClaimAndSubmit, command.DraftID, command.ExpectedAggregateVersion, payload)
+	return payload, fingerprint
+}
+
+// claimed returns the version that a claim at the given time creates.
+func (s *DraftOutcomeSnapshot) claimed(target DraftOwner, at time.Time) *DraftOutcomeSnapshot {
+	next := s.next(DraftStateSubmitted)
+	next.setOwner(target)
+	next.LastMutation = at
+	return next
+}
+
+// records tells whether the claim is the result of the command.
+func (c *DraftOwnershipClaim) records(command DraftClaimAndSubmitCommand) bool {
+	return c.CommandID == command.CommandID && c.ExpectedAggregateVersion == command.ExpectedAggregateVersion &&
+		c.Source.Equal(command.Source) && c.Target.Equal(command.Target)
 }
 
 func DraftClaimAndSubmitScope(command DraftClaimAndSubmitCommand, draft *Draft) (DraftScopedCommand, error) {
 	if ValidateDraftClaimAndSubmitCommand(command) != nil || draft == nil {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
-	if draft.OwnershipClaim != nil {
-		claim := draft.OwnershipClaim
-		if claim.CommandID != command.CommandID ||
-			claim.ExpectedAggregateVersion != command.ExpectedAggregateVersion ||
-			!claim.Source.Equal(command.Source) || !claim.Target.Equal(command.Target) {
+	if claim := draft.OwnershipClaim; claim != nil {
+		if !claim.records(command) {
 			return DraftScopedCommand{}, ErrCommandConflict
 		}
-		return draftScopedCommand(
-			command.CommandID,
-			draft.GameID,
-			draftActionClaimAndSubmit,
-			draft.ID,
-			claim.Fingerprint,
-		)
+		return draftScopedCommand(command.CommandID, draft.GameID, draftActionClaimAndSubmit, draft.ID, claim.Fingerprint)
 	}
-	payload, err := draftClaimCanonicalPayload(command, draft)
-	if err != nil {
-		return DraftScopedCommand{}, err
+	if draft.ID != command.DraftID || draft.GameID != chessRaidersGameID ||
+		!command.Source.Equal(draft.SourcePrincipal()) || validateDraftContent(draft.Content) != nil {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
-	fingerprint, err := draftCommandFingerprintFromCanonical(
-		command.Target,
-		draftActionClaimAndSubmit,
-		command.DraftID,
-		command.ExpectedAggregateVersion,
-		payload,
-	)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	return draftScopedCommand(
-		command.CommandID,
-		draft.GameID,
-		draftActionClaimAndSubmit,
-		draft.ID,
-		fingerprint,
-	)
+	_, fingerprint := draftClaimRecord(command, draft.outcomeSnapshot())
+	return draftScopedCommand(command.CommandID, draft.GameID, draftActionClaimAndSubmit, draft.ID, fingerprint)
 }
 
 func ClaimAndSubmitDraft(draft *Draft, command DraftClaimAndSubmitCommand, now time.Time) (DraftSubmission, error) {
-	if draft == nil {
-		return DraftSubmission{}, ErrDraftNotFound
-	}
-	if ValidateDraftClaimAndSubmitCommand(command) != nil || now.IsZero() ||
+	if draft == nil || ValidateDraftClaimAndSubmitCommand(command) != nil || now.IsZero() ||
 		!command.Source.Equal(draft.SourcePrincipal()) {
 		return DraftSubmission{}, ErrDraftNotFound
 	}
 	if claim := draft.OwnershipClaim; claim != nil {
-		if claim.CommandID != command.CommandID ||
-			claim.ExpectedAggregateVersion != command.ExpectedAggregateVersion ||
-			!claim.Source.Equal(command.Source) || !claim.Target.Equal(command.Target) {
+		if !claim.records(command) {
 			return DraftSubmission{}, ErrCommandConflict
 		}
 		if err := draft.Validate(); err != nil {
-			return DraftSubmission{}, ErrInvalidDraft
+			return DraftSubmission{}, err
 		}
-		scope, err := DraftClaimAndSubmitScope(command, draft)
-		if err != nil || scope.Fingerprint != claim.Fingerprint {
-			return DraftSubmission{}, ErrInvalidDraft
-		}
-		outcome := CloneDraftMutationOutcome(claim.Outcome)
-		outcome.Replayed = true
-		return DraftSubmission{Outcome: outcome}, nil
+		return DraftSubmission{Outcome: replayDraftOutcome(claim.Outcome)}, nil
 	}
 	if _, exists := draft.CommandReceipts[command.CommandID]; exists {
 		return DraftSubmission{}, ErrCommandConflict
@@ -150,47 +126,19 @@ func ClaimAndSubmitDraft(draft *Draft, command DraftClaimAndSubmitCommand, now t
 	if err := draft.checkExpectedVersion(command.ExpectedAggregateVersion); err != nil {
 		return DraftSubmission{}, err
 	}
-	if draft.State != DraftStateActive || !draft.SourcePrincipal().IsProvisional() {
+	if draft.State != DraftStateActive {
 		return DraftSubmission{}, draftStateError(draft.State)
 	}
-	if err := draft.Validate(); err != nil {
-		return DraftSubmission{}, err
-	}
-	payload, err := draftClaimCanonicalPayload(command, draft)
+	versions, err := draft.history()
 	if err != nil {
 		return DraftSubmission{}, err
 	}
-	fingerprint, err := draftCommandFingerprintFromCanonical(
-		command.Target,
-		draftActionClaimAndSubmit,
-		command.DraftID,
-		command.ExpectedAggregateVersion,
-		payload,
-	)
-	if err != nil {
-		return DraftSubmission{}, err
-	}
-	input := NewCompetitionInput{
-		ID:               DraftCompetitionID(draft.ID),
-		Name:             draft.Content.Title,
-		OwnerSpaceID:     command.Target.SpaceID,
-		GameID:           draft.GameID,
-		RulesetVersion:   draft.RulesetVersion,
-		ParticipantKind:  draft.Content.ParticipantKind,
-		Visibility:       draft.Content.Visibility,
-		EnrollmentPolicy: draft.Content.EnrollmentPolicy,
-		Format:           draft.Content.Format,
-		RosterPolicy:     draft.Content.RosterPolicy,
-		CreatedAt:        now.UTC(),
-	}
-	if _, err := NewCompetitionFromDraftSubmission(input, command.CommandID); err != nil {
-		return DraftSubmission{}, err
-	}
-	draft.State = DraftStateSubmitted
-	draft.CompetitionID = input.ID
-	draft.AggregateVersion++
-	draft.ContentRevision++
-	draft.LastMutation = now.UTC()
+	current := &versions[len(versions)-1]
+	payload, fingerprint := draftClaimRecord(command, current)
+	claimed := current.claimed(command.Target, now.UTC())
+	draft.State, draft.CompetitionID = claimed.State, claimed.CompetitionID
+	draft.AggregateVersion, draft.ContentRevision = claimed.AggregateVersion, claimed.ContentRevision
+	draft.LastMutation = claimed.LastMutation
 	outcome := draft.mutationOutcome()
 	draft.OwnershipClaim = &DraftOwnershipClaim{
 		CommandID:                command.CommandID,
@@ -198,66 +146,28 @@ func ClaimAndSubmitDraft(draft *Draft, command DraftClaimAndSubmitCommand, now t
 		Target:                   canonicalDraftPrincipal(command.Target),
 		Fingerprint:              fingerprint,
 		ExpectedAggregateVersion: command.ExpectedAggregateVersion,
-		CanonicalPayload:         append(json.RawMessage(nil), payload...),
-		Outcome:                  persistedDraftMutationOutcome(outcome),
-		ClaimedAt:                now.UTC(),
+		CanonicalPayload:         payload,
+		Outcome:                  outcome,
+		ClaimedAt:                claimed.LastMutation,
 	}
-	if err := draft.Validate(); err != nil {
-		return DraftSubmission{}, err
-	}
-	return DraftSubmission{Outcome: outcome, CompetitionInput: input}, nil
+	return DraftSubmission{Outcome: outcome, CompetitionInput: claimed.competitionInput()}, nil
 }
 
-func validateDraftOwnershipClaim(
-	draft *Draft,
-	claim *DraftOwnershipClaim,
-	content DraftContent,
-	aggregateVersion int64,
-	contentRevision int64,
-	lastMutation time.Time,
-	expiresAt time.Time,
-) error {
-	if draft == nil || claim == nil ||
-		ValidateDraftCommandID(claim.CommandID) != nil ||
-		ValidateDraftOwner(claim.Source) != nil || !claim.Source.IsProvisional() ||
-		ValidateDraftOwner(claim.Target) != nil || !claim.Target.IsAuthenticated() ||
-		!claim.Source.Equal(draft.SourcePrincipal()) ||
-		claim.ExpectedAggregateVersion != aggregateVersion ||
-		claim.ClaimedAt.IsZero() || claim.ClaimedAt.Before(lastMutation) ||
-		!claim.ClaimedAt.Before(expiresAt) ||
-		!validCommandHash(claim.Fingerprint) ||
-		len(claim.CanonicalPayload) == 0 || !json.Valid(claim.CanonicalPayload) ||
-		claim.Outcome.Replayed || claim.Outcome.DraftID != draft.ID ||
-		claim.Outcome.State != DraftStateSubmitted ||
-		claim.Outcome.CompetitionID != DraftCompetitionID(draft.ID) ||
-		claim.Outcome.AggregateVersion != aggregateVersion+1 ||
-		claim.Outcome.ContentRevision != contentRevision+1 ||
-		!claim.Outcome.ExpiresAt.Equal(expiresAt) {
-		return ErrInvalidDraft
-	}
+// replayClaim returns the version that the claim created and reports whether
+// the claim is valid.
+func (s *DraftOutcomeSnapshot) replayClaim(source DraftOwner, claim DraftOwnershipClaim) (*DraftOutcomeSnapshot, bool) {
 	command := DraftClaimAndSubmitCommand{
 		CommandID:                claim.CommandID,
 		Source:                   claim.Source,
 		Target:                   claim.Target,
-		DraftID:                  draft.ID,
-		ExpectedAggregateVersion: aggregateVersion,
+		DraftID:                  s.DraftID,
+		ExpectedAggregateVersion: claim.ExpectedAggregateVersion,
 	}
-	copyForPayload := *draft
-	copyForPayload.Content = content
-	copyForPayload.OwnershipClaim = nil
-	payload, err := draftClaimCanonicalPayload(command, &copyForPayload)
-	if err != nil || !reflect.DeepEqual(payload, claim.CanonicalPayload) {
-		return ErrInvalidDraft
-	}
-	fingerprint, err := draftCommandFingerprintFromCanonical(
-		claim.Target,
-		draftActionClaimAndSubmit,
-		draft.ID,
-		aggregateVersion,
-		payload,
-	)
-	if err != nil || fingerprint != claim.Fingerprint {
-		return ErrInvalidDraft
-	}
-	return nil
+	payload, fingerprint := draftClaimRecord(command, s)
+	next := s.claimed(claim.Target, claim.ClaimedAt)
+	return next, ValidateDraftClaimAndSubmitCommand(command) == nil && claim.Source.Equal(source) &&
+		claim.ExpectedAggregateVersion == s.AggregateVersion && s.State == DraftStateActive &&
+		!claim.ClaimedAt.Before(s.LastMutation) && claim.ClaimedAt.Before(s.ExpiresAt) &&
+		claim.Fingerprint == fingerprint && bytes.Equal(claim.CanonicalPayload, payload) &&
+		!claim.Outcome.Replayed && sameMutationOutcome(claim.Outcome, next.mutationOutcome())
 }

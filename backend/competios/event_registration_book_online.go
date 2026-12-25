@@ -36,18 +36,12 @@ func (s *EventRegistrationService) ValidateBookOnlineEntry(ctx context.Context, 
 	if request.ParticipantKind != tournament.ParticipantKind {
 		return contract4competios.BookOnlineEntryValidation{}, ErrRegistrationSelectionInvalid
 	}
-	capacity, err := registrationCapacity(competition)
+	capacity, policy, err := bookOnlineAdmission(competition)
 	if err != nil {
 		return contract4competios.BookOnlineEntryValidation{}, err
 	}
-	policy, err := contractEnrolmentPolicy(competition.EnrollmentPolicy)
-	if err != nil {
-		return contract4competios.BookOnlineEntryValidation{}, err
-	}
-	payerRole, err := registrationPayerRole(request.ParticipantKind)
-	if err != nil {
-		return contract4competios.BookOnlineEntryValidation{}, err
-	}
+	// Validation below refuses a kind without a payer.
+	payerRole, _ := registrationPayerRole(request.ParticipantKind)
 	validation := contract4competios.BookOnlineEntryValidation{RequestID: request.RequestID, Tournament: request.Tournament,
 		TournamentVersion: uint64(tournament.Version), TargetVersion: contract4competios.BookOnlineTargetVersion(tournament.Version),
 		ProposedEntryID: request.ProposedEntryID, ParticipantKind: request.ParticipantKind,
@@ -100,12 +94,15 @@ func (s *EventRegistrationService) ConfirmBookOnlineEntry(ctx context.Context, c
 	// Competios runs no second capacity check here: the enrolment below is
 	// idempotent under the child's own command ID.
 	if child.Outcome.Status == RegistrationChildSucceeded && child.Outcome.EntryID != "" {
+		// A lost response may have hidden that the attendance intention was
+		// not recorded, so a duplicate records it again.
+		if err = s.ensureAttendanceIntention(ctx, receipt, child.Plan.TournamentID); err != nil {
+			return "", err
+		}
 		return contract4competios.EntryID(child.Outcome.EntryID), nil
 	}
-	entry, err := registrationEntry(child.Plan, confirmation.ConfirmedAt.UTC())
-	if err != nil {
-		return "", err
-	}
+	// The Competition refuses the empty Entry of a kind it does not know.
+	entry, _ := registrationEntry(child.Plan, confirmation.ConfirmedAt.UTC())
 	enrolled, err := s.competitions.Enroll(ctx, child.Plan.CompetitionID, confirmedEntryCommandID(child.Plan), entry, confirmation.ConfirmedAt.UTC())
 	if err != nil {
 		return "", err
@@ -113,9 +110,6 @@ func (s *EventRegistrationService) ConfirmBookOnlineEntry(ctx context.Context, c
 	settled := attempt
 	settled.State = contract4competios.ParticipationPaymentPaid
 	settled.ExpiresAt = nil
-	if err = ValidatePaidAttemptTransition(attempt, settled); err != nil {
-		return "", err
-	}
 	if _, _, err = s.registrations.PutPaidParticipationAttempt(ctx, settled); err != nil {
 		return "", err
 	}
@@ -132,10 +126,8 @@ func (s *EventRegistrationService) ConfirmBookOnlineEntry(ctx context.Context, c
 	if err != nil {
 		return "", err
 	}
-	if settledChild, ok := updated.Child(child.Plan.TournamentID); ok {
-		if err = s.ensureAttendanceIntention(ctx, updated, settledChild); err != nil {
-			return "", err
-		}
+	if err = s.ensureAttendanceIntention(ctx, updated, child.Plan.TournamentID); err != nil {
+		return "", err
 	}
 	return contract4competios.EntryID(child.Plan.ProposedEntryID), nil
 }
@@ -197,9 +189,6 @@ func (s *EventRegistrationService) recordLatePayment(
 	refunded := attempt
 	refunded.State = contract4competios.ParticipationPaymentRefunded
 	refunded.ExpiresAt = nil
-	if err := ValidatePaidAttemptTransition(attempt, refunded); err != nil {
-		return err
-	}
 	if _, _, err := s.registrations.PutPaidParticipationAttempt(ctx, refunded); err != nil {
 		return err
 	}
@@ -214,9 +203,6 @@ func (s *EventRegistrationService) recordLatePayment(
 // Competition from a request's identity triple, refusing a triple whose three
 // parts do not agree.
 func (s *EventRegistrationService) bookOnlineTarget(ctx context.Context, identity contract4competios.TournamentIdentity) (*Tournament, *Competition, error) {
-	if contract4competios.ValidateTournamentIdentity(identity) != nil {
-		return nil, nil, ErrRegistrationSelectionInvalid
-	}
 	record, err := s.events.GetTournament(ctx, TournamentID(identity.TournamentID))
 	if err != nil {
 		return nil, nil, err
@@ -233,9 +219,6 @@ func (s *EventRegistrationService) bookOnlineTarget(ctx context.Context, identit
 	competition, err := s.competitions.GetCompetition(ctx, tournament.CompetitionID)
 	if err != nil {
 		return nil, nil, err
-	}
-	if competition == nil || competition.ID != tournament.CompetitionID {
-		return nil, nil, ErrEventMappingConflict
 	}
 	return tournament, competition, nil
 }

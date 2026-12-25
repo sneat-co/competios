@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -210,14 +209,9 @@ func New(config Config) (*Application, error) {
 		return nil, errors.New("api4competiosapp: clock and cursor key are required")
 	}
 	key := sha256.Sum256(config.CursorKey)
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return nil, err
-	}
-	cursor, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
+	// Neither constructor can refuse a 32-byte AES key.
+	block, _ := aes.NewCipher(key[:])
+	cursor, _ := cipher.NewGCM(block)
 	return &Application{service: config.Service, competitions: config.Competitions, events: config.Events, registrations: config.Registrations, attendance: config.Attendance, eventSeries: config.EventSeries, eventOwnerSpaces: config.EventOwnerSpaces, editions: config.Editions, public: config.Public, operations: config.Operations, offline: config.Offline, now: config.Now, cursor: cursor}, nil
 }
 
@@ -227,19 +221,16 @@ func (a *Application) PublicCatalogue(ctx context.Context) (api4competios.Public
 		return api4competios.PublicCatalogueDTO{}, mapError(err)
 	}
 	result := api4competios.PublicCatalogueDTO{Series: make([]api4competios.PublicSeriesSummaryDTO, 0, len(values)), Competitions: []api4competios.PublicCompetitionDTO{}}
+	latest := int64(0)
 	for _, value := range values {
 		presentation, err := a.public.SeriesPresentation(ctx, value.Slug)
 		if err != nil {
 			return api4competios.PublicCatalogueDTO{}, mapError(err)
 		}
 		result.Series = append(result.Series, mapSeriesSummary(value, presentation))
-		if valueVersion(value) > 0 {
-			result.Revision = maxRevision(result.Revision, revision(valueVersion(value)))
-		}
+		latest = max(latest, valueVersion(value))
 	}
-	if result.Revision == "" {
-		result.Revision = revision(0)
-	}
+	result.Revision = revision(latest)
 	return result, nil
 }
 
@@ -249,45 +240,33 @@ func (a *Application) PublicSeries(ctx context.Context, slug string) (api4compet
 		return api4competios.PublicSeriesDTO{}, err
 	}
 	presentation, err := a.public.SeriesPresentation(ctx, value.Slug)
-	if err != nil {
-		return api4competios.PublicSeriesDTO{}, mapError(err)
-	}
-	return mapSeries(value, presentation, a.now().UTC()), nil
+	return translate(presentation, err, func(presentation SeriesPresentation) api4competios.PublicSeriesDTO {
+		return mapSeries(value, presentation, a.now().UTC())
+	})
 }
 
 func (a *Application) PublicEdition(ctx context.Context, seriesSlug, editionSlug string) (api4competios.PublicEditionDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, seriesSlug)
+	value, editionID, err := a.resolvePublicEdition(ctx, seriesSlug, editionSlug)
 	if err != nil {
 		return api4competios.PublicEditionDTO{}, err
 	}
-	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, editionSlug)
-	if err != nil {
-		return api4competios.PublicEditionDTO{}, mapError(err)
-	}
 	presentation, err := a.public.EditionPresentation(ctx, value.SpaceID, editionID, editionSlug)
-	if err != nil {
-		return api4competios.PublicEditionDTO{}, mapError(err)
-	}
-	return mapEdition(presentation), nil
+	return translate(presentation, err, mapEdition)
 }
 
 func (a *Application) PublicCompetition(ctx context.Context, slug string) (api4competios.PublicCompetitionDTO, error) {
 	presentation, err := a.public.CompetitionPresentation(ctx, slug)
-	if err != nil {
-		return api4competios.PublicCompetitionDTO{}, mapError(err)
-	}
-	return mapCompetition(presentation), nil
+	return translate(presentation, err, mapCompetition)
 }
 
 func (a *Application) PublicCompetitionAlias(ctx context.Context, slug string) (api4competios.CompetitionAliasDTO, error) {
 	canonical, err := a.public.CompetitionAlias(ctx, slug)
-	if err != nil {
-		return api4competios.CompetitionAliasDTO{}, mapError(err)
+	if err == nil && canonical == "" {
+		err = api4competios.ErrNotFound
 	}
-	if canonical == "" {
-		return api4competios.CompetitionAliasDTO{}, api4competios.ErrNotFound
-	}
-	return api4competios.CompetitionAliasDTO{CanonicalSlug: canonical}, nil
+	return translate(canonical, err, func(canonical string) api4competios.CompetitionAliasDTO {
+		return api4competios.CompetitionAliasDTO{CanonicalSlug: canonical}
+	})
 }
 
 func (a *Application) ApplicationPrivacyNotice(ctx context.Context, slug, version string) (api4competios.PublicDocumentDTO, error) {
@@ -296,13 +275,7 @@ func (a *Application) ApplicationPrivacyNotice(ctx context.Context, slug, versio
 		return api4competios.PublicDocumentDTO{}, err
 	}
 	document, err := a.service.ApplicationPrivacyNotice(ctx, value.SpaceID, version)
-	if err != nil {
-		if errors.Is(err, series.ErrInvalidCommand) {
-			return api4competios.PublicDocumentDTO{}, api4competios.ErrNotFound
-		}
-		return api4competios.PublicDocumentDTO{}, mapError(err)
-	}
-	return mapPublicDocument(document), nil
+	return translate(document, documentError(err), mapPublicDocument)
 }
 
 func (a *Application) CurrentApplicationPrivacyNotice(ctx context.Context, slug string) (api4competios.PublicDocumentDTO, error) {
@@ -311,29 +284,25 @@ func (a *Application) CurrentApplicationPrivacyNotice(ctx context.Context, slug 
 		return api4competios.PublicDocumentDTO{}, err
 	}
 	document, err := a.service.CurrentApplicationPrivacyNotice(ctx, value.SpaceID)
-	if err != nil {
-		return api4competios.PublicDocumentDTO{}, mapError(err)
-	}
-	return mapPublicDocument(document), nil
+	return translate(document, err, mapPublicDocument)
 }
 
 func (a *Application) ParticipationRequirements(ctx context.Context, slug, editionSlug, version string) (api4competios.PublicDocumentDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
+	value, editionID, err := a.resolvePublicEdition(ctx, slug, editionSlug)
 	if err != nil {
 		return api4competios.PublicDocumentDTO{}, err
 	}
-	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, editionSlug)
-	if err != nil {
-		return api4competios.PublicDocumentDTO{}, mapError(err)
-	}
 	document, err := a.service.ParticipationRequirements(ctx, value.SpaceID, editionID, version)
-	if err != nil {
-		if errors.Is(err, series.ErrInvalidCommand) {
-			return api4competios.PublicDocumentDTO{}, api4competios.ErrNotFound
-		}
-		return api4competios.PublicDocumentDTO{}, mapError(err)
+	return translate(document, documentError(err), mapPublicDocument)
+}
+
+// documentError answers a request for a document version that was never
+// published as a miss: the version is part of the address.
+func documentError(err error) error {
+	if errors.Is(err, series.ErrInvalidCommand) {
+		return api4competios.ErrNotFound
 	}
-	return mapPublicDocument(document), nil
+	return err
 }
 
 func mapPublicDocument(value series.PublicDocument) api4competios.PublicDocumentDTO {
@@ -341,39 +310,43 @@ func mapPublicDocument(value series.PublicDocument) api4competios.PublicDocument
 }
 
 func (a *Application) SubmitCreatorApplication(ctx context.Context, principal api4competios.Principal, slug string, command api4competios.SubmitCreatorApplicationCommand) (api4competios.MutationDTO, error) {
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		editionID, err := a.editions.ResolveEditionSlug(ctx, spaceID, command.EditionSlug)
+		if err != nil {
+			return series.Outcome{}, err
+		}
+		profile, err := applicationProfile(command.Platform, command.ChannelURL, command.DisplayName, command.CoarseRegion, command.Category)
+		if err != nil {
+			return series.Outcome{}, err
+		}
+		initialMetrics := make([]series.InitialMetric, 0, len(command.InitialMetrics))
+		for _, metric := range command.InitialMetrics {
+			initialMetrics = append(initialMetrics, series.InitialMetric{Type: series.MetricType(metric.Type), ExactValue: metric.ExactValue})
+		}
+		return a.service.Apply(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{
+			CommandID:                 series.CommandID(command.IdempotencyKey),
+			CreatorID:                 series.CreatorID(principal.Subject),
+			EditionID:                 editionID,
+			Profile:                   profile,
+			Private:                   series.PrivateData{Contact: command.Contact, Motivation: command.Motivation, QualifierPlan: command.QualifierPlan},
+			ListingConsent:            &command.ListingConsent,
+			MetricsConsent:            &command.MetricsConsent,
+			ApplicationNoticeAccepted: command.ApplicationNoticeAccepted,
+			ApplicationNoticeVersion:  command.ApplicationNoticeVersion,
+			InitialMetrics:            initialMetrics,
+		})
+	})
+}
+
+// changeSeries runs one creator-programme command against the Series at a
+// public address and answers with its outcome.
+func (a *Application) changeSeries(ctx context.Context, slug string, command func(series.SpaceID) (series.Outcome, error)) (api4competios.MutationDTO, error) {
 	value, err := a.resolvePublicSeries(ctx, slug)
 	if err != nil {
 		return api4competios.MutationDTO{}, err
 	}
-	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, command.EditionSlug)
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	profile, err := applicationProfile(command.Platform, command.ChannelURL, command.DisplayName, command.CoarseRegion, command.Category)
-	if err != nil {
-		return api4competios.MutationDTO{}, api4competios.ErrInvalid
-	}
-	listing, metrics := command.ListingConsent, command.MetricsConsent
-	initialMetrics := make([]series.InitialMetric, 0, len(command.InitialMetrics))
-	for _, metric := range command.InitialMetrics {
-		initialMetrics = append(initialMetrics, series.InitialMetric{Type: series.MetricType(metric.Type), ExactValue: metric.ExactValue})
-	}
-	outcome, err := a.service.Apply(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.Command{
-		CommandID:                 series.CommandID(command.IdempotencyKey),
-		CreatorID:                 series.CreatorID(principal.Subject),
-		EditionID:                 editionID,
-		Profile:                   profile,
-		Private:                   series.PrivateData{Contact: command.Contact, Motivation: command.Motivation, QualifierPlan: command.QualifierPlan},
-		ListingConsent:            &listing,
-		MetricsConsent:            &metrics,
-		ApplicationNoticeAccepted: command.ApplicationNoticeAccepted,
-		ApplicationNoticeVersion:  command.ApplicationNoticeVersion,
-		InitialMetrics:            initialMetrics,
-	})
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+	outcome, err := command(value.SpaceID)
+	return translate(outcome, err, mapMutation)
 }
 
 // MyCreatorApplication returns the creator's Series-scoped application and one
@@ -407,73 +380,48 @@ func (a *Application) MyCreatorApplication(ctx context.Context, principal api4co
 }
 
 func (a *Application) WithdrawCreatorApplication(ctx context.Context, principal api4competios.Principal, slug string, command api4competios.WithdrawCreatorApplicationCommand) (api4competios.MutationDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
-	if err != nil {
-		return api4competios.MutationDTO{}, err
-	}
-	outcome, err := a.service.Withdraw(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), Reason: command.Reason})
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		return a.service.Withdraw(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), Reason: command.Reason})
+	})
 }
 
 func (a *Application) UpdateCreatorProfile(ctx context.Context, principal api4competios.Principal, slug string, command api4competios.CreatorProfileCommand) (api4competios.MutationDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
-	if err != nil {
-		return api4competios.MutationDTO{}, err
-	}
-	profile, err := applicationProfile(command.Platform, command.ChannelURL, command.DisplayName, command.CoarseRegion, command.Category)
-	if err != nil {
-		return api4competios.MutationDTO{}, api4competios.ErrInvalid
-	}
-	// Preserve the currently held avatar rather than letting a self-service
-	// profile update erase a value supplied by a future trusted image flow.
-	current, err := a.service.Applicant(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.CreatorID(principal.Subject))
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	profile.AvatarURL = current.Profile.AvatarURL
-	outcome, err := a.service.SetPublicProfile(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), Profile: profile})
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		profile, err := applicationProfile(command.Platform, command.ChannelURL, command.DisplayName, command.CoarseRegion, command.Category)
+		if err != nil {
+			return series.Outcome{}, err
+		}
+		// Preserve the currently held avatar rather than letting a self-service
+		// profile update erase a value supplied by a future trusted image flow.
+		current, err := a.service.Applicant(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.CreatorID(principal.Subject))
+		if err != nil {
+			return series.Outcome{}, err
+		}
+		profile.AvatarURL = current.Profile.AvatarURL
+		return a.service.SetPublicProfile(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), Profile: profile})
+	})
 }
 
 func (a *Application) UpdateCreatorConsents(ctx context.Context, principal api4competios.Principal, slug string, command api4competios.CreatorConsentsCommand) (api4competios.MutationDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
-	if err != nil {
-		return api4competios.MutationDTO{}, err
-	}
-	listing, metrics := command.ListingConsent, command.MetricsConsent
-	outcome, err := a.service.SetConsents(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), ListingConsent: &listing, MetricsConsent: &metrics})
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		return a.service.SetConsents(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), ListingConsent: &command.ListingConsent, MetricsConsent: &command.MetricsConsent})
+	})
 }
 
 func (a *Application) ReportCreatorMetric(ctx context.Context, principal api4competios.Principal, slug string, command api4competios.CreatorMetricCommand) (api4competios.MutationDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
-	if err != nil {
-		return api4competios.MutationDTO{}, err
-	}
-	// The aggregate checks the canonical profile too. These fields are derived
-	// from the owned application rather than accepted from the browser.
-	current, err := a.service.Applicant(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.CreatorID(principal.Subject))
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	typeValue := series.MetricType(command.Type)
-	if typeValue != series.MetricSubscribers && typeValue != series.MetricFollowers && typeValue != series.MetricMonthlyViews || command.ExactValue < 0 || command.ExactValue > series.MaxMetricExactValue {
-		return api4competios.MutationDTO{}, api4competios.ErrInvalid
-	}
-	outcome, err := a.service.ReportMetric(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), Observation: series.MetricObservation{ChannelID: current.Profile.Primary.ID, Platform: current.Profile.Primary.Platform, Type: typeValue, ExactValue: command.ExactValue, Source: series.MetricSourceCreatorReported, ReportedAt: a.now().UTC(), VerificationStatus: series.VerificationUnverified}})
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		// The aggregate checks the canonical profile too. These fields are derived
+		// from the owned application rather than accepted from the browser.
+		current, err := a.service.Applicant(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.CreatorID(principal.Subject))
+		if err != nil {
+			return series.Outcome{}, err
+		}
+		typeValue := series.MetricType(command.Type)
+		if typeValue != series.MetricSubscribers && typeValue != series.MetricFollowers && typeValue != series.MetricMonthlyViews || command.ExactValue < 0 || command.ExactValue > series.MaxMetricExactValue {
+			return series.Outcome{}, api4competios.ErrInvalid
+		}
+		return a.service.ReportMetric(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(principal.Subject), Observation: series.MetricObservation{ChannelID: current.Profile.Primary.ID, Platform: current.Profile.Primary.Platform, Type: typeValue, ExactValue: command.ExactValue, Source: series.MetricSourceCreatorReported, ReportedAt: a.now().UTC(), VerificationStatus: series.VerificationUnverified}})
+	})
 }
 
 func (a *Application) CreatorApplicationQueue(ctx context.Context, principal api4competios.Principal, slug string, page api4competios.ReviewerQueuePageRequest) (api4competios.CreatorApplicationQueueDTO, error) {
@@ -502,10 +450,7 @@ func (a *Application) CreatorApplicationQueue(ctx context.Context, principal api
 	}
 	result := api4competios.CreatorApplicationQueueDTO{Revision: revision(version), Applications: make([]api4competios.ReviewerApplicationDTO, 0, len(items))}
 	if next != "" {
-		result.NextCursor, err = a.encodeCursor(value.SpaceID, next)
-		if err != nil {
-			return api4competios.CreatorApplicationQueueDTO{}, err
-		}
+		result.NextCursor = a.encodeCursor(value.SpaceID, next)
 	}
 	for _, item := range items {
 		editionSlug, err := a.editions.EditionSlug(ctx, value.SpaceID, item.SubmittedForEdition)
@@ -523,15 +468,9 @@ func (a *Application) CreatorApplicationQueue(ctx context.Context, principal api
 }
 
 func (a *Application) ModerateCreatorPublicListing(ctx context.Context, principal api4competios.Principal, slug, creatorID string, command api4competios.ModeratePublicListingCommand) (api4competios.MutationDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
-	if err != nil {
-		return api4competios.MutationDTO{}, err
-	}
-	outcome, err := a.service.HidePublicListing(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(creatorID)}, command.Hidden)
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		return a.service.HidePublicListing(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(creatorID)}, command.Hidden)
+	})
 }
 
 // mapCommitment normalises both an absent map entry and a legacy zero-value
@@ -553,13 +492,11 @@ func mapCreatorProfile(value series.PublicProfile) api4competios.CreatorPublicPr
 	return api4competios.CreatorPublicProfileDTO{DisplayName: value.DisplayName, AvatarURL: value.AvatarURL, CoarseRegion: value.CoarseRegion, Category: value.Category, Primary: api4competios.PublicPrimaryChannelDTO{Platform: value.Primary.Platform, URL: value.Primary.URL}}
 }
 
-func (a *Application) encodeCursor(spaceID series.SpaceID, creatorID string) (string, error) {
+func (a *Application) encodeCursor(spaceID series.SpaceID, creatorID string) string {
 	nonce := make([]byte, a.cursor.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
+	_, _ = rand.Read(nonce) // crypto/rand never returns an error
 	sealed := a.cursor.Seal(nil, nonce, []byte(creatorID), []byte(spaceID))
-	return base64.RawURLEncoding.EncodeToString(append(nonce, sealed...)), nil
+	return base64.RawURLEncoding.EncodeToString(append(nonce, sealed...))
 }
 func (a *Application) decodeCursor(spaceID series.SpaceID, token string) (string, error) {
 	if token == "" {
@@ -577,19 +514,13 @@ func (a *Application) decodeCursor(spaceID series.SpaceID, token string) (string
 }
 
 func (a *Application) ReviewCreatorApplication(ctx context.Context, principal api4competios.Principal, slug, creatorID string, command api4competios.ReviewCreatorApplicationCommand) (api4competios.MutationDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
-	if err != nil {
-		return api4competios.MutationDTO{}, err
-	}
-	target, ok := reviewState(command.State)
-	if !ok {
-		return api4competios.MutationDTO{}, api4competios.ErrInvalid
-	}
-	outcome, err := a.service.Review(ctx, series.CallerContext{SubjectID: principal.Subject}, value.SpaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(creatorID), Reason: command.Reason, Private: series.PrivateData{ReviewerNotes: command.ReviewerNotes}}, target)
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		target, ok := reviewState(command.State)
+		if !ok {
+			return series.Outcome{}, api4competios.ErrInvalid
+		}
+		return a.service.Review(ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(creatorID), Reason: command.Reason, Private: series.PrivateData{ReviewerNotes: command.ReviewerNotes}}, target)
+	})
 }
 
 // OrganiserOperation resolves the browser-visible Series and Edition route
@@ -649,13 +580,9 @@ func (a *Application) OrganiserOperationsWorkspace(ctx context.Context, principa
 }
 
 func (a *Application) resolveOrganiserOperationContext(ctx context.Context, principal api4competios.Principal, slug, editionSlug string) (OrganiserOperationContext, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
+	value, editionID, err := a.resolvePublicEdition(ctx, slug, editionSlug)
 	if err != nil {
 		return OrganiserOperationContext{}, err
-	}
-	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, editionSlug)
-	if err != nil {
-		return OrganiserOperationContext{}, mapError(err)
 	}
 	return OrganiserOperationContext{ActorSubject: principal.Subject, SeriesSpace: value.SpaceID, EditionID: editionID}, nil
 }
@@ -689,208 +616,149 @@ func validOrganiserOptionLabel(label string) bool {
 	return true
 }
 
-func (a *Application) Commitment(ctx context.Context, principal api4competios.Principal, slug, creatorID, editionSlug string, command api4competios.CommitmentCommand) (api4competios.MutationDTO, error) {
-	value, err := a.resolvePublicSeries(ctx, slug)
-	if err != nil {
-		return api4competios.MutationDTO{}, err
-	}
-	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, editionSlug)
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	base := series.Command{CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion, CreatorID: series.CreatorID(creatorID), EditionID: editionID, Reason: command.Reason}
-	caller := series.CallerContext{SubjectID: principal.Subject}
-	var outcome series.Outcome
-	switch command.Action {
-	case "invite":
-		if command.TermsVersion == "" || command.Reason != "" {
-			return api4competios.MutationDTO{}, api4competios.ErrInvalid
-		}
-		base.TermsVersion = command.TermsVersion
-		outcome, err = a.service.Invite(ctx, caller, value.SpaceID, base)
-	case "accept":
-		if command.TermsVersion != "" || command.Reason != "" {
-			return api4competios.MutationDTO{}, api4competios.ErrInvalid
-		}
-		outcome, err = a.service.Accept(ctx, caller, value.SpaceID, base)
-	case "decline":
-		if command.TermsVersion != "" || command.Reason != "" {
-			return api4competios.MutationDTO{}, api4competios.ErrInvalid
-		}
-		outcome, err = a.service.DeclineInvite(ctx, caller, value.SpaceID, base)
-	case "confirm":
-		if command.TermsVersion != "" || command.Reason != "" {
-			return api4competios.MutationDTO{}, api4competios.ErrInvalid
-		}
-		outcome, err = a.service.Confirm(ctx, caller, value.SpaceID, base)
-	case "revoke":
-		if command.TermsVersion != "" || command.Reason == "" {
-			return api4competios.MutationDTO{}, api4competios.ErrInvalid
-		}
-		outcome, err = a.service.RevokeOrCorrect(ctx, caller, value.SpaceID, base, false)
-	case "correct":
-		if command.TermsVersion != "" || command.Reason == "" {
-			return api4competios.MutationDTO{}, api4competios.ErrInvalid
-		}
-		outcome, err = a.service.RevokeOrCorrect(ctx, caller, value.SpaceID, base, true)
-	default:
-		return api4competios.MutationDTO{}, api4competios.ErrInvalid
-	}
-	if err != nil {
-		return api4competios.MutationDTO{}, mapError(err)
-	}
-	return mapMutation(outcome), nil
+// commitmentCommands lists what each participation action must and must not
+// carry: only an invitation names the terms, and only taking a commitment away
+// is explained.
+var commitmentCommands = map[string]struct {
+	terms, reason bool
+	run           func(*series.Service, context.Context, series.CallerContext, series.SpaceID, series.Command) (series.Outcome, error)
+}{
+	"invite":  {terms: true, run: (*series.Service).Invite},
+	"accept":  {run: (*series.Service).Accept},
+	"decline": {run: (*series.Service).DeclineInvite},
+	"confirm": {run: (*series.Service).Confirm},
+	"revoke":  {reason: true, run: revokeCommitment(false)},
+	"correct": {reason: true, run: revokeCommitment(true)},
 }
 
-// resolveOfflineContext is the common prelude for offline organiser mutations.
-// It resolves public series → SpaceID → EditionID, then calls the offline port
-// for authority + edition-to-competition join. Returns ErrInvalid when the
-// offline port is not configured (fail closed).
-func (a *Application) resolveOfflineContext(ctx context.Context, principal api4competios.Principal, slug, editionSlug string) (OrganiserOperationContext, competios.CompetitionID, error) {
+func revokeCommitment(correct bool) func(*series.Service, context.Context, series.CallerContext, series.SpaceID, series.Command) (series.Outcome, error) {
+	return func(service *series.Service, ctx context.Context, caller series.CallerContext, spaceID series.SpaceID, command series.Command) (series.Outcome, error) {
+		return service.RevokeOrCorrect(ctx, caller, spaceID, command, correct)
+	}
+}
+
+func (a *Application) Commitment(ctx context.Context, principal api4competios.Principal, slug, creatorID, editionSlug string, command api4competios.CommitmentCommand) (api4competios.MutationDTO, error) {
+	return a.changeSeries(ctx, slug, func(spaceID series.SpaceID) (series.Outcome, error) {
+		editionID, err := a.editions.ResolveEditionSlug(ctx, spaceID, editionSlug)
+		if err != nil {
+			return series.Outcome{}, err
+		}
+		action, known := commitmentCommands[command.Action]
+		if !known || (command.TermsVersion != "") != action.terms || (command.Reason != "") != action.reason {
+			return series.Outcome{}, api4competios.ErrInvalid
+		}
+		return action.run(a.service, ctx, series.CallerContext{SubjectID: principal.Subject}, spaceID, series.Command{
+			CommandID: series.CommandID(command.IdempotencyKey), ExpectedVersion: command.ExpectedVersion,
+			CreatorID: series.CreatorID(creatorID), EditionID: editionID, TermsVersion: command.TermsVersion, Reason: command.Reason,
+		})
+	})
+}
+
+// changeOffline is the common frame of the offline organiser mutations. It
+// resolves public series → SpaceID → EditionID, lets the offline port check the
+// authority and join the edition to its competition, and then runs the command
+// against that competition. It answers ErrInvalid when the offline port is not
+// configured (fail closed).
+func (a *Application) changeOffline(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command func(competios.CompetitionID) (replayed bool, err error)) (api4competios.OfflineMutationDTO, error) {
 	if a.offline == nil || a.competitions == nil {
-		return OrganiserOperationContext{}, "", api4competios.ErrInvalid
+		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
 	}
-	value, err := a.resolvePublicSeries(ctx, slug)
+	operation, err := a.resolveOrganiserOperationContext(ctx, principal, slug, editionSlug)
 	if err != nil {
-		return OrganiserOperationContext{}, "", err
+		return api4competios.OfflineMutationDTO{}, err
 	}
-	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, editionSlug)
+	competitionID, err := a.offline.ResolveOfflineCompetition(ctx, operation)
 	if err != nil {
-		return OrganiserOperationContext{}, "", mapError(err)
+		return api4competios.OfflineMutationDTO{}, mapError(err)
 	}
-	opCtx := OrganiserOperationContext{ActorSubject: principal.Subject, SeriesSpace: value.SpaceID, EditionID: editionID}
-	competitionID, err := a.offline.ResolveOfflineCompetition(ctx, opCtx)
-	if err != nil {
-		return OrganiserOperationContext{}, "", mapError(err)
-	}
-	return opCtx, competitionID, nil
+	replayed, err := command(competitionID)
+	return translate(replayed, err, func(replayed bool) api4competios.OfflineMutationDTO {
+		return api4competios.OfflineMutationDTO{Replayed: replayed}
+	})
 }
 
 // EnrollOrganiserEntry adds a display-name person entry to the competition on
 // behalf of the organiser. The entrant has no Competios account; the organiser
 // is the accepting actor (ActorRole = "organiser").
 func (a *Application) EnrollOrganiserEntry(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.EnrollOrganiserEntryCommand) (api4competios.OfflineMutationDTO, error) {
-	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, err
-	}
-	now := a.now()
-	entry := competios.Entry{
-		ID:            competios.EntryID(command.EntryID),
-		ParticipantID: competios.ParticipantID(command.EntryID),
-		Kind:          competios.ParticipantKindPerson,
-		DisplayName:   command.DisplayName,
-		Acceptance: competios.EntryAcceptance{
-			ActorUserID: principal.Subject,
-			ActorRole:   "organiser",
-			EvidenceID:  "offline-registration-" + command.IdempotencyKey,
-			AcceptedAt:  now,
-		},
-	}
-	outcome, err := a.competitions.Enroll(ctx, competitionID, command.IdempotencyKey, entry, now)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, mapError(err)
-	}
-	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+	return a.changeOffline(ctx, principal, slug, editionSlug, func(competitionID competios.CompetitionID) (bool, error) {
+		now := a.now()
+		outcome, err := a.competitions.Enroll(ctx, competitionID, command.IdempotencyKey, competios.Entry{
+			ID:                competios.EntryID(command.EntryID),
+			ParticipantID:     competios.ParticipantID(command.EntryID),
+			Kind:              competios.ParticipantKindPerson,
+			DisplayName:       command.DisplayName,
+			PublicDisplayName: command.PublicDisplayName,
+			Acceptance: competios.EntryAcceptance{
+				ActorUserID: principal.Subject,
+				ActorRole:   "organiser",
+				EvidenceID:  "offline-registration-" + command.IdempotencyKey,
+				AcceptedAt:  now,
+			},
+		}, now)
+		return outcome.Replayed, err
+	})
 }
 
 // RequestMatchSchedule opens a scheduling negotiation window for one contest.
 // For the offline pilot the organiser acts as scheduling authority: call this
 // first and then ConfirmMatchSchedule with the chosen start time.
 func (a *Application) RequestMatchSchedule(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.RequestMatchScheduleCommand) (api4competios.OfflineMutationDTO, error) {
-	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, err
-	}
-	windowStartsAt, err := time.Parse(time.RFC3339, command.WindowStartsAt)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
-	}
-	windowEndsAt, err := time.Parse(time.RFC3339, command.WindowEndsAt)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
-	}
-	deadlineAt, err := time.Parse(time.RFC3339, command.DeadlineAt)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
-	}
-	outcome, err := a.competitions.RequestScheduling(ctx, competitionID, command.IdempotencyKey, competios.ContestID(command.ContestID), windowStartsAt, windowEndsAt, deadlineAt, a.now())
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, mapError(err)
-	}
-	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+	return a.changeOffline(ctx, principal, slug, editionSlug, func(competitionID competios.CompetitionID) (bool, error) {
+		times, err := parseTimes(command.WindowStartsAt, command.WindowEndsAt, command.DeadlineAt)
+		if err != nil {
+			return false, err
+		}
+		outcome, err := a.competitions.RequestScheduling(ctx, competitionID, command.IdempotencyKey, competios.ContestID(command.ContestID), times[0], times[1], times[2], a.now())
+		return outcome.Replayed, err
+	})
 }
 
 // ConfirmMatchSchedule records the organiser-chosen start time for a contest
 // that is in the scheduling-negotiating state.
 func (a *Application) ConfirmMatchSchedule(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.ConfirmMatchScheduleCommand) (api4competios.OfflineMutationDTO, error) {
-	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, err
-	}
-	startsAt, err := time.Parse(time.RFC3339, command.StartsAt)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, api4competios.ErrInvalid
-	}
-	outcome, err := a.competitions.ConfirmSchedule(ctx, competitionID, command.IdempotencyKey, competios.ContestID(command.ContestID), startsAt, a.now())
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, mapError(err)
-	}
-	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+	return a.changeOffline(ctx, principal, slug, editionSlug, func(competitionID competios.CompetitionID) (bool, error) {
+		times, err := parseTimes(command.StartsAt)
+		if err != nil {
+			return false, err
+		}
+		outcome, err := a.competitions.ConfirmSchedule(ctx, competitionID, command.IdempotencyKey, competios.ContestID(command.ContestID), times[0], a.now())
+		return outcome.Replayed, err
+	})
 }
 
 // RecordOrganiserResult records the match result authored directly by the
 // organiser (offline / participant-scheduled path). No ExecutionBinding is
 // required. Corrections after the fact must go through AdjudicateContest.
 func (a *Application) RecordOrganiserResult(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.RecordOrganiserResultCommand) (api4competios.OfflineMutationDTO, error) {
-	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, err
-	}
-	placements := make([]competios.Placement, len(command.Placements))
-	for i, p := range command.Placements {
-		placements[i] = competios.Placement{EntryID: competios.EntryID(p.EntryID), Rank: p.Rank, Status: competios.PlacementStatus(p.Status)}
-	}
-	result := competios.OrganiserContestResult{
-		ID:          competios.OrganiserResultID(command.ResultID),
-		ContestID:   competios.ContestID(command.ContestID),
-		ActorUserID: principal.Subject,
-		Placements:  placements,
-		RecordedAt:  a.now(),
-	}
-	outcome, err := a.competitions.RecordOrganiserResult(ctx, competitionID, command.IdempotencyKey, result, a.now())
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, mapError(err)
-	}
-	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+	return a.changeOffline(ctx, principal, slug, editionSlug, func(competitionID competios.CompetitionID) (bool, error) {
+		outcome, err := a.competitions.RecordOrganiserResult(ctx, competitionID, command.IdempotencyKey, competios.OrganiserContestResult{
+			ID:          competios.OrganiserResultID(command.ResultID),
+			ContestID:   competios.ContestID(command.ContestID),
+			ActorUserID: principal.Subject,
+			Placements:  mapPlacements(command.Placements),
+			RecordedAt:  a.now(),
+		}, a.now())
+		return outcome.Replayed, err
+	})
 }
 
 // AdjudicateContest applies an administrative correction (void/replay/forfeit)
 // to a completed or voided contest.
 func (a *Application) AdjudicateContest(ctx context.Context, principal api4competios.Principal, slug, editionSlug string, command api4competios.AdjudicateContestCommand) (api4competios.OfflineMutationDTO, error) {
-	_, competitionID, err := a.resolveOfflineContext(ctx, principal, slug, editionSlug)
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, err
-	}
-	placements := make([]competios.Placement, len(command.Placements))
-	for i, p := range command.Placements {
-		placements[i] = competios.Placement{EntryID: competios.EntryID(p.EntryID), Rank: p.Rank, Status: competios.PlacementStatus(p.Status)}
-	}
-	input := competios.AdjudicationInput{
-		ID:               command.AdjudicationID,
-		ContestID:        competios.ContestID(command.ContestID),
-		Action:           competios.AdjudicationAction(command.Action),
-		ActorUserID:      principal.Subject,
-		Reason:           command.Reason,
-		ExpectedRevision: command.ExpectedRevision,
-		ForfeitedEntryID: competios.EntryID(command.ForfeitedEntryID),
-		Placements:       placements,
-	}
-	outcome, err := a.competitions.AdjudicateContest(ctx, competitionID, command.IdempotencyKey, input, a.now())
-	if err != nil {
-		return api4competios.OfflineMutationDTO{}, mapError(err)
-	}
-	return api4competios.OfflineMutationDTO{Replayed: outcome.Replayed}, nil
+	return a.changeOffline(ctx, principal, slug, editionSlug, func(competitionID competios.CompetitionID) (bool, error) {
+		outcome, err := a.competitions.AdjudicateContest(ctx, competitionID, command.IdempotencyKey, competios.AdjudicationInput{
+			ID:               command.AdjudicationID,
+			ContestID:        competios.ContestID(command.ContestID),
+			Action:           competios.AdjudicationAction(command.Action),
+			ActorUserID:      principal.Subject,
+			Reason:           command.Reason,
+			ExpectedRevision: command.ExpectedRevision,
+			ForfeitedEntryID: competios.EntryID(command.ForfeitedEntryID),
+			Placements:       mapPlacements(command.Placements),
+		}, a.now())
+		return outcome.Replayed, err
+	})
 }
 
 func (a *Application) resolvePublicSeries(ctx context.Context, slug string) (series.PublicSeriesProjection, error) {
@@ -901,11 +769,62 @@ func (a *Application) resolvePublicSeries(ctx context.Context, slug string) (ser
 	return value, nil
 }
 
+func (a *Application) resolvePublicEdition(ctx context.Context, slug, editionSlug string) (series.PublicSeriesProjection, series.EditionID, error) {
+	value, err := a.resolvePublicSeries(ctx, slug)
+	if err != nil {
+		return series.PublicSeriesProjection{}, "", err
+	}
+	editionID, err := a.editions.ResolveEditionSlug(ctx, value.SpaceID, editionSlug)
+	if err != nil {
+		return series.PublicSeriesProjection{}, "", mapError(err)
+	}
+	return value, editionID, nil
+}
+
+func parseTimes(values ...string) ([]time.Time, error) {
+	times := make([]time.Time, len(values))
+	for index, value := range values {
+		parsed, err := time.Parse(time.RFC3339, value)
+		if err != nil {
+			return nil, api4competios.ErrInvalid
+		}
+		times[index] = parsed
+	}
+	return times, nil
+}
+
+func mapPlacements(values []api4competios.PlacementInput) []competios.Placement {
+	placements := make([]competios.Placement, len(values))
+	for index, value := range values {
+		placements[index] = competios.Placement{EntryID: competios.EntryID(value.EntryID), Rank: value.Rank, Status: competios.PlacementStatus(value.Status)}
+	}
+	return placements
+}
+
+// translate answers with the wire form of a service result, or with the wire
+// error that stands for its failure.
+func translate[Value, DTO any](value Value, err error, mapped func(Value) DTO) (DTO, error) {
+	return translateChecked(value, err, func(value Value) (DTO, error) { return mapped(value), nil })
+}
+
+// translateChecked is translate for values that may have no wire form.
+func translateChecked[Value, DTO any](value Value, err error, mapped func(Value) (DTO, error)) (DTO, error) {
+	var result DTO
+	if err == nil {
+		result, err = mapped(value)
+	}
+	if err != nil {
+		var none DTO
+		return none, mapError(err)
+	}
+	return result, nil
+}
+
 func applicationProfile(platform, rawURL, displayName, region, category string) (series.PublicProfile, error) {
 	canonicalPlatform := strings.ToLower(strings.TrimSpace(platform))
 	canonicalURL, err := canonicalHTTPSURL(rawURL)
 	if err != nil || canonicalPlatform == "" {
-		return series.PublicProfile{}, errors.New("invalid primary channel")
+		return series.PublicProfile{}, api4competios.ErrInvalid
 	}
 	hash := sha256.Sum256([]byte("competios-primary-channel-v1\x00" + canonicalPlatform + "\x00" + canonicalURL))
 	return series.PublicProfile{DisplayName: displayName, CoarseRegion: region, Category: category, Primary: series.Channel{ID: "ch_" + hex.EncodeToString(hash[:]), Platform: canonicalPlatform, URL: canonicalURL}}, nil
@@ -994,11 +913,7 @@ func mapDates(value Dates) api4competios.PublicDatesDTO {
 	if value.NotAnnounced || value.StartsAt.IsZero() {
 		return api4competios.PublicDatesDTO{NotAnnounced: true}
 	}
-	result := api4competios.PublicDatesDTO{StartsAt: value.StartsAt.UTC().Format(time.RFC3339)}
-	if !value.EndsAt.IsZero() {
-		result.EndsAt = value.EndsAt.UTC().Format(time.RFC3339)
-	}
-	return result
+	return api4competios.PublicDatesDTO{StartsAt: formatTime(value.StartsAt), EndsAt: formatTime(value.EndsAt)}
 }
 func mapCapacity(value Capacity) api4competios.PublicCapacityDTO {
 	return api4competios.PublicCapacityDTO{Minimum: value.Minimum, Target: value.Target, Maximum: value.Maximum, Confirmed: value.Confirmed}
@@ -1070,11 +985,7 @@ func mapCreator(value series.PublicCreatorProjection, now time.Time) api4competi
 		if metric.ReportedAt.After(now) {
 			continue
 		}
-		mapped := api4competios.PublicMetricDTO{Type: string(metric.Type), ExactValue: metric.ExactValue, Source: string(metric.Source), VerificationStatus: string(metric.VerificationStatus), ReportedAt: metric.ReportedAt.UTC().Format(time.RFC3339)}
-		if !metric.VerifiedAt.IsZero() {
-			mapped.VerifiedAt = metric.VerifiedAt.UTC().Format(time.RFC3339)
-		}
-		result.Metrics = append(result.Metrics, mapped)
+		result.Metrics = append(result.Metrics, api4competios.PublicMetricDTO{Type: string(metric.Type), ExactValue: metric.ExactValue, Source: string(metric.Source), VerificationStatus: string(metric.VerificationStatus), ReportedAt: formatTime(metric.ReportedAt), VerifiedAt: formatTime(metric.VerifiedAt)})
 	}
 	return result
 }
@@ -1102,16 +1013,9 @@ func editorialRank(rank int) *int {
 	value := rank
 	return &value
 }
-func maxRevision(left, right string) string {
-	values := []string{left, right}
-	sort.Strings(values)
-	return values[len(values)-1]
-}
 
 func mapError(err error) error {
 	switch {
-	case err == nil:
-		return nil
 	case errors.Is(err, api4competios.ErrNotFound), errors.Is(err, api4competios.ErrUnauthorized), errors.Is(err, api4competios.ErrForbidden), errors.Is(err, api4competios.ErrConflict), errors.Is(err, api4competios.ErrStale), errors.Is(err, api4competios.ErrInvalid):
 		return err
 	case errors.Is(err, series.ErrSeriesNotFound), errors.Is(err, series.ErrApplicationNotFound):
@@ -1139,4 +1043,8 @@ func mapError(err error) error {
 	default:
 		return err
 	}
+}
+
+func translateEach[Value, DTO any](values []Value, err error, mapped func(Value) (DTO, error)) ([]DTO, error) {
+	return translateChecked(values, err, func(values []Value) ([]DTO, error) { return mapEach(values, mapped) })
 }

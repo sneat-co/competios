@@ -2,6 +2,7 @@ package competios
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 )
@@ -225,8 +226,7 @@ func ValidateEventPublication(value EventPublication) error {
 		len(value.Tournaments) != len(value.Event.TournamentIDs) {
 		return ErrInvalidEventRecord
 	}
-	seen := make(map[TournamentID]struct{}, len(value.Tournaments))
-	for _, transition := range value.Tournaments {
+	for index, transition := range value.Tournaments {
 		tournament := transition.Tournament
 		if ValidateTournamentReceipt(transition.Receipt, tournament) != nil || transition.Receipt.Kind != EventCommandPublishEvent ||
 			transition.Receipt.CommandID != value.EventReceipt.CommandID || transition.ExpectedVersion < 1 ||
@@ -235,10 +235,9 @@ func ValidateEventPublication(value EventPublication) error {
 			tournament.Visibility != VisibilityPublic {
 			return ErrInvalidEventRecord
 		}
-		if _, duplicate := seen[tournament.ID]; duplicate {
+		if slices.ContainsFunc(value.Tournaments[:index], func(earlier TournamentTransition) bool { return earlier.Tournament.ID == tournament.ID }) {
 			return ErrInvalidEventRecord
 		}
-		seen[tournament.ID] = struct{}{}
 	}
 	return nil
 }
@@ -308,21 +307,15 @@ func CloneLegacyCompetitionWrapperReceipt(value LegacyCompetitionWrapperReceipt)
 }
 
 func EventReceiptsEqual(left, right EventReceipt) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func TournamentReceiptsEqual(left, right TournamentReceipt) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func LegacyCompetitionWrapperReceiptsEqual(left, right LegacyCompetitionWrapperReceipt) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func CloneEventRecord(value EventRecord) (EventRecord, error) {
@@ -357,19 +350,9 @@ func validLegacyRouteAlias(value LegacyRouteAlias) bool {
 }
 
 func validFinitePublicPath(value string) bool {
-	if len(value) < 2 || len(value) > 255 || value[0] != '/' || strings.HasSuffix(value, "/") || strings.Contains(value, "//") {
-		return false
-	}
-	parts := strings.Split(strings.TrimPrefix(value, "/"), "/")
-	if len(parts) < 1 || len(parts) > 8 {
-		return false
-	}
-	for _, part := range parts {
-		if !profileSlugPattern.MatchString(part) {
-			return false
-		}
-	}
-	return true
+	parts := strings.Split(value, "/")
+	return len(value) <= 255 && len(parts) >= 2 && len(parts) <= 9 && parts[0] == "" &&
+		!slices.ContainsFunc(parts[1:], func(part string) bool { return !profileSlugPattern.MatchString(part) })
 }
 
 // ValidateEventAppendsOnly proves the next Event revision differs from the
@@ -382,16 +365,10 @@ func ValidateEventAppendsOnly(current, next *Event, added TournamentID) error {
 	if err != nil {
 		return err
 	}
-	remaining := make([]TournamentID, 0, len(rebuilt.TournamentIDs))
-	for _, id := range rebuilt.TournamentIDs {
-		if id != added {
-			remaining = append(remaining, id)
-		}
-	}
-	if len(remaining) != len(rebuilt.TournamentIDs)-1 {
+	rebuilt.TournamentIDs = slices.DeleteFunc(rebuilt.TournamentIDs, func(id TournamentID) bool { return id == added })
+	if len(rebuilt.TournamentIDs) != len(next.TournamentIDs)-1 {
 		return ErrEventMappingConflict
 	}
-	rebuilt.TournamentIDs = remaining
 	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
 	if !EventsEqual(current, rebuilt) {
 		return ErrEventMappingConflict

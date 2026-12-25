@@ -73,6 +73,7 @@ func findContestByID(t *testing.T, competition *competios.Competition, contestID
 // carries real, locked lineups of its own — proving a refused correction
 // leaves the ENTIRE competition, not just the touched entry, byte-identical.
 func TestRosterCorrectionRefusesAStartedContestAndLeavesOtherLineupsUntouched(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := serviceTestNow
 	repository := memoryrepo.New()
@@ -240,6 +241,7 @@ func contestHasSlotFor(contest competios.Contest, entryID competios.EntryID) boo
 // independent adjudication decisions sharing one ID would corrupt any lookup
 // by that ID (audit trail, outbox, replay).
 func TestAdjudicationIDMustBeUniqueAcrossTheWholeCompetition(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := serviceTestNow
 	service := newService(t, &serviceProvider{})
@@ -305,6 +307,7 @@ func TestAdjudicationIDMustBeUniqueAcrossTheWholeCompetition(t *testing.T) {
 // organiser (or a bug) could resolve one entry's withdrawal by forfeiting a
 // different, uninvolved entry.
 func TestForfeitMustMatchTheRecordedPostLockWithdrawal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := serviceTestNow
 	service := newService(t, &serviceProvider{})

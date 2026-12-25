@@ -3,6 +3,7 @@ package competiostest
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,17 +38,14 @@ func (f eventFixture) payloadHash(seed string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (f eventFixture) competition(id competios.CompetitionID, name, commandID string) (*competios.Competition, competios.CompetitionCreationReceipt, error) {
-	competition, err := competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
+func (f eventFixture) competition(id competios.CompetitionID, name, commandID string) (*competios.Competition, competios.CompetitionCreationReceipt) {
+	competition := must(competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
 		ID: id, Name: name, OwnerSpaceID: eventConformanceSpace, GameID: "competios-offline",
 		RulesetVersion: "organiser-scored-v1", ParticipantKind: competios.ParticipantKindPerson,
 		Visibility: competios.VisibilityUnlisted, EnrollmentPolicy: competios.EnrollmentPolicyOpen,
 		Format:    competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 2},
 		CreatedAt: f.now,
-	}, commandID)
-	if err != nil {
-		return nil, competios.CompetitionCreationReceipt{}, err
-	}
+	}, commandID))
 	request := competios.CompetitionCreationAuthorityRequest{CommandID: commandID, CompetitionID: id,
 		OwnerSpaceID: eventConformanceSpace, ActorID: "organiser"}
 	receipt := competios.CompetitionCreationReceipt{Request: request,
@@ -55,7 +53,7 @@ func (f eventFixture) competition(id competios.CompetitionID, name, commandID st
 			CommandID: commandID, SubjectUserID: "organiser", ActorRole: "organiser", ScopeID: string(eventConformanceSpace),
 			Decision: competios.EnrollmentAuthorityCompetitionCreation, Revision: "revision", EvidenceID: "evidence",
 			ReservedAt: f.now.Add(-time.Second), ExpiresAt: f.now.Add(time.Minute)}}
-	return competition, receipt, nil
+	return competition, receipt
 }
 
 func (f eventFixture) tournament(
@@ -64,17 +62,19 @@ func (f eventFixture) tournament(
 	competitionID competios.CompetitionID,
 	slug, name string,
 	amountMinor int64,
-) (*competios.Tournament, error) {
-	price, mode, err := competios.NewParticipationOffer(contract4competios.ParticipationPriceOfferID("ofr-"+slug), 1,
-		competios.ParticipationOfferInput{AmountMinor: amountMinor, Currency: "EUR"})
-	if err != nil {
-		return nil, err
-	}
+) *competios.Tournament {
+	price, mode := newOffer(slug, amountMinor)
 	return &competios.Tournament{ID: tournamentID, EventID: eventID, CompetitionID: competitionID,
 		OwnerSpaceID: eventConformanceSpace, Slug: slug, Name: name, ActivityKey: competios.OrganiserScoredActivityKey,
 		ParticipantKind: contract4competios.ParticipantIndividual, Price: price, FulfilmentMode: mode,
 		Lifecycle: competios.EventLifecycleDraft, Visibility: competios.VisibilityUnlisted, Version: 1,
-		CreatedAt: f.now, UpdatedAt: f.now}, nil
+		CreatedAt: f.now, UpdatedAt: f.now}
+}
+
+func newOffer(seed string, amountMinor int64) (competios.ParticipationPrice, competios.RegistrationFulfilmentMode) {
+	price, mode, err := competios.NewParticipationOffer(contract4competios.ParticipationPriceOfferID("ofr-"+seed), 1,
+		competios.ParticipationOfferInput{AmountMinor: amountMinor, Currency: "EUR"})
+	return must(price, err), mode
 }
 
 func (f eventFixture) event(id competios.EventID, slug, name string, primary competios.TournamentID) *competios.Event {
@@ -90,28 +90,16 @@ func (f eventFixture) event(id competios.EventID, slug, name string, primary com
 // separately allocated primary Tournament, the genesis Competition and the two
 // receipts that bind them to the same command.
 func (f eventFixture) creation(commandID, slug string, ids eventIdentities, amountMinor int64) (
-	competios.EventCreation, *competios.Competition, competios.CompetitionCreationReceipt, error,
+	competios.EventCreation, *competios.Competition, competios.CompetitionCreationReceipt,
 ) {
-	competition, receipt, err := f.competition(ids.CompetitionID, slug+" primary", commandID+":competition")
-	if err != nil {
-		return competios.EventCreation{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
-	tournament, err := f.tournament(ids.EventID, ids.TournamentID, ids.CompetitionID, ids.TournamentSlug, "Primary", amountMinor)
-	if err != nil {
-		return competios.EventCreation{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
+	competition, receipt := f.competition(ids.CompetitionID, slug+" primary", commandID+":competition")
+	tournament := f.tournament(ids.EventID, ids.TournamentID, ids.CompetitionID, ids.TournamentSlug, "Primary", amountMinor)
 	event := f.event(ids.EventID, slug, strings.ToUpper(slug[:1])+slug[1:], ids.TournamentID)
 	payloadHash := f.payloadHash(ids.PayloadSeed)
-	eventReceipt, err := competios.NewEventReceipt(competios.EventCommandCreateEvent, commandID, payloadHash, event, f.now)
-	if err != nil {
-		return competios.EventCreation{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
-	tournamentReceipt, err := competios.NewTournamentReceipt(competios.EventCommandCreateEvent, commandID, payloadHash, tournament, competition, f.now)
-	if err != nil {
-		return competios.EventCreation{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
+	eventReceipt := must(competios.NewEventReceipt(competios.EventCommandCreateEvent, commandID, payloadHash, event, f.now))
+	tournamentReceipt := must(competios.NewTournamentReceipt(competios.EventCommandCreateEvent, commandID, payloadHash, tournament, competition, f.now))
 	return competios.EventCreation{Event: event, EventReceipt: eventReceipt, PrimaryTournament: tournament,
-		TournamentReceipt: tournamentReceipt}, competition, receipt, nil
+		TournamentReceipt: tournamentReceipt}, competition, receipt
 }
 
 // eventIdentities names the separately allocated identities one scenario uses.
@@ -128,34 +116,20 @@ type eventIdentities struct {
 // addition appends one Tournament to an observed Event revision, fenced on its
 // exact version. The next Event revision differs only by the appended member.
 func (f eventFixture) addition(commandID string, observed *competios.Event, ids eventIdentities, amountMinor int64) (
-	competios.TournamentAddition, *competios.Competition, competios.CompetitionCreationReceipt, error,
+	competios.TournamentAddition, *competios.Competition, competios.CompetitionCreationReceipt,
 ) {
-	competition, receipt, err := f.competition(ids.CompetitionID, ids.TournamentSlug, commandID+":competition")
-	if err != nil {
-		return competios.TournamentAddition{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
-	tournament, err := f.tournament(observed.ID, ids.TournamentID, ids.CompetitionID, ids.TournamentSlug, "Added", amountMinor)
-	if err != nil {
-		return competios.TournamentAddition{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
+	competition, receipt := f.competition(ids.CompetitionID, ids.TournamentSlug, commandID+":competition")
+	tournament := f.tournament(observed.ID, ids.TournamentID, ids.CompetitionID, ids.TournamentSlug, "Added", amountMinor)
 	tournament.Lifecycle, tournament.Visibility = observed.Lifecycle, observed.Visibility
-	next, err := competios.CloneEvent(observed)
-	if err != nil {
-		return competios.TournamentAddition{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
-	next.TournamentIDs = sortedTournamentIDs(append(next.TournamentIDs, tournament.ID))
+	next := must(competios.CloneEvent(observed))
+	next.TournamentIDs = append(next.TournamentIDs, tournament.ID)
+	slices.Sort(next.TournamentIDs)
 	next.Version, next.UpdatedAt = observed.Version+1, f.now.Add(time.Minute)
 	payloadHash := f.payloadHash(ids.PayloadSeed)
-	eventReceipt, err := competios.NewEventReceipt(competios.EventCommandAddTournament, commandID, payloadHash, next, f.now)
-	if err != nil {
-		return competios.TournamentAddition{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
-	tournamentReceipt, err := competios.NewTournamentReceipt(competios.EventCommandAddTournament, commandID, payloadHash, tournament, competition, f.now)
-	if err != nil {
-		return competios.TournamentAddition{}, nil, competios.CompetitionCreationReceipt{}, err
-	}
+	eventReceipt := must(competios.NewEventReceipt(competios.EventCommandAddTournament, commandID, payloadHash, next, f.now))
+	tournamentReceipt := must(competios.NewTournamentReceipt(competios.EventCommandAddTournament, commandID, payloadHash, tournament, competition, f.now))
 	return competios.TournamentAddition{ExpectedEventVersion: observed.Version, Event: next, EventReceipt: eventReceipt,
-		Tournament: tournament, TournamentReceipt: tournamentReceipt}, competition, receipt, nil
+		Tournament: tournament, TournamentReceipt: tournamentReceipt}, competition, receipt
 }
 
 // publication flips an observed Event and every observed Tournament to the
@@ -165,58 +139,37 @@ func (f eventFixture) publication(
 	observed *competios.Event,
 	tournaments []competios.TournamentRecord,
 	competitions map[competios.CompetitionID]*competios.Competition,
-) (competios.EventPublication, error) {
-	next, err := competios.CloneEvent(observed)
-	if err != nil {
-		return competios.EventPublication{}, err
-	}
+) competios.EventPublication {
+	next := must(competios.CloneEvent(observed))
 	next.Lifecycle, next.Visibility = competios.EventLifecyclePublished, competios.VisibilityPublic
 	next.Version, next.UpdatedAt = observed.Version+1, f.now.Add(2*time.Minute)
 	payloadHash := f.payloadHash("publish")
-	eventReceipt, err := competios.NewEventReceipt(competios.EventCommandPublishEvent, commandID, payloadHash, next, f.now)
-	if err != nil {
-		return competios.EventPublication{}, err
-	}
+	eventReceipt := must(competios.NewEventReceipt(competios.EventCommandPublishEvent, commandID, payloadHash, next, f.now))
 	transitions := make([]competios.TournamentTransition, 0, len(tournaments))
 	for _, record := range tournaments {
-		published, cloneErr := competios.CloneTournament(record.Tournament)
-		if cloneErr != nil {
-			return competios.EventPublication{}, cloneErr
-		}
+		published := must(competios.CloneTournament(record.Tournament))
 		published.Lifecycle, published.Visibility = competios.EventLifecyclePublished, competios.VisibilityPublic
 		published.Version, published.UpdatedAt = record.Tournament.Version+1, f.now.Add(2*time.Minute)
-		receipt, receiptErr := competios.NewTournamentReceipt(competios.EventCommandPublishEvent, commandID, payloadHash,
-			published, competitions[published.CompetitionID], f.now)
-		if receiptErr != nil {
-			return competios.EventPublication{}, receiptErr
-		}
+		receipt := must(competios.NewTournamentReceipt(competios.EventCommandPublishEvent, commandID, payloadHash,
+			published, competitions[published.CompetitionID], f.now))
 		transitions = append(transitions, competios.TournamentTransition{ExpectedVersion: record.Tournament.Version,
 			Tournament: published, Receipt: receipt})
 	}
 	return competios.EventPublication{ExpectedEventVersion: observed.Version, Event: next, EventReceipt: eventReceipt,
-		Tournaments: transitions}, nil
+		Tournaments: transitions}
 }
 
 // wrapper adopts one unchanged Competition into new Event/Tournament records.
 // Nothing about the Competition is copied or re-keyed; only the wrappers, the
 // mapping and the visibility-preserving legacy alias are written.
-func (f eventFixture) wrapper(commandID string, competition *competios.Competition, ids eventIdentities, legacyPath string) (competios.LegacyCompetitionWrapper, error) {
-	tournament, err := f.tournament(ids.EventID, ids.TournamentID, competition.ID, ids.TournamentSlug, "Adopted", 0)
-	if err != nil {
-		return competios.LegacyCompetitionWrapper{}, err
-	}
+func (f eventFixture) wrapper(commandID string, competition *competios.Competition, ids eventIdentities, legacyPath string) competios.LegacyCompetitionWrapper {
+	tournament := f.tournament(ids.EventID, ids.TournamentID, competition.ID, ids.TournamentSlug, "Adopted", 0)
 	tournament.CreatedAt = competition.CreatedAt
 	event := f.event(ids.EventID, "legacy-"+ids.TournamentSlug, "Legacy", ids.TournamentID)
 	event.CreatedAt = competition.CreatedAt
 	payloadHash := f.payloadHash(ids.PayloadSeed)
-	eventReceipt, err := competios.NewEventReceipt(competios.EventCommandLegacyWrapper, commandID, payloadHash, event, f.now)
-	if err != nil {
-		return competios.LegacyCompetitionWrapper{}, err
-	}
-	tournamentReceipt, err := competios.NewTournamentReceipt(competios.EventCommandLegacyWrapper, commandID, payloadHash, tournament, competition, f.now)
-	if err != nil {
-		return competios.LegacyCompetitionWrapper{}, err
-	}
+	eventReceipt := must(competios.NewEventReceipt(competios.EventCommandLegacyWrapper, commandID, payloadHash, event, f.now))
+	tournamentReceipt := must(competios.NewTournamentReceipt(competios.EventCommandLegacyWrapper, commandID, payloadHash, tournament, competition, f.now))
 	receipt := competios.LegacyCompetitionWrapperReceipt{CommandID: commandID, PayloadHash: payloadHash,
 		CompetitionID: competition.ID, CompetitionVersion: competition.Version,
 		CompetitionChecksum: tournamentReceipt.CompetitionChecksum, EventID: event.ID, TournamentID: tournament.ID,
@@ -225,15 +178,5 @@ func (f eventFixture) wrapper(commandID string, competition *competios.Competiti
 		LegacyAliases: []competios.LegacyRouteAlias{{Path: legacyPath, CanonicalPath: event.CanonicalPath(),
 			Visibility: competition.Visibility}}}
 	return competios.LegacyCompetitionWrapper{Event: event, EventReceipt: eventReceipt, Tournament: tournament,
-		TournamentReceipt: tournamentReceipt, Competition: competition, Receipt: receipt}, nil
-}
-
-func sortedTournamentIDs(values []competios.TournamentID) []competios.TournamentID {
-	result := append([]competios.TournamentID(nil), values...)
-	for outer := 1; outer < len(result); outer++ {
-		for inner := outer; inner > 0 && result[inner] < result[inner-1]; inner-- {
-			result[inner], result[inner-1] = result[inner-1], result[inner]
-		}
-	}
-	return result
+		TournamentReceipt: tournamentReceipt, Competition: competition, Receipt: receipt}
 }

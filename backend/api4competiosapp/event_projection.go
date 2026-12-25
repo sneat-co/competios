@@ -4,23 +4,35 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
+func mapPublicTournamentPage(value competios.TournamentWorkspace, eventCanonicalPath string) (api4competios.TournamentDetailDTO, error) {
+	mapped, err := mapPublicTournament(value, eventCanonicalPath)
+	if err != nil {
+		return api4competios.TournamentDetailDTO{}, err
+	}
+	matches, standings, champion, err := mapPublicTournamentProgression(value.Competition)
+	return api4competios.TournamentDetailDTO{EventCanonicalPath: eventCanonicalPath, Tournament: mapped,
+		Matches: matches, Standings: standings, Champion: champion}, err
+}
+
 func mapPublicTournamentProgression(competition *competios.Competition) ([]api4competios.TournamentMatchDTO, []api4competios.TournamentStandingDTO, string, error) {
 	if competition == nil {
 		return nil, nil, "", api4competios.ErrInvalid
 	}
-	labels := make(map[competios.EntryID]string, len(competition.Entries))
-	for index, entry := range competition.Entries {
-		label := fmt.Sprintf("Contestant %d", index+1)
-		if entry.PublicDisplayName && strings.TrimSpace(entry.DisplayName) != "" {
-			label = strings.TrimSpace(entry.DisplayName)
-		}
-		labels[entry.ID] = label
+	known := true
+	labels := publicEntryNames(competition)
+	// Every contest, standing and champion must name an Entry of this
+	// Competition. One that does not makes the whole page invalid.
+	labelOf := func(id competios.EntryID) string {
+		label, exists := labels[id]
+		known = known && exists
+		return label
 	}
 	matches := make([]api4competios.TournamentMatchDTO, 0)
 	for _, stage := range competition.Stages {
@@ -29,16 +41,12 @@ func mapPublicTournamentProgression(competition *competios.Competition) ([]api4c
 			roundName = fmt.Sprintf("Round %d", stage.Index+1)
 		}
 		for _, contest := range stage.Contests {
-			placements, err := publicEffectivePlacements(contest)
-			if err != nil {
-				return nil, nil, "", err
-			}
+			placements, exists := publicEffectivePlacements(contest)
+			known = known && exists
 			byEntry := make(map[competios.EntryID]competios.Placement, len(placements))
 			advanced := make(map[competios.EntryID]bool, len(placements))
 			for index, placement := range placements {
-				if _, ok := labels[placement.EntryID]; !ok {
-					return nil, nil, "", api4competios.ErrInvalid
-				}
+				labelOf(placement.EntryID)
 				byEntry[placement.EntryID] = placement
 				advanced[placement.EntryID] = index < contest.AdvanceCount
 			}
@@ -48,11 +56,7 @@ func mapPublicTournamentProgression(competition *competios.Competition) ([]api4c
 					participants[index] = api4competios.TournamentMatchParticipantDTO{DisplayName: "TBD"}
 					continue
 				}
-				label, ok := labels[slot.EntryID]
-				if !ok {
-					return nil, nil, "", api4competios.ErrInvalid
-				}
-				participant := api4competios.TournamentMatchParticipantDTO{DisplayName: label}
+				participant := api4competios.TournamentMatchParticipantDTO{DisplayName: labelOf(slot.EntryID)}
 				if placement, decided := byEntry[slot.EntryID]; decided {
 					participant.Rank = placement.Rank
 					participant.Result = string(placement.Status)
@@ -61,57 +65,61 @@ func mapPublicTournamentProgression(competition *competios.Competition) ([]api4c
 				}
 				participants[index] = participant
 			}
-			scheduledAt := ""
-			if !contest.Scheduling.ConfirmedStartAt.IsZero() {
-				scheduledAt = contest.Scheduling.ConfirmedStartAt.UTC().Format("2006-01-02T15:04:05Z07:00")
-			}
-			matches = append(matches, api4competios.TournamentMatchDTO{Round: stage.Index + 1, RoundName: roundName, Position: contest.Index + 1, Status: string(contest.Status), SchedulingStatus: string(contest.Scheduling.Status), ScheduledAt: scheduledAt, Participants: participants})
+			matches = append(matches, api4competios.TournamentMatchDTO{Round: stage.Index + 1, RoundName: roundName, Position: contest.Index + 1, Status: string(contest.Status), SchedulingStatus: string(contest.Scheduling.Status), ScheduledAt: formatTime(contest.Scheduling.ConfirmedStartAt), Participants: participants})
 		}
 	}
 
 	standings := []api4competios.TournamentStandingDTO(nil)
-	champion := ""
 	if competition.Format.Kind == competios.FormatKindRoundRobin {
 		computed, err := competition.ComputeRoundRobinStandings()
-		if err != nil {
-			return nil, nil, "", api4competios.ErrInvalid
-		}
+		known = known && err == nil
 		standings = make([]api4competios.TournamentStandingDTO, len(computed.Rows))
 		for index, row := range computed.Rows {
-			label, ok := labels[row.EntryID]
-			if !ok {
-				return nil, nil, "", api4competios.ErrInvalid
-			}
-			standings[index] = api4competios.TournamentStandingDTO{Rank: row.Rank, DisplayName: label, Played: row.Played, Wins: row.Wins, Draws: row.Draws, Losses: row.Losses, Points: row.Points}
+			standings[index] = api4competios.TournamentStandingDTO{Rank: row.Rank, DisplayName: labelOf(row.EntryID), Played: row.Played, Wins: row.Wins, Draws: row.Draws, Losses: row.Losses, Points: row.Points}
 		}
-		if competition.Status == competios.CompetitionStatusCompleted && len(standings) > 0 && (len(standings) == 1 || standings[1].Rank != 1) {
-			champion = standings[0].DisplayName
-		}
-	} else if championID := competition.KnockoutChampion(); championID != "" {
-		var ok bool
-		champion, ok = labels[championID]
-		if !ok {
-			return nil, nil, "", api4competios.ErrInvalid
-		}
+	}
+	champion := ""
+	if championID := championOf(competition); championID != "" {
+		champion = labelOf(championID)
+	}
+	if !known {
+		return nil, nil, "", api4competios.ErrInvalid
 	}
 	return matches, standings, champion, nil
 }
 
-func publicEffectivePlacements(contest competios.Contest) ([]competios.Placement, error) {
+// championOf names the one Entry that won a completed Competition. A shared
+// first place in a round robin is not a champion.
+func championOf(competition *competios.Competition) competios.EntryID {
+	if competition.Format.Kind != competios.FormatKindRoundRobin {
+		return competition.KnockoutChampion()
+	}
+	standings, err := competition.ComputeRoundRobinStandings()
+	if err != nil || competition.Status != competios.CompetitionStatusCompleted || len(standings.Rows) == 0 ||
+		len(standings.Rows) > 1 && standings.Rows[1].Rank == 1 {
+		return ""
+	}
+	return standings.Rows[0].EntryID
+}
+
+// publicEffectivePlacements returns the placements that count for a contest. It
+// reports false when the contest names an effective result that it does not
+// hold.
+func publicEffectivePlacements(contest competios.Contest) ([]competios.Placement, bool) {
 	if contest.EffectiveResultID == "" {
-		return nil, nil
+		return nil, true
 	}
 	for _, result := range contest.Results {
 		if result.ID == contest.EffectiveResultID {
-			return orderedPublicPlacements(result.Placements), nil
+			return orderedPublicPlacements(result.Placements), true
 		}
 	}
 	for _, adjudication := range contest.Adjudications {
 		if adjudication.EffectiveResultID == contest.EffectiveResultID {
-			return orderedPublicPlacements(adjudication.Placements), nil
+			return orderedPublicPlacements(adjudication.Placements), true
 		}
 	}
-	return nil, api4competios.ErrInvalid
+	return nil, false
 }
 
 func orderedPublicPlacements(values []competios.Placement) []competios.Placement {
@@ -133,20 +141,19 @@ func mapPublicEvent(value competios.EventWorkspace) (api4competios.EventDTO, err
 	if competios.ValidateEvent(&event) != nil {
 		return api4competios.EventDTO{}, api4competios.ErrInvalid
 	}
+	tournaments, err := mapEach(value.Tournaments, func(tournament competios.TournamentWorkspace) (api4competios.TournamentDTO, error) {
+		return mapPublicTournament(tournament, event.CanonicalPath())
+	})
+	if err != nil {
+		return api4competios.EventDTO{}, err
+	}
 	result := api4competios.EventDTO{Slug: event.Slug, CanonicalPath: event.CanonicalPath(), Name: event.Name,
 		Description: event.Description, Kind: string(event.Classification.Kind),
 		Tags: append([]string(nil), event.Classification.Tags...), Status: string(event.Lifecycle),
-		Version: event.Version, Tournaments: make([]api4competios.TournamentDTO, len(value.Tournaments))}
+		Version: event.Version, Tournaments: tournaments}
 	if event.Classification.Sport != nil {
 		result.Sport = event.Classification.Sport.Descriptor.Key
 		result.OtherSport = event.Classification.Sport.OtherName
-	}
-	for index, tournament := range value.Tournaments {
-		mapped, err := mapPublicTournament(tournament, result.CanonicalPath)
-		if err != nil {
-			return api4competios.EventDTO{}, err
-		}
-		result.Tournaments[index] = mapped
 	}
 	return result, nil
 }
@@ -226,20 +233,13 @@ func mapManageEvent(value competios.EventWorkspace) (api4competios.EventManageDT
 	if err != nil {
 		return api4competios.EventManageDTO{}, err
 	}
-	result := api4competios.EventManageDTO{Slug: public.Slug, CanonicalPath: public.CanonicalPath, Name: public.Name,
+	tournaments, err := mapEach(value.Tournaments, mapManageTournament)
+	return api4competios.EventManageDTO{Slug: public.Slug, CanonicalPath: public.CanonicalPath, Name: public.Name,
 		Description: public.Description, Kind: public.Kind, Sport: public.Sport, OtherSport: public.OtherSport,
 		Tags: append([]string(nil), public.Tags...), Status: public.Status, Version: public.Version,
 		SpaceID: string(value.Event.OwnerSpaceID), EventID: string(value.Event.ID),
 		PrimaryTournamentID: string(value.Event.PrimaryTournamentID),
-		Tournaments:         make([]api4competios.TournamentManageDTO, len(value.Tournaments))}
-	for index, tournament := range value.Tournaments {
-		manage, mapErr := mapManageTournament(tournament)
-		if mapErr != nil {
-			return api4competios.EventManageDTO{}, mapErr
-		}
-		result.Tournaments[index] = manage
-	}
-	return result, nil
+		Tournaments:         tournaments}, err
 }
 
 func mapManageTournament(value competios.TournamentWorkspace) (api4competios.TournamentManageDTO, error) {
@@ -259,29 +259,17 @@ func mapManageTournament(value competios.TournamentWorkspace) (api4competios.Tou
 					entryIDs = append(entryIDs, string(slot.EntryID))
 				}
 			}
-			scheduledAt := ""
-			if !contest.Scheduling.ConfirmedStartAt.IsZero() {
-				scheduledAt = contest.Scheduling.ConfirmedStartAt.UTC().Format("2006-01-02T15:04:05Z07:00")
-			}
 			manage.Contests = append(manage.Contests, api4competios.ContestDeskDTO{ContestID: string(contest.ID),
 				Revision: contest.Revision, Round: contest.StageIndex + 1, Position: contest.Index + 1,
 				Status: string(contest.Status), SchedulingStatus: string(contest.Scheduling.Status),
-				EntryIDs: entryIDs, ScheduledAt: scheduledAt})
+				EntryIDs: entryIDs, ScheduledAt: formatTime(contest.Scheduling.ConfirmedStartAt)})
 		}
 	}
 	return manage, nil
 }
 
 func organiserChampion(competition *competios.Competition) string {
-	if competition == nil {
-		return ""
-	}
-	championID := competition.KnockoutChampion()
-	if championID == "" && competition.Format.Kind == competios.FormatKindRoundRobin && competition.Status == competios.CompetitionStatusCompleted {
-		if standings, err := competition.ComputeRoundRobinStandings(); err == nil && len(standings.Rows) > 0 && (len(standings.Rows) == 1 || standings.Rows[1].Rank != 1) {
-			championID = standings.Rows[0].EntryID
-		}
-	}
+	championID := championOf(competition)
 	for _, entry := range competition.Entries {
 		if entry.ID == championID {
 			return entry.DisplayName
@@ -297,4 +285,35 @@ func mapDeskEntries(values []competios.Entry) []api4competios.EntryDeskDTO {
 			PublicDisplayName: value.PublicDisplayName}
 	}
 	return result
+}
+
+func mapEventMutation(outcome competios.EventMutationOutcome) (api4competios.EventMutationDTO, error) {
+	projection, err := mapManageEvent(outcome.Workspace)
+	return api4competios.EventMutationDTO{EventManageDTO: projection, Replayed: outcome.Replayed}, err
+}
+
+func mapTournamentMutation(outcome competios.TournamentMutationOutcome) (api4competios.TournamentMutationDTO, error) {
+	projection, err := mapManageTournament(outcome.Workspace)
+	return api4competios.TournamentMutationDTO{TournamentManageDTO: projection, Replayed: outcome.Replayed}, err
+}
+
+// mapEach maps every value, or answers with the error of the first that has no
+// wire form.
+func mapEach[Value, DTO any](values []Value, mapped func(Value) (DTO, error)) ([]DTO, error) {
+	result := make([]DTO, len(values))
+	for index, value := range values {
+		var err error
+		if result[index], err = mapped(value); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// formatTime is the wire form of an instant, and empty when it is not known.
+func formatTime(value time.Time) string {
+	if value.IsZero() {
+		return ""
+	}
+	return value.UTC().Format(time.RFC3339)
 }

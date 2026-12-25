@@ -37,6 +37,7 @@ type draftOwnerIntegritySnapshot struct {
 }
 
 func TestDirectDraftPathsRequireAuthoritativeOwnerMembershipBeforeStateChange(t *testing.T) {
+	t.Parallel()
 	type operationCase struct {
 		name       string
 		corruptID  competios.DraftID
@@ -229,6 +230,7 @@ func TestDirectDraftPathsRequireAuthoritativeOwnerMembershipBeforeStateChange(t 
 }
 
 func TestSubmittedCompetitionSourceRequiresAuthoritativeOwnerMembershipBeforeReadOrUpdate(t *testing.T) {
+	t.Parallel()
 	runSubmittedCompetitionSourceOwnerIntegrityConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
@@ -352,7 +354,7 @@ func corruptDraftOwnerMembership(
 			}
 			index.DraftCount--
 			index.Revision++
-			if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, kept, page, true, repository.failDraft); err != nil {
+			if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, kept, repository.failDraft); err != nil {
 				return err
 			}
 			return writeDraftOwnerIndex(ctx, tx, competios.AuthenticatedDraftOwner(principal), index, repository.failDraft)
@@ -362,7 +364,7 @@ func corruptDraftOwnerMembership(
 				return err
 			}
 			persisted.OwnerPage = 1
-			return writeDraft(ctx, tx, draft, persisted, true, repository.failDraft)
+			return writeDraft(ctx, tx, draft, persisted, repository.failDraft)
 		default:
 			return fmt.Errorf("unknown owner corruption %q", corruption)
 		}

@@ -1,6 +1,9 @@
 package competios
 
 import (
+	"errors"
+	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -81,62 +84,69 @@ func validateCompetitionInput(input NewCompetitionInput) error {
 }
 
 func (c *Competition) enroll(commandID string, entry Entry, now time.Time) (EnrollOutcome, error) {
+	return c.enrollAtVersion(commandID, entry, unfenced, now)
+}
+
+// enrollAtVersion is the protected organiser form of enrollment.
+func (c *Competition) enrollAtVersion(commandID string, entry Entry, expectedVersion int64, now time.Time) (EnrollOutcome, error) {
 	const action = "enroll"
 	entry = c.enrollmentReplayPayload(commandID, entry)
-	hash, processed, err := c.checkCommand(commandID, action, entry)
-	if err != nil {
-		return EnrollOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[EnrollOutcome](processed)
-		outcome.Replayed = true
+	hash, outcome, replayed, err := startCommandAtVersion[EnrollOutcome](c, commandID, action, entry, expectedVersion)
+	if err != nil || replayed {
 		return outcome, err
 	}
 	if c.Status != CompetitionStatusEnrolling {
 		return EnrollOutcome{}, ErrCompetitionNotEnrolling
 	}
-	if err := c.validateEntry(entry); err != nil {
-		return EnrollOutcome{}, err
-	}
-
-	required, err := c.Format.RequiredEntries()
+	position, err := c.placeEntry(entry)
 	if err != nil {
 		return EnrollOutcome{}, err
 	}
-	waitlisted := len(c.Entries) >= required
-	entry = cloneEntry(entry)
-	if waitlisted {
-		c.Waitlist = append(c.Waitlist, entry)
-	} else {
-		c.Entries = append(c.Entries, entry)
-	}
-	outcome := EnrollOutcome{Waitlisted: waitlisted}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return EnrollOutcome{}, err
-	}
+	outcome.Waitlisted = position > 0
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
 }
 
-// enrollAtVersion is the protected organiser form of enrollment. Command
-// replay is resolved before the aggregate fence so a retried successful HTTP
-// request remains idempotent even after later desk mutations have advanced the
-// competition.
-func (c *Competition) enrollAtVersion(commandID string, entry Entry, expectedVersion int64, now time.Time) (EnrollOutcome, error) {
-	const action = "enroll"
-	entry = c.enrollmentReplayPayload(commandID, entry)
-	_, processed, err := c.checkCommand(commandID, action, entry)
-	if err != nil {
-		return EnrollOutcome{}, err
+// placeEntry adds an entry to an enrolling Competition, or to the end of its
+// waitlist once every place is taken. It returns the waitlist position.
+func (c *Competition) placeEntry(entry Entry) (uint16, error) {
+	if err := c.validateEntry(entry); err != nil {
+		return 0, err
 	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[EnrollOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
+	// An invalid format offers no places; Validate refuses it.
+	places, _ := c.Format.RequiredEntries()
+	if len(c.Entries) < places {
+		c.Entries = append(c.Entries, cloneEntry(entry))
+		return 0, nil
 	}
-	if expectedVersion < 1 || c.Version != expectedVersion {
-		return EnrollOutcome{}, ErrCompetitionStaleVersion
+	if len(c.Waitlist) >= math.MaxUint16 {
+		return 0, ErrCompetitionFull
 	}
-	return c.enroll(commandID, entry, now)
+	c.Waitlist = append(c.Waitlist, cloneEntry(entry))
+	return uint16(len(c.Waitlist)), nil
+}
+
+// removeEntry takes an entry out of an enrolling Competition and gives its
+// place to the head of the waitlist.
+func (c *Competition) removeEntry(commandID string, entryID EntryID, now time.Time) (WithdrawalRecord, error) {
+	withdrawal := WithdrawalRecord{CommandID: commandID, WithdrawnAt: now}
+	if index := entryIndex(c.Waitlist, entryID); index >= 0 {
+		withdrawal.WasWaitlisted = true
+		withdrawal.EntrySnapshot = cloneEntry(c.Waitlist[index])
+		c.Waitlist = slices.Delete(c.Waitlist, index, index+1)
+	} else if index := entryIndex(c.Entries, entryID); index >= 0 {
+		withdrawal.EntrySnapshot = cloneEntry(c.Entries[index])
+		c.Entries = slices.Delete(c.Entries, index, index+1)
+		if len(c.Waitlist) > 0 {
+			withdrawal.PromotedEntryID = c.Waitlist[0].ID
+			c.Entries = append(c.Entries, c.Waitlist[0])
+			c.Waitlist = slices.Delete(c.Waitlist, 0, 1)
+		}
+	} else {
+		return WithdrawalRecord{}, ErrEntryNotFound
+	}
+	c.Withdrawals = append(c.Withdrawals, withdrawal)
+	return withdrawal, nil
 }
 
 // TournamentEnrollmentEvidencePrefix is what an organiser desk enrolment cites
@@ -197,77 +207,21 @@ func serverMintedEnrollmentAcceptance(acceptance EntryAcceptance) bool {
 
 func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time) (WithdrawalOutcome, error) {
 	const action = "withdraw"
-	hash, processed, err := c.checkCommand(commandID, action, entryID)
-	if err != nil {
-		return WithdrawalOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[WithdrawalOutcome](processed)
-		outcome.Replayed = true
+	hash, outcome, replayed, err := startCommand[WithdrawalOutcome](c, commandID, action, entryID)
+	if err != nil || replayed {
 		return outcome, err
 	}
 	if c.Status == CompetitionStatusEnrolling {
-		if index := entryIndex(c.Entries, entryID); index >= 0 {
-			if len(c.Waitlist) > 0 {
-				promoted := c.Waitlist[0]
-				managed, managedIndex, managedErr :=
-					c.managedAttemptByEntryID(promoted.ID)
-				if managedErr != nil {
-					return WithdrawalOutcome{}, managedErr
-				}
-				if managedIndex >= 0 &&
-					(managed.State != ManagedEntryStateWaitlisted ||
-						managed.AcceptedEntry == nil ||
-						!entriesEqual(*managed.AcceptedEntry, promoted) ||
-						len(managed.History) >=
-							maxManagedTransitionsPerAttempt-1) {
-					return WithdrawalOutcome{}, ErrInvalidCompetition
-				}
-			}
-			withdrawn := cloneEntry(c.Entries[index])
-			c.Entries = append(c.Entries[:index], c.Entries[index+1:]...)
-			outcome := WithdrawalOutcome{}
-			if len(c.Waitlist) > 0 {
-				promoted := c.Waitlist[0]
-				c.Waitlist = c.Waitlist[1:]
-				c.Entries = append(c.Entries, promoted)
-				outcome.PromotedEntryID = promoted.ID
-			}
-			c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
-				CommandID:       commandID,
-				EntrySnapshot:   withdrawn,
-				PromotedEntryID: outcome.PromotedEntryID,
-				WithdrawnAt:     now,
-			})
-			if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-				return WithdrawalOutcome{}, err
-			}
-			return outcome, nil
-		}
-		if index := entryIndex(c.Waitlist, entryID); index >= 0 {
-			withdrawn := cloneEntry(c.Waitlist[index])
-			c.Waitlist = append(c.Waitlist[:index], c.Waitlist[index+1:]...)
-			outcome := WithdrawalOutcome{WasWaitlisted: true}
-			c.Withdrawals = append(c.Withdrawals, WithdrawalRecord{
-				CommandID:     commandID,
-				EntrySnapshot: withdrawn,
-				WasWaitlisted: true,
-				WithdrawnAt:   now,
-			})
-			if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-				return WithdrawalOutcome{}, err
-			}
-			return outcome, nil
-		}
-		return WithdrawalOutcome{}, ErrEntryNotFound
+		var withdrawal WithdrawalRecord
+		withdrawal, err = c.removeEntry(commandID, entryID, now)
+		outcome.WasWaitlisted, outcome.PromotedEntryID = withdrawal.WasWaitlisted, withdrawal.PromotedEntryID
+	} else {
+		outcome, err = c.applyPostLockWithdrawal(commandID, entryID, now)
 	}
-	outcome, err := c.applyPostLockWithdrawal(commandID, entryID, now)
 	if err != nil {
 		return WithdrawalOutcome{}, err
 	}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return WithdrawalOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
 }
 
@@ -368,17 +322,8 @@ func (c *Competition) lockEnrollment(
 	now time.Time,
 ) (LockEnrollmentOutcome, error) {
 	const action = "lock-enrollment"
-	hash, processed, err := c.checkCommand(commandID, action, seeding)
-	if err != nil {
-		return LockEnrollmentOutcome{}, err
-	}
-	required, err := c.Format.RequiredEntries()
-	if err != nil {
-		return LockEnrollmentOutcome{}, err
-	}
-	if processed != nil {
-		outcome, err := replayOutcome[LockEnrollmentOutcome](processed)
-		outcome.Replayed = true
+	hash, outcome, replayed, err := startCommand[LockEnrollmentOutcome](c, commandID, action, seeding)
+	if err != nil || replayed {
 		return outcome, err
 	}
 	if seeding.ExpectedCompetitionVersion > 0 && c.Version != seeding.ExpectedCompetitionVersion {
@@ -394,36 +339,28 @@ func (c *Competition) lockEnrollment(
 	if err := ValidateExecutionPolicy(c.ExecutionPolicy); err != nil {
 		return LockEnrollmentOutcome{}, ErrExecutionPolicyRequired
 	}
-	minimumEntries, err := c.Format.MinimumEntriesToLock()
-	if err != nil {
-		return LockEnrollmentOutcome{}, err
+	required, err := c.Format.RequiredEntries()
+	minimumEntries, minimumErr := c.Format.MinimumEntriesToLock()
+	if err := errors.Join(err, minimumErr); err != nil {
+		return LockEnrollmentOutcome{}, ErrInvalidFormat
 	}
+	outcome.RequiredEntries = required
 	if len(c.Entries) < minimumEntries {
 		c.Status = CompetitionStatusCancelled
 		c.CancelledAt = now
-		outcome := LockEnrollmentOutcome{
-			Cancelled:       true,
-			RequiredEntries: required,
-		}
-		if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-			return LockEnrollmentOutcome{}, err
-		}
+		outcome.Cancelled = true
+		c.recordCommand(commandID, action, hash, outcome, now)
 		return outcome, nil
 	}
-	if c.Format.Kind != FormatKindByeCapableKnockoutV1 &&
-		c.Format.Kind != FormatKindRoundRobin &&
-		len(c.Entries) != required {
-		return LockEnrollmentOutcome{}, ErrCompetitionFull
-	}
-	if c.Format.Kind != FormatKindRoundRobin && len(c.Entries) > required {
+	if len(c.Entries) > required {
 		return LockEnrollmentOutcome{}, ErrCompetitionFull
 	}
 
 	placements, err := seedFormatEntries(c.Format, c.Entries, seeding)
-	if err != nil {
-		return LockEnrollmentOutcome{}, err
+	var stages []Stage
+	if err == nil {
+		stages, err = buildScheduleStages(c.ID, c.Format, placements)
 	}
-	stages, err := buildScheduleStages(c.ID, c.Format, placements)
 	if err != nil {
 		return LockEnrollmentOutcome{}, err
 	}
@@ -439,10 +376,7 @@ func (c *Competition) lockEnrollment(
 	}
 	c.Status = CompetitionStatusLocked
 	c.LockedAt = now
-	outcome := LockEnrollmentOutcome{RequiredEntries: required}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return LockEnrollmentOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
 }
 

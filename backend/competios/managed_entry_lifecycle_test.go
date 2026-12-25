@@ -130,6 +130,7 @@ func requestManagedIndividual(
 }
 
 func TestManagedEntryTransitionsForInvitationApprovalAndTeamAcceptance(t *testing.T) {
+	t.Parallel()
 	t.Run("individual invitation accepts directly even when approval is required", func(t *testing.T) {
 		competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyApprovalRequired)
 		invite := managedCommand(
@@ -241,6 +242,7 @@ func TestManagedEntryTransitionsForInvitationApprovalAndTeamAcceptance(t *testin
 }
 
 func TestManagedAuthorityReservationFailsClosed(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*managedEntryCommand){
 		"missing": func(command *managedEntryCommand) {
 			command.AuthorityReservation = nil
@@ -309,6 +311,7 @@ func TestManagedAuthorityReservationFailsClosed(t *testing.T) {
 }
 
 func TestManagedEntryRejectRevokeAndInviteOnlyFailClosed(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyApprovalRequired)
 	request := managedCommand(
 		competition, "request-reject", "entry-reject", "player-reject",
@@ -373,6 +376,7 @@ func TestManagedEntryRejectRevokeAndInviteOnlyFailClosed(t *testing.T) {
 }
 
 func TestManagedEntryWaitlistPromotionReapplicationAndReplay(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyOpen)
 	first := requestManagedIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestManagedIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -441,6 +445,7 @@ func TestManagedEntryWaitlistPromotionReapplicationAndReplay(t *testing.T) {
 }
 
 func TestManagedLedgerRemainsValidAfterLegacyPostLockWithdrawal(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(
 		t,
 		ParticipantKindPerson,
@@ -472,6 +477,7 @@ func TestManagedLedgerRemainsValidAfterLegacyPostLockWithdrawal(t *testing.T) {
 }
 
 func TestManagedPostLockWithdrawalUsesSharedForfeitLifecycle(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []ParticipantKind{
 		ParticipantKindPerson,
 		ParticipantKindTeam,
@@ -667,6 +673,7 @@ func TestManagedPostLockWithdrawalUsesSharedForfeitLifecycle(t *testing.T) {
 }
 
 func TestManagedPostLockExceptionIsLimitedToWithdrawal(t *testing.T) {
+	t.Parallel()
 	for _, testCase := range []struct {
 		name   string
 		action string
@@ -799,6 +806,7 @@ func TestManagedActiveCompetitionWithdrawalUsesSharedForfeitLifecycle(
 }
 
 func TestManagedWithdrawalPromotesLegacyTeamWaitlistEntry(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(
 		t,
 		ParticipantKindTeam,
@@ -880,6 +888,7 @@ func TestManagedWithdrawalPromotesLegacyTeamWaitlistEntry(t *testing.T) {
 }
 
 func TestM4aWithdrawalPromotesManagedIndividualWaitlistEntry(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -996,6 +1005,7 @@ func TestManagedEntryPendingAcceptedWithdrawalPreservesAcceptanceSnapshot(
 }
 
 func TestManagedEntryReplayPreservesOriginalWaitlistPositionAndTrustedSnapshot(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyOpen)
 	requestManagedIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestManagedIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -1035,6 +1045,7 @@ func TestManagedEntryReplayPreservesOriginalWaitlistPositionAndTrustedSnapshot(t
 }
 
 func TestManagedEntryRejectReapplicationAndTeamRosterValidation(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(t, ParticipantKindPerson, EnrollmentPolicyApprovalRequired)
 	request := managedCommand(
 		competition, "request-one", "entry-one", "player-one", ParticipantKindPerson,
@@ -1098,6 +1109,7 @@ func TestManagedEntryRejectReapplicationAndTeamRosterValidation(t *testing.T) {
 }
 
 func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(t, ParticipantKindTeam, EnrollmentPolicyApprovalRequired)
 	invite := managedCommand(
 		competition, "invite-team", "entry-team", "team-space", ParticipantKindTeam,
@@ -1179,7 +1191,7 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			processed.Outcome = encoded
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
 					candidate.ID,
@@ -1187,9 +1199,6 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			processed.PayloadHash = hash
 			candidate.ProcessedCommands[commandID] = processed
 		}
@@ -1200,6 +1209,7 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 }
 
 func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(t, ParticipantKindTeam, EnrollmentPolicyOpen)
 	legacy := testEntry(1, ParticipantKindTeam)
 	if _, err := competition.enroll("legacy-enrol", legacy, testNow.Add(time.Minute)); err != nil {
@@ -1239,7 +1249,7 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 				t.Fatal(err)
 			}
 			processed.Outcome = encoded
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
 					candidate.ID,
@@ -1247,9 +1257,6 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			processed.PayloadHash = hash
 			candidate.ProcessedCommands["invite-pending"] = processed
 			if err := candidate.Validate(); !errors.Is(err, ErrInvalidCompetition) {
@@ -1260,6 +1267,7 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 }
 
 func TestManagedLedgerRejectsCrossCompetitionReceiptGraft(t *testing.T) {
+	t.Parallel()
 	source := newManagedCompetition(
 		t,
 		ParticipantKindPerson,
@@ -1305,6 +1313,7 @@ func TestManagedLedgerRejectsCrossCompetitionReceiptGraft(t *testing.T) {
 }
 
 func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T) {
+	t.Parallel()
 	assertReplay := func(
 		t *testing.T,
 		competition *Competition,
@@ -1571,6 +1580,7 @@ func TestManagedDelayedReplayUsesHistoricalAttemptForEveryMutation(t *testing.T)
 }
 
 func TestManagedWaitlistPromotionPreservesWithdrawalHeadroom(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(
 		t,
 		ParticipantKindTeam,
@@ -1699,6 +1709,7 @@ func TestManagedWaitlistPromotionPreservesWithdrawalHeadroom(t *testing.T) {
 }
 
 func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
+	t.Parallel()
 	t.Run("selected members", func(t *testing.T) {
 		competition := newManagedCompetition(
 			t,
@@ -1854,7 +1865,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				managedEntryActionInvite,
 				managedMutationPayloadForReceipt(
 					competition.ID,
@@ -1862,9 +1873,6 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			competition.ProcessedCommands[commandID] = ProcessedCommand{
 				Action:                   managedEntryActionInvite,
 				PayloadHash:              hash,
@@ -1883,10 +1891,12 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 				snapshotErr,
 			)
 		}
-		if !competition.validateProcessedCommands() {
+		commands := competition.commandsInOrder()
+		timelines, timelineErr := competition.entryTimelines()
+		if timelineErr != nil || !competition.validateProcessedCommands(commands, timelines) {
 			t.Fatal("maximum attempt processed commands invalid")
 		}
-		if !competition.validateManagedEntryAttempts() {
+		if !competition.validateManagedEntryAttempts(attempts) {
 			t.Fatal("maximum attempt ledger invalid")
 		}
 		if err := competition.Validate(); err != nil {
@@ -1983,6 +1993,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 }
 
 func TestManagedReceiptBudgetBoundaries(t *testing.T) {
+	t.Parallel()
 	t.Run("bytes", func(t *testing.T) {
 		competition := &Competition{
 			ProcessedCommands: map[string]ProcessedCommand{
@@ -2024,6 +2035,7 @@ func TestManagedReceiptBudgetBoundaries(t *testing.T) {
 }
 
 func TestManagedAggregateBudgetFailureRollsBackEntryCollections(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(
 		t,
 		ParticipantKindPerson,
@@ -2072,6 +2084,7 @@ func TestManagedAggregateBudgetFailureRollsBackEntryCollections(t *testing.T) {
 }
 
 func TestManagedPostLockBudgetFailureRollsBackWholeMutation(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(
 		t,
 		ParticipantKindPerson,
@@ -2131,6 +2144,7 @@ func TestManagedPostLockBudgetFailureRollsBackWholeMutation(t *testing.T) {
 	}
 }
 
+// Not parallel: it limits the elapsed time of a validation.
 func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
 	competition := newManagedCompetition(
 		t,
@@ -2238,7 +2252,7 @@ func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
 				full = true
 				break
 			}
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				action,
 				managedMutationPayloadForReceipt(
 					competition.ID,
@@ -2246,9 +2260,6 @@ func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			competition.ProcessedCommands[commandID] = ProcessedCommand{
 				Action:                   action,
 				PayloadHash:              hash,

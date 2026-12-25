@@ -23,6 +23,7 @@ import (
 const claimTransferGameID = "chess-raiders"
 
 func TestClaimAndSubmitDraft_PreservesIncumbentPrimaryAndAttachesAsAdditional(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)
@@ -89,6 +90,7 @@ func TestClaimAndSubmitDraft_PreservesIncumbentPrimaryAndAttachesAsAdditional(t 
 }
 
 func TestClaimAndSubmitDraft_RepeatedSubmitReturnsOriginalCompetitionOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)
@@ -136,6 +138,7 @@ func TestClaimAndSubmitDraft_RepeatedSubmitReturnsOriginalCompetitionOnce(t *tes
 }
 
 func TestClaimAndSubmitDraft_ConsumedProvisionalSlotFailsWithoutMutatingEitherSlot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	now := time.Date(2026, time.August, 19, 12, 0, 0, 0, time.UTC)

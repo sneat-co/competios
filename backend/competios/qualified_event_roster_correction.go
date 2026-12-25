@@ -27,16 +27,14 @@ func ApplyQualifiedEventRosterCorrection(
 	command.ReplacementRoster.AuthorityEvidenceID = command.Qualification.AuthorityEvidenceID
 	command.ReplacementRoster.AdjudicationID = command.Qualification.AdjudicationID
 	command.ReplacementRoster.CorrectedAt = now.UTC()
-	if competition == nil || state == nil || now.IsZero() ||
-		command.CommandID == "" || command.CommandID != command.Qualification.CommandID ||
-		competition.ID != state.TargetCompetitionID || competition.ID != command.Qualification.TargetCompetitionID ||
-		command.ExpectedCompetitionVersion < 1 || command.EntryID == "" ||
-		command.SupersededRosterID == "" || command.ReplacementRoster.ID == "" ||
-		command.ReplacementRoster.EntryID != command.EntryID ||
-		command.ReplacementRoster.TargetCompetitionID != competition.ID ||
-		command.ReplacementRoster.Validate() != nil {
+	// Members keep their stored order, so that the receipts of a correction
+	// match the roster that it stores.
+	canonical, err := command.ReplacementRoster.canonical()
+	if err != nil || competition == nil || state == nil || now.IsZero() || !command.valid() ||
+		competition.ID != state.TargetCompetitionID || competition.ID != command.Qualification.TargetCompetitionID {
 		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
 	}
+	command.ReplacementRoster.Members = canonical.Members
 	// The qualification ledger and competition share this command namespace.
 	// Check the competition receipt before touching either aggregate so a caller
 	// cannot replace an unrelated enrolment, launch, or other durable outcome
@@ -67,11 +65,7 @@ func ApplyQualifiedEventRosterCorrection(
 		return QualifiedEventRosterCorrectionOutcome{}, ErrCompetitionStaleVersion
 	}
 	oldRoster := state.EventRosters.EffectiveSnapshot(command.SupersededRosterID)
-	if oldRoster == nil || oldRoster.ParticipantID != command.ReplacementRoster.ParticipantID ||
-		oldRoster.SlotID != command.ReplacementRoster.SlotID ||
-		(oldRoster.EntryID != "" && oldRoster.EntryID != command.EntryID) ||
-		!oldRoster.LockedAt.Equal(command.ReplacementRoster.LockedAt) ||
-		!eventRosterPoliciesEqual(oldRoster.Policy, command.ReplacementRoster.Policy) {
+	if oldRoster == nil || !oldRoster.mayBecome(command.ReplacementRoster) {
 		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidEventRoster
 	}
 	entry := competition.findEntry(command.EntryID)
@@ -80,47 +74,26 @@ func ApplyQualifiedEventRosterCorrection(
 	}
 	oldRelation := state.effectiveRelationForCreator(command.Qualification.CreatorProgrammeRecordID)
 	if oldRelation == nil || oldRelation.ID != command.Qualification.SupersedesID ||
-		!oldRosterReferencesRelation(*oldRoster, oldRelation.ID) ||
 		command.Qualification.CreatorUserID != oldRelation.CreatorUserID ||
-		command.Qualification.CorrectionReason == "" ||
-		!replacementRosterMatchesCorrection(*oldRoster, command.ReplacementRoster, command.Qualification, oldRelation) {
+		!replacementRosterMatchesCorrection(oldRoster.Members, command.ReplacementRoster.Members, command.Qualification) {
 		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
 	}
-	if qualificationHasOtherEffectiveChampion(state, command.Qualification) && command.Qualification.DuplicateChampionResolutionID == "" {
+	if state.duplicatesChampion(command.Qualification) {
 		return QualifiedEventRosterCorrectionOutcome{}, ErrDuplicateChampion
 	}
-	if err := replaceQualifiedEntryAndSafeLineups(competition, command.EntryID, command.ReplacementRoster); err != nil {
+	if err := replaceQualifiedEntryAndSafeLineups(competition, entry, command.ReplacementRoster); err != nil {
 		return QualifiedEventRosterCorrectionOutcome{}, err
 	}
 	if err := state.EventRosters.Supersede(command.ReplacementRoster); err != nil {
 		return QualifiedEventRosterCorrectionOutcome{}, err
 	}
-	relation, err := state.appendCorrectionRelation(command.Qualification, now)
+	relation, err := state.newRelation(command.Qualification, now)
 	if err != nil {
 		return QualifiedEventRosterCorrectionOutcome{}, err
 	}
 	outcome := QualifiedEventRosterCorrectionOutcome{Relation: relation, Roster: command.ReplacementRoster, EntryID: command.EntryID}
-	encoded, err := json.Marshal(outcome)
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
-	}
-	if state.Receipts == nil {
-		state.Receipts = make(map[string]QualificationCommandReceipt)
-	}
-	payloadCommand := rosterCorrectionPayload(command)
-	payload, err := json.Marshal(payloadCommand)
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
-	}
-	hash, err := commandPayloadHash(qualifiedEventRosterCorrectionAction, payloadCommand)
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
-	}
-	state.Receipts[command.CommandID] = QualificationCommandReceipt{Action: qualifiedEventRosterCorrectionAction, Payload: payload, PayloadHash: hash, Outcome: encoded}
-	state.Outbox = append(state.Outbox, QualificationOutboxItem{Relation: relation})
-	if err := competition.recordCommand(command.CommandID, qualifiedEventRosterCorrectionAction, competitionHash, outcome, now.UTC()); err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, err
-	}
+	state.record(command.CommandID, qualifiedEventRosterCorrectionAction, rosterCorrectionPayload(command), relation, outcome)
+	competition.recordCommand(command.CommandID, qualifiedEventRosterCorrectionAction, competitionHash, outcome, now.UTC())
 	return outcome, nil
 }
 
@@ -134,91 +107,37 @@ func qualificationCorrectionOutcomeMatchesCompetitionReceipt(outcome QualifiedEv
 	return err == nil && bytes.Equal(expected, recorded)
 }
 
-func (s *QualificationState) appendCorrectionRelation(command QualificationCommand, now time.Time) (QualificationRelation, error) {
-	if s == nil || command.SupersedesID == "" || command.CorrectionReason == "" || command.RelationID == "" || command.TargetCompetitionID != s.TargetCompetitionID || command.CreatorProgrammeRecordID == "" || command.CreatorUserID == "" || command.ChampionUserID == "" || command.CreatorUserID == command.ChampionUserID || command.RuleVersion == "" || command.ActorUserID == "" || command.AuthorityEvidenceID == "" || command.Evidence.Validate() != nil {
-		return QualificationRelation{}, ErrInvalidQualification
-	}
-	for _, relation := range s.Relations {
-		if relation.ID == command.RelationID {
-			return QualificationRelation{}, ErrInvalidQualification
+// replacementRosterMatchesCorrection requires that a correction replaces one
+// champion, with the relation that qualified them, and nobody else.
+func replacementRosterMatchesCorrection(old, replacement []EventRosterMember, command QualificationCommand) bool {
+	replaced := 0
+	difference := make(map[EventRosterMember]int, len(old)+1)
+	for _, member := range old {
+		if member.QualificationRelationID == command.SupersedesID {
+			if member.UserID == command.ChampionUserID {
+				return false
+			}
+			replaced++
+			member.UserID, member.QualificationRelationID = command.ChampionUserID, command.RelationID
 		}
+		difference[member]++
 	}
-	current := s.effectiveRelationForCreator(command.CreatorProgrammeRecordID)
-	if current == nil || current.ID != command.SupersedesID {
-		return QualificationRelation{}, ErrInvalidQualification
+	for _, member := range replacement {
+		difference[member]--
 	}
-	relation := QualificationRelation{ID: command.RelationID, TargetCompetitionID: command.TargetCompetitionID, CreatorProgrammeRecordID: command.CreatorProgrammeRecordID, CreatorUserID: command.CreatorUserID, ChampionUserID: command.ChampionUserID, Evidence: command.Evidence, RuleVersion: command.RuleVersion, ActorUserID: command.ActorUserID, AuthorityEvidenceID: command.AuthorityEvidenceID, SupersedesID: command.SupersedesID, CorrectionReason: command.CorrectionReason, AdjudicationID: command.AdjudicationID, CreatedAt: now.UTC()}
-	s.Relations = append(s.Relations, relation)
-	return relation, nil
-}
-
-func oldRosterReferencesRelation(roster EventRosterSnapshot, relationID QualificationRelationID) bool {
-	for _, member := range roster.Members {
-		if member.QualificationRelationID == relationID {
-			return true
-		}
-	}
-	return false
-}
-
-func replacementRosterMatchesCorrection(old, replacement EventRosterSnapshot, command QualificationCommand, previous *QualificationRelation) bool {
-	if previous == nil || len(old.Members) != len(replacement.Members) {
-		return false
-	}
-	var oldChampion EventRosterMember
-	championCount := 0
-	unchanged := make(map[EventRosterMember]int, len(old.Members))
-	for _, member := range old.Members {
-		if member.QualificationRelationID == previous.ID {
-			oldChampion = member
-			championCount++
-			continue
-		}
-		unchanged[member]++
-	}
-	if championCount != 1 || oldChampion.UserID == command.ChampionUserID {
-		return false
-	}
-	newChampionCount := 0
-	for _, member := range replacement.Members {
-		if member.Role == oldChampion.Role && member.UserID == command.ChampionUserID && member.QualificationRelationID == command.RelationID && member.CreatorProgrammeRecordID == oldChampion.CreatorProgrammeRecordID {
-			newChampionCount++
-			continue
-		}
-		if unchanged[member] == 0 {
-			return false
-		}
-		unchanged[member]--
-	}
-	if newChampionCount != 1 {
-		return false
-	}
-	for _, count := range unchanged {
+	for _, count := range difference {
 		if count != 0 {
 			return false
 		}
 	}
-	return true
+	return replaced == 1
 }
 
-func qualificationHasOtherEffectiveChampion(state *QualificationState, command QualificationCommand) bool {
-	for _, relation := range state.Relations {
-		if current := state.effectiveRelationForCreator(relation.CreatorProgrammeRecordID); current != nil && current.ID == relation.ID && relation.CreatorProgrammeRecordID != command.CreatorProgrammeRecordID && relation.ChampionUserID == command.ChampionUserID {
-			return true
-		}
-	}
-	return false
-}
-
-func replaceQualifiedEntryAndSafeLineups(competition *Competition, entryID EntryID, roster EventRosterSnapshot) error {
-	entry := competition.findEntry(entryID)
-	if entry == nil {
-		return ErrEntryNotFound
-	}
+func replaceQualifiedEntryAndSafeLineups(competition *Competition, entry *Entry, roster EventRosterSnapshot) error {
 	for stageIndex := range competition.Stages {
 		for contestIndex := range competition.Stages[stageIndex].Contests {
 			contest := &competition.Stages[stageIndex].Contests[contestIndex]
-			if !contestHasEntry(contest, entryID) {
+			if !contestHasEntry(contest, entry.ID) {
 				continue
 			}
 			if !contest.StartedAt.IsZero() || contest.Status == ContestStatusStarted || contest.Status == ContestStatusCompleted || len(contest.Results) != 0 {
@@ -234,7 +153,7 @@ func replaceQualifiedEntryAndSafeLineups(competition *Competition, entryID Entry
 		for contestIndex := range competition.Stages[stageIndex].Contests {
 			contest := &competition.Stages[stageIndex].Contests[contestIndex]
 			for lineupIndex := range contest.Lineups {
-				if contest.Lineups[lineupIndex].EntryID == entryID {
+				if contest.Lineups[lineupIndex].EntryID == entry.ID {
 					contest.Lineups[lineupIndex].Members = eventRosterMembersAsRoster(roster.Members)
 					contest.Revision++
 				}

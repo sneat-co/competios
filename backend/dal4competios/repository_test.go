@@ -83,6 +83,7 @@ func (byeRoundTripPorts) CallbackResource(id contract4competios.ExecutionRequest
 }
 
 func TestRepositoryConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckRepository(func() competios.Repository {
 		return New(sneatcoretesting.NewInMemoryTestDB())
 	}) {
@@ -91,6 +92,7 @@ func TestRepositoryConformance(t *testing.T) {
 }
 
 func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	ports := byeRoundTripPorts{}
@@ -130,6 +132,7 @@ func TestRepositoryRoundTripsByeCapableKnockoutSnapshot(t *testing.T) {
 }
 
 func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckIndividualEnrollmentApplication(
 		func() competios.Repository {
 			return New(sneatcoretesting.NewInMemoryTestDB())
@@ -140,6 +143,7 @@ func TestIndividualEnrollmentApplicationConformance(t *testing.T) {
 }
 
 func TestManagedEnrollmentApplicationConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckManagedEnrollmentApplication(
 		func() competios.Repository {
 			return New(sneatcoretesting.NewInMemoryTestDB())
@@ -150,6 +154,7 @@ func TestManagedEnrollmentApplicationConformance(t *testing.T) {
 }
 
 func TestExecutionPolicyIsolationConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckExecutionPolicyIsolation(
 		func() competios.Repository {
 			return New(sneatcoretesting.NewInMemoryTestDB())
@@ -160,6 +165,7 @@ func TestExecutionPolicyIsolationConformance(t *testing.T) {
 }
 
 func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	injected := errors.New("physical write must not run")
 	armed := false
@@ -210,6 +216,7 @@ func TestCompetitionNoopUpdateSkipsPhysicalWrites(t *testing.T) {
 }
 
 func TestIndividualEnrollmentReplaySurvivesArmedPhysicalWriteFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	injected := errors.New("physical replay write")
 	armed := false
@@ -286,6 +293,7 @@ func TestIndividualEnrollmentReplaySurvivesArmedPhysicalWriteFailure(t *testing.
 }
 
 func TestDraftRepositoryConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckMultiDraftRepository(func(hook func(string) error) competios.DraftRepository {
 		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}, hook)
 	}) {
@@ -294,6 +302,7 @@ func TestDraftRepositoryConformance(t *testing.T) {
 }
 
 func TestProvisionalDraftRepositoryConformance(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckProvisionalDraftRepository(func(hook func(string) error) competios.DraftRepository {
 		return NewWithDraftFailureHook(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}, hook)
 	}) {
@@ -302,12 +311,14 @@ func TestProvisionalDraftRepositoryConformance(t *testing.T) {
 }
 
 func TestScopedCommandNamespaceBusinessMigrationConformanceMemory(t *testing.T) {
+	t.Parallel()
 	runScopedCommandNamespaceBusinessMigrationConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
 }
 
 func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -371,6 +382,7 @@ func TestSubmittedCompetitionReplayAndReadFailClosedWhenTermsAreTampered(t *test
 }
 
 func TestPersistedSubmitCompetitionSnapshotFailsClosedWhenTampered(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -403,6 +415,7 @@ func TestPersistedSubmitCompetitionSnapshotFailsClosedWhenTampered(t *testing.T)
 }
 
 func TestPersistedPrimarySwitchSnapshotFailsClosedWhenTampered(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -439,6 +452,7 @@ func TestPersistedPrimarySwitchSnapshotFailsClosedWhenTampered(t *testing.T) {
 }
 
 func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
@@ -459,7 +473,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 					return err
 				}
 				delete(prior.CommandReceipts, command.CommandID)
-				return writeDraft(ctx, tx, prior, persisted, true, repository.failDraft)
+				return writeDraft(ctx, tx, prior, persisted, repository.failDraft)
 			},
 		},
 		{
@@ -504,7 +518,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 				if err := prior.Validate(); err != nil {
 					return err
 				}
-				return writeDraft(ctx, tx, prior, persisted, true, repository.failDraft)
+				return writeDraft(ctx, tx, prior, persisted, repository.failDraft)
 			},
 		},
 		{
@@ -538,7 +552,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 				if err := prior.Validate(); err != nil {
 					return err
 				}
-				return writeDraft(ctx, tx, prior, persisted, true, repository.failDraft)
+				return writeDraft(ctx, tx, prior, persisted, repository.failDraft)
 			},
 		},
 	} {
@@ -637,6 +651,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 }
 
 func TestSubmitReplayRequiresCompetitionSourceAssociation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
@@ -706,6 +721,7 @@ func TestSubmitReplayRequiresCompetitionSourceAssociation(t *testing.T) {
 }
 
 func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageDALOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -791,6 +807,7 @@ func TestLegacyScopedCommandBoundaryMigratesUnsealedOverPageDALOwner(t *testing.
 }
 
 func TestLegacyScopedCommandNamespacePageFailureRollsBackMigration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	injected := errors.New("second namespace page failed")
@@ -877,6 +894,7 @@ func TestLegacyScopedCommandNamespacePageFailureRollsBackMigration(t *testing.T)
 }
 
 func TestLegacyAggregateReceiptMigrationSealsDALNamespaceAndRejectsCollisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	var writes []string
@@ -997,6 +1015,7 @@ func TestLegacyAggregateReceiptMigrationSealsDALNamespaceAndRejectsCollisions(t 
 }
 
 func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name    string
 		corrupt func(context.Context, dal.ReadwriteTransaction, competios.DraftPrincipal, competios.DraftID) error
@@ -1152,6 +1171,7 @@ func TestCorruptScopedCommandNamespaceFailsClosedWithoutWrites(t *testing.T) {
 }
 
 func TestScopedCommandNamespaceDigestRejectsSameCountIDSubstitutionOnAudit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	var writes []string
@@ -1238,6 +1258,7 @@ func TestScopedCommandNamespaceDigestRejectsSameCountIDSubstitutionOnAudit(t *te
 }
 
 func TestLegacyStartReceiptLazilyReservesSharedCommandNamespace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -1277,6 +1298,7 @@ func TestLegacyStartReceiptLazilyReservesSharedCommandNamespace(t *testing.T) {
 }
 
 func TestLegacyReceiptReplaysBackfillScopedLedgerOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	principal := competios.DraftPrincipal{Subject: "legacy-replay-owner", SpaceID: "legacy-replay-space"}
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)
@@ -1466,6 +1488,7 @@ func TestLegacyReceiptReplaysBackfillScopedLedgerOnce(t *testing.T) {
 }
 
 func TestLegacySourceLessDraftCompetitionFailsClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -1485,6 +1508,7 @@ func TestLegacySourceLessDraftCompetitionFailsClosed(t *testing.T) {
 }
 
 func TestDraftPayloadRoundTripsAcrossChunks(t *testing.T) {
+	t.Parallel()
 	createdAt := time.Date(2026, time.July, 28, 12, 0, 0, 0, time.UTC)
 	draft, err := competios.NewChessRaidersDraft(competios.NewDraftInput{
 		ID: "chunked-draft", OwnerSubject: "owner", OwnerSpaceID: "space", RulesetVersion: "v1", CreatedAt: createdAt,
@@ -1522,6 +1546,7 @@ func TestDraftPayloadRoundTripsAcrossChunks(t *testing.T) {
 }
 
 func TestDraftStorageShapeAndTamperFailsClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -1552,6 +1577,7 @@ func TestDraftStorageShapeAndTamperFailsClosed(t *testing.T) {
 }
 
 func TestStartReceiptPinsActiveDraftRuleset(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -1599,6 +1625,7 @@ func TestStartReceiptPinsActiveDraftRuleset(t *testing.T) {
 }
 
 func TestStartReceiptPayloadRemainsReadableByMilestoneOne(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -1651,6 +1678,7 @@ func TestStartReceiptPayloadRemainsReadableByMilestoneOne(t *testing.T) {
 }
 
 func TestStartResumeDoesNotApplyCreationCeilingToExistingPrimary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -1668,14 +1696,14 @@ func TestStartResumeDoesNotApplyCreationCeilingToExistingPrimary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		ids, previous, found, err := loadDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0)
+		ids, _, found, err := loadDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0)
 		if err != nil || !found {
 			return fmt.Errorf("load primary owner page: found=%t err=%v", found, err)
 		}
 		for index := len(ids); index < maxDraftsPerOwnerPage; index++ {
 			ids = append(ids, competios.DraftID(fmt.Sprintf("ceiling-resume-history-%02d", index)))
 		}
-		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, previous, true, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, repository.failDraft); err != nil {
 			return err
 		}
 		return writeDraftOwnerIndex(ctx, tx, competios.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{
@@ -1702,6 +1730,7 @@ func TestStartResumeDoesNotApplyCreationCeilingToExistingPrimary(t *testing.T) {
 }
 
 func TestSynchronousLegacyNamespaceMigrationLimitDAL(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	var writes []string
@@ -1735,6 +1764,7 @@ func TestSynchronousLegacyNamespaceMigrationLimitDAL(t *testing.T) {
 }
 
 func TestDraftOwnerIndexPreservesHistoryBeyondOnePage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -1797,6 +1827,7 @@ func TestDraftOwnerIndexPreservesHistoryBeyondOnePage(t *testing.T) {
 }
 
 func TestDraftTransactionRollbackThenRetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	injected := errors.New("rollback before draft write")
 	fail := true
@@ -1823,6 +1854,7 @@ func TestDraftTransactionRollbackThenRetry(t *testing.T) {
 }
 
 func TestAdditionalReplayExpiryClearsPromotedPrimarySlot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	repository := New(db)
@@ -1861,6 +1893,7 @@ func TestAdditionalReplayExpiryClearsPromotedPrimarySlot(t *testing.T) {
 }
 
 func TestMakePrimaryFailsClosedWhenOwnerIndexOmitsAffectedDraft(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		ids  []competios.DraftID
@@ -1889,7 +1922,7 @@ func TestMakePrimaryFailsClosedWhenOwnerIndexOmitsAffectedDraft(t *testing.T) {
 				if err != nil || !found {
 					return fmt.Errorf("load owner page: %+v, %v", previous, err)
 				}
-				return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, test.ids, previous, true, repository.failDraft)
+				return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, test.ids, repository.failDraft)
 			}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 				t.Fatal(err)
 			}
@@ -1901,6 +1934,7 @@ func TestMakePrimaryFailsClosedWhenOwnerIndexOmitsAffectedDraft(t *testing.T) {
 }
 
 func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var points []string
 	repository := NewWithDraftFailureHook(sneatcoretesting.NewInMemoryTestDB(), func(point string) error {
@@ -1941,7 +1975,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 	competition := testCompetition(t)
 	if err := repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		ctx = context.WithValue(ctx, draftScopedCommandNamespaceSnapshotContextKey{}, namespaceSnapshot)
-		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
+		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, repository.failDraft); err != nil {
 			return err
 		}
 		if err := writeDraftSlot(ctx, tx, competios.AuthenticatedDraftOwner(principal), draft.GameID, draft.ID, repository.failDraft); err != nil {
@@ -1963,7 +1997,14 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		if err := writeDraftStartReceipt(ctx, tx, competios.AuthenticatedDraftOwner(principal), draft.GameID, receipt, repository.failDraft); err != nil {
 			return err
 		}
-		primaryReceipt := competios.DraftPrimarySwitchReceipt{CommandID: "hook-switch-receipt", Target: draft.ID, CanonicalPayload: []byte(`{}`)}
+		primaryReceipt, err := competios.NewDraftPrimarySwitchReceipt(competios.MakePrimaryDraftCommand{
+			CommandID: "hook-switch-receipt", Principal: principal, Target: draft.ID, ExpectedAggregateVersion: 1,
+		}, "", competios.DraftMutationOutcome{
+			DraftID: draft.ID, State: draft.State, AggregateVersion: 2, ContentRevision: draft.ContentRevision, ExpiresAt: draft.ExpiresAt,
+		}, now)
+		if err != nil {
+			return err
+		}
 		if err := writeDraftPrimarySwitchReceipt(ctx, tx, competios.AuthenticatedDraftOwner(principal), draft.GameID, primaryReceipt, repository.failDraft); err != nil {
 			return err
 		}
@@ -1980,7 +2021,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		if err := writeSubmittedCompetition(ctx, tx, draft.ID, competition, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, []competios.DraftID{draft.ID}, persistedDraftOwnerPage{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, []competios.DraftID{draft.ID}, repository.failDraft); err != nil {
 			return err
 		}
 		return writeDraftOwnerIndex(ctx, tx, competios.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)
@@ -2010,6 +2051,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 }
 
 func TestDraftContentionCommitsOnePrimaryDraft(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	principal := competios.DraftPrincipal{Subject: "contention-owner", SpaceID: "contention-space"}
@@ -2055,6 +2097,7 @@ func TestDraftContentionCommitsOnePrimaryDraft(t *testing.T) {
 }
 
 func TestCompetitionEnvelopeRoundTrip(t *testing.T) {
+	t.Parallel()
 	competition := testCompetition(t)
 	persisted, chunks, err := encodeCompetition(competition)
 	if err != nil {
@@ -2098,6 +2141,7 @@ func TestCompetitionEnvelopeRoundTrip(t *testing.T) {
 }
 
 func TestRepositoryRoundTripsCompetitionLargerThanFirestoreDocumentLimit(t *testing.T) {
+	t.Parallel()
 	competition, err := competios.NewCompetition(competios.NewCompetitionInput{
 		ID:               "large-cup",
 		Name:             "Large Cup",
@@ -2176,6 +2220,7 @@ func TestRepositoryRoundTripsCompetitionLargerThanFirestoreDocumentLimit(t *test
 }
 
 func TestManagedAggregateJSONBudgetFitsEffectiveChunkCapacity(t *testing.T) {
+	t.Parallel()
 	const managedAggregateJSONBytes = 4 * 1024 * 1024
 	const envelopeBytes = len(`{"padding":""}`)
 	raw := []byte(
@@ -2225,6 +2270,14 @@ func TestManagedAggregateJSONBudgetFitsEffectiveChunkCapacity(t *testing.T) {
 	)
 }
 
+func encodeCompetitionJSON(id competios.CompetitionID, raw []byte) (persistedCompetitionRecord, [][]byte, error) {
+	manifest, chunks, err := competitionFormat.seal(json.RawMessage(raw))
+	return persistedCompetitionRecord{
+		SchemaVersion: manifest.SchemaVersion, Encoding: manifest.Encoding, ChunkCount: manifest.ChunkCount,
+		PayloadSize: manifest.PayloadSize, PayloadSHA256: manifest.PayloadSHA256,
+	}, chunks, err
+}
+
 func deterministicText(seed, length int) string {
 	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	value := uint64(seed + 1)
@@ -2239,6 +2292,7 @@ func deterministicText(seed, length int) string {
 }
 
 func TestRepositoryRejectsUnsupportedPersistedSchema(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -2257,6 +2311,7 @@ func TestRepositoryRejectsUnsupportedPersistedSchema(t *testing.T) {
 }
 
 func TestRepositoryRejectsMalformedPersistedAggregate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -2273,6 +2328,7 @@ func TestRepositoryRejectsMalformedPersistedAggregate(t *testing.T) {
 }
 
 func TestRepositoryRejectsSemanticallyMalformedPersistedAggregate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := sneatcoretesting.NewInMemoryTestDB()
 	repository := New(db)
@@ -2346,6 +2402,7 @@ func writePersistedCompetition(
 }
 
 func TestRepositoryRejectsUnsafeIDsBeforeDatabaseAccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(nil)
 	for _, id := range []competios.CompetitionID{"", "a/b", "a%2Fb"} {
@@ -2366,6 +2423,7 @@ func TestRepositoryRejectsUnsafeIDsBeforeDatabaseAccess(t *testing.T) {
 }
 
 func TestRepositoryRejectsMissingDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(nil)
 	competition := testCompetition(t)
@@ -2384,6 +2442,7 @@ func TestRepositoryRejectsMissingDatabase(t *testing.T) {
 }
 
 func TestRepositoryRejectsCallbackIdentityChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := New(sneatcoretesting.NewInMemoryTestDB())
 	competition := testCompetition(t)
@@ -2406,6 +2465,7 @@ func TestRepositoryRejectsCallbackIdentityChange(t *testing.T) {
 }
 
 func TestRepositoryUpdateDoesNotReturnProvisionalAggregateAfterCommitFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	backingDB := sneatcoretesting.NewInMemoryTestDB()
 	competition := testCompetition(t)

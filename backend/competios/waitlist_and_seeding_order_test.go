@@ -14,6 +14,7 @@ import (
 // recomputed with another on a retry or replica, which is indistinguishable
 // from a rigged draw to a participant.
 func TestSeedOrderRandomPolicyIsDeterministicForAGivenSeed(t *testing.T) {
+	t.Parallel()
 	entries := []Entry{testEntry(1, ParticipantKindPerson), testEntry(2, ParticipantKindPerson), testEntry(3, ParticipantKindPerson), testEntry(4, ParticipantKindPerson)}
 	input := SeedInput{Policy: SeedPolicyRandom, RandomSeed: 42, ActorUserID: "organiser"}
 	first, err := seedOrder(entries, input)
@@ -45,6 +46,7 @@ func TestSeedOrderRandomPolicyIsDeterministicForAGivenSeed(t *testing.T) {
 // entries strictly by their SeedRank, independent of slice input order, and
 // refuses malformed ranking input rather than guessing.
 func TestSeedOrderRankedPolicyOrdersBySeedRank(t *testing.T) {
+	t.Parallel()
 	ranked := []Entry{
 		{ID: "c", SeedRank: 3},
 		{ID: "a", SeedRank: 1},
@@ -75,6 +77,7 @@ func TestSeedOrderRankedPolicyOrdersBySeedRank(t *testing.T) {
 // exactly the entries actually enrolled — the organiser equivalent of the
 // ranked and random policies' own strictness.
 func TestSeedOrderAdminPolicyRequiresExactSet(t *testing.T) {
+	t.Parallel()
 	entries := []Entry{{ID: "a"}, {ID: "b"}, {ID: "c"}}
 	order, err := seedOrder(entries, SeedInput{Policy: SeedPolicyAdmin, AdminOrder: []EntryID{"c", "a", "b"}, ActorUserID: "organiser"})
 	if err != nil || !reflect.DeepEqual(order, []EntryID{"c", "a", "b"}) {
@@ -93,6 +96,7 @@ func TestSeedOrderAdminPolicyRequiresExactSet(t *testing.T) {
 // unrecognised policy both fail closed rather than defaulting to any one
 // concrete ordering.
 func TestSeedOrderRejectsMissingActorAndUnknownPolicy(t *testing.T) {
+	t.Parallel()
 	entries := []Entry{{ID: "a"}}
 	if _, err := seedOrder(entries, SeedInput{Policy: SeedPolicyAdmin, AdminOrder: []EntryID{"a"}}); !errors.Is(err, ErrInvalidSeeding) {
 		t.Fatalf("seedOrder() with no ActorUserID = %v, want ErrInvalidSeeding", err)
@@ -115,6 +119,7 @@ func TestSeedOrderRejectsMissingActorAndUnknownPolicy(t *testing.T) {
 // more than one), which participants would see as an unarguable but
 // incorrect capacity decision.
 func TestLegacyWithdrawalPromotesOnlyTheEarliestWaitlistedEntry(t *testing.T) {
+	t.Parallel()
 	competition := newManagedCompetition(t, ParticipantKindTeam, EnrollmentPolicyOpen)
 	request := managedCommand(
 		competition, "request-managed-team", "managed-team-entry", "managed-team-space",

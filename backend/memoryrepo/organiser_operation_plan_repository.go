@@ -66,17 +66,12 @@ func (r *OrganiserOperationPlanRepository) UpdateOrganiserOperationPlan(_ contex
 	if current == nil {
 		return nil, contract4competios.ErrNotFound
 	}
-	candidate, err := competios.CloneOrganiserOperationPlan(current)
-	if err != nil {
-		return nil, err
-	}
-	if err := update(candidate); err != nil {
-		return nil, err
-	}
-	if candidate.SeriesSpaceID != spaceID || candidate.EditionID != editionID || candidate.Version != current.Version+1 || candidate.Validate() != nil {
-		return nil, competios.ErrInvalidCommand
-	}
-	committed, err := competios.CloneOrganiserOperationPlan(candidate)
+	committed, err := revise(current, competios.CloneOrganiserOperationPlan, func(candidate *competios.OrganiserOperationPlan) error {
+		if candidate.SeriesSpaceID != spaceID || candidate.EditionID != editionID || candidate.Version != current.Version+1 || candidate.Validate() != nil {
+			return competios.ErrInvalidCommand
+		}
+		return nil
+	}, update)
 	if err != nil {
 		return nil, err
 	}

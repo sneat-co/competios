@@ -227,15 +227,9 @@ func (s *EventService) CreateEvent(ctx context.Context, caller contract4competio
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	if err = validateTournamentInput(command.Primary); err != nil {
-		return EventMutationOutcome{}, err
-	}
-	payloadHash, err := commandPayloadHash("create-event", command)
-	if err != nil {
-		return EventMutationOutcome{}, ErrInvalidCommand
-	}
+	payloadHash := commandPayloadHash("create-event", command)
 	eventID, err := s.identities.IssueEventID(ctx, command.CommandID)
-	if err != nil || ValidateEventID(eventID) != nil {
+	if err != nil {
 		return EventMutationOutcome{}, ErrInvalidEventRecord
 	}
 	createdAt := s.now().UTC()
@@ -252,32 +246,15 @@ func (s *EventService) CreateEvent(ctx context.Context, caller contract4competio
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	eventReceipt, err := NewEventReceipt(EventCommandCreateEvent, command.CommandID, payloadHash, event, createdAt)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	tournamentReceipt, err := NewTournamentReceipt(EventCommandCreateEvent, command.CommandID, payloadHash, tournament, candidate, createdAt)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	creation := EventCreation{Event: event, EventReceipt: eventReceipt, PrimaryTournament: tournament, TournamentReceipt: tournamentReceipt}
+	creation := EventCreation{Event: event, PrimaryTournament: tournament}
+	creation.EventReceipt, creation.TournamentReceipt = eventReceipts(EventCommandCreateEvent, command.CommandID, payloadHash, event, tournament, candidate, createdAt)
 	if err = ValidateEventCreation(creation); err != nil {
 		return EventMutationOutcome{}, err
 	}
-	adapter := &eventCreationAdapter{repository: s.events, creation: creation}
-	outcome, _, err := s.creation.EnsureCompetitionUsingRepository(ctx, caller, competitionCommandID, competitionInput, adapter)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	if adapter.event.Event == nil || adapter.tournament.Tournament == nil ||
-		adapter.tournament.Tournament.CompetitionID != outcome.CompetitionID {
-		return EventMutationOutcome{}, ErrEventMappingConflict
-	}
-	workspace, err := s.organiserWorkspace(ctx, caller, adapter.event)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	return EventMutationOutcome{Workspace: workspace, Replayed: !adapter.created}, nil
+	return s.commitTournament(ctx, caller, competitionCommandID, competitionInput,
+		func(competition *Competition, receipt CompetitionCreationReceipt) (EventRecord, TournamentRecord, *Competition, bool, error) {
+			return s.events.CreateEvent(ctx, creation, competition, receipt)
+		})
 }
 
 // AddTournament appends a second (or later) Tournament with its own participant
@@ -290,22 +267,14 @@ func (s *EventService) AddTournament(ctx context.Context, caller contract4compet
 	if !validCommandID(command.CommandID) || ValidateEventID(command.EventID) != nil || command.ExpectedEventVersion < 1 {
 		return EventMutationOutcome{}, ErrInvalidCommand
 	}
-	if err := validateTournamentInput(command.Tournament); err != nil {
-		return EventMutationOutcome{}, err
-	}
-	existing, err := s.events.GetEvent(ctx, command.EventID)
+	payloadHash := commandPayloadHash("add-tournament", command)
+	existing, replayed, err := s.openEventCommand(ctx, caller, EventCommandAddTournament, command.CommandID, payloadHash, command.EventID, command.ExpectedEventVersion)
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	if err = s.authorizer.AuthorizeEventOrganiser(ctx, caller, existing.Event.OwnerSpaceID); err != nil {
-		return EventMutationOutcome{}, err
-	}
-	if existing.Event.Version != command.ExpectedEventVersion {
-		return EventMutationOutcome{}, ErrEventStaleVersion
-	}
-	payloadHash, err := commandPayloadHash("add-tournament", command)
-	if err != nil {
-		return EventMutationOutcome{}, ErrInvalidCommand
+	if replayed {
+		workspace, err := s.workspace(ctx, existing, true)
+		return EventMutationOutcome{Workspace: workspace, Replayed: true}, err
 	}
 	updatedAt := s.now().UTC()
 	tournament, competitionInput, err := s.newTournament(ctx, existing.Event.ID, command.CommandID+":tournament", existing.Event.OwnerSpaceID, command.Tournament, updatedAt)
@@ -313,10 +282,7 @@ func (s *EventService) AddTournament(ctx context.Context, caller contract4compet
 		return EventMutationOutcome{}, err
 	}
 	tournament.Lifecycle, tournament.Visibility = existing.Event.Lifecycle, existing.Event.Visibility
-	next, err := CloneEvent(existing.Event)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
+	next := *existing.Event
 	next.TournamentIDs = appendSortedTournamentID(next.TournamentIDs, tournament.ID)
 	next.Version, next.UpdatedAt = existing.Event.Version+1, updatedAt
 	competitionCommandID := command.CommandID + ":competition"
@@ -324,33 +290,63 @@ func (s *EventService) AddTournament(ctx context.Context, caller contract4compet
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	eventReceipt, err := NewEventReceipt(EventCommandAddTournament, command.CommandID, payloadHash, next, updatedAt)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	tournamentReceipt, err := NewTournamentReceipt(EventCommandAddTournament, command.CommandID, payloadHash, tournament, candidate, updatedAt)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	addition := TournamentAddition{ExpectedEventVersion: command.ExpectedEventVersion, Event: next, EventReceipt: eventReceipt,
-		Tournament: tournament, TournamentReceipt: tournamentReceipt}
+	addition := TournamentAddition{ExpectedEventVersion: command.ExpectedEventVersion, Event: &next, Tournament: tournament}
+	addition.EventReceipt, addition.TournamentReceipt = eventReceipts(EventCommandAddTournament, command.CommandID, payloadHash, &next, tournament, candidate, updatedAt)
 	if err = ValidateTournamentAddition(addition); err != nil {
 		return EventMutationOutcome{}, err
 	}
-	adapter := &eventAdditionAdapter{repository: s.events, addition: addition}
-	outcome, _, err := s.creation.EnsureCompetitionUsingRepository(ctx, caller, competitionCommandID, competitionInput, adapter)
+	return s.commitTournament(ctx, caller, competitionCommandID, competitionInput,
+		func(competition *Competition, receipt CompetitionCreationReceipt) (EventRecord, TournamentRecord, *Competition, bool, error) {
+			return s.events.AddTournament(ctx, addition, competition, receipt)
+		})
+}
+
+// openEventCommand loads the Event a command changes, under current organiser
+// authority. It reports a replay when the current revision of the Event is the
+// one this very command committed, so that a retry after a lost response is not
+// mistaken for a command that saw a stale Event.
+func (s *EventService) openEventCommand(ctx context.Context, caller contract4competios.CallerContext, kind EventCommandKind, commandID, payloadHash string, id EventID, expectedVersion int64) (EventRecord, bool, error) {
+	existing, err := s.events.GetEvent(ctx, id)
 	if err != nil {
-		return EventMutationOutcome{}, err
+		return EventRecord{}, false, err
 	}
-	if adapter.event.Event == nil || adapter.tournament.Tournament == nil ||
-		adapter.tournament.Tournament.CompetitionID != outcome.CompetitionID {
-		return EventMutationOutcome{}, ErrEventMappingConflict
+	if err = s.authorizer.AuthorizeEventOrganiser(ctx, caller, existing.Event.OwnerSpaceID); err != nil {
+		return EventRecord{}, false, err
+	}
+	if existing.Receipt.Kind == kind && existing.Receipt.CommandID == commandID {
+		if existing.Receipt.PayloadHash != payloadHash {
+			return EventRecord{}, false, ErrCommandConflict
+		}
+		return existing, true, nil
+	}
+	if existing.Event.Version != expectedVersion {
+		return EventRecord{}, false, ErrEventStaleVersion
+	}
+	return existing, false, nil
+}
+
+// eventReceipts describes the Event and Tournament revisions of one command.
+// A record that cannot be described gets an empty receipt, which the
+// validators of every commit refuse.
+func eventReceipts(kind EventCommandKind, commandID, payloadHash string, event *Event, tournament *Tournament, competition *Competition, at time.Time) (EventReceipt, TournamentReceipt) {
+	eventReceipt, _ := NewEventReceipt(kind, commandID, payloadHash, event, at)
+	tournamentReceipt, _ := NewTournamentReceipt(kind, commandID, payloadHash, tournament, competition, at)
+	return eventReceipt, tournamentReceipt
+}
+
+// tournamentCommit writes a genesis Competition together with the Tournament
+// it is mapped to.
+type tournamentCommit func(*Competition, CompetitionCreationReceipt) (EventRecord, TournamentRecord, *Competition, bool, error)
+
+// commitTournament commits a Tournament under the protected Competition
+// creation authority and answers with the workspace of its Event.
+func (s *EventService) commitTournament(ctx context.Context, caller contract4competios.CallerContext, competitionCommandID string, input NewCompetitionInput, commit tournamentCommit) (EventMutationOutcome, error) {
+	adapter := &tournamentCreationAdapter{commit: commit}
+	if _, _, err := s.creation.EnsureCompetitionUsingRepository(ctx, caller, competitionCommandID, input, adapter); err != nil {
+		return EventMutationOutcome{}, err
 	}
 	workspace, err := s.organiserWorkspace(ctx, caller, adapter.event)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	return EventMutationOutcome{Workspace: workspace, Replayed: !adapter.created}, nil
+	return EventMutationOutcome{Workspace: workspace, Replayed: err == nil && !adapter.created}, err
 }
 
 // PublishEvent is the one transition that makes an Event and every Tournament
@@ -365,15 +361,14 @@ func (s *EventService) PublishEvent(ctx context.Context, caller contract4competi
 		len(command.ExpectedTournamentVersions) == 0 || len(command.ExpectedTournamentVersions) > 64 {
 		return EventMutationOutcome{}, ErrInvalidCommand
 	}
-	existing, err := s.events.GetEvent(ctx, command.EventID)
+	payloadHash := commandPayloadHash("publish-event", command)
+	existing, replayed, err := s.openEventCommand(ctx, caller, EventCommandPublishEvent, command.CommandID, payloadHash, command.EventID, command.ExpectedEventVersion)
 	if err != nil {
 		return EventMutationOutcome{}, err
 	}
-	if err = s.authorizer.AuthorizeEventOrganiser(ctx, caller, existing.Event.OwnerSpaceID); err != nil {
-		return EventMutationOutcome{}, err
-	}
-	if existing.Event.Version != command.ExpectedEventVersion {
-		return EventMutationOutcome{}, ErrEventStaleVersion
+	if replayed {
+		workspace, err := s.workspace(ctx, existing, true)
+		return EventMutationOutcome{Workspace: workspace, Replayed: true}, err
 	}
 	tournaments, err := s.events.ListEventTournaments(ctx, existing.Event.ID)
 	if err != nil {
@@ -382,45 +377,29 @@ func (s *EventService) PublishEvent(ctx context.Context, caller contract4competi
 	if len(tournaments) != len(existing.Event.TournamentIDs) || len(tournaments) != len(command.ExpectedTournamentVersions) {
 		return EventMutationOutcome{}, ErrEventStaleVersion
 	}
-	payloadHash, err := commandPayloadHash("publish-event", command)
-	if err != nil {
-		return EventMutationOutcome{}, ErrInvalidCommand
-	}
 	publishedAt := s.now().UTC()
-	next, err := CloneEvent(existing.Event)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
+	next := *existing.Event
 	next.Lifecycle, next.Visibility = EventLifecyclePublished, VisibilityPublic
 	next.Version, next.UpdatedAt = existing.Event.Version+1, publishedAt
-	eventReceipt, err := NewEventReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, next, publishedAt)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
+	eventReceipt, _ := NewEventReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, &next, publishedAt)
 	transitions := make([]TournamentTransition, 0, len(tournaments))
 	for _, record := range tournaments {
 		expected, listed := command.ExpectedTournamentVersions[record.Tournament.ID]
 		if !listed || record.Tournament.Version != expected {
 			return EventMutationOutcome{}, ErrEventStaleVersion
 		}
-		competition, getErr := s.competitions.GetCompetition(ctx, record.Tournament.CompetitionID)
-		if getErr != nil || competition == nil || competition.OwnerSpaceID != existing.Event.OwnerSpaceID {
-			return EventMutationOutcome{}, ErrEventMappingConflict
+		competition, err := s.competitions.tournamentCompetition(ctx, record.Tournament, existing.Event.OwnerSpaceID)
+		if err != nil {
+			return EventMutationOutcome{}, err
 		}
-		published, cloneErr := CloneTournament(record.Tournament)
-		if cloneErr != nil {
-			return EventMutationOutcome{}, cloneErr
-		}
+		published := *record.Tournament
 		published.Lifecycle, published.Visibility = EventLifecyclePublished, VisibilityPublic
-		published.Version, published.UpdatedAt = record.Tournament.Version+1, publishedAt
-		receipt, receiptErr := NewTournamentReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, published, competition, publishedAt)
-		if receiptErr != nil {
-			return EventMutationOutcome{}, receiptErr
-		}
-		transitions = append(transitions, TournamentTransition{ExpectedVersion: expected, Tournament: published, Receipt: receipt})
+		published.Version, published.UpdatedAt = expected+1, publishedAt
+		receipt, _ := NewTournamentReceipt(EventCommandPublishEvent, command.CommandID, payloadHash, &published, competition, publishedAt)
+		transitions = append(transitions, TournamentTransition{ExpectedVersion: expected, Tournament: &published, Receipt: receipt})
 	}
 	sort.Slice(transitions, func(i, j int) bool { return transitions[i].Tournament.ID < transitions[j].Tournament.ID })
-	publication := EventPublication{ExpectedEventVersion: command.ExpectedEventVersion, Event: next, EventReceipt: eventReceipt, Tournaments: transitions}
+	publication := EventPublication{ExpectedEventVersion: command.ExpectedEventVersion, Event: &next, EventReceipt: eventReceipt, Tournaments: transitions}
 	if err = ValidateEventPublication(publication); err != nil {
 		return EventMutationOutcome{}, err
 	}
@@ -429,10 +408,7 @@ func (s *EventService) PublishEvent(ctx context.Context, caller contract4competi
 		return EventMutationOutcome{}, err
 	}
 	workspace, err := s.organiserWorkspace(ctx, caller, stored)
-	if err != nil {
-		return EventMutationOutcome{}, err
-	}
-	return EventMutationOutcome{Workspace: workspace, Replayed: !created}, nil
+	return EventMutationOutcome{Workspace: workspace, Replayed: err == nil && !created}, err
 }
 
 // MigrateLegacyCompetition wraps one unchanged Competition. It creates only the
@@ -456,12 +432,10 @@ func (s *EventService) MigrateLegacyCompetition(ctx context.Context, caller cont
 	if err = s.authorizer.AuthorizeEventOrganiser(ctx, caller, competition.OwnerSpaceID); err != nil {
 		return LegacyCompetitionMigrationOutcome{}, err
 	}
-	eventID, err := s.identities.IssueEventID(ctx, command.CommandID)
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, ErrInvalidEventRecord
-	}
-	tournamentID, err := s.identities.IssueTournamentID(ctx, command.CommandID)
-	if err != nil {
+	eventID, eventErr := s.identities.IssueEventID(ctx, command.CommandID)
+	tournamentID, tournamentErr := s.identities.IssueTournamentID(ctx, command.CommandID)
+	offerID, offerErr := s.identities.IssueParticipationOfferID(ctx, command.CommandID)
+	if errors.Join(eventErr, tournamentErr, offerErr) != nil {
 		return LegacyCompetitionMigrationOutcome{}, ErrInvalidEventRecord
 	}
 	eventPath := "/events/" + command.EventSlug
@@ -469,13 +443,10 @@ func (s *EventService) MigrateLegacyCompetition(ctx context.Context, caller cont
 	if err != nil {
 		return LegacyCompetitionMigrationOutcome{}, err
 	}
-	payloadHash, err := commandPayloadHash("migrate-legacy-competition", struct {
+	payloadHash := commandPayloadHash("migrate-legacy-competition", struct {
 		Command                MigrateLegacyCompetitionCommand
 		CanonicalLegacyAliases []LegacyRouteAlias
 	}{command, aliases})
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, ErrInvalidCommand
-	}
 	if stored, loadErr := s.events.GetLegacyCompetitionWrapper(ctx, competition.ID); loadErr == nil {
 		if stored.CommandID != command.CommandID || stored.PayloadHash != payloadHash {
 			return LegacyCompetitionMigrationOutcome{}, ErrCommandConflict
@@ -503,21 +474,12 @@ func (s *EventService) MigrateLegacyCompetition(ctx context.Context, caller cont
 	if err != nil {
 		return LegacyCompetitionMigrationOutcome{}, ErrInvalidEventRecord
 	}
-	entryKind, err := strictParticipantKindToContract(competition.ParticipantKind)
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, err
-	}
-	offerID, err := s.identities.IssueParticipationOfferID(ctx, command.CommandID)
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, ErrInvalidParticipationOffer
-	}
+	// The wrapper validation below refuses a kind or an offer that is missing.
+	entryKind, _ := strictParticipantKindToContract(competition.ParticipantKind)
 	// A migrated legacy Competition had no Competios offer, so it adopts the
 	// only truthful one: an explicit free, direct offer. Charging for it later
 	// requires a new offer, never an edit of this snapshot.
-	price, mode, err := NewParticipationOffer(offerID, 1, ParticipationOfferInput{Currency: "EUR", FulfilmentMode: contract4competios.RegistrationFulfilmentDirect})
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, err
-	}
+	price, mode, _ := NewParticipationOffer(offerID, 1, ParticipationOfferInput{Currency: "EUR", FulfilmentMode: contract4competios.RegistrationFulfilmentDirect})
 	migratedAt := s.now().UTC()
 	tournament := &Tournament{ID: tournamentID, EventID: eventID, CompetitionID: competition.ID, OwnerSpaceID: competition.OwnerSpaceID,
 		Slug: command.TournamentSlug, Name: strings.TrimSpace(command.TournamentName), ActivityKey: activity.Key,
@@ -527,14 +489,7 @@ func (s *EventService) MigrateLegacyCompetition(ctx context.Context, caller cont
 		Description: strings.TrimSpace(command.Description), Classification: classification, Lifecycle: EventLifecycleDraft,
 		Visibility: VisibilityUnlisted, PrimaryTournamentID: tournamentID, TournamentIDs: []TournamentID{tournamentID},
 		Version: 1, CreatedAt: competition.CreatedAt, UpdatedAt: migratedAt}
-	eventReceipt, err := NewEventReceipt(EventCommandLegacyWrapper, command.CommandID, payloadHash, event, migratedAt)
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, err
-	}
-	tournamentReceipt, err := NewTournamentReceipt(EventCommandLegacyWrapper, command.CommandID, payloadHash, tournament, competition, migratedAt)
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, err
-	}
+	eventReceipt, tournamentReceipt := eventReceipts(EventCommandLegacyWrapper, command.CommandID, payloadHash, event, tournament, competition, migratedAt)
 	receipt := LegacyCompetitionWrapperReceipt{CommandID: command.CommandID, PayloadHash: payloadHash, CompetitionID: competition.ID,
 		CompetitionVersion: competition.Version, CompetitionChecksum: tournamentReceipt.CompetitionChecksum, EventID: eventID,
 		TournamentID: tournamentID, EventChecksum: eventReceipt.EventChecksum, TournamentChecksum: tournamentReceipt.TournamentChecksum,
@@ -602,13 +557,10 @@ func (s *EventService) eventAtCanonicalPath(ctx context.Context, path string) (E
 		return s.events.GetEvent(ctx, attachment.EventID)
 	}
 	record, err := s.events.GetEventBySlug(ctx, rest)
-	if err != nil {
-		return EventRecord{}, err
+	if err == nil && record.Event.CanonicalPath() != path {
+		err = ErrEventNotFound
 	}
-	if record.Event.CanonicalPath() != path {
-		return EventRecord{}, ErrEventNotFound
-	}
-	return record, nil
+	return record, err
 }
 
 func (s *EventService) OrganiserEvents(ctx context.Context, caller contract4competios.CallerContext, spaceID SpaceID) ([]EventWorkspace, error) {
@@ -625,14 +577,21 @@ func (s *EventService) OrganiserEvents(ctx context.Context, caller contract4comp
 	if err != nil {
 		return nil, err
 	}
-	result := make([]EventWorkspace, 0, len(records))
 	for _, record := range records {
-		if record.Event == nil || record.Event.OwnerSpaceID != spaceID {
+		if record.Event.OwnerSpaceID != spaceID {
 			return nil, ErrEventMappingConflict
 		}
-		workspace, loadErr := s.workspace(ctx, record, true)
-		if loadErr != nil {
-			return nil, loadErr
+	}
+	return s.workspaces(ctx, records, true)
+}
+
+// workspaces loads the workspace of each Event, in the order of their slugs.
+func (s *EventService) workspaces(ctx context.Context, records []EventRecord, organiser bool) ([]EventWorkspace, error) {
+	result := make([]EventWorkspace, 0, len(records))
+	for _, record := range records {
+		workspace, err := s.workspace(ctx, record, organiser)
+		if err != nil {
+			return nil, err
 		}
 		result = append(result, workspace)
 	}
@@ -645,26 +604,24 @@ func (s *EventService) PublicEvents(ctx context.Context) ([]EventWorkspace, erro
 	if err != nil {
 		return nil, err
 	}
-	result := make([]EventWorkspace, 0, len(records))
 	for _, record := range records {
-		if record.Event == nil || record.Event.Lifecycle != EventLifecyclePublished || record.Event.Visibility != VisibilityPublic {
+		if !publiclyAddressable(record.Event) {
 			return nil, ErrEventMappingConflict
 		}
-		workspace, loadErr := s.workspace(ctx, record, false)
-		if loadErr != nil {
-			return nil, loadErr
-		}
-		result = append(result, workspace)
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Event.Slug < result[j].Event.Slug })
-	return result, nil
+	return s.workspaces(ctx, records, false)
+}
+
+// publiclyAddressable reports whether anybody may know of the Event.
+func publiclyAddressable(event *Event) bool {
+	return event.Lifecycle == EventLifecyclePublished && event.Visibility == VisibilityPublic
 }
 
 // PublicEvent serves a cold canonical Event URL. A draft, unlisted or missing
 // Event is deliberately indistinguishable.
 func (s *EventService) PublicEvent(ctx context.Context, path string) (EventWorkspace, error) {
 	record, err := s.eventAtCanonicalPath(ctx, path)
-	if err != nil || record.Event == nil || record.Event.Lifecycle != EventLifecyclePublished || record.Event.Visibility != VisibilityPublic {
+	if err != nil || !publiclyAddressable(record.Event) {
 		return EventWorkspace{}, ErrEventNotFound
 	}
 	return s.workspace(ctx, record, false)
@@ -696,19 +653,24 @@ func (s *EventService) PublicEventRouteFor(ctx context.Context, path string) (Pu
 		return PublicEventRoute{}, ErrEventNotFound
 	}
 	canonical := canonicalPublicRouteCandidate(path)
-	if validCanonicalTournamentPath(canonical) {
-		if _, _, err := s.PublicTournament(ctx, canonical); err == nil {
-			return PublicEventRoute{CanonicalPath: canonical, Alias: canonical != path}, nil
-		}
-		return s.supersededEventRoute(ctx, canonical)
-	}
-	if !validCanonicalEventPath(canonical) {
+	if !validCanonicalTournamentPath(canonical) && !validCanonicalEventPath(canonical) {
 		return PublicEventRoute{}, ErrEventNotFound
 	}
-	if _, err := s.PublicEvent(ctx, canonical); err != nil {
-		return s.supersededEventRoute(ctx, canonical)
+	if s.servesPublicly(ctx, canonical) {
+		return PublicEventRoute{CanonicalPath: canonical, Alias: canonical != path}, nil
 	}
-	return PublicEventRoute{CanonicalPath: canonical, Alias: canonical != path}, nil
+	return s.supersededEventRoute(ctx, canonical)
+}
+
+// servesPublicly reports whether a canonical Event or Tournament path resolves.
+func (s *EventService) servesPublicly(ctx context.Context, path string) bool {
+	var err error
+	if validCanonicalTournamentPath(path) {
+		_, _, err = s.PublicTournament(ctx, path)
+	} else {
+		_, err = s.PublicEvent(ctx, path)
+	}
+	return err == nil
 }
 
 // supersededEventRoute answers the permanent redirect for a path an Event used
@@ -721,21 +683,12 @@ func (s *EventService) supersededEventRoute(ctx context.Context, path string) (P
 	if marker := strings.LastIndex(path, "/tournaments/"); marker > 0 {
 		eventPath, suffix = path[:marker], path[marker:]
 	}
-	slug := strings.TrimPrefix(eventPath, "/events/")
-	if !validCanonicalEventPath(eventPath) || strings.Contains(slug, "/") {
-		return PublicEventRoute{}, ErrEventNotFound
-	}
-	record, err := s.events.GetEventBySlug(ctx, slug)
-	if err != nil || record.Event == nil || record.Event.SupersededOneOffPath() != eventPath {
+	record, err := s.events.GetEventBySlug(ctx, strings.TrimPrefix(eventPath, "/events/"))
+	if err != nil || record.Event.SupersededOneOffPath() != eventPath {
 		return PublicEventRoute{}, ErrEventNotFound
 	}
 	canonical := record.Event.CanonicalPath() + suffix
-	if suffix == "" {
-		_, err = s.PublicEvent(ctx, canonical)
-	} else {
-		_, _, err = s.PublicTournament(ctx, canonical)
-	}
-	if err != nil {
+	if !s.servesPublicly(ctx, canonical) {
 		return PublicEventRoute{}, ErrEventNotFound
 	}
 	return PublicEventRoute{CanonicalPath: canonical, Alias: true}, nil
@@ -750,9 +703,6 @@ func canonicalPublicRouteCandidate(path string) string {
 }
 
 func (s *EventService) organiserWorkspace(ctx context.Context, caller contract4competios.CallerContext, record EventRecord) (EventWorkspace, error) {
-	if record.Event == nil || ValidateEvent(record.Event) != nil {
-		return EventWorkspace{}, ErrInvalidEventRecord
-	}
 	if err := s.authorizer.AuthorizeEventOrganiser(ctx, caller, record.Event.OwnerSpaceID); err != nil {
 		return EventWorkspace{}, err
 	}
@@ -760,36 +710,59 @@ func (s *EventService) organiserWorkspace(ctx context.Context, caller contract4c
 }
 
 func (s *EventService) workspace(ctx context.Context, record EventRecord, organiser bool) (EventWorkspace, error) {
-	if record.Event == nil || ValidateEventReceipt(record.Receipt, record.Event) != nil {
+	if ValidateEventReceipt(record.Receipt, record.Event) != nil {
 		return EventWorkspace{}, ErrInvalidEventRecord
 	}
-	tournaments, err := s.events.ListEventTournaments(ctx, record.Event.ID)
+	result, err := loadEventWorkspace(ctx, s.events, s.competitions, record.Event)
 	if err != nil {
 		return EventWorkspace{}, err
 	}
-	if len(tournaments) != len(record.Event.TournamentIDs) {
-		return EventWorkspace{}, ErrEventMappingConflict
-	}
-	result := EventWorkspace{Event: *record.Event, Tournaments: make([]TournamentWorkspace, 0, len(tournaments))}
-	for _, tournament := range tournaments {
-		if tournament.Tournament == nil || ValidateTournamentReceipt(tournament.Receipt, tournament.Tournament) != nil ||
-			tournament.Tournament.EventID != record.Event.ID || !record.Event.HasTournament(tournament.Tournament.ID) {
-			return EventWorkspace{}, ErrEventMappingConflict
-		}
+	for _, tournament := range result.Tournaments {
 		if !organiser && (tournament.Tournament.Lifecycle != EventLifecyclePublished || tournament.Tournament.Visibility != VisibilityPublic) {
 			return EventWorkspace{}, ErrEventNotFound
 		}
-		competition, getErr := s.competitions.GetCompetition(ctx, tournament.Tournament.CompetitionID)
-		if getErr != nil || competition == nil || competition.OwnerSpaceID != record.Event.OwnerSpaceID {
+	}
+	return result, nil
+}
+
+// loadEventWorkspace loads every Tournament of an Event with its mapped
+// Competition, in the order of their slugs, and refuses a closure whose parts
+// do not agree.
+func loadEventWorkspace(ctx context.Context, events EventRepository, competitions *Service, event *Event) (EventWorkspace, error) {
+	records, err := events.ListEventTournaments(ctx, event.ID)
+	if err != nil {
+		return EventWorkspace{}, err
+	}
+	if len(records) != len(event.TournamentIDs) {
+		return EventWorkspace{}, ErrEventMappingConflict
+	}
+	result := EventWorkspace{Event: *event, Tournaments: make([]TournamentWorkspace, 0, len(records))}
+	for _, record := range records {
+		if ValidateTournamentReceipt(record.Receipt, record.Tournament) != nil ||
+			record.Tournament.EventID != event.ID || !event.HasTournament(record.Tournament.ID) {
 			return EventWorkspace{}, ErrEventMappingConflict
 		}
-		result.Tournaments = append(result.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament,
-			EventCanonicalPath: record.Event.CanonicalPath(), Competition: competition})
+		competition, err := competitions.tournamentCompetition(ctx, record.Tournament, event.OwnerSpaceID)
+		if err != nil {
+			return EventWorkspace{}, err
+		}
+		result.Tournaments = append(result.Tournaments, TournamentWorkspace{Tournament: *record.Tournament,
+			EventCanonicalPath: event.CanonicalPath(), Competition: competition})
 	}
 	sort.Slice(result.Tournaments, func(i, j int) bool {
 		return result.Tournaments[i].Tournament.Slug < result.Tournaments[j].Tournament.Slug
 	})
 	return result, nil
+}
+
+// tournamentCompetition loads the Competition a Tournament is mapped to, which
+// must belong to the owner of the Event.
+func (s *Service) tournamentCompetition(ctx context.Context, tournament *Tournament, owner SpaceID) (*Competition, error) {
+	competition, err := s.GetCompetition(ctx, tournament.CompetitionID)
+	if err != nil || competition.ID != tournament.CompetitionID || competition.OwnerSpaceID != owner {
+		return nil, ErrEventMappingConflict
+	}
+	return competition, nil
 }
 
 // organiserTournament resolves one exact Tournament and its mapped Competition
@@ -811,23 +784,42 @@ func (s *EventService) organiserTournament(ctx context.Context, caller contract4
 	if err != nil {
 		return TournamentWorkspace{}, "", err
 	}
-	if record.Tournament == nil || record.Tournament.EventID != eventID || !event.Event.HasTournament(tournamentID) {
+	if record.Tournament.EventID != eventID || !event.Event.HasTournament(tournamentID) {
 		return TournamentWorkspace{}, "", ErrEventMappingConflict
 	}
-	competition, err := s.competitions.GetCompetition(ctx, record.Tournament.CompetitionID)
-	if err != nil || competition == nil || competition.OwnerSpaceID != event.Event.OwnerSpaceID {
-		return TournamentWorkspace{}, "", ErrEventMappingConflict
+	competition, err := s.competitions.tournamentCompetition(ctx, record.Tournament, event.Event.OwnerSpaceID)
+	if err != nil {
+		return TournamentWorkspace{}, "", err
 	}
 	return TournamentWorkspace{Tournament: *record.Tournament, EventCanonicalPath: event.Event.CanonicalPath(), Competition: competition}, actor, nil
 }
 
-func (s *EventService) reloadTournament(ctx context.Context, workspace TournamentWorkspace) (TournamentWorkspace, error) {
-	competition, err := s.competitions.GetCompetition(ctx, workspace.Tournament.CompetitionID)
-	if err != nil || competition == nil || competition.OwnerSpaceID != workspace.Tournament.OwnerSpaceID {
-		return TournamentWorkspace{}, ErrEventMappingConflict
+// changeTournament runs one organiser command on the Competition mapped to a
+// Tournament. complete reports whether the command has everything but the
+// reference; change returns whether the Competition had already seen it.
+func (s *EventService) changeTournament(
+	ctx context.Context,
+	caller contract4competios.CallerContext,
+	ref TournamentDeskRef,
+	complete bool,
+	change func(competition *Competition, actor string, now time.Time) (bool, error),
+) (TournamentMutationOutcome, error) {
+	workspace, actor, err := s.organiserTournament(ctx, caller, ref.EventID, ref.TournamentID)
+	if err != nil {
+		return TournamentMutationOutcome{}, err
 	}
-	workspace.Competition = competition
-	return workspace, nil
+	if !complete || !validCommandID(ref.CommandID) || ref.ExpectedCompetitionVersion < 1 {
+		return TournamentMutationOutcome{}, ErrInvalidCommand
+	}
+	replayed, err := change(workspace.Competition, actor, s.now().UTC())
+	if err != nil {
+		return TournamentMutationOutcome{}, err
+	}
+	workspace.Competition, err = s.competitions.tournamentCompetition(ctx, &workspace.Tournament, workspace.Tournament.OwnerSpaceID)
+	if err != nil {
+		return TournamentMutationOutcome{}, err
+	}
+	return TournamentMutationOutcome{Workspace: workspace, Replayed: replayed}, nil
 }
 
 func (s *EventService) OrganiserTournament(ctx context.Context, caller contract4competios.CallerContext, eventID EventID, tournamentID TournamentID) (TournamentWorkspace, error) {
@@ -836,95 +828,50 @@ func (s *EventService) OrganiserTournament(ctx context.Context, caller contract4
 }
 
 func (s *EventService) EnrollTournament(ctx context.Context, caller contract4competios.CallerContext, command EnrollTournamentCommand) (TournamentMutationOutcome, error) {
-	workspace, actor, err := s.organiserTournament(ctx, caller, command.EventID, command.TournamentID)
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	if !validCommandID(command.CommandID) || command.ExpectedCompetitionVersion < 1 || command.EntryID == "" ||
-		command.ParticipantID == "" || !validEventText(strings.TrimSpace(command.DisplayName), 1, 120) {
-		return TournamentMutationOutcome{}, ErrInvalidCommand
-	}
-	now := s.now().UTC()
-	entry := Entry{ID: command.EntryID, ParticipantID: command.ParticipantID, Kind: workspace.Competition.ParticipantKind,
-		Roster: append([]RosterMember(nil), command.Roster...), DisplayName: strings.TrimSpace(command.DisplayName),
-		PublicDisplayName: command.PublicDisplayName,
-		Acceptance: EntryAcceptance{ActorUserID: actor, ActorRole: "organiser",
-			EvidenceID: TournamentEnrollmentEvidencePrefix + string(command.TournamentID), AcceptedAt: now}}
-	outcome, err := s.competitions.EnrollAtVersion(ctx, workspace.Tournament.CompetitionID, command.CommandID, command.ExpectedCompetitionVersion, entry, now)
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	updated, err := s.reloadTournament(ctx, workspace)
-	return TournamentMutationOutcome{Workspace: updated, Replayed: outcome.Replayed}, err
+	name := strings.TrimSpace(command.DisplayName)
+	complete := command.EntryID != "" && command.ParticipantID != "" && validEventText(name, 1, 120)
+	return s.changeTournament(ctx, caller, command.TournamentDeskRef, complete, func(competition *Competition, actor string, now time.Time) (bool, error) {
+		entry := Entry{ID: command.EntryID, ParticipantID: command.ParticipantID, Kind: competition.ParticipantKind,
+			Roster: append([]RosterMember(nil), command.Roster...), DisplayName: name, PublicDisplayName: command.PublicDisplayName,
+			Acceptance: EntryAcceptance{ActorUserID: actor, ActorRole: "organiser",
+				EvidenceID: TournamentEnrollmentEvidencePrefix + string(command.TournamentID), AcceptedAt: now}}
+		outcome, err := s.competitions.EnrollAtVersion(ctx, competition.ID, command.CommandID, command.ExpectedCompetitionVersion, entry, now)
+		return outcome.Replayed, err
+	})
 }
 
 func (s *EventService) LockTournamentEnrollment(ctx context.Context, caller contract4competios.CallerContext, command LockTournamentEnrollmentCommand) (TournamentMutationOutcome, error) {
-	workspace, actor, err := s.organiserTournament(ctx, caller, command.EventID, command.TournamentID)
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	if !validCommandID(command.CommandID) || command.ExpectedCompetitionVersion < 1 {
-		return TournamentMutationOutcome{}, ErrInvalidCommand
-	}
-	seeding := SeedInput{Policy: command.Policy, RandomSeed: command.RandomSeed, AdminOrder: append([]EntryID(nil), command.AdminOrder...),
-		RankingSnapshotID: command.RankingSnapshotID, ActorUserID: actor}
-	outcome, err := s.competitions.LockEnrollmentAtVersion(ctx, workspace.Tournament.CompetitionID, command.CommandID, command.ExpectedCompetitionVersion, seeding, s.now().UTC())
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	updated, err := s.reloadTournament(ctx, workspace)
-	return TournamentMutationOutcome{Workspace: updated, Replayed: outcome.Replayed}, err
+	return s.changeTournament(ctx, caller, command.TournamentDeskRef, true, func(competition *Competition, actor string, now time.Time) (bool, error) {
+		seeding := SeedInput{Policy: command.Policy, RandomSeed: command.RandomSeed, AdminOrder: append([]EntryID(nil), command.AdminOrder...),
+			RankingSnapshotID: command.RankingSnapshotID, ActorUserID: actor}
+		outcome, err := s.competitions.LockEnrollmentAtVersion(ctx, competition.ID, command.CommandID, command.ExpectedCompetitionVersion, seeding, now)
+		return outcome.Replayed, err
+	})
 }
 
 func (s *EventService) ScheduleTournamentContest(ctx context.Context, caller contract4competios.CallerContext, command ScheduleTournamentContestCommand) (TournamentMutationOutcome, error) {
-	workspace, _, err := s.organiserTournament(ctx, caller, command.EventID, command.TournamentID)
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	if !validCommandID(command.CommandID) || command.ExpectedCompetitionVersion < 1 || command.ContestID == "" {
-		return TournamentMutationOutcome{}, ErrInvalidCommand
-	}
-	outcome, err := s.competitions.RequestSchedulingAtVersion(ctx, workspace.Tournament.CompetitionID, command.CommandID, command.ExpectedCompetitionVersion, command.ContestID, command.WindowStartsAt, command.WindowEndsAt, command.DeadlineAt, s.now().UTC())
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	updated, err := s.reloadTournament(ctx, workspace)
-	return TournamentMutationOutcome{Workspace: updated, Replayed: outcome.Replayed}, err
+	return s.changeTournament(ctx, caller, command.TournamentDeskRef, command.ContestID != "", func(competition *Competition, _ string, now time.Time) (bool, error) {
+		outcome, err := s.competitions.RequestSchedulingAtVersion(ctx, competition.ID, command.CommandID, command.ExpectedCompetitionVersion, command.ContestID, command.WindowStartsAt, command.WindowEndsAt, command.DeadlineAt, now)
+		return outcome.Replayed, err
+	})
 }
 
 func (s *EventService) ConfirmTournamentSchedule(ctx context.Context, caller contract4competios.CallerContext, command ConfirmTournamentScheduleCommand) (TournamentMutationOutcome, error) {
-	workspace, _, err := s.organiserTournament(ctx, caller, command.EventID, command.TournamentID)
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	if !validCommandID(command.CommandID) || command.ExpectedCompetitionVersion < 1 || command.ContestID == "" || command.StartsAt.IsZero() {
-		return TournamentMutationOutcome{}, ErrInvalidCommand
-	}
-	outcome, err := s.competitions.ConfirmScheduleAtVersion(ctx, workspace.Tournament.CompetitionID, command.CommandID, command.ExpectedCompetitionVersion, command.ContestID, command.StartsAt, s.now().UTC())
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	updated, err := s.reloadTournament(ctx, workspace)
-	return TournamentMutationOutcome{Workspace: updated, Replayed: outcome.Replayed}, err
+	complete := command.ContestID != "" && !command.StartsAt.IsZero()
+	return s.changeTournament(ctx, caller, command.TournamentDeskRef, complete, func(competition *Competition, _ string, now time.Time) (bool, error) {
+		outcome, err := s.competitions.ConfirmScheduleAtVersion(ctx, competition.ID, command.CommandID, command.ExpectedCompetitionVersion, command.ContestID, command.StartsAt, now)
+		return outcome.Replayed, err
+	})
 }
 
 func (s *EventService) RecordTournamentResult(ctx context.Context, caller contract4competios.CallerContext, command RecordTournamentResultCommand) (TournamentMutationOutcome, error) {
-	workspace, actor, err := s.organiserTournament(ctx, caller, command.EventID, command.TournamentID)
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	if !validCommandID(command.CommandID) || command.ExpectedCompetitionVersion < 1 || command.ResultID == "" || command.ContestID == "" {
-		return TournamentMutationOutcome{}, ErrInvalidCommand
-	}
-	now := s.now().UTC()
-	result := OrganiserContestResult{ID: command.ResultID, ContestID: command.ContestID, ActorUserID: actor,
-		Placements: append([]Placement(nil), command.Placements...), RecordedAt: now}
-	outcome, err := s.competitions.RecordOrganiserResultAtVersion(ctx, workspace.Tournament.CompetitionID, command.CommandID, command.ExpectedCompetitionVersion, result, now)
-	if err != nil {
-		return TournamentMutationOutcome{}, err
-	}
-	updated, err := s.reloadTournament(ctx, workspace)
-	return TournamentMutationOutcome{Workspace: updated, Replayed: outcome.Replayed}, err
+	complete := command.ResultID != "" && command.ContestID != ""
+	return s.changeTournament(ctx, caller, command.TournamentDeskRef, complete, func(competition *Competition, actor string, now time.Time) (bool, error) {
+		result := OrganiserContestResult{ID: command.ResultID, ContestID: command.ContestID, ActorUserID: actor,
+			Placements: append([]Placement(nil), command.Placements...), RecordedAt: now}
+		outcome, err := s.competitions.RecordOrganiserResultAtVersion(ctx, competition.ID, command.CommandID, command.ExpectedCompetitionVersion, result, now)
+		return outcome.Replayed, err
+	})
 }
 
 func (s *EventService) classification(ctx context.Context, input EventClassificationInput) (EventClassification, error) {
@@ -936,25 +883,8 @@ func (s *EventService) classification(ctx context.Context, input EventClassifica
 // newTournament authors one Tournament wrapper plus the Competition input its
 // immutable mapping will point at. The offer is authored here, never accepted.
 func (s *EventService) newTournament(ctx context.Context, eventID EventID, commandID string, ownerSpaceID SpaceID, input EventTournamentInput, createdAt time.Time) (*Tournament, NewCompetitionInput, error) {
-	activity, err := s.activities.ResolveTournamentActivity(ctx, input.ActivityKey)
-	if err != nil || !activity.Supports(input.EntryKind, input.Format) {
+	if !validEventText(strings.TrimSpace(input.Name), 1, 120) || !validTournamentSlug(input.Slug) {
 		return nil, NewCompetitionInput{}, ErrInvalidEventRecord
-	}
-	tournamentID, err := s.identities.IssueTournamentID(ctx, commandID)
-	if err != nil || ValidateTournamentID(tournamentID) != nil {
-		return nil, NewCompetitionInput{}, ErrInvalidEventRecord
-	}
-	competitionID, err := s.identities.IssueCompetitionID(ctx, commandID)
-	if err != nil || ValidateCompetitionID(competitionID) != nil || IsDraftCompetitionID(competitionID) {
-		return nil, NewCompetitionInput{}, ErrInvalidEventRecord
-	}
-	offerID, err := s.identities.IssueParticipationOfferID(ctx, commandID)
-	if err != nil {
-		return nil, NewCompetitionInput{}, ErrInvalidParticipationOffer
-	}
-	price, mode, err := NewParticipationOffer(offerID, 1, input.Price)
-	if err != nil {
-		return nil, NewCompetitionInput{}, err
 	}
 	participantKind, roster, err := tournamentParticipantKind(input.EntryKind)
 	if err != nil {
@@ -965,6 +895,20 @@ func (s *EventService) newTournament(ctx context.Context, eventID EventID, comma
 		return nil, NewCompetitionInput{}, err
 	}
 	enrollment, err := tournamentAdmission(input.Admission)
+	if err != nil {
+		return nil, NewCompetitionInput{}, err
+	}
+	activity, err := s.activities.ResolveTournamentActivity(ctx, input.ActivityKey)
+	if err != nil || !activity.Supports(input.EntryKind, input.Format) {
+		return nil, NewCompetitionInput{}, ErrInvalidEventRecord
+	}
+	tournamentID, tournamentErr := s.identities.IssueTournamentID(ctx, commandID)
+	competitionID, competitionErr := s.identities.IssueCompetitionID(ctx, commandID)
+	offerID, offerErr := s.identities.IssueParticipationOfferID(ctx, commandID)
+	if errors.Join(tournamentErr, competitionErr, offerErr) != nil || IsDraftCompetitionID(competitionID) {
+		return nil, NewCompetitionInput{}, ErrInvalidEventRecord
+	}
+	price, mode, err := NewParticipationOffer(offerID, 1, input.Price)
 	if err != nil {
 		return nil, NewCompetitionInput{}, err
 	}
@@ -980,46 +924,24 @@ func (s *EventService) newTournament(ctx context.Context, eventID EventID, comma
 	return tournament, competitionInput, nil
 }
 
-// eventCreationAdapter lets the protected Competition creation authority commit
-// the Competition, the Event, the primary Tournament and their mapping in one
+// tournamentCreationAdapter lets the protected Competition creation authority
+// commit the Competition, the Event, the Tournament and their mapping in one
 // transaction without bypassing authority reservation.
-type eventCreationAdapter struct {
-	repository EventRepository
-	creation   EventCreation
-	event      EventRecord
-	tournament TournamentRecord
-	created    bool
+type tournamentCreationAdapter struct {
+	commit  tournamentCommit
+	event   EventRecord
+	created bool
 }
 
-func (a *eventCreationAdapter) EnsureCompetitionCreation(ctx context.Context, competition *Competition, receipt CompetitionCreationReceipt) (*Competition, bool, error) {
-	event, tournament, stored, created, err := a.repository.CreateEvent(ctx, a.creation, competition, receipt)
+func (a *tournamentCreationAdapter) EnsureCompetitionCreation(_ context.Context, competition *Competition, receipt CompetitionCreationReceipt) (*Competition, bool, error) {
+	event, tournament, stored, created, err := a.commit(competition, receipt)
 	if err != nil {
 		return nil, false, err
 	}
-	if event.Event == nil || tournament.Tournament == nil || stored == nil || tournament.Tournament.CompetitionID != stored.ID {
+	if tournament.Tournament.CompetitionID != competition.ID || stored.ID != competition.ID {
 		return nil, false, ErrEventMappingConflict
 	}
-	a.event, a.tournament, a.created = event, tournament, created
-	return stored, created, nil
-}
-
-type eventAdditionAdapter struct {
-	repository EventRepository
-	addition   TournamentAddition
-	event      EventRecord
-	tournament TournamentRecord
-	created    bool
-}
-
-func (a *eventAdditionAdapter) EnsureCompetitionCreation(ctx context.Context, competition *Competition, receipt CompetitionCreationReceipt) (*Competition, bool, error) {
-	event, tournament, stored, created, err := a.repository.AddTournament(ctx, a.addition, competition, receipt)
-	if err != nil {
-		return nil, false, err
-	}
-	if event.Event == nil || tournament.Tournament == nil || stored == nil || tournament.Tournament.CompetitionID != stored.ID {
-		return nil, false, ErrEventMappingConflict
-	}
-	a.event, a.tournament, a.created = event, tournament, created
+	a.event, a.created = event, created
 	return stored, created, nil
 }
 
@@ -1028,13 +950,11 @@ func (a *eventAdditionAdapter) EnsureCompetitionCreation(ctx context.Context, co
 // the checksum rule, so a suite can never certify a receipt shape the service
 // would not produce.
 func NewEventReceipt(kind EventCommandKind, commandID, payloadHash string, event *Event, committedAt time.Time) (EventReceipt, error) {
-	checksum, err := canonicalSHA256(event)
-	if err != nil {
-		return EventReceipt{}, err
-	}
+	// An Event without a checksum is refused with its receipt.
+	checksum, _ := canonicalSHA256(event)
 	receipt := EventReceipt{Kind: kind, CommandID: commandID, PayloadHash: payloadHash, EventID: event.ID,
 		EventVersion: event.Version, EventChecksum: checksum, CommittedAt: committedAt}
-	if err = ValidateEventReceipt(receipt, event); err != nil {
+	if err := ValidateEventReceipt(receipt, event); err != nil {
 		return EventReceipt{}, err
 	}
 	return receipt, nil
@@ -1046,19 +966,13 @@ func NewTournamentReceipt(kind EventCommandKind, commandID, payloadHash string, 
 	if competition == nil || competition.ID != tournament.CompetitionID {
 		return TournamentReceipt{}, ErrEventMappingConflict
 	}
-	tournamentChecksum, err := canonicalSHA256(tournament)
-	if err != nil {
-		return TournamentReceipt{}, err
-	}
-	competitionChecksum, err := canonicalSHA256(competition)
-	if err != nil {
-		return TournamentReceipt{}, err
-	}
+	tournamentChecksum, _ := canonicalSHA256(tournament)
+	competitionChecksum, _ := canonicalSHA256(competition)
 	receipt := TournamentReceipt{Kind: kind, CommandID: commandID, PayloadHash: payloadHash, EventID: tournament.EventID,
 		TournamentID: tournament.ID, TournamentVersion: tournament.Version, TournamentChecksum: tournamentChecksum,
 		CompetitionID: competition.ID, CompetitionVersion: competition.Version, CompetitionChecksum: competitionChecksum,
 		CommittedAt: committedAt}
-	if err = ValidateTournamentReceipt(receipt, tournament); err != nil {
+	if err := ValidateTournamentReceipt(receipt, tournament); err != nil {
 		return TournamentReceipt{}, err
 	}
 	return receipt, nil
@@ -1075,29 +989,24 @@ func tournamentParticipantKind(value contract4competios.ParticipantKind) (Partic
 	if err != nil {
 		return "", RosterPolicy{}, err
 	}
+	policy := RosterPolicy{}
 	switch participantKind {
-	case ParticipantKindPerson:
-		return participantKind, RosterPolicy{}, nil
 	case ParticipantKindPair:
-		return participantKind, RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2}, nil
+		policy = RosterPolicy{MinTeamMembers: 2, MaxTeamMembers: 2}
 	case ParticipantKindTeam:
-		return participantKind, RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 256}, nil
-	default:
-		return "", RosterPolicy{}, ErrInvalidEventRecord
+		policy = RosterPolicy{MinTeamMembers: 1, MaxTeamMembers: 256}
 	}
+	return participantKind, policy, nil
 }
 
 func tournamentFormat(value string, capacity int) (Format, error) {
+	if capacity < 2 || capacity > 256 {
+		return Format{}, ErrInvalidEventRecord
+	}
 	switch value {
 	case "single-elimination", string(FormatKindFixedKnockout), string(FormatKindByeCapableKnockoutV1):
-		if capacity < 2 || capacity > 256 {
-			return Format{}, ErrInvalidEventRecord
-		}
 		return Format{Kind: FormatKindByeCapableKnockoutV1, KnockoutRounds: bits.Len(uint(capacity - 1))}, nil
 	case "round-robin":
-		if capacity < 2 || capacity > 256 {
-			return Format{}, ErrInvalidEventRecord
-		}
 		return Format{Kind: FormatKindRoundRobin}, nil
 	default:
 		return Format{}, ErrInvalidEventRecord
@@ -1115,31 +1024,6 @@ func tournamentAdmission(value string) (EnrollmentPolicy, error) {
 	default:
 		return "", ErrInvalidEventRecord
 	}
-}
-
-func validateTournamentInput(value EventTournamentInput) error {
-	if !validEventText(strings.TrimSpace(value.Name), 1, 120) || !validTournamentSlug(value.Slug) ||
-		!profileSlugPattern.MatchString(value.ActivityKey) || value.Capacity < 2 || value.Capacity > 256 {
-		return ErrInvalidEventRecord
-	}
-	if value.Price.AmountMinor < 0 || !validCurrency(value.Price.Currency) {
-		return ErrInvalidParticipationOffer
-	}
-	if value.Price.FulfilmentMode != "" && value.Price.FulfilmentMode != contract4competios.RegistrationFulfilmentDirect &&
-		value.Price.FulfilmentMode != contract4competios.RegistrationFulfilmentBookOnline {
-		return ErrInvalidParticipationOffer
-	}
-	if value.Price.AmountMinor > 0 && value.Price.FulfilmentMode == contract4competios.RegistrationFulfilmentDirect {
-		return ErrInvalidParticipationOffer
-	}
-	if _, _, err := tournamentParticipantKind(value.EntryKind); err != nil {
-		return err
-	}
-	if _, err := tournamentFormat(value.Format, value.Capacity); err != nil {
-		return err
-	}
-	_, err := tournamentAdmission(value.Admission)
-	return err
 }
 
 func canonicalMigrationAliases(values []LegacyRouteAlias, visibility Visibility, eventCanonicalPath, tournamentCanonicalPath string) ([]LegacyRouteAlias, error) {

@@ -3,7 +3,7 @@ package competios
 import (
 	"context"
 	"errors"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,15 +143,12 @@ func (s *EventSeriesService) CreateSeriesFromEvent(ctx context.Context, caller c
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	payloadHash, err := commandPayloadHash("create-series-from-event", command)
-	if err != nil {
-		return SeriesMutationOutcome{}, ErrInvalidSeriesCommand
-	}
+	payloadHash := commandPayloadHash("create-series-from-event", command)
 	current, workspace, err := s.attachmentSource(ctx, caller, command.EventID)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	outcome, handled, err := s.replayedAttachment(ctx, caller, EventCommandCreateSeriesFromEvent, command.CommandID, payloadHash, command.EventID)
+	outcome, handled, err := s.replayedAttachment(ctx, caller, EventCommandCreateSeriesFromEvent, command.CommandID, payloadHash, current)
 	if handled || err != nil {
 		return outcome, err
 	}
@@ -166,38 +163,21 @@ func (s *EventSeriesService) CreateSeriesFromEvent(ctx context.Context, caller c
 		return SeriesMutationOutcome{}, ErrInvalidSeriesRecord
 	}
 	attachedAt := s.now().UTC()
-	next, err := attachedEventRevision(current.Event, spaceID, command.Slug, season, segments, SeriesTotalsSeededFirstEdition, attachedAt)
+	next, contribution, err := attachEdition(current.Event, workspace.Tournaments, policy, spaceID, command.Slug, season, segments, SeriesTotalsSeededFirstEdition, attachedAt)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	if err = ValidateEventSeriesAttachmentAppliesOnce(current.Event, next); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	contribution, err := DeriveSeriesContribution(policy, next, workspace.Tournaments, SeriesTotalsSeededFirstEdition)
-	if err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	totals, err := ApplySeriesContribution(nil, contribution)
-	if err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	reference, err := policy.Ref()
-	if err != nil {
-		return SeriesMutationOutcome{}, err
-	}
+	// The store validates the whole creation, so it refuses totals that could
+	// not be seeded.
+	totals, _ := ApplySeriesContribution(nil, contribution)
 	// A Series created from an unlisted Event stays unlisted: conversion is not
 	// a publication, and it may not widen the audience of what it converts.
 	series := &EventSeries{SeriesSpaceID: spaceID, OwnerSpaceID: current.Event.OwnerSpaceID, Slug: command.Slug,
-		Name: strings.TrimSpace(command.Name), Visibility: current.Event.Visibility, ScoringPolicy: reference,
+		Name: strings.TrimSpace(command.Name), Visibility: current.Event.Visibility, ScoringPolicy: contribution.Policy,
 		Totals: totals, EditionEventIDs: []EventID{next.ID}, Version: 1, CreatedAt: attachedAt, UpdatedAt: attachedAt}
 	creation := SeriesCreationFromEvent{Series: series, ExpectedEventVersion: command.ExpectedEventVersion, Event: next}
-	if creation.SeriesReceipt, creation.EventReceipt, creation.Attachment, err = s.receipts(
-		EventCommandCreateSeriesFromEvent, command.CommandID, payloadHash, series, next, contribution, attachedAt); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	if err = ValidateSeriesCreationFromEvent(creation); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
+	creation.SeriesReceipt, creation.EventReceipt, creation.Attachment = attachmentReceipts(
+		EventCommandCreateSeriesFromEvent, command.CommandID, payloadHash, series, next, contribution, attachedAt)
 	seriesRecord, eventRecord, attachment, created, err := s.series.CreateSeriesFromEvent(ctx, creation)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
@@ -221,10 +201,7 @@ func (s *EventSeriesService) AddEventToSeries(ctx context.Context, caller contra
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	payloadHash, err := commandPayloadHash("add-event-to-series", command)
-	if err != nil {
-		return SeriesMutationOutcome{}, ErrInvalidSeriesCommand
-	}
+	payloadHash := commandPayloadHash("add-event-to-series", command)
 	current, workspace, err := s.attachmentSource(ctx, caller, command.EventID)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
@@ -238,7 +215,7 @@ func (s *EventSeriesService) AddEventToSeries(ctx context.Context, caller contra
 	if err = s.events.authorizer.AuthorizeEventOrganiser(ctx, caller, stored.Series.OwnerSpaceID); err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	outcome, handled, err := s.replayedAttachment(ctx, caller, EventCommandAddEventToSeries, command.CommandID, payloadHash, command.EventID)
+	outcome, handled, err := s.replayedAttachment(ctx, caller, EventCommandAddEventToSeries, command.CommandID, payloadHash, current)
 	if handled || err != nil {
 		return outcome, err
 	}
@@ -258,44 +235,21 @@ func (s *EventSeriesService) AddEventToSeries(ctx context.Context, caller contra
 		return SeriesMutationOutcome{}, err
 	}
 	attachedAt := s.now().UTC()
-	next, err := attachedEventRevision(current.Event, stored.Series.SeriesSpaceID, stored.Series.Slug, season, segments,
-		SeriesTotalsExcludedHistorical, attachedAt)
-	if err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	if err = ValidateEventSeriesAttachmentAppliesOnce(current.Event, next); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
 	// The delta is derived and receipted even though it is excluded, so an
 	// excluded historical edition stays auditable without ever being applied.
-	contribution, err := DeriveSeriesContribution(policy, next, workspace.Tournaments, SeriesTotalsExcludedHistorical)
+	next, contribution, err := attachEdition(current.Event, workspace.Tournaments, policy, stored.Series.SeriesSpaceID, stored.Series.Slug,
+		season, segments, SeriesTotalsExcludedHistorical, attachedAt)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	series, err := CloneEventSeries(stored.Series)
-	if err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	series.EditionEventIDs = appendSortedEventID(series.EditionEventIDs, next.ID)
-	if len(series.EditionEventIDs) != len(stored.Series.EditionEventIDs)+1 {
-		return SeriesMutationOutcome{}, ErrSeriesAssignmentFinal
-	}
-	if series.Totals, err = ApplySeriesContribution(stored.Series.Totals, contribution); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
+	series := *stored.Series
+	series.EditionEventIDs = append(append([]EventID(nil), series.EditionEventIDs...), next.ID)
+	slices.Sort(series.EditionEventIDs)
 	series.Version, series.UpdatedAt = stored.Series.Version+1, attachedAt
-	if err = ValidateSeriesAppendsEditionOnly(stored.Series, series, next.ID); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	addition := SeriesEditionAddition{ExpectedSeriesVersion: command.ExpectedSeriesVersion, Series: series,
+	addition := SeriesEditionAddition{ExpectedSeriesVersion: command.ExpectedSeriesVersion, Series: &series,
 		ExpectedEventVersion: command.ExpectedEventVersion, Event: next}
-	if addition.SeriesReceipt, addition.EventReceipt, addition.Attachment, err = s.receipts(
-		EventCommandAddEventToSeries, command.CommandID, payloadHash, series, next, contribution, attachedAt); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
-	if err = ValidateSeriesEditionAddition(addition); err != nil {
-		return SeriesMutationOutcome{}, err
-	}
+	addition.SeriesReceipt, addition.EventReceipt, addition.Attachment = attachmentReceipts(
+		EventCommandAddEventToSeries, command.CommandID, payloadHash, &series, next, contribution, attachedAt)
 	seriesRecord, eventRecord, attachment, created, err := s.series.AttachEventToSeries(ctx, addition)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
@@ -360,10 +314,7 @@ func (s *EventSeriesService) attachmentSource(ctx context.Context, caller contra
 		return EventRecord{}, EventWorkspace{}, err
 	}
 	workspace, err := s.events.organiserWorkspace(ctx, caller, record)
-	if err != nil {
-		return EventRecord{}, EventWorkspace{}, err
-	}
-	return record, workspace, nil
+	return record, workspace, err
 }
 
 // replayedAttachment consults the durable (Event → attachment) index before any
@@ -377,9 +328,9 @@ func (s *EventSeriesService) replayedAttachment(
 	caller contract4competios.CallerContext,
 	kind EventCommandKind,
 	commandID, payloadHash string,
-	id EventID,
+	event EventRecord,
 ) (SeriesMutationOutcome, bool, error) {
-	attachment, err := s.series.GetEventSeriesAttachment(ctx, id)
+	attachment, err := s.series.GetEventSeriesAttachment(ctx, event.Event.ID)
 	if errors.Is(err, ErrSeriesNotFound) {
 		return SeriesMutationOutcome{}, false, nil
 	}
@@ -393,38 +344,27 @@ func (s *EventSeriesService) replayedAttachment(
 	if err != nil {
 		return SeriesMutationOutcome{}, false, err
 	}
-	event, err := s.events.events.GetEvent(ctx, id)
-	if err != nil {
-		return SeriesMutationOutcome{}, false, err
-	}
 	outcome, err := s.outcome(ctx, caller, series, event, attachment, true)
 	return outcome, err == nil, err
 }
 
-// receipts builds the three records one attachment commits together. They are
-// authored in one place so a Series receipt, an Event receipt and an attachment
-// can never disagree about the command, its payload or the exact revisions.
-func (s *EventSeriesService) receipts(
+// attachmentReceipts builds the three records one attachment commits together.
+// They are authored in one place so a Series receipt, an Event receipt and an
+// attachment can never disagree about the command, its payload or the exact
+// revisions. A record that cannot be described gets an empty receipt, which
+// the store refuses.
+func attachmentReceipts(
 	kind EventCommandKind,
 	commandID, payloadHash string,
 	series *EventSeries,
 	event *Event,
 	contribution SeriesContribution,
 	attachedAt time.Time,
-) (EventSeriesReceipt, EventReceipt, SeriesEditionAttachment, error) {
-	seriesReceipt, err := NewEventSeriesReceipt(kind, commandID, payloadHash, series, attachedAt)
-	if err != nil {
-		return EventSeriesReceipt{}, EventReceipt{}, SeriesEditionAttachment{}, err
-	}
-	eventReceipt, err := NewEventReceipt(kind, commandID, payloadHash, event, attachedAt)
-	if err != nil {
-		return EventSeriesReceipt{}, EventReceipt{}, SeriesEditionAttachment{}, err
-	}
-	attachment, err := NewSeriesEditionAttachment(kind, commandID, payloadHash, series, event, contribution, attachedAt)
-	if err != nil {
-		return EventSeriesReceipt{}, EventReceipt{}, SeriesEditionAttachment{}, err
-	}
-	return seriesReceipt, eventReceipt, attachment, nil
+) (EventSeriesReceipt, EventReceipt, SeriesEditionAttachment) {
+	seriesReceipt, _ := NewEventSeriesReceipt(kind, commandID, payloadHash, series, attachedAt)
+	eventReceipt, _ := NewEventReceipt(kind, commandID, payloadHash, event, attachedAt)
+	attachment, _ := NewSeriesEditionAttachment(kind, commandID, payloadHash, series, event, contribution, attachedAt)
+	return seriesReceipt, eventReceipt, attachment
 }
 
 func (s *EventSeriesService) outcome(
@@ -471,45 +411,32 @@ func (value SeriesEditionRouteInput) resolve() (*EventSeason, []string, error) {
 	}
 }
 
-// attachedEventRevision is the one place the write-once assignment is written
-// onto an Event. Everything else about the Event — its ID, slug, name,
-// classification, lifecycle, visibility and Tournament membership — is carried
-// through unchanged, which is what preserves the converted Event's history.
-func attachedEventRevision(
+// attachEdition is the one place the write-once assignment is written onto an
+// Event. Everything else about the Event — its ID, slug, name, classification,
+// lifecycle, visibility and Tournament membership — is carried through
+// unchanged, which is what preserves the converted Event's history. It also
+// derives what the new edition contributes under the policy of the Series.
+func attachEdition(
 	current *Event,
+	tournaments []TournamentWorkspace,
+	policy SeriesScoringPolicy,
 	spaceID SeriesSpaceID,
 	slug string,
 	season *EventSeason,
 	segments []string,
 	disposition SeriesTotalsDisposition,
 	attachedAt time.Time,
-) (*Event, error) {
-	if current.AttachedToSeries() {
-		return nil, ErrSeriesAssignmentFinal
-	}
-	next, err := CloneEvent(current)
-	if err != nil {
-		return nil, err
-	}
+) (*Event, SeriesContribution, error) {
+	next := *current
 	next.SeriesSpaceID, next.SeriesSlug = spaceID, slug
 	next.Season, next.EditionPathSegments = season, segments
 	next.SeriesTotalsDisposition, next.SeriesAttachedAt = disposition, attachedAt
 	next.Version, next.UpdatedAt = current.Version+1, attachedAt
-	if err = ValidateEvent(next); err != nil {
-		return nil, err
+	if err := ValidateEventSeriesAttachmentAppliesOnce(current, &next); err != nil {
+		return nil, SeriesContribution{}, err
 	}
-	return next, nil
-}
-
-func appendSortedEventID(values []EventID, id EventID) []EventID {
-	for _, candidate := range values {
-		if candidate == id {
-			return append([]EventID(nil), values...)
-		}
-	}
-	result := append(append([]EventID(nil), values...), id)
-	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
-	return result
+	contribution, err := DeriveSeriesContribution(policy, &next, tournaments, disposition)
+	return &next, contribution, err
 }
 
 // seriesPathPrefix is spelled once because the Series landing page shares the

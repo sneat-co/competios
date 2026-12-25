@@ -14,6 +14,7 @@ import (
 )
 
 func TestMakePrimaryDraftFailsClosedForMissingPrimarySlotTarget(t *testing.T) {
+	t.Parallel()
 	runMissingPrimarySlotConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
@@ -81,6 +82,7 @@ func runMissingPrimarySlotConformance(t *testing.T, newDB func() dal.DB) {
 }
 
 func TestGetDraftRulesetPinRejectsInvalidAndForeignReads(t *testing.T) {
+	t.Parallel()
 	repository := New(rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()})
 	principal := competios.DraftPrincipal{Subject: "pin-owner", SpaceID: "pin-space"}
 	now := time.Date(2026, time.July, 29, 12, 0, 0, 0, time.UTC)

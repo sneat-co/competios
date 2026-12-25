@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -106,6 +107,10 @@ type QualificationOutcome struct {
 	Replayed bool                  `json:"replayed"`
 }
 
+func (o QualificationOutcome) asReplayed() QualificationOutcome { o.Replayed = true; return o }
+
+const assignQualifiedChampionAction = "assign-qualified-champion"
+
 // QualifiedEventRosterCorrectionCommand is the only command allowed to
 // replace an effective qualified party before play. CommandID is shared by the
 // qualification receipt and the target competition receipt, preventing a
@@ -119,11 +124,24 @@ type QualifiedEventRosterCorrectionCommand struct {
 	EntryID                    EntryID              `json:"entryID"`
 }
 
+// valid reports whether the parts of the command name the same correction.
+func (command QualifiedEventRosterCorrectionCommand) valid() bool {
+	return command.CommandID != "" && command.CommandID == command.Qualification.CommandID &&
+		command.ExpectedCompetitionVersion > 0 && command.EntryID != "" && command.SupersededRosterID != "" &&
+		command.ReplacementRoster.ID != "" && command.ReplacementRoster.EntryID == command.EntryID &&
+		command.ReplacementRoster.TargetCompetitionID == command.Qualification.TargetCompetitionID
+}
+
 type QualifiedEventRosterCorrectionOutcome struct {
 	Relation QualificationRelation `json:"relation"`
 	Roster   EventRosterSnapshot   `json:"roster"`
 	EntryID  EntryID               `json:"entryID"`
 	Replayed bool                  `json:"replayed"`
+}
+
+func (o QualifiedEventRosterCorrectionOutcome) asReplayed() QualifiedEventRosterCorrectionOutcome {
+	o.Replayed = true
+	return o
 }
 
 // QualificationOutboxItem is committed with the relation. Delivery is
@@ -257,7 +275,6 @@ func (s *QualificationState) Validate() error {
 		len(s.Outbox) > MaxQualificationOutbox || len(s.EventRosters.Snapshots) > MaxQualificationEventRosters {
 		return ErrInvalidQualification
 	}
-	seen := make(map[QualificationRelationID]struct{}, len(s.Relations))
 	byID := make(map[QualificationRelationID]QualificationRelation, len(s.Relations))
 	superseded := make(map[QualificationRelationID]struct{}, len(s.Relations))
 	creatorRelations := make(map[CreatorProgrammeRecordID]QualificationRelationID, len(s.Relations))
@@ -269,10 +286,9 @@ func (s *QualificationState) Validate() error {
 			relation.CreatedAt.IsZero() || relation.Evidence.Validate() != nil {
 			return ErrInvalidQualification
 		}
-		if _, exists := seen[relation.ID]; exists {
+		if _, exists := byID[relation.ID]; exists {
 			return ErrInvalidQualification
 		}
-		seen[relation.ID] = struct{}{}
 		byID[relation.ID] = relation
 		if relation.SupersedesID != "" {
 			previous, exists := byID[relation.SupersedesID]
@@ -285,10 +301,19 @@ func (s *QualificationState) Validate() error {
 		}
 		creatorRelations[relation.CreatorProgrammeRecordID] = relation.ID
 	}
+	// Every creator has one relation in effect.
+	for _, relation := range s.Relations {
+		if _, old := superseded[relation.ID]; old {
+			continue
+		}
+		if creatorRelations[relation.CreatorProgrammeRecordID] != relation.ID {
+			return ErrInvalidQualification
+		}
+	}
 	outboxRelations := make(map[QualificationRelationID]struct{}, len(s.Outbox))
 	for _, item := range s.Outbox {
 		stored, exists := byID[item.Relation.ID]
-		if _, duplicate := outboxRelations[item.Relation.ID]; duplicate || !exists || item.Relation.TargetCompetitionID != s.TargetCompetitionID || item.Relation != stored {
+		if _, duplicate := outboxRelations[item.Relation.ID]; duplicate || !exists || item.Relation != stored {
 			return ErrInvalidQualification
 		}
 		outboxRelations[item.Relation.ID] = struct{}{}
@@ -297,19 +322,9 @@ func (s *QualificationState) Validate() error {
 	if !receiptsValid || len(receiptRelations) != len(byID) || len(outboxRelations) != len(byID) {
 		return ErrInvalidQualification
 	}
-	if s.EventRosters.Validate(s.TargetCompetitionID) != nil {
+	if s.EventRosters.Validate(s.TargetCompetitionID) != nil ||
+		!s.validateEventRosterQualificationReferences(byID, superseded) {
 		return ErrInvalidQualification
-	}
-	if !s.validateEventRosterQualificationReferences(byID, superseded, receiptRelations) {
-		return ErrInvalidQualification
-	}
-	for _, relation := range s.Relations {
-		if _, old := superseded[relation.ID]; old {
-			continue
-		}
-		if creatorRelations[relation.CreatorProgrammeRecordID] != relation.ID {
-			return ErrInvalidQualification
-		}
 	}
 	// Keep the fully serialised envelope comfortably below Firestore's 1 MiB
 	// document limit. JSON is the persistence format, so this also bounds every
@@ -322,7 +337,7 @@ func (s *QualificationState) Validate() error {
 }
 
 func canonicalQualificationJSON(raw []byte, target any) bool {
-	if len(raw) == 0 || json.Unmarshal(raw, target) != nil {
+	if json.Unmarshal(raw, target) != nil {
 		return false
 	}
 	canonical, err := json.Marshal(target)
@@ -330,82 +345,60 @@ func canonicalQualificationJSON(raw []byte, target any) bool {
 }
 
 func qualificationRelationMatchesCommand(relation QualificationRelation, command QualificationCommand) bool {
-	return relation.ID == command.RelationID && relation.TargetCompetitionID == command.TargetCompetitionID &&
-		relation.CreatorProgrammeRecordID == command.CreatorProgrammeRecordID && relation.CreatorUserID == command.CreatorUserID &&
-		relation.ChampionUserID == command.ChampionUserID && relation.Evidence == command.Evidence && relation.RuleVersion == command.RuleVersion &&
-		relation.ActorUserID == command.ActorUserID && relation.AuthorityEvidenceID == command.AuthorityEvidenceID &&
-		relation.SupersedesID == command.SupersedesID && relation.CorrectionReason == command.CorrectionReason && relation.AdjudicationID == command.AdjudicationID
+	claimed := qualificationRelation(command, relation.CreatedAt)
+	claimed.CreatedAt = relation.CreatedAt // keeps the location, which == compares
+	return relation == claimed
 }
 
+// validateQualificationReceipts returns the relations that the receipts prove.
 func (s *QualificationState) validateQualificationReceipts(relations map[QualificationRelationID]QualificationRelation) (map[QualificationRelationID]struct{}, bool) {
 	covered := make(map[QualificationRelationID]struct{}, len(s.Receipts))
 	for commandID, receipt := range s.Receipts {
-		if commandID == "" {
-			return nil, false
-		}
+		var relation QualificationRelation
+		valid := false
 		switch receipt.Action {
-		case "assign-qualified-champion":
-			var command QualificationCommand
-			if !canonicalQualificationJSON(receipt.Payload, &command) || command.CommandID != commandID {
-				return nil, false
-			}
-			hash, err := commandPayloadHash(receipt.Action, qualificationPayload(command))
-			if err != nil || hash != receipt.PayloadHash {
-				return nil, false
-			}
-			var outcome QualificationOutcome
-			if !canonicalQualificationJSON(receipt.Outcome, &outcome) || outcome.Replayed {
-				return nil, false
-			}
-			stored, exists := relations[outcome.Relation.ID]
-			if !exists || outcome.Relation != stored || !qualificationRelationMatchesCommand(stored, command) {
-				return nil, false
-			}
-			if _, duplicate := covered[stored.ID]; duplicate {
-				return nil, false
-			}
-			covered[stored.ID] = struct{}{}
+		case assignQualifiedChampionAction:
+			relation, valid = validateAssignmentReceipt(commandID, receipt)
 		case qualifiedEventRosterCorrectionAction:
-			var command QualifiedEventRosterCorrectionCommand
-			if !canonicalQualificationJSON(receipt.Payload, &command) || command.CommandID != commandID || command.Qualification.CommandID != commandID || !rosterCorrectionPayloadIsCanonical(command) {
-				return nil, false
-			}
-			hash, err := commandPayloadHash(receipt.Action, command)
-			if err != nil || hash != receipt.PayloadHash {
-				return nil, false
-			}
-			var outcome QualifiedEventRosterCorrectionOutcome
-			if !canonicalQualificationJSON(receipt.Outcome, &outcome) || outcome.Replayed || outcome.EntryID != command.EntryID {
-				return nil, false
-			}
-			stored, exists := relations[outcome.Relation.ID]
-			storedRoster := s.EventRosters.Snapshot(outcome.Roster.ID)
-			if !exists || outcome.Relation != stored || !qualificationRelationMatchesCommand(stored, command.Qualification) ||
-				storedRoster == nil || !eventRosterSnapshotsEqual(*storedRoster, outcome.Roster) ||
-				outcome.Roster.SupersedesID != command.SupersededRosterID || outcome.Roster.EntryID != command.EntryID ||
-				outcome.Roster.CorrectionCommandID != commandID || outcome.Roster.CorrectionActorID != command.Qualification.ActorUserID ||
-				outcome.Roster.AuthorityEvidenceID != command.Qualification.AuthorityEvidenceID || outcome.Roster.AdjudicationID != command.Qualification.AdjudicationID ||
-				!outcome.Roster.CorrectedAt.Equal(outcome.Relation.CreatedAt) {
-				return nil, false
-			}
-			if _, duplicate := covered[stored.ID]; duplicate {
-				return nil, false
-			}
-			covered[stored.ID] = struct{}{}
-		default:
+			relation, valid = s.validateRosterCorrectionReceipt(commandID, receipt)
+		}
+		stored, exists := relations[relation.ID]
+		if _, duplicate := covered[relation.ID]; duplicate || !valid || !exists || relation != stored || commandID == "" {
 			return nil, false
 		}
+		covered[relation.ID] = struct{}{}
 	}
 	return covered, true
 }
 
-func rosterCorrectionPayloadIsCanonical(command QualifiedEventRosterCorrectionCommand) bool {
-	roster := command.ReplacementRoster
-	return roster.SupersedesID == "" && roster.CorrectionReason == "" && roster.CorrectionCommandID == "" &&
-		roster.CorrectionActorID == "" && roster.AuthorityEvidenceID == "" && roster.AdjudicationID == "" && roster.CorrectedAt.IsZero()
+func validateAssignmentReceipt(commandID string, receipt QualificationCommandReceipt) (QualificationRelation, bool) {
+	var command QualificationCommand
+	var outcome QualificationOutcome
+	valid := canonicalQualificationJSON(receipt.Payload, &command) && canonicalQualificationJSON(receipt.Outcome, &outcome) &&
+		command.CommandID == commandID && receipt.PayloadHash == commandPayloadHash(receipt.Action, command) &&
+		!outcome.Replayed && qualificationRelationMatchesCommand(outcome.Relation, command)
+	return outcome.Relation, valid
 }
 
-func (s *QualificationState) validateEventRosterQualificationReferences(relations map[QualificationRelationID]QualificationRelation, supersededRelations, receiptRelations map[QualificationRelationID]struct{}) bool {
+func (s *QualificationState) validateRosterCorrectionReceipt(commandID string, receipt QualificationCommandReceipt) (QualificationRelation, bool) {
+	var command QualifiedEventRosterCorrectionCommand
+	var outcome QualifiedEventRosterCorrectionOutcome
+	valid := canonicalQualificationJSON(receipt.Payload, &command) && canonicalQualificationJSON(receipt.Outcome, &outcome) &&
+		command.CommandID == commandID && command.Qualification.CommandID == commandID &&
+		eventRosterSnapshotsEqual(command.ReplacementRoster, command.ReplacementRoster.withoutCorrection()) &&
+		receipt.PayloadHash == commandPayloadHash(receipt.Action, command) &&
+		!outcome.Replayed && outcome.EntryID == command.EntryID &&
+		qualificationRelationMatchesCommand(outcome.Relation, command.Qualification)
+	stored := s.EventRosters.Snapshot(outcome.Roster.ID)
+	return outcome.Relation, valid && stored != nil && eventRosterSnapshotsEqual(*stored, outcome.Roster) &&
+		outcome.Roster.SupersedesID == command.SupersededRosterID && outcome.Roster.EntryID == command.EntryID &&
+		outcome.Roster.CorrectionCommandID == commandID && outcome.Roster.CorrectionActorID == command.Qualification.ActorUserID &&
+		outcome.Roster.AuthorityEvidenceID == command.Qualification.AuthorityEvidenceID &&
+		outcome.Roster.AdjudicationID == command.Qualification.AdjudicationID &&
+		outcome.Roster.CorrectedAt.Equal(outcome.Relation.CreatedAt)
+}
+
+func (s *QualificationState) validateEventRosterQualificationReferences(relations map[QualificationRelationID]QualificationRelation, supersededRelations map[QualificationRelationID]struct{}) bool {
 	supersededRosters := make(map[EventRosterID]struct{}, len(s.EventRosters.Snapshots))
 	for _, roster := range s.EventRosters.Snapshots {
 		if roster.SupersedesID != "" {
@@ -427,16 +420,11 @@ func (s *QualificationState) validateEventRosterQualificationReferences(relation
 				continue
 			}
 			relation, exists := relations[member.QualificationRelationID]
-			_, receiptExists := receiptRelations[member.QualificationRelationID]
-			if !exists || !receiptExists || relation.ChampionUserID != member.UserID || creators[relation.CreatorProgrammeRecordID] != relation.CreatorUserID {
+			if !exists || relation.ChampionUserID != member.UserID || creators[relation.CreatorProgrammeRecordID] != relation.CreatorUserID {
 				return false
 			}
 			if _, historical := supersededRosters[roster.ID]; !historical {
 				if _, old := supersededRelations[relation.ID]; old {
-					return false
-				}
-				effective := s.effectiveRelationForCreator(relation.CreatorProgrammeRecordID)
-				if effective == nil || effective.ID != relation.ID {
 					return false
 				}
 			}
@@ -449,34 +437,41 @@ func CloneQualificationState(state *QualificationState) (*QualificationState, er
 	if state == nil {
 		return nil, ErrInvalidQualification
 	}
-	encoded, err := json.Marshal(state)
-	if err != nil {
-		return nil, err
-	}
-	var clone QualificationState
-	if err := json.Unmarshal(encoded, &clone); err != nil {
-		return nil, err
-	}
-	return &clone, nil
+	return cloneJSON(state)
 }
 
 func (s *QualificationState) effectiveRelationForCreator(recordID CreatorProgrammeRecordID) *QualificationRelation {
-	superseded := make(map[QualificationRelationID]struct{}, len(s.Relations))
-	for _, relation := range s.Relations {
-		if relation.SupersedesID != "" {
-			superseded[relation.SupersedesID] = struct{}{}
-		}
-	}
-	for index := len(s.Relations) - 1; index >= 0; index-- {
-		relation := &s.Relations[index]
-		if relation.CreatorProgrammeRecordID == recordID {
-			if _, old := superseded[relation.ID]; !old {
-				copy := *relation
-				return &copy
-			}
+	effective := s.effectiveRelations()
+	for index := len(effective) - 1; index >= 0; index-- {
+		if effective[index].CreatorProgrammeRecordID == recordID {
+			return &effective[index]
 		}
 	}
 	return nil
+}
+
+// effectiveRelations returns the relations that no correction has replaced.
+func (s *QualificationState) effectiveRelations() []QualificationRelation {
+	superseded := make(map[QualificationRelationID]struct{}, len(s.Relations))
+	for _, relation := range s.Relations {
+		superseded[relation.SupersedesID] = struct{}{}
+	}
+	effective := make([]QualificationRelation, 0, len(s.Relations))
+	for _, relation := range s.Relations {
+		if _, old := superseded[relation.ID]; !old {
+			effective = append(effective, relation)
+		}
+	}
+	return effective
+}
+
+// duplicatesChampion reports whether a command qualifies the champion of
+// another creator without a decision that allows it.
+func (s *QualificationState) duplicatesChampion(command QualificationCommand) bool {
+	return command.DuplicateChampionResolutionID == "" &&
+		slices.ContainsFunc(s.effectiveRelations(), func(relation QualificationRelation) bool {
+			return relation.CreatorProgrammeRecordID != command.CreatorProgrammeRecordID && relation.ChampionUserID == command.ChampionUserID
+		})
 }
 
 // EffectiveRelationForCreator returns the current qualified-to fact for one
@@ -505,115 +500,95 @@ func (s *QualificationState) QualifiesTo() []QualificationRelation {
 	return append([]QualificationRelation(nil), s.Relations...)
 }
 
-func qualificationPayload(command QualificationCommand) QualificationCommand {
-	return command
-}
-
 func (s *QualificationState) checkReceipt(command QualificationCommand) (QualificationOutcome, bool, error) {
-	if command.CommandID == "" {
-		return QualificationOutcome{}, false, ErrInvalidCommand
-	}
-	hash, err := commandPayloadHash("assign-qualified-champion", qualificationPayload(command))
-	if err != nil {
-		return QualificationOutcome{}, false, ErrInvalidCommand
-	}
-	receipt, exists := s.Receipts[command.CommandID]
-	if !exists {
-		return QualificationOutcome{}, false, nil
-	}
-	if receipt.Action != "assign-qualified-champion" || receipt.PayloadHash != hash {
-		return QualificationOutcome{}, false, ErrCommandConflict
-	}
-	var outcome QualificationOutcome
-	if err := json.Unmarshal(receipt.Outcome, &outcome); err != nil {
-		return QualificationOutcome{}, false, ErrInvalidQualification
-	}
-	outcome.Replayed = true
-	return outcome, true, nil
+	return replayQualificationReceipt[QualificationOutcome](s, command.CommandID, assignQualifiedChampionAction, command)
 }
 
 func (s *QualificationState) checkRosterCorrectionReceipt(command QualifiedEventRosterCorrectionCommand) (QualifiedEventRosterCorrectionOutcome, bool, error) {
-	if command.CommandID == "" {
-		return QualifiedEventRosterCorrectionOutcome{}, false, ErrInvalidCommand
-	}
-	hash, err := commandPayloadHash(qualifiedEventRosterCorrectionAction, rosterCorrectionPayload(command))
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, false, ErrInvalidCommand
-	}
-	receipt, exists := s.Receipts[command.CommandID]
-	if !exists {
-		return QualifiedEventRosterCorrectionOutcome{}, false, nil
-	}
-	if receipt.Action != "correct-qualified-event-roster" || receipt.PayloadHash != hash {
-		return QualifiedEventRosterCorrectionOutcome{}, false, ErrCommandConflict
-	}
-	var outcome QualifiedEventRosterCorrectionOutcome
-	if err := json.Unmarshal(receipt.Outcome, &outcome); err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, false, ErrInvalidQualification
-	}
-	outcome.Replayed = true
-	return outcome, true, nil
+	return replayQualificationReceipt[QualifiedEventRosterCorrectionOutcome](s, command.CommandID, qualifiedEventRosterCorrectionAction, rosterCorrectionPayload(command))
 }
 
+// replayQualificationReceipt returns the outcome of a command that the ledger
+// has recorded.
+func replayQualificationReceipt[T commandOutcome[T]](s *QualificationState, commandID, action string, payload any) (outcome T, exists bool, err error) {
+	hash := commandPayloadHash(action, payload)
+	if commandID == "" || hash == "" {
+		return outcome, false, ErrInvalidCommand
+	}
+	receipt, exists := s.Receipts[commandID]
+	if !exists {
+		return outcome, false, nil
+	}
+	if receipt.Action != action || receipt.PayloadHash != hash {
+		return outcome, false, ErrCommandConflict
+	}
+	if json.Unmarshal(receipt.Outcome, &outcome) != nil {
+		var none T
+		return none, false, ErrInvalidQualification
+	}
+	return outcome.asReplayed(), true, nil
+}
+
+// rosterCorrectionPayload is what a retry of the correction repeats: the rest
+// of the roster is derived from the command.
 func rosterCorrectionPayload(command QualifiedEventRosterCorrectionCommand) QualifiedEventRosterCorrectionCommand {
-	command.ReplacementRoster.SupersedesID = ""
-	command.ReplacementRoster.CorrectionReason = ""
-	command.ReplacementRoster.CorrectionCommandID = ""
-	command.ReplacementRoster.CorrectionActorID = ""
-	command.ReplacementRoster.AuthorityEvidenceID = ""
-	command.ReplacementRoster.AdjudicationID = ""
-	command.ReplacementRoster.CorrectedAt = time.Time{}
+	command.ReplacementRoster = command.ReplacementRoster.withoutCorrection()
+	command.ReplacementRoster.Members = sortedRosterMembers(command.ReplacementRoster.Members)
 	return command
 }
 
 func (s *QualificationState) appendRelation(command QualificationCommand, now time.Time) (QualificationOutcome, error) {
-	if s == nil || command.RelationID == "" || command.TargetCompetitionID != s.TargetCompetitionID ||
+	relation, err := s.newRelation(command, now)
+	if err != nil {
+		return QualificationOutcome{}, err
+	}
+	outcome := QualificationOutcome{Relation: relation}
+	s.record(command.CommandID, assignQualifiedChampionAction, command, relation, outcome)
+	return outcome, nil
+}
+
+// newRelation returns the relation that a command adds to the ledger.
+func (s *QualificationState) newRelation(command QualificationCommand, now time.Time) (QualificationRelation, error) {
+	if command.RelationID == "" || command.TargetCompetitionID != s.TargetCompetitionID ||
 		command.CreatorProgrammeRecordID == "" || command.CreatorUserID == "" || command.ChampionUserID == "" ||
 		command.CreatorUserID == command.ChampionUserID || command.RuleVersion == "" || command.ActorUserID == "" ||
-		command.AuthorityEvidenceID == "" || now.IsZero() || command.Evidence.Validate() != nil {
-		return QualificationOutcome{}, ErrInvalidQualification
+		command.AuthorityEvidenceID == "" || now.IsZero() || command.Evidence.Validate() != nil ||
+		slices.ContainsFunc(s.Relations, func(relation QualificationRelation) bool { return relation.ID == command.RelationID }) {
+		return QualificationRelation{}, ErrInvalidQualification
 	}
-	if replay, replayed, err := s.checkReceipt(command); err != nil {
-		return QualificationOutcome{}, err
-	} else if replayed {
-		return replay, nil
-	}
-	for _, relation := range s.Relations {
-		if relation.ID == command.RelationID {
-			return QualificationOutcome{}, ErrInvalidQualification
-		}
-	}
+	var currentID QualificationRelationID
 	if current := s.effectiveRelationForCreator(command.CreatorProgrammeRecordID); current != nil {
-		if command.SupersedesID != current.ID || command.CorrectionReason == "" {
-			return QualificationOutcome{}, ErrInvalidQualification
-		}
-	} else if command.SupersedesID != "" || command.CorrectionReason != "" {
-		return QualificationOutcome{}, ErrInvalidQualification
+		currentID = current.ID
 	}
-	relation := QualificationRelation{
+	if command.SupersedesID != currentID || (command.SupersedesID == "") != (command.CorrectionReason == "") {
+		return QualificationRelation{}, ErrInvalidQualification
+	}
+	return qualificationRelation(command, now), nil
+}
+
+func qualificationRelation(command QualificationCommand, createdAt time.Time) QualificationRelation {
+	return QualificationRelation{
 		ID: command.RelationID, TargetCompetitionID: command.TargetCompetitionID,
 		CreatorProgrammeRecordID: command.CreatorProgrammeRecordID, CreatorUserID: command.CreatorUserID,
 		ChampionUserID: command.ChampionUserID, Evidence: command.Evidence, RuleVersion: command.RuleVersion,
 		ActorUserID: command.ActorUserID, AuthorityEvidenceID: command.AuthorityEvidenceID,
 		SupersedesID: command.SupersedesID, CorrectionReason: command.CorrectionReason,
-		AdjudicationID: command.AdjudicationID, CreatedAt: now.UTC(),
+		AdjudicationID: command.AdjudicationID, CreatedAt: createdAt.UTC(),
 	}
-	outcome := QualificationOutcome{Relation: relation}
-	payload, err := json.Marshal(qualificationPayload(command))
-	if err != nil {
-		return QualificationOutcome{}, ErrInvalidQualification
-	}
-	encoded, err := json.Marshal(outcome)
-	if err != nil {
-		return QualificationOutcome{}, ErrInvalidQualification
-	}
+}
+
+// record stores a relation with the receipt of its command and queues it for
+// the mirror. A payload or an outcome without a JSON form leaves an empty
+// receipt, which Validate refuses.
+func (s *QualificationState) record(commandID, action string, payload any, relation QualificationRelation, outcome any) {
 	if s.Receipts == nil {
 		s.Receipts = make(map[string]QualificationCommandReceipt)
 	}
+	encodedPayload, _ := json.Marshal(payload)
+	encodedOutcome, _ := json.Marshal(outcome)
 	s.Relations = append(s.Relations, relation)
-	hash, _ := commandPayloadHash("assign-qualified-champion", qualificationPayload(command))
-	s.Receipts[command.CommandID] = QualificationCommandReceipt{Action: "assign-qualified-champion", Payload: payload, PayloadHash: hash, Outcome: encoded}
-	return outcome, nil
+	s.Receipts[commandID] = QualificationCommandReceipt{Action: action, Payload: encodedPayload, PayloadHash: commandPayloadHash(action, payload), Outcome: encodedOutcome}
+	s.Outbox = append(s.Outbox, QualificationOutboxItem{Relation: relation})
 }
 
 var (

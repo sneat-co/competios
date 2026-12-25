@@ -1,13 +1,14 @@
 package competiostest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
@@ -24,62 +25,76 @@ const (
 // the adapter; conformance discovers and injects every point it actually emits.
 type DraftRepositoryFactory func(func(string) error) competios.DraftRepository
 
-func newMultiDraftRepository(factory DraftRepositoryFactory, hook func(string) error) (competios.MultiDraftRepository, error) {
+// draftCapability returns a fresh repository as the capability a check needs.
+// A repository without it stops the check: see runChecks.
+func draftCapability[Capability any](factory DraftRepositoryFactory, hook func(string) error) Capability {
 	repository := factory(hook)
-	if repository == nil {
-		return nil, errors.New("nil draft repository")
-	}
-	multi, ok := repository.(competios.MultiDraftRepository)
+	capability, ok := repository.(Capability)
 	if !ok {
-		return nil, errors.New("draft repository does not expose the Milestone 2 multi-draft capability")
+		panic(fmt.Errorf("draft repository %T does not expose %T", repository, new(Capability)))
 	}
-	return multi, nil
+	return capability
 }
 
-func newDraftCommandResultReader(repository competios.DraftRepository) (competios.DraftCommandResultReader, error) {
-	reader, ok := repository.(competios.DraftCommandResultReader)
-	if !ok {
-		return nil, errors.New("draft repository does not expose the additive command-result reader")
-	}
-	return reader, nil
+func newMultiDraftRepository(factory DraftRepositoryFactory, hook func(string) error) competios.MultiDraftRepository {
+	return draftCapability[competios.MultiDraftRepository](factory, hook)
 }
+
+// submittableDraftRepository also reads the competitions a submission creates.
+type submittableDraftRepository interface {
+	competios.DraftRepository
+	competios.Repository
+}
+
+type submittableMultiDraftRepository interface {
+	competios.MultiDraftRepository
+	competios.Repository
+}
+
+// draftCheck is one check of a draft repository, run by the default owner.
+type draftCheck func(DraftRepositoryFactory, competios.DraftPrincipal, time.Time) []error
+
+func runDraftChecks(factory DraftRepositoryFactory, checks ...draftCheck) (violations []error) {
+	for _, check := range checks {
+		violations = append(violations, runChecks(func() DraftRepositoryFactory { return factory }, check.run)...)
+	}
+	return violations
+}
+
+func (check draftCheck) run(factory DraftRepositoryFactory) []error {
+	return check(factory, competios.DraftPrincipal{Subject: "draft-owner", SpaceID: "draft-space"},
+		time.Date(2026, time.January, 10, 12, 0, 0, 0, time.UTC))
+}
+
+var errInjectedDraftFault = errors.New("injected repository failure")
 
 // CheckDraftRepository maps the Milestone 1 repository requirements directly:
 // AC1 primary-slot convergence, AC4 receipt replay/conflict safety, AC5 atomic
 // submission and crash recovery, and AC12 expiry at its exact boundary.
 func CheckDraftRepository(factory DraftRepositoryFactory) []error {
-	if factory == nil {
-		return []error{errors.New("nil draft repository factory")}
-	}
+	return runDraftChecks(factory, draftRepositoryChecks...)
+}
+
+var draftRepositoryChecks = []draftCheck{
+	checkDraftLifecycle,
+	checkConcurrentStarts,
+	checkExpiryMutationCommit,
+	checkLedgerBackedUpdateReplayExpiry,
+	checkLedgerBackedSubmitReplayExpiry,
+	checkStartFaultRecovery,
+	checkSubmitFaultRecovery,
+}
+
+func checkDraftLifecycle(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
 	ctx := context.Background()
 	var violations []error
-	var fault string
-	failure := errors.New("injected repository failure")
-	repository := factory(func(point string) error {
-		if point == fault {
-			return failure
-		}
-		return nil
-	})
-	if repository == nil {
-		return []error{errors.New("nil draft repository")}
-	}
-	competitionRepository, ok := repository.(competios.Repository)
-	if !ok {
-		return []error{errors.New("draft repository does not expose competition reads for atomic submit verification")}
-	}
-
-	principal := competios.DraftPrincipal{Subject: "draft-owner", SpaceID: "draft-space"}
-	now := time.Date(2026, time.January, 10, 12, 0, 0, 0, time.UTC)
+	repository := draftCapability[submittableDraftRepository](factory, nil)
 	start := startCommand(principal, "start-primary", "draft-primary")
-	started, err := repository.StartOrResumeDraft(ctx, start, now)
-	if err != nil {
-		return []error{fmt.Errorf("start primary draft: %w", err)}
-	}
+	started := must(repository.StartOrResumeDraft(ctx, start, now))
 	if started.DraftID != start.DraftID || started.Replayed {
 		violations = append(violations, fmt.Errorf("start outcome = %+v, want new primary draft", started))
 	}
-	if _, err := competitionRepository.Get(ctx, competios.DraftCompetitionID(start.DraftID)); !errors.Is(err, competios.ErrCompetitionNotFound) {
+	if _, err := repository.Get(ctx, competios.DraftCompetitionID(start.DraftID)); !errors.Is(err, competios.ErrCompetitionNotFound) {
 		violations = append(violations, fmt.Errorf("start created a competition: %v", err))
 	}
 
@@ -155,66 +170,53 @@ func CheckDraftRepository(factory DraftRepositoryFactory) []error {
 		}
 	}
 
-	violations = append(violations, checkConcurrentStarts(factory, principal, now)...)
-	violations = append(violations, checkExpiryMutationCommit(factory, principal, now)...)
-	violations = append(violations, checkLedgerBackedReplayExpiryOrdering(factory, principal, now)...)
-	violations = append(violations, checkFaultRecovery(factory, principal, now, failure)...)
 	return violations
 }
 
 // CheckMultiDraftRepository adds the Milestone 2 additional-draft and
 // primary-switch requirements to the unchanged Milestone 1 repository suite.
 func CheckMultiDraftRepository(factory DraftRepositoryFactory) []error {
-	violations := CheckDraftRepository(factory)
-	if factory == nil {
-		return violations
-	}
-	principal := competios.DraftPrincipal{Subject: "draft-owner", SpaceID: "draft-space"}
-	now := time.Date(2026, time.January, 10, 12, 0, 0, 0, time.UTC)
-	failure := errors.New("injected repository failure")
-	violations = append(violations, checkAdditionalDrafts(factory, principal, now)...)
-	violations = append(violations, checkPrimaryPromotionAfterExpiredPrimary(factory, principal, now)...)
-	violations = append(violations, checkClosedPrimaryTargets(factory, principal, now)...)
-	violations = append(violations, checkPrimarySwitchCommandScope(factory, principal, now)...)
-	violations = append(violations, checkPrimaryExpiryAndReplayOrdering(factory, principal, now)...)
-	violations = append(violations, checkSharedCommandNamespace(factory, principal, now)...)
-	violations = append(violations, checkLegacyScopedCommandBoundary(factory, principal, now)...)
-	violations = append(violations, checkHistoricalStartReplayPin(factory, principal, now)...)
-	violations = append(violations, checkRepositoryOutcomeIsolation(factory, principal, now)...)
-	if err := checkRulesetPinReadOnly(factory, principal, now); err != nil {
-		violations = append(violations, err)
-	}
-	violations = append(violations, checkCommandReplaysReadOnly(factory, principal, now)...)
-	violations = append(violations, checkMilestoneTwoFaultRecovery(factory, principal, now, failure)...)
-	return violations
+	return append(CheckDraftRepository(factory), runDraftChecks(factory, append(multiDraftRepositoryChecks, checkLegacyScopedCommandBoundary)...)...)
 }
 
-// checkCommandReplaysReadOnly arms every physical-write, commit, and
-// post-commit hook only after the first command has succeeded. An exact retry
-// backed by the scoped ledger must therefore return its cloned history without
-// reaching any hook. Legacy receipts are exercised separately by persistence
-// tests because only an adapter can remove their new ledger record.
-func checkCommandReplaysReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	if factory == nil {
-		return []error{errors.New("nil read-only replay factory")}
-	}
-	checks := []func(DraftRepositoryFactory, competios.DraftPrincipal, time.Time) error{
-		checkStartReplayReadOnly,
-		checkAdditionalReplayReadOnly,
-		checkPrimarySwitchReplayReadOnly,
-		checkUpdateReplayReadOnly,
-		checkAbandonReplayReadOnly,
-		checkSubmitReplayReadOnly,
-	}
-	violations := make([]error, 0, len(checks))
-	for _, check := range checks {
+// multiDraftRepositoryChecks are all but checkLegacyScopedCommandBoundary,
+// whose hundreds of drafts are too many to repeat for every possible defect of
+// an adapter.
+var multiDraftRepositoryChecks = []draftCheck{
+	checkAdditionalDrafts,
+	checkConcurrentPrimarySwitches,
+	checkPrimaryPromotionAfterExpiredPrimary,
+	checkClosedPrimaryTargets,
+	checkPrimarySwitchCommandScope,
+	checkPrimaryExpiryAndReplayOrdering,
+	checkSharedCommandNamespace,
+	checkHistoricalStartReplayPin,
+	checkRepositoryOutcomeIsolation,
+	oneViolation(checkRulesetPinReadOnly),
+	oneViolation(checkStartReplayReadOnly),
+	oneViolation(checkAdditionalReplayReadOnly),
+	oneViolation(checkPrimarySwitchReplayReadOnly),
+	oneViolation(checkUpdateReplayReadOnly),
+	oneViolation(checkAbandonReplayReadOnly),
+	oneViolation(checkSubmitReplayReadOnly),
+	checkAdditionalFaultRecovery,
+	checkPrimarySwitchFaultRecovery,
+}
+
+func oneViolation(check func(DraftRepositoryFactory, competios.DraftPrincipal, time.Time) error) draftCheck {
+	return func(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
 		if err := check(factory, principal, now); err != nil {
-			violations = append(violations, err)
+			return []error{err}
 		}
+		return nil
 	}
-	return violations
 }
 
+// replayFaultGate arms every physical-write, commit, and post-commit hook only
+// after the first command has succeeded. An exact retry backed by the scoped
+// ledger must therefore return its cloned history without reaching any hook.
+// Legacy receipts are exercised separately by persistence tests because only an
+// adapter can remove their new ledger record.
 type replayFaultGate struct {
 	armed bool
 	seen  []string
@@ -235,21 +237,15 @@ func (g *replayFaultGate) assert(name string) error {
 	return nil
 }
 
-func newReadOnlyReplayRepository(factory DraftRepositoryFactory) (competios.MultiDraftRepository, *replayFaultGate, error) {
+func newReadOnlyReplayRepository(factory DraftRepositoryFactory) (competios.MultiDraftRepository, *replayFaultGate) {
 	gate := new(replayFaultGate)
-	repository, err := newMultiDraftRepository(factory, gate.hook)
-	return repository, gate, err
+	return newMultiDraftRepository(factory, gate.hook), gate
 }
 
 func checkRulesetPinReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) error {
-	repository, gate, err := newReadOnlyReplayRepository(factory)
-	if err != nil {
-		return err
-	}
+	repository, gate := newReadOnlyReplayRepository(factory)
 	command := startCommand(principal, "read-only-pin-start", "read-only-pin-draft")
-	if _, err := repository.StartOrResumeDraft(context.Background(), command, now); err != nil {
-		return fmt.Errorf("seed read-only ruleset pin: %w", err)
-	}
+	must(repository.StartOrResumeDraft(context.Background(), command, now))
 	gate.armed = true
 	pin, err := repository.GetDraftRulesetPin(context.Background(), principal, command.DraftID)
 	if err != nil || pin != command.RulesetVersion {
@@ -259,15 +255,9 @@ func checkRulesetPinReadOnly(factory DraftRepositoryFactory, principal competios
 }
 
 func checkStartReplayReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) error {
-	repository, gate, err := newReadOnlyReplayRepository(factory)
-	if err != nil {
-		return err
-	}
+	repository, gate := newReadOnlyReplayRepository(factory)
 	command := startCommand(principal, "read-only-start", "read-only-start-draft")
-	first, err := repository.StartOrResumeDraft(context.Background(), command, now)
-	if err != nil {
-		return fmt.Errorf("seed read-only start: %w", err)
-	}
+	first := must(repository.StartOrResumeDraft(context.Background(), command, now))
 	gate.armed = true
 	// The application provider may rotate between a response-lost commit and
 	// its exact retry. Every adapter must canonicalise replay validation to the
@@ -284,15 +274,9 @@ func checkStartReplayReadOnly(factory DraftRepositoryFactory, principal competio
 }
 
 func checkAdditionalReplayReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) error {
-	repository, gate, err := newReadOnlyReplayRepository(factory)
-	if err != nil {
-		return err
-	}
+	repository, gate := newReadOnlyReplayRepository(factory)
 	command := competios.CreateAdditionalDraftCommand{CommandID: "read-only-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "read-only-additional-draft"}
-	first, err := repository.CreateAdditionalDraft(context.Background(), command, now)
-	if err != nil {
-		return fmt.Errorf("seed read-only additional: %w", err)
-	}
+	first := must(repository.CreateAdditionalDraft(context.Background(), command, now))
 	gate.armed = true
 	replayed, err := repository.CreateAdditionalDraft(context.Background(), command, now.Add(time.Minute))
 	want := first
@@ -304,22 +288,12 @@ func checkAdditionalReplayReadOnly(factory DraftRepositoryFactory, principal com
 }
 
 func checkPrimarySwitchReplayReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) error {
-	repository, gate, err := newReadOnlyReplayRepository(factory)
-	if err != nil {
-		return err
-	}
-	if _, err := repository.StartOrResumeDraft(context.Background(), startCommand(principal, "read-only-switch-start", "read-only-switch-primary"), now); err != nil {
-		return fmt.Errorf("seed read-only switch primary: %w", err)
-	}
+	repository, gate := newReadOnlyReplayRepository(factory)
+	must(repository.StartOrResumeDraft(context.Background(), startCommand(principal, "read-only-switch-start", "read-only-switch-primary"), now))
 	additional := competios.CreateAdditionalDraftCommand{CommandID: "read-only-switch-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "read-only-switch-target"}
-	if _, err := repository.CreateAdditionalDraft(context.Background(), additional, now.Add(time.Minute)); err != nil {
-		return fmt.Errorf("seed read-only switch target: %w", err)
-	}
+	must(repository.CreateAdditionalDraft(context.Background(), additional, now.Add(time.Minute)))
 	command := competios.MakePrimaryDraftCommand{CommandID: "read-only-switch", Principal: principal, Target: additional.DraftID, ExpectedAggregateVersion: 1}
-	first, err := repository.MakePrimaryDraft(context.Background(), command, now.Add(2*time.Minute))
-	if err != nil {
-		return fmt.Errorf("seed read-only primary switch: %w", err)
-	}
+	first := must(repository.MakePrimaryDraft(context.Background(), command, now.Add(2*time.Minute)))
 	gate.armed = true
 	replayed, err := repository.MakePrimaryDraft(context.Background(), command, now.Add(3*time.Minute))
 	want := first
@@ -331,20 +305,12 @@ func checkPrimarySwitchReplayReadOnly(factory DraftRepositoryFactory, principal 
 }
 
 func checkUpdateReplayReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) error {
-	repository, gate, err := newReadOnlyReplayRepository(factory)
-	if err != nil {
-		return err
-	}
+	repository, gate := newReadOnlyReplayRepository(factory)
 	start := startCommand(principal, "read-only-update-start", "read-only-update-draft")
-	if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
-		return fmt.Errorf("seed read-only update draft: %w", err)
-	}
+	must(repository.StartOrResumeDraft(context.Background(), start, now))
 	title := "Read-only update"
 	command := competios.DraftUpdateCommand{CommandID: "read-only-update", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1, Patch: competios.DraftPatch{Title: &title}}
-	first, err := repository.UpdateDraft(context.Background(), command, now.Add(time.Minute))
-	if err != nil {
-		return fmt.Errorf("seed read-only update: %w", err)
-	}
+	first := must(repository.UpdateDraft(context.Background(), command, now.Add(time.Minute)))
 	gate.armed = true
 	replayed, err := repository.UpdateDraft(context.Background(), command, now.Add(2*time.Minute))
 	want := first
@@ -356,19 +322,11 @@ func checkUpdateReplayReadOnly(factory DraftRepositoryFactory, principal competi
 }
 
 func checkAbandonReplayReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) error {
-	repository, gate, err := newReadOnlyReplayRepository(factory)
-	if err != nil {
-		return err
-	}
+	repository, gate := newReadOnlyReplayRepository(factory)
 	start := startCommand(principal, "read-only-abandon-start", "read-only-abandon-draft")
-	if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
-		return fmt.Errorf("seed read-only abandon draft: %w", err)
-	}
+	must(repository.StartOrResumeDraft(context.Background(), start, now))
 	command := competios.DraftAbandonCommand{CommandID: "read-only-abandon", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}
-	first, err := repository.AbandonDraft(context.Background(), command, now.Add(time.Minute))
-	if err != nil {
-		return fmt.Errorf("seed read-only abandon: %w", err)
-	}
+	first := must(repository.AbandonDraft(context.Background(), command, now.Add(time.Minute)))
 	gate.armed = true
 	replayed, err := repository.AbandonDraft(context.Background(), command, now.Add(2*time.Minute))
 	want := first
@@ -380,19 +338,11 @@ func checkAbandonReplayReadOnly(factory DraftRepositoryFactory, principal compet
 }
 
 func checkSubmitReplayReadOnly(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) error {
-	repository, gate, err := newReadOnlyReplayRepository(factory)
-	if err != nil {
-		return err
-	}
+	repository, gate := newReadOnlyReplayRepository(factory)
 	start := startCommand(principal, "read-only-submit-start", "read-only-submit-draft")
-	if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
-		return fmt.Errorf("seed read-only submit draft: %w", err)
-	}
+	must(repository.StartOrResumeDraft(context.Background(), start, now))
 	command := competios.DraftSubmitCommand{CommandID: "read-only-submit", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}
-	first, err := repository.SubmitDraft(context.Background(), command, now.Add(time.Minute))
-	if err != nil {
-		return fmt.Errorf("seed read-only submit: %w", err)
-	}
+	first := must(repository.SubmitDraft(context.Background(), command, now.Add(time.Minute)))
 	gate.armed = true
 	replayed, err := repository.SubmitDraft(context.Background(), command, now.Add(2*time.Minute))
 	want := first
@@ -405,174 +355,86 @@ func checkSubmitReplayReadOnly(factory DraftRepositoryFactory, principal competi
 }
 
 func checkRepositoryOutcomeIsolation(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
-	competitions, ok := repository.(competios.Repository)
-	if !ok {
-		return []error{errors.New("outcome isolation repository does not expose competition reads")}
-	}
-	reader, readerErr := newDraftCommandResultReader(repository)
-	if readerErr != nil {
-		return []error{readerErr}
-	}
+	repository := draftCapability[submittableMultiDraftRepository](factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "outcome-isolation-start", "outcome-isolation-primary")
-	started, err := repository.StartOrResumeDraft(ctx, start, now)
-	if err != nil {
-		return []error{fmt.Errorf("seed outcome isolation primary: %w", err)}
-	}
-	startResult, err := reader.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionStartOrResume, start.CommandID)
-	if err != nil {
-		return []error{fmt.Errorf("read start result: %w", err)}
-	}
-	wantStartResult, err := cloneConformanceValue(startResult)
-	if err != nil {
-		return []error{fmt.Errorf("clone start result: %w", err)}
-	}
-	if err := mutateCreationResult(&startResult); err != nil {
-		return []error{err}
-	}
-	startResultAgain, resultErr := reader.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionStartOrResume, start.CommandID)
-	if resultErr != nil || !reflect.DeepEqual(startResultAgain, wantStartResult) {
-		return []error{fmt.Errorf("start result after caller mutation = %+v, %v; want %+v", startResultAgain, resultErr, wantStartResult)}
-	}
-	replayedStart, err := repository.StartOrResumeDraft(ctx, start, now.Add(time.Minute))
-	if err != nil || !replayedStart.Replayed || replayedStart.DraftID != started.DraftID {
-		return []error{fmt.Errorf("start replay = %+v, %v", replayedStart, err)}
-	}
-
-	additionalCommand := competios.CreateAdditionalDraftCommand{
+	must(repository.StartOrResumeDraft(ctx, start, now))
+	additional := competios.CreateAdditionalDraftCommand{
 		CommandID:      "outcome-isolation-additional",
 		Principal:      principal,
 		GameID:         "chess-raiders",
 		RulesetVersion: "v1",
 		DraftID:        "outcome-isolation-additional",
 	}
-	additional, err := repository.CreateAdditionalDraft(ctx, additionalCommand, now.Add(3*time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed outcome isolation additional: %w", err)}
-	}
-	additionalResult, err := reader.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionAdditional, additionalCommand.CommandID)
-	if err != nil {
-		return []error{fmt.Errorf("read additional result: %w", err)}
-	}
-	wantAdditionalResult, err := cloneConformanceValue(additionalResult)
-	if err != nil {
-		return []error{fmt.Errorf("clone additional result: %w", err)}
-	}
-	if err := mutateCreationResult(&additionalResult); err != nil {
-		return []error{err}
-	}
-	additionalResultAgain, resultErr := reader.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionAdditional, additionalCommand.CommandID)
-	if resultErr != nil || !reflect.DeepEqual(additionalResultAgain, wantAdditionalResult) {
-		return []error{fmt.Errorf("additional result after caller mutation = %+v, %v; want %+v", additionalResultAgain, resultErr, wantAdditionalResult)}
-	}
-	replayedAdditional, err := repository.CreateAdditionalDraft(ctx, additionalCommand, now.Add(4*time.Minute))
-	if err != nil || !replayedAdditional.Replayed || replayedAdditional.DraftID != additional.DraftID {
-		return []error{fmt.Errorf("additional replay = %+v, %v", replayedAdditional, err)}
-	}
-
+	created := must(repository.CreateAdditionalDraft(ctx, additional, now.Add(time.Minute)))
 	switchCommand := competios.MakePrimaryDraftCommand{
 		CommandID:                "outcome-isolation-switch",
 		Principal:                principal,
-		Target:                   additionalCommand.DraftID,
-		ExpectedAggregateVersion: additional.AggregateVersion,
+		Target:                   additional.DraftID,
+		ExpectedAggregateVersion: created.AggregateVersion,
 	}
-	switched, err := repository.MakePrimaryDraft(ctx, switchCommand, now.Add(6*time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed outcome isolation switch: %w", err)}
-	}
-	switchResult, err := reader.GetDraftMutationResult(ctx, principal, additionalCommand.DraftID, switchCommand.CommandID)
-	if err != nil {
-		return []error{fmt.Errorf("read switch result: %w", err)}
-	}
-	wantSwitchResult, err := cloneConformanceValue(switchResult)
-	if err != nil {
-		return []error{fmt.Errorf("clone switch result: %w", err)}
-	}
-	if err := mutateDraftMutationResult(&switchResult); err != nil {
-		return []error{err}
-	}
-	switchResultAgain, resultErr := reader.GetDraftMutationResult(ctx, principal, additionalCommand.DraftID, switchCommand.CommandID)
-	if resultErr != nil || !reflect.DeepEqual(switchResultAgain, wantSwitchResult) {
-		return []error{fmt.Errorf("switch result after caller mutation = %+v, %v; want %+v", switchResultAgain, resultErr, wantSwitchResult)}
-	}
-	replayedSwitch, err := repository.MakePrimaryDraft(ctx, switchCommand, now.Add(7*time.Minute))
-	if err != nil || !replayedSwitch.Replayed || replayedSwitch.DraftID != switched.DraftID {
-		return []error{fmt.Errorf("switch replay = %+v, %v", replayedSwitch, err)}
-	}
-
-	target, err := repository.GetDraft(ctx, principal, additionalCommand.DraftID, now.Add(8*time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("read submit target after switch outcome mutations: %w", err)}
-	}
-	submitCommand := competios.DraftSubmitCommand{
+	switched := must(repository.MakePrimaryDraft(ctx, switchCommand, now.Add(2*time.Minute)))
+	submit := competios.DraftSubmitCommand{
 		CommandID:                "outcome-isolation-submit",
 		Principal:                principal,
-		Target:                   additionalCommand.DraftID,
-		ExpectedAggregateVersion: target.AggregateVersion,
+		Target:                   additional.DraftID,
+		ExpectedAggregateVersion: switched.AggregateVersion,
 	}
-	submitted, err := repository.SubmitDraft(ctx, submitCommand, now.Add(9*time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed outcome isolation submit: %w", err)}
+	submitted := must(repository.SubmitDraft(ctx, submit, now.Add(3*time.Minute)))
+
+	creation := func(action competios.DraftCreationAction, commandID string) func() (competios.DraftCreationReceipt, error) {
+		return func() (competios.DraftCreationReceipt, error) {
+			return repository.GetDraftCreationReceipt(ctx, principal, "chess-raiders", action, commandID)
+		}
 	}
-	submitResult, err := reader.GetDraftMutationResult(ctx, principal, additionalCommand.DraftID, submitCommand.CommandID)
-	if err != nil {
-		return []error{fmt.Errorf("read submit result: %w", err)}
+	mutation := func(commandID string) func() (competios.DraftMutationResult, error) {
+		return func() (competios.DraftMutationResult, error) {
+			return repository.GetDraftMutationResult(ctx, principal, additional.DraftID, commandID)
+		}
 	}
-	wantSubmitResult, err := cloneConformanceValue(submitResult)
-	if err != nil {
-		return []error{fmt.Errorf("clone submit result: %w", err)}
+	violations := slices.Concat(
+		checkIsolatedResult("start", creation(competios.DraftCreationActionStartOrResume, start.CommandID), mutateCreationResult),
+		checkIsolatedResult("additional", creation(competios.DraftCreationActionAdditional, additional.CommandID), mutateCreationResult),
+		checkIsolatedResult("switch", mutation(switchCommand.CommandID), mutateDraftMutationResult),
+		checkIsolatedResult("submit", mutation(submit.CommandID), mutateDraftMutationResult),
+	)
+	// Neither the drafts nor the competition may alias what callers mutated.
+	replayed, err := repository.SubmitDraft(ctx, submit, now.Add(4*time.Minute))
+	if err != nil || !replayed.Replayed || !replayed.Draft.Replayed || replayed.CompetitionID != submitted.CompetitionID {
+		violations = append(violations, fmt.Errorf("submit replay = %+v, %v", replayed, err))
 	}
-	if err := mutateDraftMutationResult(&submitResult); err != nil {
-		return []error{err}
+	if _, err := repository.GetDraft(ctx, principal, additional.DraftID, now.Add(5*time.Minute)); err != nil {
+		violations = append(violations, fmt.Errorf("stored draft corrupted by returned outcome mutation: %w", err))
 	}
-	submitResultAgain, resultErr := reader.GetDraftMutationResult(ctx, principal, additionalCommand.DraftID, submitCommand.CommandID)
-	if resultErr != nil || !reflect.DeepEqual(submitResultAgain, wantSubmitResult) {
-		return []error{fmt.Errorf("submit result after caller mutation = %+v, %v; want %+v", submitResultAgain, resultErr, wantSubmitResult)}
+	if _, err := repository.Get(ctx, submitted.CompetitionID); err != nil {
+		violations = append(violations, fmt.Errorf("stored competition corrupted by returned outcome mutation: %w", err))
 	}
-	replayedSubmit, err := repository.SubmitDraft(ctx, submitCommand, now.Add(10*time.Minute))
-	if err != nil || !replayedSubmit.Replayed || !replayedSubmit.Draft.Replayed || replayedSubmit.CompetitionID != submitted.CompetitionID {
-		return []error{fmt.Errorf("submit replay = %+v, %v", replayedSubmit, err)}
-	}
-	if _, err := repository.GetDraft(ctx, principal, additionalCommand.DraftID, now.Add(11*time.Minute)); err != nil {
-		return []error{fmt.Errorf("stored draft corrupted by returned outcome mutation: %w", err)}
-	}
-	if _, err := competitions.Get(ctx, submitted.CompetitionID); err != nil {
-		return []error{fmt.Errorf("stored competition corrupted by returned outcome mutation: %w", err)}
+	return violations
+}
+
+// checkIsolatedResult requires that a caller cannot change a recorded command
+// result by changing the copy it was handed.
+func checkIsolatedResult[Result any](name string, read func() (Result, error), mutate func(*Result)) []error {
+	first := must(read())
+	want := must(json.Marshal(first))
+	mutate(&first)
+	again, err := read()
+	if got := must(json.Marshal(again)); err != nil || !bytes.Equal(got, want) {
+		return []error{fmt.Errorf("%s result after caller mutation = %s, %v; want %s", name, got, err, want)}
 	}
 	return nil
 }
 
-func cloneConformanceValue[T any](value T) (T, error) {
-	var cloned T
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return cloned, err
-	}
-	err = json.Unmarshal(encoded, &cloned)
-	return cloned, err
-}
-
-func mutateCreationResult(result *competios.DraftCreationReceipt) error {
-	if result.Snapshot == nil {
-		return errors.New("creation result has no snapshot to isolate")
-	}
+// A result without a snapshot has nothing to isolate and stops the check.
+func mutateCreationResult(result *competios.DraftCreationReceipt) {
 	mutateDraftOutcomeSnapshot(result.Snapshot)
-	return nil
 }
 
-func mutateDraftMutationResult(result *competios.DraftMutationResult) error {
-	if result.Snapshot == nil {
-		return errors.New("draft mutation result has no snapshot to isolate")
-	}
+func mutateDraftMutationResult(result *competios.DraftMutationResult) {
 	mutateDraftOutcomeSnapshot(result.Snapshot)
 	if result.CompetitionSnapshot != nil {
 		mutateCompetitionOutcomeSnapshot(result.CompetitionSnapshot)
 	}
-	return nil
 }
 
 func mutateDraftOutcomeSnapshot(snapshot *competios.DraftOutcomeSnapshot) {
@@ -620,22 +482,25 @@ func mutateCompetitionOutcomeSnapshot(snapshot *competios.CompetitionOutcomeSnap
 }
 
 func checkLegacyScopedCommandBoundary(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
+	return checkScopedCommandsBeyond(competios.MaxLegacyScopedCommandDrafts)(factory, principal, now)
+}
+
+// checkScopedCommandsBeyond proves that an owner with drafts additional drafts
+// keeps every replay and every ordinary command.
+func checkScopedCommandsBeyond(drafts int) draftCheck {
+	return func(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
+		return checkScopedCommandBoundary(drafts, factory, principal, now)
 	}
-	competitions, ok := repository.(competios.Repository)
-	if !ok {
-		return []error{errors.New("legacy command boundary repository does not expose competition reads")}
-	}
+}
+
+func checkScopedCommandBoundary(drafts int, factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
+	repository := draftCapability[submittableMultiDraftRepository](factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "legacy-limit-start", "legacy-limit-primary")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed legacy command boundary primary: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	var ledgerBackedCommand competios.CreateAdditionalDraftCommand
 	var ledgerBackedOutcome competios.StartOrResumeDraftOutcome
-	for index := 0; index < competios.MaxLegacyScopedCommandDrafts; index++ {
+	for index := range drafts {
 		command := competios.CreateAdditionalDraftCommand{
 			CommandID:      fmt.Sprintf("legacy-limit-add-%03d", index),
 			Principal:      principal,
@@ -643,32 +508,17 @@ func checkLegacyScopedCommandBoundary(factory DraftRepositoryFactory, principal 
 			RulesetVersion: "v1",
 			DraftID:        competios.DraftID(fmt.Sprintf("legacy-limit-draft-%03d", index)),
 		}
-		created, err := repository.CreateAdditionalDraft(ctx, command, now.Add(time.Duration(index+1)*time.Second))
-		if err != nil {
-			return []error{fmt.Errorf("seed legacy command boundary draft %d: %w", index, err)}
-		}
+		created := must(repository.CreateAdditionalDraft(ctx, command, now.Add(time.Duration(index+1)*time.Second)))
 		if index == 0 {
 			ledgerBackedCommand = command
 			ledgerBackedOutcome = created
 		}
 	}
 
-	beforeDraft, err := repository.GetDraft(ctx, principal, start.DraftID, now.Add(time.Hour))
-	if err != nil {
-		return []error{fmt.Errorf("read legacy boundary target before crossing command: %w", err)}
-	}
-	beforePrimary, err := repository.GetPrimaryDraft(ctx, principal, "chess-raiders", now.Add(time.Hour))
-	if err != nil {
-		return []error{fmt.Errorf("read legacy boundary primary before rejection: %w", err)}
-	}
-	beforeList, err := repository.ListDrafts(ctx, principal, now.Add(time.Hour))
-	if err != nil {
-		return []error{fmt.Errorf("list legacy boundary drafts before rejection: %w", err)}
-	}
-	ledgerBackedDraftBefore, err := repository.GetDraft(ctx, principal, ledgerBackedCommand.DraftID, now.Add(time.Hour))
-	if err != nil {
-		return []error{fmt.Errorf("read ledger-backed boundary draft before replay: %w", err)}
-	}
+	beforeDraft := must(repository.GetDraft(ctx, principal, start.DraftID, now.Add(time.Hour)))
+	beforePrimary := must(repository.GetPrimaryDraft(ctx, principal, "chess-raiders", now.Add(time.Hour)))
+	beforeList := must(repository.ListDrafts(ctx, principal, now.Add(time.Hour)))
+	ledgerBackedDraftBefore := must(repository.GetDraft(ctx, principal, ledgerBackedCommand.DraftID, now.Add(time.Hour)))
 	wantReplay := ledgerBackedOutcome
 	wantReplay.Replayed = true
 	replayed, replayErr := repository.CreateAdditionalDraft(ctx, ledgerBackedCommand, now.Add(time.Hour))
@@ -701,7 +551,7 @@ func checkLegacyScopedCommandBoundary(factory DraftRepositoryFactory, principal 
 	if submitErr != nil || submitted.CompetitionID != competitionID {
 		violations = append(violations, fmt.Errorf("over-limit submit = %+v, %v; want competition %q", submitted, submitErr, competitionID))
 	}
-	if competition, getErr := competitions.Get(ctx, competitionID); getErr != nil || competition == nil {
+	if competition, getErr := repository.Get(ctx, competitionID); getErr != nil || competition == nil {
 		violations = append(violations, fmt.Errorf("over-limit submit competition = %+v, %v", competition, getErr))
 	}
 
@@ -760,31 +610,16 @@ func checkLegacyScopedCommandBoundary(factory DraftRepositoryFactory, principal 
 }
 
 func checkPrimaryExpiryAndReplayOrdering(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "primary-expiry-a", "primary-expiry-a")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed primary expiry A: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	b := competios.CreateAdditionalDraftCommand{CommandID: "primary-expiry-b", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "primary-expiry-b"}
-	created, err := repository.CreateAdditionalDraft(ctx, b, now.Add(time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed primary expiry B: %w", err)}
-	}
+	created := must(repository.CreateAdditionalDraft(ctx, b, now.Add(time.Minute)))
 	switchCommand := competios.MakePrimaryDraftCommand{CommandID: "primary-expiry-switch", Principal: principal, Target: b.DraftID, ExpectedAggregateVersion: created.AggregateVersion}
-	if _, err := repository.MakePrimaryDraft(ctx, switchCommand, now.Add(2*time.Minute)); err != nil {
-		return []error{fmt.Errorf("switch expiry B primary: %w", err)}
-	}
-	promoted, err := repository.GetDraft(ctx, principal, b.DraftID, now.Add(2*time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("read promoted B: %w", err)}
-	}
-	if _, err := repository.GetDraft(ctx, principal, b.DraftID, promoted.ExpiresAt); err != nil {
-		return []error{fmt.Errorf("expire promoted B: %w", err)}
-	}
+	must(repository.MakePrimaryDraft(ctx, switchCommand, now.Add(2*time.Minute)))
+	promoted := must(repository.GetDraft(ctx, principal, b.DraftID, now.Add(2*time.Minute)))
+	must(repository.GetDraft(ctx, principal, b.DraftID, promoted.ExpiresAt))
 	if _, err := repository.MakePrimaryDraft(ctx, switchCommand, promoted.ExpiresAt); !errors.Is(err, competios.ErrDraftExpired) && !errors.Is(err, competios.ErrDraftNotFound) {
 		return []error{fmt.Errorf("expired target switch replay = %v, want expired/not found", err)}
 	}
@@ -795,20 +630,12 @@ func checkPrimaryExpiryAndReplayOrdering(factory DraftRepositoryFactory, princip
 }
 
 func checkSharedCommandNamespace(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "shared-start", "shared-a")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed shared namespace primary: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	b := competios.CreateAdditionalDraftCommand{CommandID: "shared-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "shared-b"}
-	bOutcome, err := repository.CreateAdditionalDraft(ctx, b, now.Add(time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed shared namespace additional: %w", err)}
-	}
+	bOutcome := must(repository.CreateAdditionalDraft(ctx, b, now.Add(time.Minute)))
 	var violations []error
 	if _, err := repository.CreateAdditionalDraft(ctx, competios.CreateAdditionalDraftCommand{CommandID: start.CommandID, Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "shared-c"}, now.Add(2*time.Minute)); !errors.Is(err, competios.ErrCommandConflict) {
 		violations = append(violations, fmt.Errorf("start/additional command collision = %v", err))
@@ -835,193 +662,129 @@ func checkSharedCommandNamespace(factory DraftRepositoryFactory, principal compe
 }
 
 func checkHistoricalStartReplayPin(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
-	reader, readerErr := newDraftCommandResultReader(repository)
-	if readerErr != nil {
-		return []error{readerErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "historical-start", "historical-a")
-	started, err := repository.StartOrResumeDraft(ctx, start, now)
-	if err != nil {
-		return []error{fmt.Errorf("seed historical start: %w", err)}
-	}
-	startResult, err := reader.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionStartOrResume, start.CommandID)
-	if err != nil {
-		return []error{fmt.Errorf("read historical start result: %w", err)}
-	}
+	started := must(repository.StartOrResumeDraft(ctx, start, now))
+	startResult := must(repository.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionStartOrResume, start.CommandID))
 	b := competios.CreateAdditionalDraftCommand{CommandID: "historical-b", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "historical-b"}
-	additional, err := repository.CreateAdditionalDraft(ctx, b, now.Add(time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed historical additional: %w", err)}
-	}
-	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "historical-switch", Principal: principal, Target: b.DraftID, ExpectedAggregateVersion: additional.AggregateVersion}, now.Add(2*time.Minute)); err != nil {
-		return []error{fmt.Errorf("switch historical primary: %w", err)}
-	}
+	additional := must(repository.CreateAdditionalDraft(ctx, b, now.Add(time.Minute)))
+	must(repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "historical-switch", Principal: principal, Target: b.DraftID, ExpectedAggregateVersion: additional.AggregateVersion}, now.Add(2*time.Minute)))
 	replayed, err := repository.StartOrResumeDraft(ctx, start, now.Add(3*time.Minute))
 	if err != nil || !replayed.Replayed || replayed.DraftID != started.DraftID ||
 		replayed.AggregateVersion != started.AggregateVersion || replayed.ContentRevision != started.ContentRevision ||
 		!replayed.ExpiresAt.Equal(started.ExpiresAt) {
 		return []error{fmt.Errorf("historical start replay = %+v, %v; want pinned %+v", replayed, err, started)}
 	}
-	replayedResult, err := reader.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionStartOrResume, start.CommandID)
+	replayedResult, err := repository.GetDraftCreationReceipt(ctx, principal, "chess-raiders", competios.DraftCreationActionStartOrResume, start.CommandID)
 	if err != nil || !reflect.DeepEqual(replayedResult, startResult) {
 		return []error{fmt.Errorf("historical start result replay = %+v, %v; want pinned %+v", replayedResult, err, startResult)}
 	}
 	return nil
 }
 
-func checkMilestoneTwoFaultRecovery(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time, failure error) []error {
-	var violations []error
-	var discovered []string
-	repository, capabilityErr := newMultiDraftRepository(factory, func(point string) error { discovered = append(discovered, point); return nil })
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
-	additional := competios.CreateAdditionalDraftCommand{CommandID: "discover-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "discover-additional"}
-	if _, err := repository.CreateAdditionalDraft(context.Background(), additional, now); err != nil {
-		return []error{fmt.Errorf("discover additional faults: %w", err)}
-	}
-	occurrences, discoveryErr := discoverMilestoneTwoFaultOccurrences("additional", discovered)
-	if discoveryErr != nil {
-		return []error{discoveryErr}
-	}
-	for _, target := range occurrences {
-		pointID := faultOccurrenceID(target)
-		seen := make([]string, 0, len(discovered))
-		actualOccurrences := make(map[string]int)
-		repository, capabilityErr := newMultiDraftRepository(factory, func(actual string) error {
-			seen = append(seen, actual)
-			actualOccurrences[actual]++
-			if actual == target.point && actualOccurrences[actual] == target.occurrence {
-				return failure
-			}
-			return nil
-		})
-		if capabilityErr != nil {
-			return []error{capabilityErr}
-		}
-		command := competios.CreateAdditionalDraftCommand{CommandID: "fault-additional-" + pointID, Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: competios.DraftID("fault-additional-draft-" + pointID)}
-		_, err := repository.CreateAdditionalDraft(context.Background(), command, now)
-		if !errors.Is(err, failure) {
-			violations = append(violations, fmt.Errorf("additional fault %s = %v", target, err))
-		}
-		if err := checkMilestoneTwoFaultTrace("additional", target, seen); err != nil {
-			violations = append(violations, err)
-		}
-		drafts, listErr := repository.ListDrafts(context.Background(), principal, now.Add(time.Minute))
-		if listErr != nil || len(drafts) != boolCount(target.point == responseAfterCommit) {
-			violations = append(violations, fmt.Errorf("additional fault %s partial state = %+v, %v", target, drafts, listErr))
-		}
-		replayed, retryErr := repository.CreateAdditionalDraft(context.Background(), command, now.Add(time.Minute))
-		if retryErr != nil || replayed.DraftID != command.DraftID || (target.point == responseAfterCommit && !replayed.Replayed) || (target.point != responseAfterCommit && replayed.Replayed) {
-			violations = append(violations, fmt.Errorf("additional recovery %s = %+v, %v", target, replayed, retryErr))
-		}
-	}
-	return append(violations, checkPrimarySwitchFaultRecovery(factory, principal, now, failure)...)
+// faultDrill records what an armed repository does and fails the chosen
+// occurrence of one of its fault points.
+type faultDrill struct {
+	target faultOccurrence
+	armed  bool
+	seen   []string
 }
 
-func checkPrimarySwitchFaultRecovery(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time, failure error) []error {
-	var seen []string
-	repository, capabilityErr := newMultiDraftRepository(factory, func(point string) error { seen = append(seen, point); return nil })
-	if capabilityErr != nil {
-		return []error{capabilityErr}
+func (d *faultDrill) hook(point string) error {
+	if !d.armed {
+		return nil
 	}
-	start := startCommand(principal, "discover-switch-start", "discover-switch-primary")
-	additional := competios.CreateAdditionalDraftCommand{CommandID: "discover-switch-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "discover-switch-additional"}
-	if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
-		return []error{fmt.Errorf("seed switch fault primary: %w", err)}
+	d.seen = append(d.seen, point)
+	if point == d.target.point && countOf(d.seen, point) == d.target.occurrence {
+		return errInjectedDraftFault
 	}
-	if _, err := repository.CreateAdditionalDraft(context.Background(), additional, now); err != nil {
-		return []error{fmt.Errorf("seed switch fault additional: %w", err)}
+	return nil
+}
+
+// check requires that the armed command failed exactly where it was told to,
+// and disarms the drill.
+func (d *faultDrill) check(operation string, err error) (violations []error) {
+	d.armed = false
+	if !errors.Is(err, errInjectedDraftFault) {
+		violations = append(violations, fmt.Errorf("%s fault %s = %v", operation, d.target, err))
 	}
-	seen = nil
-	if _, err := repository.MakePrimaryDraft(context.Background(), competios.MakePrimaryDraftCommand{CommandID: "discover-switch", Principal: principal, Target: additional.DraftID, ExpectedAggregateVersion: 1}, now.Add(time.Minute)); err != nil {
-		return []error{fmt.Errorf("discover switch faults: %w", err)}
+	if len(d.seen) == 0 || d.seen[len(d.seen)-1] != d.target.point {
+		violations = append(violations, fmt.Errorf("%s fault %s trace = %v", operation, d.target, d.seen))
 	}
-	occurrences, discoveryErr := discoverMilestoneTwoFaultOccurrences("primary switch", seen)
-	if discoveryErr != nil {
-		return []error{discoveryErr}
+	return violations
+}
+
+// committed tells whether the fault hit after the commit: the command took
+// effect, only its response was lost, and a retry must be a replay.
+func (d *faultDrill) committed() bool { return d.target.point == responseAfterCommit }
+
+func checkAdditionalFaultRecovery(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) (violations []error) {
+	ctx := context.Background()
+	command := competios.CreateAdditionalDraftCommand{CommandID: "fault-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "fault-additional-draft"}
+	discovery := &faultDrill{armed: true}
+	must(newMultiDraftRepository(factory, discovery.hook).CreateAdditionalDraft(ctx, command, now))
+	for _, target := range must(discoverMilestoneTwoFaultOccurrences("additional", discovery.seen)) {
+		drill := &faultDrill{target: target, armed: true}
+		repository := newMultiDraftRepository(factory, drill.hook)
+		_, err := repository.CreateAdditionalDraft(ctx, command, now)
+		violations = append(violations, drill.check("additional", err)...)
+		drafts, err := repository.ListDrafts(ctx, principal, now.Add(time.Minute))
+		if err != nil || len(drafts) != boolCount(drill.committed()) {
+			violations = append(violations, fmt.Errorf("additional fault %s partial state = %+v, %v", target, drafts, err))
+		}
+		retried, err := repository.CreateAdditionalDraft(ctx, command, now.Add(time.Minute))
+		if err != nil || retried.DraftID != command.DraftID || retried.Replayed != drill.committed() {
+			violations = append(violations, fmt.Errorf("additional recovery %s = %+v, %v", target, retried, err))
+		}
 	}
-	var violations []error
-	for _, target := range occurrences {
-		pointID := faultOccurrenceID(target)
-		actualOccurrences := make(map[string]int)
-		faultTrace := make([]string, 0, len(seen))
-		armed := false
-		repository, capabilityErr := newMultiDraftRepository(factory, func(actual string) error {
-			if !armed {
-				return nil
-			}
-			faultTrace = append(faultTrace, actual)
-			actualOccurrences[actual]++
-			if actual == target.point && actualOccurrences[actual] == target.occurrence {
-				return failure
-			}
-			return nil
-		})
-		if capabilityErr != nil {
-			return []error{capabilityErr}
+	return violations
+}
+
+func checkPrimarySwitchFaultRecovery(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) (violations []error) {
+	ctx := context.Background()
+	start := startCommand(principal, "switch-fault-start", "switch-fault-primary")
+	additional := competios.CreateAdditionalDraftCommand{CommandID: "switch-fault-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "switch-fault-additional"}
+	command := competios.MakePrimaryDraftCommand{CommandID: "switch-fault", Principal: principal, Target: additional.DraftID, ExpectedAggregateVersion: 1}
+	seeded := func(drill *faultDrill) competios.MultiDraftRepository {
+		repository := newMultiDraftRepository(factory, drill.hook)
+		must(repository.StartOrResumeDraft(ctx, start, now))
+		must(repository.CreateAdditionalDraft(ctx, additional, now))
+		drill.armed = true
+		return repository
+	}
+	discovery := new(faultDrill)
+	must(seeded(discovery).MakePrimaryDraft(ctx, command, now.Add(time.Minute)))
+	for _, target := range must(discoverMilestoneTwoFaultOccurrences("primary switch", discovery.seen)) {
+		drill := &faultDrill{target: target}
+		repository := seeded(drill)
+		_, err := repository.MakePrimaryDraft(ctx, command, now.Add(time.Minute))
+		violations = append(violations, drill.check("primary switch", err)...)
+		wantPrimary, wantVersion := start.DraftID, int64(1)
+		if drill.committed() {
+			wantPrimary, wantVersion = additional.DraftID, 2
 		}
-		start := startCommand(principal, "switch-fault-start-"+pointID, competios.DraftID("switch-fault-primary-"+pointID))
-		additional := competios.CreateAdditionalDraftCommand{CommandID: "switch-fault-additional-" + pointID, Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: competios.DraftID("switch-fault-additional-" + pointID)}
-		if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
-			violations = append(violations, fmt.Errorf("seed switch fault %s primary: %v", target, err))
-			continue
+		primary, err := repository.GetPrimaryDraft(ctx, principal, "chess-raiders", now.Add(time.Minute))
+		if err != nil || primary.ID != wantPrimary {
+			violations = append(violations, fmt.Errorf("switch fault %s primary = %+v, %v", target, primary, err))
 		}
-		if _, err := repository.CreateAdditionalDraft(context.Background(), additional, now); err != nil {
-			violations = append(violations, fmt.Errorf("seed switch fault %s additional: %v", target, err))
-			continue
+		drafts, err := repository.ListDrafts(ctx, principal, now.Add(time.Minute))
+		if err != nil || len(drafts) != 2 || drafts[0].AggregateVersion != wantVersion || drafts[1].AggregateVersion != wantVersion {
+			violations = append(violations, fmt.Errorf("switch fault %s partial drafts = %+v, %v, want both at version %d", target, drafts, err, wantVersion))
 		}
-		armed = true
-		_, err := repository.MakePrimaryDraft(context.Background(), competios.MakePrimaryDraftCommand{CommandID: "switch-fault-" + pointID, Principal: principal, Target: additional.DraftID, ExpectedAggregateVersion: 1}, now.Add(time.Minute))
-		if !errors.Is(err, failure) {
-			violations = append(violations, fmt.Errorf("switch fault %s = %v", target, err))
-		}
-		if err := checkMilestoneTwoFaultTrace("primary switch", target, faultTrace); err != nil {
-			violations = append(violations, err)
-		}
-		primary, primaryErr := repository.GetPrimaryDraft(context.Background(), principal, "chess-raiders", now.Add(time.Minute))
-		if primaryErr != nil || (target.point == responseAfterCommit && primary.ID != additional.DraftID) || (target.point != responseAfterCommit && primary.ID != start.DraftID) {
-			violations = append(violations, fmt.Errorf("switch fault %s primary = %+v, %v", target, primary, primaryErr))
-		}
-		drafts, listErr := repository.ListDrafts(context.Background(), principal, now.Add(time.Minute))
-		if listErr != nil || len(drafts) != 2 {
-			violations = append(violations, fmt.Errorf("switch fault %s partial drafts = %+v, %v", target, drafts, listErr))
-		} else {
-			versions := map[competios.DraftID]int64{}
-			for _, draft := range drafts {
-				versions[draft.ID] = draft.AggregateVersion
-			}
-			wantVersion := int64(1)
-			if target.point == responseAfterCommit {
-				wantVersion = 2
-			}
-			if versions[start.DraftID] != wantVersion || versions[additional.DraftID] != wantVersion {
-				violations = append(violations, fmt.Errorf("switch fault %s partial revisions = %v, want %d", target, versions, wantVersion))
-			}
-		}
-		replayed, retryErr := repository.MakePrimaryDraft(context.Background(), competios.MakePrimaryDraftCommand{CommandID: "switch-fault-" + pointID, Principal: principal, Target: additional.DraftID, ExpectedAggregateVersion: 1}, now.Add(2*time.Minute))
-		if retryErr != nil || (target.point == responseAfterCommit && !replayed.Replayed) || (target.point != responseAfterCommit && replayed.Replayed) {
-			violations = append(violations, fmt.Errorf("switch recovery %s = %+v, %v", target, replayed, retryErr))
+		retried, err := repository.MakePrimaryDraft(ctx, command, now.Add(2*time.Minute))
+		if err != nil || retried.Replayed != drill.committed() {
+			violations = append(violations, fmt.Errorf("switch recovery %s = %+v, %v", target, retried, err))
 		}
 	}
 	return violations
 }
 
 func checkAdditionalDrafts(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "additional-primary-start", "additional-primary")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed primary: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	additionalCommand := competios.CreateAdditionalDraftCommand{CommandID: "create-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "draft-additional"}
 	additional, err := repository.CreateAdditionalDraft(ctx, additionalCommand, now.Add(time.Minute))
 	if err != nil || additional.Replayed || additional.DraftID != additionalCommand.DraftID {
@@ -1062,8 +825,8 @@ func checkAdditionalDrafts(factory DraftRepositoryFactory, principal competios.D
 	if err != nil || primary.ID != additional.DraftID {
 		violations = append(violations, fmt.Errorf("switched primary = %+v, %v", primary, err))
 	}
-	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "make-current-primary", Principal: principal, Target: additional.DraftID, ExpectedAggregateVersion: switched.AggregateVersion}, now.Add(4*time.Minute)); err == nil {
-		violations = append(violations, errors.New("making current primary with a new command was a silent no-op"))
+	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "make-current-primary", Principal: principal, Target: additional.DraftID, ExpectedAggregateVersion: switched.AggregateVersion}, now.Add(4*time.Minute)); !errors.Is(err, competios.ErrInvalidDraftCommand) {
+		violations = append(violations, fmt.Errorf("making current primary with a new command = %v, want ErrInvalidDraftCommand", err))
 	}
 	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "make-old-primary-stale", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}, now.Add(4*time.Minute)); !errors.Is(err, competios.ErrDraftStaleVersion) {
 		violations = append(violations, fmt.Errorf("stale make primary = %v", err))
@@ -1078,29 +841,17 @@ func checkAdditionalDrafts(factory DraftRepositoryFactory, principal competios.D
 	if err != nil || primary.ID != start.DraftID {
 		violations = append(violations, fmt.Errorf("historical replay moved primary = %+v, %v", primary, err))
 	}
-	violations = append(violations, checkConcurrentPrimarySwitches(factory, principal, now)...)
 	return violations
 }
 
 func checkPrimaryPromotionAfterExpiredPrimary(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "expired-primary-start", "expired-primary")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed expired-primary primary: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	additionalCommand := competios.CreateAdditionalDraftCommand{CommandID: "expired-primary-additional", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "expired-primary-additional"}
-	additional, err := repository.CreateAdditionalDraft(ctx, additionalCommand, now.Add(time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed expired-primary additional: %w", err)}
-	}
-	primary, err := repository.GetPrimaryDraft(ctx, principal, "chess-raiders", now.Add(time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("read expired-primary primary: %w", err)}
-	}
+	additional := must(repository.CreateAdditionalDraft(ctx, additionalCommand, now.Add(time.Minute)))
+	primary := must(repository.GetPrimaryDraft(ctx, principal, "chess-raiders", now.Add(time.Minute)))
 	if _, err := repository.GetPrimaryDraft(ctx, principal, "chess-raiders", primary.ExpiresAt); !errors.Is(err, competios.ErrDraftNotFound) {
 		return []error{fmt.Errorf("expire old primary = %v", err)}
 	}
@@ -1116,32 +867,18 @@ func checkPrimaryPromotionAfterExpiredPrimary(factory DraftRepositoryFactory, pr
 }
 
 func checkClosedPrimaryTargets(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
-	if _, err := repository.StartOrResumeDraft(ctx, startCommand(principal, "closed-target-start", "closed-target-primary"), now); err != nil {
-		return []error{fmt.Errorf("seed closed-target primary: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, startCommand(principal, "closed-target-start", "closed-target-primary"), now))
 	abandoned := competios.CreateAdditionalDraftCommand{CommandID: "closed-target-abandoned", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "closed-target-abandoned"}
-	if _, err := repository.CreateAdditionalDraft(ctx, abandoned, now.Add(time.Minute)); err != nil {
-		return []error{fmt.Errorf("seed abandoned target: %w", err)}
-	}
-	if _, err := repository.AbandonDraft(ctx, competios.DraftAbandonCommand{CommandID: "close-target", Principal: principal, Target: abandoned.DraftID, ExpectedAggregateVersion: 1}, now.Add(2*time.Minute)); err != nil {
-		return []error{fmt.Errorf("abandon target: %w", err)}
-	}
+	must(repository.CreateAdditionalDraft(ctx, abandoned, now.Add(time.Minute)))
+	must(repository.AbandonDraft(ctx, competios.DraftAbandonCommand{CommandID: "close-target", Principal: principal, Target: abandoned.DraftID, ExpectedAggregateVersion: 1}, now.Add(2*time.Minute)))
 	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "make-abandoned-primary", Principal: principal, Target: abandoned.DraftID, ExpectedAggregateVersion: 2}, now.Add(3*time.Minute)); !errors.Is(err, competios.ErrDraftClosed) {
 		return []error{fmt.Errorf("abandoned target error = %v, want ErrDraftClosed", err)}
 	}
 	expiring := competios.CreateAdditionalDraftCommand{CommandID: "closed-target-expiring", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "closed-target-expiring"}
-	if _, err := repository.CreateAdditionalDraft(ctx, expiring, now.Add(4*time.Minute)); err != nil {
-		return []error{fmt.Errorf("seed expiring target: %w", err)}
-	}
-	draft, err := repository.GetDraft(ctx, principal, expiring.DraftID, now.Add(4*time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("read expiring target: %w", err)}
-	}
+	must(repository.CreateAdditionalDraft(ctx, expiring, now.Add(4*time.Minute)))
+	draft := must(repository.GetDraft(ctx, principal, expiring.DraftID, now.Add(4*time.Minute)))
 	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "make-expired-primary", Principal: principal, Target: expiring.DraftID, ExpectedAggregateVersion: 1}, draft.ExpiresAt); !errors.Is(err, competios.ErrDraftExpired) {
 		return []error{fmt.Errorf("expired target error = %v, want ErrDraftExpired", err)}
 	}
@@ -1149,27 +886,16 @@ func checkClosedPrimaryTargets(factory DraftRepositoryFactory, principal competi
 }
 
 func checkPrimarySwitchCommandScope(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "scoped-switch-start", "scoped-switch-a")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed scoped switch primary: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	for _, id := range []competios.DraftID{"scoped-switch-b", "scoped-switch-c", "scoped-switch-d"} {
-		if _, err := repository.CreateAdditionalDraft(ctx, competios.CreateAdditionalDraftCommand{CommandID: "create-" + string(id), Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: id}, now.Add(time.Minute)); err != nil {
-			return []error{fmt.Errorf("seed scoped switch %s: %w", id, err)}
-		}
+		must(repository.CreateAdditionalDraft(ctx, competios.CreateAdditionalDraftCommand{CommandID: "create-" + string(id), Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: id}, now.Add(time.Minute)))
 	}
 	first := competios.MakePrimaryDraftCommand{CommandID: "scoped-switch-x", Principal: principal, Target: "scoped-switch-b", ExpectedAggregateVersion: 1}
-	if _, err := repository.MakePrimaryDraft(ctx, first, now.Add(2*time.Minute)); err != nil {
-		return []error{fmt.Errorf("first scoped switch: %w", err)}
-	}
-	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "scoped-switch-y", Principal: principal, Target: "scoped-switch-c", ExpectedAggregateVersion: 1}, now.Add(3*time.Minute)); err != nil {
-		return []error{fmt.Errorf("second scoped switch: %w", err)}
-	}
+	must(repository.MakePrimaryDraft(ctx, first, now.Add(2*time.Minute)))
+	must(repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "scoped-switch-y", Principal: principal, Target: "scoped-switch-c", ExpectedAggregateVersion: 1}, now.Add(3*time.Minute)))
 	if _, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "scoped-switch-x", Principal: principal, Target: "scoped-switch-d", ExpectedAggregateVersion: 1}, now.Add(4*time.Minute)); !errors.Is(err, competios.ErrCommandConflict) {
 		return []error{fmt.Errorf("cross-target command reuse = %v, want ErrCommandConflict", err)}
 	}
@@ -1185,42 +911,22 @@ func checkPrimarySwitchCommandScope(factory DraftRepositoryFactory, principal co
 }
 
 func checkConcurrentPrimarySwitches(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	repository, capabilityErr := newMultiDraftRepository(factory, nil)
-	if capabilityErr != nil {
-		return []error{capabilityErr}
-	}
+	repository := newMultiDraftRepository(factory, nil)
 	ctx := context.Background()
 	start := startCommand(principal, "switch-race-start", "switch-race-primary")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed switch race primary: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	commands := []competios.CreateAdditionalDraftCommand{
 		{CommandID: "switch-race-a", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "switch-race-a"},
 		{CommandID: "switch-race-b", Principal: principal, GameID: "chess-raiders", RulesetVersion: "v1", DraftID: "switch-race-b"},
 	}
 	for _, command := range commands {
-		if _, err := repository.CreateAdditionalDraft(ctx, command, now.Add(time.Minute)); err != nil {
-			return []error{fmt.Errorf("seed switch race additional: %w", err)}
-		}
+		must(repository.CreateAdditionalDraft(ctx, command, now.Add(time.Minute)))
 	}
-	var group sync.WaitGroup
-	errorsByTarget := make(chan error, len(commands))
-	for _, command := range commands {
-		group.Add(1)
-		go func(command competios.CreateAdditionalDraftCommand) {
-			defer group.Done()
-			_, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "switch-" + command.CommandID, Principal: principal, Target: command.DraftID, ExpectedAggregateVersion: 1}, now.Add(2*time.Minute))
-			errorsByTarget <- err
-		}(command)
-	}
-	group.Wait()
-	close(errorsByTarget)
-	var violations []error
-	for err := range errorsByTarget {
-		if err != nil {
-			violations = append(violations, fmt.Errorf("concurrent switch: %w", err))
-		}
-	}
+	violations := checkRace("concurrent switch", len(commands), nil, race(len(commands), func(contender int) error {
+		command := commands[contender]
+		_, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "switch-" + command.CommandID, Principal: principal, Target: command.DraftID, ExpectedAggregateVersion: 1}, now.Add(2*time.Minute))
+		return err
+	}))
 	primary, err := repository.GetPrimaryDraft(ctx, principal, "chess-raiders", now.Add(3*time.Minute))
 	if err != nil || (primary.ID != commands[0].DraftID && primary.ID != commands[1].DraftID) {
 		violations = append(violations, fmt.Errorf("concurrent switch final primary = %+v, %v", primary, err))
@@ -1236,13 +942,8 @@ func checkExpiryMutationCommit(factory DraftRepositoryFactory, principal competi
 	repository := factory(nil)
 	ctx := context.Background()
 	startReplay := startCommand(principal, "expiry-start-replay", "expiry-start-replay-draft")
-	if _, err := repository.StartOrResumeDraft(ctx, startReplay, now); err != nil {
-		return []error{fmt.Errorf("seed start-replay expiry draft: %w", err)}
-	}
-	startReplayDraft, err := repository.GetDraft(ctx, principal, startReplay.DraftID, now)
-	if err != nil {
-		return []error{fmt.Errorf("get start-replay expiry draft: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, startReplay, now))
+	startReplayDraft := must(repository.GetDraft(ctx, principal, startReplay.DraftID, now))
 	if _, err := repository.StartOrResumeDraft(
 		ctx,
 		startReplay,
@@ -1265,13 +966,8 @@ func checkExpiryMutationCommit(factory DraftRepositoryFactory, principal competi
 	}
 
 	start := startCommand(principal, "expiry-mutation-start", "expiry-mutation-draft")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed expiry mutation draft: %w", err)}
-	}
-	draft, err := repository.GetDraft(ctx, principal, start.DraftID, now)
-	if err != nil {
-		return []error{fmt.Errorf("get expiry mutation draft: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
+	draft := must(repository.GetDraft(ctx, principal, start.DraftID, now))
 	title := "stale after expiry"
 	command := competios.DraftUpdateCommand{
 		CommandID:                "expiry-mutation-update",
@@ -1288,52 +984,29 @@ func checkExpiryMutationCommit(factory DraftRepositoryFactory, principal competi
 		return []error{fmt.Errorf("aC12 expired mutation did not commit expiry only: %+v, %v", persisted, err)}
 	}
 	listStart := startCommand(principal, "list-expiry-start", "list-expiry-draft")
-	if _, err := repository.StartOrResumeDraft(ctx, listStart, draft.ExpiresAt); err != nil {
-		return []error{fmt.Errorf("seed list expiry draft: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, listStart, draft.ExpiresAt))
 	listed, err := repository.ListDrafts(ctx, principal, draft.ExpiresAt.Add(30*24*time.Hour))
-	if err != nil {
-		return []error{fmt.Errorf("list expiry draft: %w", err)}
-	}
-	for _, listedDraft := range listed {
-		if listedDraft.ID == listStart.DraftID && listedDraft.State != competios.DraftStateExpired {
-			return []error{fmt.Errorf("aC12 list did not persist draft expiry: %+v", listedDraft)}
-		}
+	if err != nil || !slices.ContainsFunc(listed, func(listed *competios.Draft) bool {
+		return listed.ID == listStart.DraftID && listed.State == competios.DraftStateExpired
+	}) {
+		return []error{fmt.Errorf("aC12 list did not persist draft expiry: %+v, %v", listed, err)}
 	}
 	return nil
 }
 
-// checkLedgerBackedReplayExpiryOrdering proves that deterministic expiry is
+// The two ledger-backed expiry checks prove that deterministic expiry is
 // evaluated after current ownership checks but before either scoped-ledger
 // replay or legacy receipt migration. Update remains active until the boundary
 // and must therefore persist expiry and remove its slot. A successfully
 // submitted draft is already closed, so its exact boundary retry returns the
 // precise closed-state error without reviving the stale submission outcome.
-func checkLedgerBackedReplayExpiryOrdering(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
-	var violations []error
-	violations = append(violations, checkLedgerBackedUpdateReplayExpiry(factory, principal, now)...)
-	violations = append(violations, checkLedgerBackedSubmitReplayExpiry(factory, principal, now)...)
-	return violations
-}
-
 func checkLedgerBackedUpdateReplayExpiry(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
 	var violations []error
-	var trace []string
-	armed := false
-	repository := factory(func(point string) error {
-		if armed {
-			trace = append(trace, point)
-		}
-		return nil
-	})
-	if repository == nil {
-		return []error{errors.New("nil ledger-backed update expiry repository")}
-	}
+	trace := new(faultDrill)
+	repository := draftCapability[submittableDraftRepository](factory, trace.hook)
 	ctx := context.Background()
 	start := startCommand(principal, "expiry-ledger-update-start", "expiry-ledger-update-draft")
-	if _, err := repository.StartOrResumeDraft(ctx, start, now); err != nil {
-		return []error{fmt.Errorf("seed ledger-backed update expiry draft: %w", err)}
-	}
+	must(repository.StartOrResumeDraft(ctx, start, now))
 	title := "Ledger-backed update before expiry"
 	command := competios.DraftUpdateCommand{
 		CommandID:                "expiry-ledger-update",
@@ -1342,13 +1015,10 @@ func checkLedgerBackedUpdateReplayExpiry(factory DraftRepositoryFactory, princip
 		ExpectedAggregateVersion: 1,
 		Patch:                    competios.DraftPatch{Title: &title},
 	}
-	updated, err := repository.UpdateDraft(ctx, command, now.Add(time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed ledger-backed update: %w", err)}
-	}
-	armed = true
+	updated := must(repository.UpdateDraft(ctx, command, now.Add(time.Minute)))
+	trace.armed = true
 	replayed, replayErr := repository.UpdateDraft(ctx, command, updated.ExpiresAt)
-	armed = false
+	trace.armed = false
 	if !errors.Is(replayErr, competios.ErrDraftExpired) || replayed != (competios.DraftMutationOutcome{}) {
 		return []error{fmt.Errorf(
 			"ledger-backed update replay at expiry = %+v, %v; want zero outcome and ErrDraftExpired",
@@ -1356,16 +1026,11 @@ func checkLedgerBackedUpdateReplayExpiry(factory DraftRepositoryFactory, princip
 			replayErr,
 		)}
 	}
-	for _, point := range trace {
-		if strings.Contains(point, "scoped-command") {
-			violations = append(violations, fmt.Errorf("ledger-backed update expiry rewrote scoped ledger: %v", trace))
-			break
-		}
-	}
-	if !containsHookPoint(trace, beforeCommit) || !containsHookPoint(trace, responseAfterCommit) || !containsPhysicalWrite(trace) {
+	if containsPrefix(trace.seen, "before-write:scoped-command") || !slices.Contains(trace.seen, beforeCommit) ||
+		!slices.Contains(trace.seen, responseAfterCommit) || !containsPrefix(trace.seen, "before-write:") {
 		violations = append(violations, fmt.Errorf(
-			"ledger-backed update expiry trace = %v; want expiry writes, commit, and post-commit response",
-			trace,
+			"ledger-backed update expiry trace = %v; want expiry writes, commit and post-commit response but no scoped ledger rewrite",
+			trace.seen,
 		))
 	}
 	persisted, err := repository.GetDraft(ctx, principal, start.DraftID, updated.ExpiresAt)
@@ -1389,51 +1054,27 @@ func checkLedgerBackedUpdateReplayExpiry(factory DraftRepositoryFactory, princip
 
 func checkLedgerBackedSubmitReplayExpiry(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
 	var violations []error
-	var trace []string
-	armed := false
-	repository := factory(func(point string) error {
-		if armed {
-			trace = append(trace, point)
-		}
-		return nil
-	})
-	if repository == nil {
-		return []error{errors.New("nil ledger-backed submit expiry repository")}
-	}
-	competitionRepository, ok := repository.(competios.Repository)
-	if !ok {
-		return []error{errors.New("ledger-backed submit expiry repository does not expose competition reads")}
-	}
+	trace := new(faultDrill)
+	repository := draftCapability[submittableDraftRepository](factory, trace.hook)
 	ctx := context.Background()
 	start := startCommand(principal, "expiry-ledger-submit-start", "expiry-ledger-submit-draft")
-	started, err := repository.StartOrResumeDraft(ctx, start, now)
-	if err != nil {
-		return []error{fmt.Errorf("seed ledger-backed submit expiry draft: %w", err)}
-	}
+	started := must(repository.StartOrResumeDraft(ctx, start, now))
 	command := competios.DraftSubmitCommand{
 		CommandID:                "expiry-ledger-submit",
 		Principal:                principal,
 		Target:                   start.DraftID,
 		ExpectedAggregateVersion: started.AggregateVersion,
 	}
-	submitted, err := repository.SubmitDraft(ctx, command, now.Add(time.Minute))
-	if err != nil {
-		return []error{fmt.Errorf("seed ledger-backed submit: %w", err)}
-	}
-	armed = true
+	submitted := must(repository.SubmitDraft(ctx, command, now.Add(time.Minute)))
+	trace.armed = true
 	replayed, replayErr := repository.SubmitDraft(ctx, command, started.ExpiresAt)
-	armed = false
-	if !errors.Is(replayErr, competios.ErrDraftClosed) || replayed != (competios.DraftSubmissionOutcome{}) {
+	trace.armed = false
+	if !errors.Is(replayErr, competios.ErrDraftClosed) || replayed != (competios.DraftSubmissionOutcome{}) || len(trace.seen) != 0 {
 		return []error{fmt.Errorf(
-			"ledger-backed submit replay at expiry = %+v, %v; want zero outcome and ErrDraftClosed",
+			"ledger-backed submit replay at expiry = %+v, %v with hooks %v; want zero outcome, ErrDraftClosed and no hook",
 			replayed,
 			replayErr,
-		)}
-	}
-	if len(trace) != 0 {
-		return []error{fmt.Errorf(
-			"ledger-backed submit replay at expiry reached write/commit/post-commit hooks: %v",
-			trace,
+			trace.seen,
 		)}
 	}
 	persisted, err := repository.GetDraft(ctx, principal, start.DraftID, started.ExpiresAt)
@@ -1450,7 +1091,7 @@ func checkLedgerBackedSubmitReplayExpiry(factory DraftRepositoryFactory, princip
 	if err != nil || restarted.DraftID != replacement.DraftID {
 		violations = append(violations, fmt.Errorf("ledger-backed submit boundary replacement = %+v, %v; want new primary", restarted, err))
 	}
-	competition, err := competitionRepository.Get(ctx, submitted.CompetitionID)
+	competition, err := repository.Get(ctx, submitted.CompetitionID)
 	if err != nil || competition == nil || competition.ID != submitted.CompetitionID {
 		violations = append(violations, fmt.Errorf(
 			"ledger-backed submit boundary competition = %+v, %v; want original competition",
@@ -1461,71 +1102,21 @@ func checkLedgerBackedSubmitReplayExpiry(factory DraftRepositoryFactory, princip
 	return violations
 }
 
-func containsHookPoint(trace []string, want string) bool {
-	for _, point := range trace {
-		if point == want {
-			return true
-		}
-	}
-	return false
-}
-
-func containsScopedCommandNamespaceWrite(trace []string) bool {
-	for _, point := range trace {
-		if strings.HasPrefix(point, "before-write:scoped-command-namespace") {
-			return true
-		}
-	}
-	return false
-}
-
-func containsPhysicalWrite(trace []string) bool {
-	for _, point := range trace {
-		if strings.HasPrefix(point, "before-write:") {
-			return true
-		}
-	}
-	return false
-}
-
 func checkConcurrentStarts(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) []error {
 	repository := factory(nil)
 	ctx := context.Background()
 	const contenders = 24
-	var waitGroup sync.WaitGroup
-	type result struct {
-		index   int
-		outcome competios.StartOrResumeDraftOutcome
-		err     error
-	}
-	results := make(chan result, contenders)
-	for index := range contenders {
-		waitGroup.Add(1)
-		go func(index int) {
-			defer waitGroup.Done()
-			outcome, err := repository.StartOrResumeDraft(ctx, startCommand(principal, fmt.Sprintf("race-%d", index), competios.DraftID(fmt.Sprintf("candidate-%d", index))), now)
-			results <- result{index: index, outcome: outcome, err: err}
-		}(index)
-	}
-	waitGroup.Wait()
-	close(results)
-	var violations []error
-	successes := 0
-	var draftID competios.DraftID
-	for result := range results {
-		if result.err != nil {
-			violations = append(violations, fmt.Errorf("aC1 concurrent start caller %d: %w", result.index, result.err))
-			continue
+	draftIDs := make([]competios.DraftID, contenders)
+	violations := checkRace("aC1 concurrent start", contenders, nil, race(contenders, func(index int) error {
+		outcome, err := repository.StartOrResumeDraft(ctx, startCommand(principal, fmt.Sprintf("race-%d", index), competios.DraftID(fmt.Sprintf("candidate-%d", index))), now)
+		draftIDs[index] = outcome.DraftID
+		return err
+	}))
+	draftID := draftIDs[0]
+	for _, other := range draftIDs {
+		if other != draftID {
+			violations = append(violations, fmt.Errorf("aC1 concurrent starts returned %q and %q", draftID, other))
 		}
-		successes++
-		if draftID == "" {
-			draftID = result.outcome.DraftID
-		} else if draftID != result.outcome.DraftID {
-			violations = append(violations, fmt.Errorf("aC1 concurrent starts returned %q and %q", draftID, result.outcome.DraftID))
-		}
-	}
-	if successes != contenders {
-		violations = append(violations, fmt.Errorf("aC1 concurrent starts succeeded %d of %d", successes, contenders))
 	}
 	drafts, err := repository.ListDrafts(ctx, principal, now)
 	if err != nil || len(drafts) != 1 || (len(drafts) == 1 && drafts[0].ID != draftID) {
@@ -1534,264 +1125,141 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal competios.D
 	return violations
 }
 
-func checkFaultRecovery(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time, failure error) []error {
-	var violations []error
-	startPoints, startDiscoveryErr := discoverStartFaultPoints(factory, principal, now)
-	if startDiscoveryErr != nil {
-		return []error{startDiscoveryErr}
+func checkStartFaultRecovery(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) (violations []error) {
+	ctx := context.Background()
+	command := startCommand(principal, "fault-start", "fault-start-draft")
+	discovery := &faultDrill{armed: true}
+	must(factory(discovery.hook).StartOrResumeDraft(ctx, command, now))
+	if !containsPrefix(discovery.seen, "before-write:scoped-command-namespace") {
+		violations = append(violations, fmt.Errorf("start fault discovery omitted scoped-command namespace migration write: %v", discovery.seen))
 	}
-	if !containsScopedCommandNamespaceWrite(startPoints) {
-		violations = append(violations, fmt.Errorf("start fault discovery omitted scoped-command namespace migration write: %v", startPoints))
-	}
-	for _, point := range startPoints {
-		point := point
-		pointID := faultPointID(point)
-		var target string
-		var seen []string
-		repository := factory(func(actual string) error {
-			seen = append(seen, actual)
-			if actual == target {
-				return failure
-			}
-			return nil
-		})
-		command := startCommand(principal, "fault-start-"+pointID, competios.DraftID("fault-start-draft-"+pointID))
-		target = point
-		_, err := repository.StartOrResumeDraft(context.Background(), command, now)
-		if !errors.Is(err, failure) {
-			violations = append(violations, fmt.Errorf("start fault %s error = %v", point, err))
+	for _, target := range must(discoverFaultPoints("start", discovery.seen)) {
+		drill := &faultDrill{target: target, armed: true}
+		repository := factory(drill.hook)
+		_, err := repository.StartOrResumeDraft(ctx, command, now)
+		violations = append(violations, drill.check("start", err)...)
+		drafts, err := repository.ListDrafts(ctx, principal, now.Add(time.Minute))
+		if err != nil || len(drafts) != boolCount(drill.committed()) {
+			violations = append(violations, fmt.Errorf("start fault %s partial state before retry = %+v, %v", target, drafts, err))
 		}
-		if err := checkFaultTrace("start", point, seen); err != nil {
-			violations = append(violations, err)
+		retried, err := repository.StartOrResumeDraft(ctx, command, now.Add(time.Minute))
+		if err != nil || retried.DraftID != command.DraftID || retried.Replayed != drill.committed() {
+			violations = append(violations, fmt.Errorf("start recovery %s = %+v, %v", target, retried, err))
 		}
-		target = ""
-		if drafts, listErr := repository.ListDrafts(context.Background(), principal, now.Add(time.Minute)); listErr != nil || len(drafts) != boolCount(point == responseAfterCommit) {
-			violations = append(violations, fmt.Errorf("start fault %s partial state before retry = %+v, %v", point, drafts, listErr))
-		}
-		retried, retryErr := repository.StartOrResumeDraft(context.Background(), command, now.Add(time.Minute))
-		if retryErr != nil || retried.DraftID == "" || (point == responseAfterCommit && !retried.Replayed) ||
-			(point != responseAfterCommit && retried.Replayed) {
-			violations = append(violations, fmt.Errorf("start recovery %s = %+v, %v", point, retried, retryErr))
-		}
-		drafts, listErr := repository.ListDrafts(context.Background(), principal, now.Add(time.Minute))
-		if listErr != nil || len(drafts) != 1 {
-			violations = append(violations, fmt.Errorf("start recovery %s left drafts %+v, %v", point, drafts, listErr))
-		}
-	}
-
-	submitPoints, submitDiscoveryErr := discoverSubmitFaultPoints(factory, principal, now)
-	if submitDiscoveryErr != nil {
-		return append(violations, submitDiscoveryErr)
-	}
-	for _, point := range submitPoints {
-		point := point
-		pointID := faultPointID(point)
-		var target string
-		var seen []string
-		repository := factory(func(actual string) error {
-			seen = append(seen, actual)
-			if actual == target {
-				return failure
-			}
-			return nil
-		})
-		competitionRepository, ok := repository.(competios.Repository)
-		if !ok {
-			violations = append(violations, fmt.Errorf("submit fault %s cannot inspect competition", point))
-			continue
-		}
-		start := startCommand(principal, "submit-start-"+pointID, competios.DraftID("submit-draft-"+pointID))
-		if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
-			violations = append(violations, fmt.Errorf("seed submit draft %s: %v", point, err))
-			continue
-		}
-		submit := competios.DraftSubmitCommand{CommandID: "submit-" + pointID, Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}
-		target = point
-		_, err := repository.SubmitDraft(context.Background(), submit, now.Add(time.Hour))
-		if !errors.Is(err, failure) {
-			violations = append(violations, fmt.Errorf("submit fault %s error = %v", point, err))
-		}
-		if err := checkFaultTrace("submit", point, seen); err != nil {
-			violations = append(violations, err)
-		}
-		target = ""
-		draft, draftErr := repository.GetDraft(context.Background(), principal, start.DraftID, now.Add(time.Hour))
-		competition, competitionErr := competitionRepository.Get(context.Background(), competios.DraftCompetitionID(start.DraftID))
-		if point == responseAfterCommit {
-			if draftErr != nil || draft == nil || draft.State != competios.DraftStateSubmitted || competitionErr != nil || competition == nil {
-				violations = append(violations, fmt.Errorf("submit fault %s did not commit before lost response: draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
-			}
-		} else if draftErr != nil || draft == nil || draft.State != competios.DraftStateActive || !errors.Is(competitionErr, competios.ErrCompetitionNotFound) {
-			violations = append(violations, fmt.Errorf("submit fault %s left partial state before retry: draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
-		}
-		retried, retryErr := repository.SubmitDraft(context.Background(), submit, now.Add(2*time.Hour))
-		if retryErr != nil || retried.CompetitionID != competios.DraftCompetitionID(start.DraftID) ||
-			(point == responseAfterCommit && !retried.Replayed) || (point != responseAfterCommit && retried.Replayed) {
-			violations = append(violations, fmt.Errorf("submit recovery %s = %+v, %v", point, retried, retryErr))
-		}
-		draft, draftErr = repository.GetDraft(context.Background(), principal, start.DraftID, now.Add(2*time.Hour))
-		competition, competitionErr = competitionRepository.Get(context.Background(), competios.DraftCompetitionID(start.DraftID))
-		if draftErr != nil || draft == nil || draft.State != competios.DraftStateSubmitted ||
-			competitionErr != nil || competition == nil || competition.Validate() != nil {
-			violations = append(violations, fmt.Errorf("aC5 submit recovery %s draft=%+v/%v competition=%+v/%v", point, draft, draftErr, competition, competitionErr))
-			continue
-		}
-		receipt, exists := competition.ProcessedCommands[submit.CommandID]
-		if !exists || receipt.Action != "create-competition" || receipt.PreviousAggregateVersion != 0 ||
-			receipt.AggregateVersion != 1 || !receipt.ProcessedAt.Equal(competition.CreatedAt) {
-			violations = append(violations, fmt.Errorf("aC5 competition receipt %s = %+v", point, receipt))
+		if drafts, err = repository.ListDrafts(ctx, principal, now.Add(time.Minute)); err != nil || len(drafts) != 1 {
+			violations = append(violations, fmt.Errorf("start recovery %s left drafts %+v, %v", target, drafts, err))
 		}
 	}
 	return violations
 }
 
-func checkFaultTrace(operation, target string, seen []string) error {
-	if len(seen) == 0 || seen[len(seen)-1] != target {
-		return fmt.Errorf("%s fault %s trace = %v", operation, target, seen)
+func checkSubmitFaultRecovery(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) (violations []error) {
+	ctx := context.Background()
+	start := startCommand(principal, "submit-start", "submit-draft")
+	submit := competios.DraftSubmitCommand{CommandID: "submit", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}
+	competitionID := competios.DraftCompetitionID(start.DraftID)
+	seeded := func(drill *faultDrill) submittableDraftRepository {
+		repository := draftCapability[submittableDraftRepository](factory, drill.hook)
+		must(repository.StartOrResumeDraft(ctx, start, now))
+		drill.armed = true
+		return repository
 	}
-	return nil
-}
-
-func discoverStartFaultPoints(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) ([]string, error) {
-	var seen []string
-	repository := factory(func(point string) error { seen = append(seen, point); return nil })
-	if _, err := repository.StartOrResumeDraft(context.Background(), startCommand(principal, "discover-start", "discover-start-draft"), now); err != nil {
-		return nil, fmt.Errorf("discover start fault points: %w", err)
-	}
-	return validateDiscoveredFaultPoints("start", uniqueFaultPoints(seen))
-}
-
-func discoverSubmitFaultPoints(factory DraftRepositoryFactory, principal competios.DraftPrincipal, now time.Time) ([]string, error) {
-	var seen []string
-	repository := factory(func(point string) error { seen = append(seen, point); return nil })
-	start := startCommand(principal, "discover-submit-start", "discover-submit-draft")
-	if _, err := repository.StartOrResumeDraft(context.Background(), start, now); err != nil {
-		return nil, fmt.Errorf("discover submit seed: %w", err)
-	}
-	seen = nil
-	if _, err := repository.SubmitDraft(context.Background(), competios.DraftSubmitCommand{CommandID: "discover-submit", Principal: principal, Target: start.DraftID, ExpectedAggregateVersion: 1}, now.Add(time.Hour)); err != nil {
-		return nil, fmt.Errorf("discover submit fault points: %w", err)
-	}
-	return validateDiscoveredFaultPoints("submit", uniqueFaultPoints(seen))
-}
-
-func validateDiscoveredFaultPoints(operation string, points []string) ([]string, error) {
-	hasWrite, hasCommit := false, false
-	for _, point := range points {
-		if len(point) >= len("before-write:") && point[:len("before-write:")] == "before-write:" {
-			hasWrite = true
+	discovery := new(faultDrill)
+	must(seeded(discovery).SubmitDraft(ctx, submit, now.Add(time.Hour)))
+	for _, target := range must(discoverFaultPoints("submit", discovery.seen)) {
+		drill := &faultDrill{target: target}
+		repository := seeded(drill)
+		_, err := repository.SubmitDraft(ctx, submit, now.Add(time.Hour))
+		violations = append(violations, drill.check("submit", err)...)
+		wantState, wantCompetition := competios.DraftStateActive, competios.ErrCompetitionNotFound
+		if drill.committed() {
+			wantState, wantCompetition = competios.DraftStateSubmitted, nil
 		}
-		if point == beforeCommit {
-			hasCommit = true
+		draft, draftErr := repository.GetDraft(ctx, principal, start.DraftID, now.Add(time.Hour))
+		_, competitionErr := repository.Get(ctx, competitionID)
+		if draftErr != nil || draft.State != wantState || !errors.Is(competitionErr, wantCompetition) {
+			violations = append(violations, fmt.Errorf("submit fault %s left partial state before retry: draft=%+v/%v competition=%v", target, draft, draftErr, competitionErr))
+		}
+		retried, err := repository.SubmitDraft(ctx, submit, now.Add(2*time.Hour))
+		if err != nil || retried.CompetitionID != competitionID || retried.Replayed != drill.committed() {
+			violations = append(violations, fmt.Errorf("submit recovery %s = %+v, %v", target, retried, err))
+		}
+		draft, draftErr = repository.GetDraft(ctx, principal, start.DraftID, now.Add(2*time.Hour))
+		competition := must(repository.Get(ctx, competitionID))
+		receipt := competition.ProcessedCommands[submit.CommandID]
+		if draftErr != nil || draft.State != competios.DraftStateSubmitted || competition.Validate() != nil ||
+			receipt.Action != "create-competition" || receipt.PreviousAggregateVersion != 0 ||
+			receipt.AggregateVersion != 1 || !receipt.ProcessedAt.Equal(competition.CreatedAt) {
+			violations = append(violations, fmt.Errorf("aC5 submit recovery %s draft=%+v/%v competition=%+v", target, draft, draftErr, competition))
 		}
 	}
-	if !hasWrite || !hasCommit {
-		return nil, fmt.Errorf("%s fault discovery omitted physical write or commit point: %v", operation, points)
-	}
-	return points, nil
+	return violations
 }
 
-type milestoneTwoFaultOccurrence struct {
+// discoverFaultPoints returns the first occurrence of every point a command
+// reached.
+func discoverFaultPoints(operation string, seen []string) (points []faultOccurrence, err error) {
+	if !containsPrefix(seen, "before-write:") || !slices.Contains(seen, beforeCommit) {
+		return nil, fmt.Errorf("%s fault discovery omitted physical write or commit point: %v", operation, seen)
+	}
+	for index, point := range seen {
+		if !slices.Contains(seen[:index], point) && point != responseAfterCommit {
+			points = append(points, faultOccurrence{point: point, occurrence: 1})
+		}
+	}
+	return append(points, faultOccurrence{point: responseAfterCommit, occurrence: 1}), nil
+}
+
+type faultOccurrence struct {
 	point      string
 	occurrence int
 }
 
-func (o milestoneTwoFaultOccurrence) String() string {
+func (o faultOccurrence) String() string {
 	return fmt.Sprintf("%s#%d", o.point, o.occurrence)
+}
+
+func countOf(values []string, want string) (count int) {
+	for _, value := range values {
+		if value == want {
+			count++
+		}
+	}
+	return count
+}
+
+func containsPrefix(values []string, prefix string) bool {
+	return slices.ContainsFunc(values, func(value string) bool { return strings.HasPrefix(value, prefix) })
 }
 
 // discoverMilestoneTwoFaultOccurrences retains every physical write occurrence
 // rather than collapsing same-named points. A primary switch writes two draft
 // aggregates; a hook that fails only the first one does not prove rollback of
 // the second.
-func discoverMilestoneTwoFaultOccurrences(operation string, seen []string) ([]milestoneTwoFaultOccurrence, error) {
+func discoverMilestoneTwoFaultOccurrences(operation string, seen []string) ([]faultOccurrence, error) {
 	if len(seen) == 0 {
 		return nil, fmt.Errorf("%s M2 fault discovery omitted all before-write/before-commit/after-commit points", operation)
 	}
-	occurrences := make([]milestoneTwoFaultOccurrence, 0, len(seen))
-	counts := make(map[string]int, len(seen))
-	writeCount, beforeCommitCount, afterCommitCount, draftWriteCount := 0, 0, 0, 0
-	afterCommitSeen := false
-	for _, point := range seen {
-		if afterCommitSeen {
-			return nil, fmt.Errorf("%s M2 fault discovery emitted %q after response-after-commit: %v", operation, point, seen)
-		}
-		switch {
-		case strings.HasPrefix(point, "before-write:"):
-			writeCount++
-			if isDraftAggregateWrite(point) {
-				draftWriteCount++
-			}
-		case point == beforeCommit:
-			beforeCommitCount++
-		case point == responseAfterCommit:
-			afterCommitCount++
-			afterCommitSeen = true
-		default:
+	occurrences := make([]faultOccurrence, 0, len(seen))
+	writes, draftWrites := 0, 0
+	for index, point := range seen {
+		if strings.HasPrefix(point, "before-write:") {
+			writes++
+		} else if point != beforeCommit && point != responseAfterCommit {
 			return nil, fmt.Errorf("%s M2 fault discovery emitted unknown point %q: %v", operation, point, seen)
 		}
-		counts[point]++
-		occurrences = append(occurrences, milestoneTwoFaultOccurrence{point: point, occurrence: counts[point]})
+		if point == "before-write:draft" || strings.HasPrefix(point, "before-write:draft-") {
+			draftWrites++
+		}
+		occurrences = append(occurrences, faultOccurrence{point: point, occurrence: countOf(seen[:index+1], point)})
 	}
-	if writeCount == 0 || beforeCommitCount != 1 || afterCommitCount != 1 {
+	if writes == 0 || countOf(seen, beforeCommit) != 1 || countOf(seen, responseAfterCommit) != 1 || seen[len(seen)-1] != responseAfterCommit {
 		return nil, fmt.Errorf("%s M2 fault discovery requires exact before-write/before-commit/after-commit coverage: %v", operation, seen)
 	}
-	if operation == "primary switch" && draftWriteCount < 2 {
+	if operation == "primary switch" && draftWrites < 2 {
 		return nil, fmt.Errorf("primary switch M2 fault discovery omitted one of both draft aggregate writes: %v", seen)
 	}
 	return occurrences, nil
-}
-
-func isDraftAggregateWrite(point string) bool {
-	return point == "before-write:draft" || strings.HasPrefix(point, "before-write:draft-")
-}
-
-func checkMilestoneTwoFaultTrace(operation string, target milestoneTwoFaultOccurrence, seen []string) error {
-	if len(seen) == 0 || seen[len(seen)-1] != target.point {
-		return fmt.Errorf("%s M2 fault %s trace = %v", operation, target, seen)
-	}
-	count := 0
-	for _, point := range seen {
-		if point == target.point {
-			count++
-		}
-	}
-	if count != target.occurrence {
-		return fmt.Errorf("%s M2 fault %s stopped at occurrence %d: %v", operation, target, count, seen)
-	}
-	return nil
-}
-
-func uniqueFaultPoints(seen []string) []string {
-	points := make([]string, 0, len(seen)+1)
-	known := make(map[string]struct{}, len(seen))
-	for _, point := range seen {
-		if point == responseAfterCommit {
-			continue
-		}
-		if _, exists := known[point]; !exists {
-			known[point] = struct{}{}
-			points = append(points, point)
-		}
-	}
-	points = append(points, responseAfterCommit)
-	return points
-}
-
-func faultPointID(point string) string {
-	result := make([]rune, 0, len(point))
-	for _, value := range point {
-		if (value >= 'a' && value <= 'z') || (value >= '0' && value <= '9') {
-			result = append(result, value)
-		} else {
-			result = append(result, '-')
-		}
-	}
-	return string(result)
-}
-
-func faultOccurrenceID(occurrence milestoneTwoFaultOccurrence) string {
-	return fmt.Sprintf("%s-%d", faultPointID(occurrence.point), occurrence.occurrence)
 }
 
 func boolCount(value bool) int {

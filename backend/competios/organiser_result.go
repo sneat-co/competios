@@ -1,8 +1,9 @@
 package competios
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -46,21 +47,21 @@ type organiserResultCommandPayload struct {
 // ContestStatusCompleted. Any subsequent attempt to record on the same contest
 // returns ErrResultAlreadyFinal. Corrections must go through adjudication
 // (void/replay/forfeit).
-func (c *Competition) recordOrganiserResult(
+func (c *Competition) recordOrganiserResult(commandID string, result OrganiserContestResult, now time.Time) (OrganiserResultOutcome, error) {
+	return c.recordOrganiserResultAtVersion(commandID, result, unfenced, now)
+}
+
+func (c *Competition) recordOrganiserResultAtVersion(
 	commandID string,
 	result OrganiserContestResult,
+	expectedVersion int64,
 	now time.Time,
 ) (OrganiserResultOutcome, error) {
 	const action = "record-organiser-result"
 	payload := organiserResultCommandPayload(result)
-	hash, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return OrganiserResultOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[OrganiserResultOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
+	hash, outcome, replayed, err := startCommandAtVersion[OrganiserResultOutcome](c, commandID, action, payload, expectedVersion)
+	if err != nil || replayed {
+		return outcome, err
 	}
 
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive && c.Status != CompetitionStatusCompleted {
@@ -69,10 +70,6 @@ func (c *Competition) recordOrganiserResult(
 	if err := requireParticipantScheduled(c.ExecutionPolicy); err != nil {
 		return OrganiserResultOutcome{}, err
 	}
-	if err := validateStageGraph(c.Format, c.Stages); err != nil {
-		return OrganiserResultOutcome{}, err
-	}
-
 	if result.ID == "" || result.ActorUserID == "" || result.RecordedAt.IsZero() || result.ContestID == "" {
 		return OrganiserResultOutcome{}, ErrInvalidResult
 	}
@@ -97,12 +94,12 @@ func (c *Competition) recordOrganiserResult(
 		return OrganiserResultOutcome{}, ErrExternalOperationPending
 	}
 
-	// Validate placements.
-	if err := c.validateOrganiserPlacements(contest, result.Placements); err != nil {
-		return OrganiserResultOutcome{}, err
-	}
-
+	// There is no ExecutionBinding to validate against: only the contest slots
+	// are checked.
 	ordered := orderedPlacements(result.Placements)
+	if !validPlacementsForContest(contest, ordered) {
+		return OrganiserResultOutcome{}, ErrInvalidResult
+	}
 
 	// Tie-crossing the cutoff is an error for the organiser path — the organiser
 	// must break the tie before recording (or void and replay).
@@ -134,73 +131,12 @@ func (c *Competition) recordOrganiserResult(
 		contest.StartedAt = result.RecordedAt
 	}
 
-	outcome := OrganiserResultOutcome{
+	outcome = OrganiserResultOutcome{
 		AdvancedEntryIDs: syncedOutcome.AdvancedEntryIDs,
 		CompetitionEnded: syncedOutcome.CompetitionEnded,
 	}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return OrganiserResultOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
-}
-
-func (c *Competition) recordOrganiserResultAtVersion(
-	commandID string,
-	result OrganiserContestResult,
-	expectedVersion int64,
-	now time.Time,
-) (OrganiserResultOutcome, error) {
-	const action = "record-organiser-result"
-	payload := organiserResultCommandPayload(result)
-	_, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return OrganiserResultOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[OrganiserResultOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
-	}
-	if expectedVersion < 1 || c.Version != expectedVersion {
-		return OrganiserResultOutcome{}, ErrCompetitionStaleVersion
-	}
-	return c.recordOrganiserResult(commandID, result, now)
-}
-
-// validateOrganiserPlacements validates placements for an organiser-recorded
-// result. Unlike the provider path, there is no ExecutionBinding to validate
-// against — only the contest slots are checked.
-func (c *Competition) validateOrganiserPlacements(contest *Contest, placements []Placement) error {
-	if len(placements) != len(contest.Slots) || contest.AdvanceCount < 1 || contest.AdvanceCount > len(contest.Slots) {
-		return ErrInvalidResult
-	}
-	expected := make(map[EntryID]struct{}, len(contest.Slots))
-	for _, slot := range contest.Slots {
-		if slot.EntryID == "" {
-			return ErrContestNotReady
-		}
-		expected[slot.EntryID] = struct{}{}
-	}
-	for _, placement := range placements {
-		if placement.EntryID == "" || placement.Rank < 1 || !validPlacementStatus(placement.Status) {
-			return ErrInvalidResult
-		}
-		if _, exists := expected[placement.EntryID]; !exists {
-			return ErrInvalidResult
-		}
-		delete(expected, placement.EntryID)
-	}
-	if len(expected) != 0 {
-		return ErrInvalidResult
-	}
-	// Validate ranked status after ordering — winner slots must be PlacementStatusFinished.
-	ordered := orderedPlacements(placements)
-	for index, placement := range ordered {
-		if index < contest.AdvanceCount && placement.Status != PlacementStatusFinished {
-			return ErrInvalidResult
-		}
-	}
-	return nil
 }
 
 // RecordOrganiserResult is the service-level method for the organiser result
@@ -213,13 +149,9 @@ func (s *Service) RecordOrganiserResult(
 	result OrganiserContestResult,
 	now time.Time,
 ) (OrganiserResultOutcome, error) {
-	var outcome OrganiserResultOutcome
-	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
-		var updateErr error
-		outcome, updateErr = competition.recordOrganiserResult(commandID, result, now)
-		return updateErr
+	return change(ctx, s.repository, competitionID, func(competition *Competition) (OrganiserResultOutcome, error) {
+		return competition.recordOrganiserResult(commandID, result, now)
 	})
-	return outcome, err
 }
 
 // RecordOrganiserResultAtVersion fences an organiser-authored result against
@@ -232,13 +164,9 @@ func (s *Service) RecordOrganiserResultAtVersion(
 	result OrganiserContestResult,
 	now time.Time,
 ) (OrganiserResultOutcome, error) {
-	var outcome OrganiserResultOutcome
-	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
-		var updateErr error
-		outcome, updateErr = competition.recordOrganiserResultAtVersion(commandID, result, expectedVersion, now)
-		return updateErr
+	return change(ctx, s.repository, competitionID, func(competition *Competition) (OrganiserResultOutcome, error) {
+		return competition.recordOrganiserResultAtVersion(commandID, result, max(expectedVersion, 0), now)
 	})
-	return outcome, err
 }
 
 // KnockoutStandings represents the final knockout bracket results after the
@@ -291,19 +219,12 @@ func (c *Competition) KnockoutChampion() EntryID {
 		(c.Format.Kind != FormatKindFixedKnockout && c.Format.Kind != FormatKindByeCapableKnockoutV1) {
 		return ""
 	}
-	finalStage := c.Stages[len(c.Stages)-1]
-	if len(finalStage.Contests) == 0 {
+	finals := c.Stages[len(c.Stages)-1].Contests // the final stage has exactly 1 contest
+	if len(finals) == 0 || finals[0].Status != ContestStatusCompleted {
 		return ""
 	}
-	final := finalStage.Contests[0] // final stage has exactly 1 contest
-	if final.Status != ContestStatusCompleted {
-		return ""
-	}
-	if final.EffectiveResultID == "" {
-		return ""
-	}
-	qualifiers, ok := final.qualifiers()
-	if !ok || len(qualifiers) == 0 {
+	qualifiers := finals[0].qualifiers()
+	if len(qualifiers) == 0 {
 		return ""
 	}
 	return qualifiers[0]
@@ -325,152 +246,77 @@ func (c *Competition) ComputeRoundRobinStandings() (RoundRobinStandings, error) 
 		return RoundRobinStandings{Rows: []RoundRobinRow{}}, nil
 	}
 
-	// Build a per-entry accumulator from completed contests.
-	type accumulator struct {
-		points int
-		wins   int
-		draws  int
-		losses int
-		played int
-	}
-	// h2h[a][b] = points a earned from direct match(es) vs b.
-	byEntry := make(map[EntryID]*accumulator)
-	h2h := make(map[EntryID]map[EntryID]int)
-
-	for _, stage := range c.Stages {
-		for i := range stage.Contests {
-			contest := &stage.Contests[i]
-			if contest.Status != ContestStatusCompleted || contest.EffectiveResultID == "" {
-				continue
-			}
-			if len(contest.Slots) != 2 {
-				// round-robin always has exactly 2 slots; skip malformed
-				continue
-			}
-			if _, ok := contest.qualifiers(); !ok {
-				continue
-			}
-
-			// Find the effective result.
-			var eff *OrderedResult
-			for j := range contest.Results {
-				if contest.Results[j].ID == contest.EffectiveResultID {
-					eff = &contest.Results[j]
-					break
-				}
-			}
-			if eff == nil || len(eff.Placements) != 2 {
-				continue
-			}
-
-			ordered := orderedPlacements(eff.Placements)
-			sideA := ordered[0].EntryID
-			sideB := ordered[1].EntryID
-			rankA := ordered[0].Rank
-			rankB := ordered[1].Rank
-
-			ensureEntry := func(id EntryID) {
-				if byEntry[id] == nil {
-					byEntry[id] = &accumulator{}
-					h2h[id] = make(map[EntryID]int)
-				}
-			}
-			ensureEntry(sideA)
-			ensureEntry(sideB)
-
-			accA, accB := byEntry[sideA], byEntry[sideB]
-			accA.played++
-			accB.played++
-
-			if rankA < rankB {
-				// sideA won
-				accA.points += RoundRobinPointsWin
-				accB.points += RoundRobinPointsLoss
-				accA.wins++
-				accB.losses++
-				h2h[sideA][sideB] += RoundRobinPointsWin
-				h2h[sideB][sideA] += RoundRobinPointsLoss
-			} else if rankA > rankB {
-				// sideB won
-				accA.points += RoundRobinPointsLoss
-				accB.points += RoundRobinPointsWin
-				accA.losses++
-				accB.wins++
-				h2h[sideA][sideB] += RoundRobinPointsLoss
-				h2h[sideB][sideA] += RoundRobinPointsWin
-			} else {
-				// draw
-				accA.points += RoundRobinPointsDraw
-				accB.points += RoundRobinPointsDraw
-				accA.draws++
-				accB.draws++
-				h2h[sideA][sideB] += RoundRobinPointsDraw
-				h2h[sideB][sideA] += RoundRobinPointsDraw
-			}
+	byEntry := make(map[EntryID]*RoundRobinRow, len(c.Entries))
+	rowOf := func(id EntryID) *RoundRobinRow {
+		if byEntry[id] == nil {
+			byEntry[id] = &RoundRobinRow{EntryID: id}
 		}
+		return byEntry[id]
 	}
-
-	// Also register all enrolled entries even if they haven't played yet.
+	// Entries that have not played yet have a row too.
 	for _, entry := range c.Entries {
-		if byEntry[entry.ID] == nil {
-			byEntry[entry.ID] = &accumulator{}
-			h2h[entry.ID] = make(map[EntryID]int)
+		rowOf(entry.ID)
+	}
+
+	type pair struct{ entryID, opponentID EntryID }
+	direct := make(map[pair]int)
+	for _, stage := range c.Stages {
+		for _, contest := range stage.Contests {
+			result := resultWithID(contest.Results, contest.EffectiveResultID)
+			if contest.Status != ContestStatusCompleted || result == nil || len(result.Placements) != 2 {
+				continue
+			}
+			ordered := orderedPlacements(result.Placements)
+			first, second := rowOf(ordered[0].EntryID), rowOf(ordered[1].EntryID)
+			firstPoints, secondPoints := RoundRobinPointsWin, RoundRobinPointsLoss
+			if ordered[0].Rank == ordered[1].Rank {
+				firstPoints, secondPoints = RoundRobinPointsDraw, RoundRobinPointsDraw
+				first.Draws++
+				second.Draws++
+			} else {
+				first.Wins++
+				second.Losses++
+			}
+			first.Played++
+			second.Played++
+			first.Points += firstPoints
+			second.Points += secondPoints
+			direct[pair{first.EntryID, second.EntryID}] += firstPoints
+			direct[pair{second.EntryID, first.EntryID}] += secondPoints
 		}
 	}
 
-	// Collect entries and sort by (points DESC, then tie-break).
+	// headToHead counts only the matches among the entries tied on points. A
+	// comparison of pairs alone has no order when three entries beat each other
+	// in a circle.
+	headToHead := make(map[EntryID]int, len(byEntry))
+	for match, points := range direct {
+		if byEntry[match.entryID].Points == byEntry[match.opponentID].Points {
+			headToHead[match.entryID] += points
+		}
+	}
+	compare := func(left, right RoundRobinRow) int {
+		return cmp.Or(
+			cmp.Compare(right.Points, left.Points),
+			cmp.Compare(headToHead[right.EntryID], headToHead[left.EntryID]),
+			cmp.Compare(right.Wins, left.Wins),
+		)
+	}
+
 	rows := make([]RoundRobinRow, 0, len(byEntry))
-	for entryID, acc := range byEntry {
-		rows = append(rows, RoundRobinRow{
-			EntryID: entryID,
-			Points:  acc.points,
-			Wins:    acc.wins,
-			Draws:   acc.draws,
-			Losses:  acc.losses,
-			Played:  acc.played,
-		})
+	for _, row := range byEntry {
+		rows = append(rows, *row)
 	}
-
-	// Sort: primary = points DESC, then tie-break (head-to-head, wins, entryID).
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
-		if a.Points != b.Points {
-			return a.Points > b.Points
-		}
-		// Tie-break 1: head-to-head points between the tied pair.
-		h2hA := h2h[a.EntryID][b.EntryID]
-		h2hB := h2h[b.EntryID][a.EntryID]
-		if h2hA != h2hB {
-			return h2hA > h2hB
-		}
-		// Tie-break 2: total wins.
-		if a.Wins != b.Wins {
-			return a.Wins > b.Wins
-		}
-		// Tie-break 3: lexicographic EntryID (deterministic).
-		return a.EntryID < b.EntryID
+	slices.SortFunc(rows, func(left, right RoundRobinRow) int {
+		return cmp.Or(compare(left, right), cmp.Compare(left.EntryID, right.EntryID))
 	})
 
-	// Assign ranks. Entries that are equal on points, h2h, and wins share a
-	// rank (the EntryID tiebreak produces a deterministic order within the
-	// shared-rank group, but all share the same rank number).
+	// Entries that only the EntryID tells apart share a rank.
 	for i := range rows {
-		if i == 0 {
-			rows[0].Rank = 1
-			continue
-		}
-		prev := rows[i-1]
-		cur := rows[i]
-		// Two entries share a rank only when points, h2h, AND wins are equal.
-		h2hPrevCur := h2h[prev.EntryID][cur.EntryID]
-		h2hCurPrev := h2h[cur.EntryID][prev.EntryID]
-		sameH2H := h2hPrevCur == h2hCurPrev
-		if prev.Points == cur.Points && sameH2H && prev.Wins == cur.Wins {
-			rows[i].Rank = prev.Rank
-		} else {
-			rows[i].Rank = i + 1
+		rows[i].Rank = i + 1
+		if i > 0 && compare(rows[i-1], rows[i]) == 0 {
+			rows[i].Rank = rows[i-1].Rank
 		}
 	}
-
 	return RoundRobinStandings{Rows: rows}, nil
 }

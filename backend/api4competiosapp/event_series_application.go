@@ -31,10 +31,7 @@ func (a *Application) PublicEventSeries(ctx context.Context, slug string) (api4c
 		return api4competios.EventSeriesDTO{}, api4competios.ErrInvalid
 	}
 	value, err := a.eventSeries.PublicSeries(ctx, competios.SeriesCanonicalPath(slug))
-	if err != nil {
-		return api4competios.EventSeriesDTO{}, mapError(err)
-	}
-	return mapPublicEventSeries(value)
+	return translateChecked(value, err, mapPublicEventSeries)
 }
 
 func (a *Application) OrganiserEventSeries(ctx context.Context, principal api4competios.Principal, seriesSpaceID string) (api4competios.EventSeriesManageDTO, error) {
@@ -42,10 +39,7 @@ func (a *Application) OrganiserEventSeries(ctx context.Context, principal api4co
 		return api4competios.EventSeriesManageDTO{}, api4competios.ErrInvalid
 	}
 	value, err := a.eventSeries.OrganiserSeries(ctx, eventCaller(principal), competios.SeriesSpaceID(seriesSpaceID))
-	if err != nil {
-		return api4competios.EventSeriesManageDTO{}, mapError(err)
-	}
-	return mapManageEventSeries(value)
+	return translateChecked(value, err, mapManageEventSeries)
 }
 
 // CreateSeriesFromEvent is the primary organiser action on a completed one-off
@@ -88,10 +82,9 @@ func (a *Application) AddEventToSeries(ctx context.Context, principal api4compet
 // answer carries every edition, not only the one this command attached.
 func (a *Application) seriesMutation(ctx context.Context, principal api4competios.Principal, outcome competios.SeriesMutationOutcome) (api4competios.EventSeriesMutationDTO, error) {
 	workspace, err := a.eventSeries.OrganiserSeries(ctx, eventCaller(principal), outcome.Series.SeriesSpaceID)
-	if err != nil {
-		return api4competios.EventSeriesMutationDTO{}, mapError(err)
-	}
-	return mapSeriesMutation(workspace, outcome)
+	return translateChecked(workspace, err, func(workspace competios.SeriesWorkspace) (api4competios.EventSeriesMutationDTO, error) {
+		return mapSeriesMutation(workspace, outcome)
+	})
 }
 
 // mapSeriesEditionInput turns the browser's one choice into the domain's two

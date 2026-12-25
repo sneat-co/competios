@@ -1,6 +1,9 @@
 package competios
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 func (c *Competition) adjudicate(
 	commandID string,
@@ -8,14 +11,9 @@ func (c *Competition) adjudicate(
 	now time.Time,
 ) (AdjudicationOutcome, error) {
 	const action = "adjudicate-contest"
-	hash, processed, err := c.checkCommand(commandID, action, input)
-	if err != nil {
-		return AdjudicationOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[AdjudicationOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
+	hash, outcome, replayed, err := startCommand[AdjudicationOutcome](c, commandID, action, input)
+	if err != nil || replayed {
+		return outcome, err
 	}
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
 		return AdjudicationOutcome{}, ErrCompetitionNotLocked
@@ -44,7 +42,7 @@ func (c *Competition) adjudicate(
 		AffectedRevision: input.ExpectedRevision,
 		CreatedAt:        now,
 	}
-	outcome := AdjudicationOutcome{
+	outcome = AdjudicationOutcome{
 		ContestID: contest.ID,
 		Action:    input.Action,
 	}
@@ -56,17 +54,13 @@ func (c *Competition) adjudicate(
 		}
 		placements := append([]Placement(nil), input.Placements...)
 		if len(placements) == 0 && len(contest.Slots) == 2 {
-			var advancingEntryID EntryID
-			for _, slot := range contest.Slots {
-				if slot.EntryID != input.ForfeitedEntryID {
-					advancingEntryID = slot.EntryID
-				}
+			advancingEntryID := contest.Slots[0].EntryID
+			if advancingEntryID == input.ForfeitedEntryID {
+				advancingEntryID = contest.Slots[1].EntryID
 			}
-			if advancingEntryID != "" {
-				placements = []Placement{
-					{EntryID: advancingEntryID, Rank: 1, Status: PlacementStatusFinished},
-					{EntryID: input.ForfeitedEntryID, Rank: 2, Status: PlacementStatusForfeited},
-				}
+			placements = []Placement{
+				{EntryID: advancingEntryID, Rank: 1, Status: PlacementStatusFinished},
+				{EntryID: input.ForfeitedEntryID, Rank: 2, Status: PlacementStatusForfeited},
 			}
 		}
 		if !validAdjudicatedPlacements(contest, input.ForfeitedEntryID, placements) {
@@ -124,9 +118,7 @@ func (c *Competition) adjudicate(
 	}
 	contest.Adjudications = append(contest.Adjudications, decision)
 	outcome.ContestStatus = contest.Status
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return AdjudicationOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
 }
 
@@ -134,55 +126,34 @@ func (c *Competition) forfeitMatchesPostLockWithdrawal(
 	contestID ContestID,
 	forfeitedEntryID EntryID,
 ) bool {
-	associatedWithdrawals := 0
-	matchesForfeitedEntry := false
+	affecting := c.postLockWithdrawalsOf(contestID)
+	return len(affecting) == 0 ||
+		len(affecting) == 1 && affecting[0].EntrySnapshot.ID == forfeitedEntryID
+}
+
+// postLockWithdrawalsOf returns the withdrawals that left a contest to the
+// organiser.
+func (c *Competition) postLockWithdrawalsOf(contestID ContestID) []WithdrawalRecord {
+	var affecting []WithdrawalRecord
 	for _, withdrawal := range c.Withdrawals {
-		if !withdrawal.PostLock {
-			continue
-		}
-		for _, affectedContestID := range withdrawal.AwaitingAdjudicationContestIDs {
-			if affectedContestID != contestID {
-				continue
-			}
-			associatedWithdrawals++
-			if withdrawal.EntrySnapshot.ID == forfeitedEntryID {
-				matchesForfeitedEntry = true
-			}
+		if withdrawal.PostLock && slices.Contains(withdrawal.AwaitingAdjudicationContestIDs, contestID) {
+			affecting = append(affecting, withdrawal)
 		}
 	}
-	return associatedWithdrawals == 0 ||
-		(associatedWithdrawals == 1 && matchesForfeitedEntry)
+	return affecting
 }
 
 func (c *Competition) hasPostLockWithdrawalForContest(contestID ContestID) bool {
-	for _, withdrawal := range c.Withdrawals {
-		if !withdrawal.PostLock {
-			continue
-		}
-		for _, affectedContestID := range withdrawal.AwaitingAdjudicationContestIDs {
-			if affectedContestID == contestID {
-				return true
-			}
-		}
-	}
-	return false
+	return len(c.postLockWithdrawalsOf(contestID)) > 0
 }
 
 func (c *Competition) hasPostLockWithdrawalForContestAt(
 	contestID ContestID,
 	at time.Time,
 ) bool {
-	for _, withdrawal := range c.Withdrawals {
-		if !withdrawal.PostLock || withdrawal.WithdrawnAt.After(at) {
-			continue
-		}
-		for _, affectedContestID := range withdrawal.AwaitingAdjudicationContestIDs {
-			if affectedContestID == contestID {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(c.postLockWithdrawalsOf(contestID), func(withdrawal WithdrawalRecord) bool {
+		return !withdrawal.WithdrawnAt.After(at)
+	})
 }
 
 func validAdjudicatedPlacements(
@@ -190,42 +161,11 @@ func validAdjudicatedPlacements(
 	forfeitedEntryID EntryID,
 	placements []Placement,
 ) bool {
-	if len(placements) != len(contest.Slots) ||
-		!contestHasEntry(contest, forfeitedEntryID) {
-		return false
-	}
-	expected := make(map[EntryID]struct{}, len(contest.Slots))
-	for _, slot := range contest.Slots {
-		expected[slot.EntryID] = struct{}{}
-	}
-	previousRank := 0
-	sawForfeit := false
-	for index, placement := range placements {
-		if placement.Rank < 1 ||
-			placement.Rank < previousRank ||
-			!validPlacementStatus(placement.Status) {
-			return false
-		}
-		if index < contest.AdvanceCount &&
-			placement.Status != PlacementStatusFinished {
-			return false
-		}
-		previousRank = placement.Rank
-		if _, exists := expected[placement.EntryID]; !exists {
-			return false
-		}
-		delete(expected, placement.EntryID)
-		if placement.EntryID == forfeitedEntryID {
-			if placement.Status != PlacementStatusForfeited ||
-				index < contest.AdvanceCount {
-				return false
-			}
-			sawForfeit = true
-		}
-	}
-	return len(expected) == 0 &&
-		sawForfeit &&
-		!tieCrossesCutoff(placements, contest.AdvanceCount)
+	return validPlacementsForContest(contest, placements) &&
+		!tieCrossesCutoff(placements, contest.AdvanceCount) &&
+		slices.ContainsFunc(placements, func(placement Placement) bool {
+			return placement.EntryID == forfeitedEntryID && placement.Status == PlacementStatusForfeited
+		})
 }
 
 func adjudicationIDExists(competition *Competition, adjudicationID string) bool {

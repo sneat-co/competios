@@ -20,18 +20,18 @@ func (s *QualificationService) ReadQualificationState(ctx context.Context, targe
 	return CloneQualificationState(state)
 }
 
+func (s *QualificationService) authorizedState(ctx context.Context, command QualificationCommand, action string) (*QualificationState, error) {
+	if err := s.authorize(ctx, command, action); err != nil {
+		return nil, err
+	}
+	return s.ReadQualificationState(ctx, command.TargetCompetitionID)
+}
+
 // ProbeQualifiedChampionReceipt validates the complete canonical command
 // before returning a durable qualification outcome. Current qualification
 // authority and evidence are checked before the protected ledger is read.
 func (s *QualificationService) ProbeQualifiedChampionReceipt(ctx context.Context, command QualificationCommand) (QualificationOutcome, bool, error) {
-	grant, err := s.reserve(ctx, command)
-	if err != nil {
-		return QualificationOutcome{}, false, err
-	}
-	if err := s.evidence.VerifyQualificationEvidence(ctx, grant, command); err != nil {
-		return QualificationOutcome{}, false, err
-	}
-	state, err := s.ReadQualificationState(ctx, command.TargetCompetitionID)
+	state, err := s.authorizedState(ctx, command, assignQualifiedChampionAction)
 	if err != nil {
 		return QualificationOutcome{}, false, err
 	}
@@ -42,14 +42,7 @@ func (s *QualificationService) ProbeQualifiedChampionReceipt(ctx context.Context
 // an atomic correction. Callers must also require the exact competition-side
 // receipt before treating the operation as completed.
 func (s *QualificationService) ProbeQualifiedRosterCorrectionReceipt(ctx context.Context, command QualifiedEventRosterCorrectionCommand) (QualifiedEventRosterCorrectionOutcome, bool, error) {
-	grant, err := s.reserveAction(ctx, command.Qualification, qualifiedEventRosterCorrectionAction)
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, false, err
-	}
-	if err := s.evidence.VerifyQualificationEvidence(ctx, grant, command.Qualification); err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, false, err
-	}
-	state, err := s.ReadQualificationState(ctx, command.Qualification.TargetCompetitionID)
+	state, err := s.authorizedState(ctx, command.Qualification, qualifiedEventRosterCorrectionAction)
 	if err != nil {
 		return QualifiedEventRosterCorrectionOutcome{}, false, err
 	}
@@ -67,90 +60,70 @@ func (s *QualificationService) ProbeQualifiedEventRoster(ctx context.Context, co
 	if err != nil {
 		return false, err
 	}
-	for _, snapshot := range state.EventRosters.Snapshots {
-		if snapshot.ID == command.Roster.ID {
-			return eventRosterSnapshotsEqual(snapshot, command.Roster), nil
-		}
+	roster, err := command.snapshot()
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	stored := state.EventRosters.Snapshot(roster.ID)
+	return stored != nil && eventRosterSnapshotsEqual(*stored, roster), nil
+}
+
+// probeReceipt returns the committed outcome of an exact command and the
+// version that it produced.
+func probeReceipt[T any](competition *Competition, commandID, action string, payload any) (T, int64, bool, error) {
+	var none T
+	_, processed, err := competition.checkRecordedCommand(commandID, action, payload)
+	if err != nil || processed == nil {
+		return none, 0, false, err
+	}
+	outcome, err := replayOutcome[T](processed)
+	return outcome, processed.AggregateVersion, err == nil, err
+}
+
+// probeStoredReceipt is probeReceipt for a stored Competition.
+func probeStoredReceipt[T any](ctx context.Context, s *Service, competitionID CompetitionID, commandID, action string, payload func(*Competition) any) (T, int64, bool, error) {
+	competition, err := s.repository.Get(ctx, competitionID)
+	if err != nil {
+		var none T
+		return none, 0, false, err
+	}
+	return probeReceipt[T](competition, commandID, action, payload(competition))
 }
 
 func (s *Service) ProbeEnrollmentReceipt(ctx context.Context, competitionID CompetitionID, commandID string, entry Entry) (EnrollOutcome, int64, bool, error) {
-	competition, err := s.repository.Get(ctx, competitionID)
-	if err != nil {
-		return EnrollOutcome{}, 0, false, err
-	}
-	entry = competition.enrollmentReplayPayload(commandID, entry)
-	_, processed, err := competition.checkRecordedCommand(commandID, "enroll", entry)
-	if err != nil || processed == nil {
-		return EnrollOutcome{}, 0, false, err
-	}
-	outcome, err := replayOutcome[EnrollOutcome](processed)
-	return outcome, processed.AggregateVersion, err == nil, err
+	return probeStoredReceipt[EnrollOutcome](ctx, s, competitionID, commandID, "enroll", func(competition *Competition) any {
+		return competition.enrollmentReplayPayload(commandID, entry)
+	})
 }
 
 func (s *Service) ProbeLockEnrollmentReceipt(ctx context.Context, competitionID CompetitionID, commandID string, seeding SeedInput) (LockEnrollmentOutcome, int64, bool, error) {
-	competition, err := s.repository.Get(ctx, competitionID)
-	if err != nil {
-		return LockEnrollmentOutcome{}, 0, false, err
-	}
-	_, processed, err := competition.checkRecordedCommand(commandID, "lock-enrollment", seeding)
-	if err != nil || processed == nil {
-		return LockEnrollmentOutcome{}, 0, false, err
-	}
-	outcome, err := replayOutcome[LockEnrollmentOutcome](processed)
-	return outcome, processed.AggregateVersion, err == nil, err
+	return probeStoredReceipt[LockEnrollmentOutcome](ctx, s, competitionID, commandID, "lock-enrollment", func(*Competition) any { return seeding })
 }
 
 func (s *Service) ProbeQualifiedRosterCorrectionReceipt(ctx context.Context, competitionID CompetitionID, command QualifiedEventRosterCorrectionCommand) (QualifiedEventRosterCorrectionOutcome, int64, bool, error) {
-	competition, err := s.repository.Get(ctx, competitionID)
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, 0, false, err
-	}
-	_, processed, err := competition.checkRecordedCommand(command.CommandID, qualifiedEventRosterCorrectionAction, rosterCorrectionPayload(command))
-	if err != nil || processed == nil {
-		return QualifiedEventRosterCorrectionOutcome{}, 0, false, err
-	}
-	outcome, err := replayOutcome[QualifiedEventRosterCorrectionOutcome](processed)
-	return outcome, processed.AggregateVersion, err == nil, err
+	return probeStoredReceipt[QualifiedEventRosterCorrectionOutcome](ctx, s, competitionID, command.CommandID, qualifiedEventRosterCorrectionAction, func(*Competition) any {
+		return rosterCorrectionPayload(command)
+	})
 }
 
 // ProbeLaunchReceipt distinguishes exact completed and exact pending launch
 // commands. A matching pending result is safe to resume through LaunchContest,
 // whose adapter command ID is already durable and idempotent.
 func (s *Service) ProbeLaunchReceipt(ctx context.Context, competitionID CompetitionID, commandID string, contestID ContestID) (LaunchContestOutcome, int64, bool, bool, error) {
-	competition, err := s.repository.Get(ctx, competitionID)
-	if err != nil {
-		return LaunchContestOutcome{}, 0, false, false, err
-	}
-	contest := findContestInStages(competition.Stages, contestID)
-	if contest == nil {
-		return LaunchContestOutcome{}, 0, false, false, ErrContestNotFound
-	}
-	if competition.GameID != s.executionProvider.GameID() {
-		return LaunchContestOutcome{}, 0, false, false, ErrInvalidCommand
-	}
-	request, err := buildParticipantScheduledExecutionRequest(*competition, *contest, commandID, s.executionProvider)
+	competition, contest, request, err := s.participantScheduledLaunch(ctx, competitionID, commandID, contestID)
 	if err != nil {
 		return LaunchContestOutcome{}, 0, false, false, err
 	}
 	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
-	hash, processed, err := competition.checkReservedCommand(commandID, "launch-contest", payload)
-	if err != nil {
-		return LaunchContestOutcome{}, 0, false, false, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[LaunchContestOutcome](processed)
-		return outcome, processed.AggregateVersion, replayErr == nil, false, replayErr
-	}
-	if err := competition.checkPendingCommand(commandID, "launch-contest", hash, contestID); err != nil {
-		return LaunchContestOutcome{}, 0, false, false, err
+	outcome, version, completed, err := probeReceipt[LaunchContestOutcome](competition, commandID, "launch-contest", payload)
+	if err != nil || completed {
+		return outcome, version, completed, false, err
 	}
 	pending := contest.PendingExecution
-	if pending == nil {
-		return LaunchContestOutcome{}, 0, false, false, nil
+	if err := competition.checkPendingCommand(commandID, "launch-contest", commandPayloadHash("launch-contest", payload), contestID); err != nil || pending == nil {
+		return LaunchContestOutcome{}, 0, false, false, err
 	}
-	if pending.CommandID != commandID || pending.AdapterID != request.AdapterID || pending.PayloadHash != hash {
+	if pending.CommandID != commandID {
 		return LaunchContestOutcome{}, 0, false, false, ErrCommandConflict
 	}
 	return LaunchContestOutcome{}, pending.ReservedAggregateVersion, false, true, nil

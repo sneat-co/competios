@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -350,10 +351,7 @@ func newDraft(
 	owner = canonicalDraftPrincipal(owner)
 	if gameID != chessRaidersGameID ||
 		ValidateDraftOwner(owner) != nil ||
-		validateDraftRulesetVersion(rulesetVersion) != nil {
-		return nil, ErrInvalidDraft
-	}
-	if createdAt.IsZero() {
+		validateDraftRulesetVersion(rulesetVersion) != nil || createdAt.IsZero() {
 		return nil, ErrInvalidDraft
 	}
 	draft := &Draft{
@@ -489,37 +487,23 @@ func NewProvisionalChessRaidersDraft(input NewProvisionalDraftInput) (*Draft, er
 }
 
 func (d *Draft) Validate() error {
-	return validateDraftAggregate(d)
+	_, err := d.history()
+	return err
 }
 
 func validateDraftContent(content DraftContent) error {
-	if strings.TrimSpace(content.Title) == "" ||
-		content.EconomicMode != EconomicModeFree ||
+	if content.EconomicMode != EconomicModeFree {
+		return ErrEconomicModeUnavailable
+	}
+	_, formatErr := content.Format.RequiredEntries()
+	if strings.TrimSpace(content.Title) == "" || formatErr != nil ||
 		content.SeedingPolicy != DraftSeedingPolicyRandom ||
-		content.SchedulingPolicy != DraftSchedulingPolicyAfterDraw {
-		if content.EconomicMode != EconomicModeFree {
-			return ErrEconomicModeUnavailable
-		}
-		return ErrInvalidDraft
-	}
-	if content.ParticipantKind != ParticipantKindPerson &&
-		content.ParticipantKind != ParticipantKindTeam &&
-		content.ParticipantKind != ParticipantKindProviderEntity {
-		return ErrInvalidDraft
-	}
-	if content.Visibility != VisibilityPublic && content.Visibility != VisibilityUnlisted {
-		return ErrInvalidDraft
-	}
-	switch content.EnrollmentPolicy {
-	case EnrollmentPolicyOpen, EnrollmentPolicyApprovalRequired, EnrollmentPolicyInviteOnly:
-	default:
-		return ErrInvalidDraft
-	}
-	if _, err := content.Format.RequiredEntries(); err != nil {
-		return err
-	}
-	if content.ParticipantKind == ParticipantKindTeam &&
-		(content.RosterPolicy.MinTeamMembers < 1 || content.RosterPolicy.MaxTeamMembers < content.RosterPolicy.MinTeamMembers) {
+		content.SchedulingPolicy != DraftSchedulingPolicyAfterDraw ||
+		!slices.Contains([]ParticipantKind{ParticipantKindPerson, ParticipantKindTeam, ParticipantKindProviderEntity}, content.ParticipantKind) ||
+		!slices.Contains([]Visibility{VisibilityPublic, VisibilityUnlisted}, content.Visibility) ||
+		!slices.Contains([]EnrollmentPolicy{EnrollmentPolicyOpen, EnrollmentPolicyApprovalRequired, EnrollmentPolicyInviteOnly}, content.EnrollmentPolicy) ||
+		content.ParticipantKind == ParticipantKindTeam &&
+			(content.RosterPolicy.MinTeamMembers < 1 || content.RosterPolicy.MaxTeamMembers < content.RosterPolicy.MinTeamMembers) {
 		return ErrInvalidDraft
 	}
 	return nil
@@ -545,11 +529,7 @@ func (d *Draft) ReadAt(now time.Time) (*Draft, error) {
 		return nil, ErrDraftNotFound
 	}
 	d.ExpireIfDue(now)
-	clone, err := CloneDraft(d)
-	if err != nil {
-		return nil, err
-	}
-	return clone, nil
+	return CloneDraft(d)
 }
 
 func (d *Draft) Clone() (*Draft, error) { return CloneDraft(d) }
@@ -558,15 +538,7 @@ func CloneDraft(draft *Draft) (*Draft, error) {
 	if draft == nil {
 		return nil, ErrInvalidDraft
 	}
-	encoded, err := json.Marshal(draft)
-	if err != nil {
-		return nil, err
-	}
-	var clone Draft
-	if err := json.Unmarshal(encoded, &clone); err != nil {
-		return nil, err
-	}
-	return &clone, nil
+	return cloneJSON(draft)
 }
 
 func DraftCompetitionID(id DraftID) CompetitionID {

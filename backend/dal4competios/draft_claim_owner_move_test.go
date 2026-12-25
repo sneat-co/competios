@@ -13,6 +13,7 @@ import (
 )
 
 func TestClaimMovedDraftOwnerPageFailureConformanceMemory(t *testing.T) {
+	t.Parallel()
 	runClaimMovedDraftOwnerPageFailureConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})

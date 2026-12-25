@@ -45,6 +45,7 @@ func requestIndividual(
 }
 
 func TestRequestIndividualEntryEnrolsWaitlistsAndReplaysHistoricalOutcome(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	second := requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -90,6 +91,7 @@ func TestRequestIndividualEntryEnrolsWaitlistsAndReplaysHistoricalOutcome(t *tes
 }
 
 func TestWithdrawIndividualEntryPromotesOldestWaitlistedAtomically(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -127,6 +129,7 @@ func TestWithdrawIndividualEntryPromotesOldestWaitlistedAtomically(t *testing.T)
 }
 
 func TestIndividualEntryLifecycleRejectsStaleWrongOwnerAndUnsupportedPolicyWithoutMutation(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	for name, mutate := range map[string]func(*Competition, *requestIndividualEntryCommand){
@@ -197,6 +200,7 @@ func TestIndividualEntryLifecycleRejectsStaleWrongOwnerAndUnsupportedPolicyWitho
 }
 
 func TestIndividualEntryCanReapplyAfterWithdrawalWithOneAuditedHistory(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	if _, err := competition.withdrawIndividualEntry(
@@ -264,6 +268,7 @@ func TestIndividualEntryCanReapplyAfterWithdrawalWithOneAuditedHistory(t *testin
 }
 
 func TestEntryLifecycleSnapshotTracksCurrentWaitlistPosition(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -293,6 +298,7 @@ func TestEntryLifecycleSnapshotTracksCurrentWaitlistPosition(t *testing.T) {
 }
 
 func TestIndividualEntryLifecycleValidationRejectsReceiptStateDivergence(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	second := requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -427,6 +433,7 @@ func TestIndividualEntryLifecycleValidationRejectsReceiptStateDivergence(t *test
 }
 
 func TestIndividualEntryLifecycleValidationRejectsReorderedWaitlist(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -443,6 +450,7 @@ func TestIndividualEntryLifecycleValidationRejectsReorderedWaitlist(t *testing.T
 }
 
 func TestLegacyEnrollmentCannotReassignWithdrawnM4aEntryID(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	if _, err := competition.withdrawIndividualEntry(
@@ -490,6 +498,7 @@ func TestLegacyEnrollmentCannotReassignWithdrawnM4aEntryID(t *testing.T) {
 }
 
 func TestM4aHistoryRejectsLegacyCommandGraftedFromAnotherEntry(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	legacyEntry := func(id, participant, user string, at time.Time) Entry {
 		return Entry{
@@ -578,6 +587,7 @@ func TestM4aHistoryRejectsLegacyCommandGraftedFromAnotherEntry(t *testing.T) {
 }
 
 func TestM4aHistoryRejectsMissingAuthenticReapplicationCycle(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	withdraw := func(commandID string, at time.Time) {
@@ -636,6 +646,7 @@ func TestM4aHistoryRejectsMissingAuthenticReapplicationCycle(t *testing.T) {
 }
 
 func TestWithdrawIndividualEntryDoesNotPartiallyMutateOnInvalidPromotionHistory(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))
@@ -667,6 +678,7 @@ func TestWithdrawIndividualEntryDoesNotPartiallyMutateOnInvalidPromotionHistory(
 }
 
 func TestEntryLifecycleSnapshotReconcilesLegacyTransitionsAfterM4a(t *testing.T) {
+	t.Parallel()
 	competition := newOpenIndividualCompetition(t)
 	first := requestIndividual(t, competition, 1, testNow.Add(time.Minute))
 	requestIndividual(t, competition, 2, testNow.Add(2*time.Minute))

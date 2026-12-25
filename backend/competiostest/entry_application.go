@@ -43,9 +43,12 @@ func (a *individualEnrollmentAuthority) deny(actorID contract4competios.ActorID)
 // against a real repository implementation, including persisted replay,
 // waitlist promotion and concurrent optimistic updates.
 func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
+	return runChecks(factory, checkIndividualEnrollmentApplication)
+}
+
+func checkIndividualEnrollmentApplication(repository competios.Repository) []error {
 	ctx := context.Background()
-	repository := factory()
-	competition, err := competios.NewCompetitionFromDraftSubmission(
+	competition := must(competios.NewCompetitionFromDraftSubmission(
 		competios.NewCompetitionInput{
 			ID:               "individual-enrollment-contract",
 			Name:             "Individual enrolment contract",
@@ -66,10 +69,7 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 			CreatedAt: testTime,
 		},
 		"individual-enrollment-submit",
-	)
-	if err != nil {
-		return []error{fmt.Errorf("construct individual competition: %w", err)}
-	}
+	))
 	if err := repository.Create(ctx, competition); err != nil {
 		return []error{fmt.Errorf("create individual competition: %w", err)}
 	}
@@ -78,7 +78,7 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 	authority := &individualEnrollmentAuthority{
 		denied: make(map[contract4competios.ActorID]bool),
 	}
-	service, err := competios.NewIndividualEnrollmentApplicationService(
+	service := must(competios.NewIndividualEnrollmentApplicationService(
 		repository,
 		authority,
 		func() time.Time {
@@ -87,42 +87,19 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 			now = now.Add(time.Minute)
 			return now
 		},
-	)
-	if err != nil {
-		return []error{fmt.Errorf("construct individual application: %w", err)}
-	}
+	))
 	var violations []error
 	version := contract4competios.AggregateVersion("v1")
 	outcomes := make([]contract4competios.EntryOutcome, 3)
-	for index := range outcomes {
-		outcome, requestErr := service.RequestEntry(
-			ctx,
-			individualRequest(
-				competition.ID,
-				index+1,
-				version,
-			),
-		)
-		if requestErr != nil {
-			return append(
-				violations,
-				fmt.Errorf(
-					"request individual entry %d: %w",
-					index+1,
-					requestErr,
-				),
-			)
+	for index, placement := range []contract4competios.EntryState{
+		contract4competios.EntryEnrolled, contract4competios.EntryEnrolled, contract4competios.EntryWaitlisted,
+	} {
+		outcome, err := service.RequestEntry(ctx, individualRequest(competition.ID, index+1, version))
+		if err != nil || outcome.Entry.State != placement {
+			return append(violations, fmt.Errorf("request individual entry %d = (%+v, %w), want %s", index+1, outcome, err, placement))
 		}
 		outcomes[index] = outcome
 		version = outcome.Entry.AggregateVersion
-	}
-	if outcomes[0].Entry.State != contract4competios.EntryEnrolled ||
-		outcomes[1].Entry.State != contract4competios.EntryEnrolled ||
-		outcomes[2].Entry.State != contract4competios.EntryWaitlisted {
-		violations = append(
-			violations,
-			fmt.Errorf("individual placements = %+v", outcomes),
-		)
 	}
 	withdrawCommand := contract4competios.WithdrawEntryCommand{
 		EntryCommandBase: contract4competios.EntryCommandBase{
@@ -163,64 +140,22 @@ func CheckIndividualEnrollmentApplication(factory RepositoryFactory) []error {
 		)
 	}
 	authority.deny("1")
-	if _, replayErr := service.WithdrawEntry(
-		ctx,
-		withdrawCommand,
-	); !errors.Is(replayErr, contract4competios.ErrNotFound) {
-		violations = append(
-			violations,
-			fmt.Errorf(
-				"withdraw replay after authority loss = %v, want not found",
-				replayErr,
-			),
-		)
-	}
+	violations = append(violations, checkRefusals([]refusal{
+		{"withdraw replay after authority loss", contract4competios.ErrNotFound, func() error {
+			_, err := service.WithdrawEntry(ctx, withdrawCommand)
+			return err
+		}},
+	})...)
 
 	concurrent := []contract4competios.RequestEntryCommand{
 		individualRequest(competition.ID, 4, version),
 		individualRequest(competition.ID, 5, version),
 	}
-	type result struct {
-		outcome contract4competios.EntryOutcome
-		err     error
-	}
-	results := make(chan result, len(concurrent))
-	var wait sync.WaitGroup
-	for _, command := range concurrent {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			outcome, requestErr := service.RequestEntry(ctx, command)
-			results <- result{outcome: outcome, err: requestErr}
-		}()
-	}
-	wait.Wait()
-	close(results)
-	successes := 0
-	stale := 0
-	for result := range results {
-		switch {
-		case result.err == nil:
-			successes++
-		case errors.Is(result.err, contract4competios.ErrStaleVersion):
-			stale++
-		default:
-			violations = append(
-				violations,
-				fmt.Errorf("concurrent individual request: %v", result.err),
-			)
-		}
-	}
-	if successes != 1 || stale != 1 {
-		violations = append(
-			violations,
-			fmt.Errorf(
-				"concurrent individual requests = %d success, %d stale; want 1/1",
-				successes,
-				stale,
-			),
-		)
-	}
+	violations = append(violations, checkRace("concurrent individual requests", 1, contract4competios.ErrStaleVersion,
+		race(len(concurrent), func(contender int) error {
+			_, err := service.RequestEntry(ctx, concurrent[contender])
+			return err
+		}))...)
 	public, publicErr := service.GetCompetition(
 		ctx,
 		contract4competios.GetCompetitionRequest{

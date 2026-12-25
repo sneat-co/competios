@@ -35,20 +35,17 @@ const dalgoReplayTransactionAttempts = 3
 // DalgoReplayStore is the durable ReplayStore for production deployments. It
 // survives a process/revision restart, unlike MemoryReplayStore.
 type DalgoReplayStore struct {
-	db  dal.DB
-	now func() time.Time
+	db dal.DB
 }
 
-// NewDalgoReplayStore returns a ready-to-use durable store over db. now may
-// be nil (defaults to time.Now().UTC()).
-func NewDalgoReplayStore(db dal.DB, now func() time.Time) (*DalgoReplayStore, error) {
+// NewDalgoReplayStore returns a ready-to-use durable store over db. The clock
+// argument is unused: a durable record keeps the token's own expiry and never
+// needs the current time.
+func NewDalgoReplayStore(db dal.DB, _ func() time.Time) (*DalgoReplayStore, error) {
 	if db == nil {
 		return nil, ErrReplayStoreMisconfigured
 	}
-	if now == nil {
-		now = func() time.Time { return time.Now().UTC() }
-	}
-	return &DalgoReplayStore{db: db, now: now}, nil
+	return &DalgoReplayStore{db: db}, nil
 }
 
 // Seen implements ReplayStore with a serializable check-then-insert

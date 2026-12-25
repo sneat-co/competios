@@ -23,13 +23,18 @@ func CloneCompetition(competition *Competition) (*Competition, error) {
 	if competition == nil {
 		return nil, ErrInvalidCompetition
 	}
-	encoded, err := json.Marshal(competition)
+	return cloneJSON(competition)
+}
+
+// cloneJSON returns a copy that shares nothing with the original.
+func cloneJSON[T any](value *T) (*T, error) {
+	encoded, err := json.Marshal(value)
+	clone := new(T)
+	if err == nil {
+		err = json.Unmarshal(encoded, clone)
+	}
 	if err != nil {
 		return nil, err
 	}
-	var clone Competition
-	if err := json.Unmarshal(encoded, &clone); err != nil {
-		return nil, err
-	}
-	return &clone, nil
+	return clone, nil
 }

@@ -17,14 +17,9 @@ func (a *Application) SportDescriptors(ctx context.Context) ([]api4competios.Spo
 		return nil, api4competios.ErrInvalid
 	}
 	values, err := a.events.SportDescriptors(ctx)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	result := make([]api4competios.SportDescriptorDTO, len(values))
-	for index, value := range values {
-		result[index] = api4competios.SportDescriptorDTO{Key: value.Key, LabelKey: value.LabelKey, AllowsOther: value.AllowsOther}
-	}
-	return result, nil
+	return translateEach(values, err, func(value competios.SportDescriptor) (api4competios.SportDescriptorDTO, error) {
+		return api4competios.SportDescriptorDTO{Key: value.Key, LabelKey: value.LabelKey, AllowsOther: value.AllowsOther}, nil
+	})
 }
 
 func (a *Application) TournamentActivityDescriptors(ctx context.Context) ([]api4competios.TournamentActivityDescriptorDTO, error) {
@@ -32,20 +27,15 @@ func (a *Application) TournamentActivityDescriptors(ctx context.Context) ([]api4
 		return nil, api4competios.ErrInvalid
 	}
 	values, err := a.events.TournamentActivityDescriptors(ctx)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	result := make([]api4competios.TournamentActivityDescriptorDTO, len(values))
-	for index, value := range values {
+	return translateEach(values, err, func(value competios.TournamentActivityDescriptor) (api4competios.TournamentActivityDescriptorDTO, error) {
 		entryKinds := make([]string, len(value.SupportedEntryKinds))
 		for kindIndex, kind := range value.SupportedEntryKinds {
 			entryKinds[kindIndex] = string(kind)
 		}
-		result[index] = api4competios.TournamentActivityDescriptorDTO{Key: value.Key, Label: value.Label,
+		return api4competios.TournamentActivityDescriptorDTO{Key: value.Key, Label: value.Label,
 			Description: value.Description, SupportedEntryKinds: entryKinds,
-			SupportedFormats: append([]string(nil), value.SupportedFormats...)}
-	}
-	return result, nil
+			SupportedFormats: append([]string(nil), value.SupportedFormats...)}, nil
+	})
 }
 
 func (a *Application) PublicEvents(ctx context.Context) ([]api4competios.EventDTO, error) {
@@ -53,18 +43,9 @@ func (a *Application) PublicEvents(ctx context.Context) ([]api4competios.EventDT
 		return nil, api4competios.ErrInvalid
 	}
 	values, err := a.events.PublicEvents(ctx)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	result := make([]api4competios.EventDTO, len(values))
-	for index, value := range values {
-		result[index], err = mapPublicEvent(value)
-		if err != nil {
-			return nil, err
-		}
-	}
+	result, err := translateEach(values, err, mapPublicEvent)
 	sort.Slice(result, func(i, j int) bool { return result[i].CanonicalPath < result[j].CanonicalPath })
-	return result, nil
+	return result, err
 }
 
 func (a *Application) PublicEventRoute(ctx context.Context, path string) (api4competios.EventRouteDTO, error) {
@@ -72,10 +53,9 @@ func (a *Application) PublicEventRoute(ctx context.Context, path string) (api4co
 		return api4competios.EventRouteDTO{}, api4competios.ErrInvalid
 	}
 	value, err := a.events.PublicEventRouteFor(ctx, path)
-	if err != nil {
-		return api4competios.EventRouteDTO{}, mapError(err)
-	}
-	return api4competios.EventRouteDTO{CanonicalPath: value.CanonicalPath, Alias: value.Alias}, nil
+	return translate(value, err, func(value competios.PublicEventRoute) api4competios.EventRouteDTO {
+		return api4competios.EventRouteDTO{CanonicalPath: value.CanonicalPath, Alias: value.Alias}
+	})
 }
 
 func (a *Application) PublicEvent(ctx context.Context, path string) (api4competios.EventDTO, error) {
@@ -83,10 +63,7 @@ func (a *Application) PublicEvent(ctx context.Context, path string) (api4competi
 		return api4competios.EventDTO{}, api4competios.ErrInvalid
 	}
 	value, err := a.events.PublicEvent(ctx, path)
-	if err != nil {
-		return api4competios.EventDTO{}, mapError(err)
-	}
-	return mapPublicEvent(value)
+	return translateChecked(value, err, mapPublicEvent)
 }
 
 func (a *Application) PublicTournament(ctx context.Context, path string) (api4competios.TournamentDetailDTO, error) {
@@ -94,19 +71,9 @@ func (a *Application) PublicTournament(ctx context.Context, path string) (api4co
 		return api4competios.TournamentDetailDTO{}, api4competios.ErrInvalid
 	}
 	value, eventCanonicalPath, err := a.events.PublicTournament(ctx, path)
-	if err != nil {
-		return api4competios.TournamentDetailDTO{}, mapError(err)
-	}
-	mapped, err := mapPublicTournament(value, eventCanonicalPath)
-	if err != nil {
-		return api4competios.TournamentDetailDTO{}, err
-	}
-	matches, standings, champion, err := mapPublicTournamentProgression(value.Competition)
-	if err != nil {
-		return api4competios.TournamentDetailDTO{}, err
-	}
-	return api4competios.TournamentDetailDTO{EventCanonicalPath: eventCanonicalPath, Tournament: mapped,
-		Matches: matches, Standings: standings, Champion: champion}, nil
+	return translateChecked(value, err, func(value competios.TournamentWorkspace) (api4competios.TournamentDetailDTO, error) {
+		return mapPublicTournamentPage(value, eventCanonicalPath)
+	})
 }
 
 func (a *Application) OrganiserEvents(ctx context.Context, principal api4competios.Principal, spaceID string) ([]api4competios.EventManageDTO, error) {
@@ -114,17 +81,7 @@ func (a *Application) OrganiserEvents(ctx context.Context, principal api4competi
 		return nil, api4competios.ErrInvalid
 	}
 	values, err := a.events.OrganiserEvents(ctx, eventCaller(principal), competios.SpaceID(spaceID))
-	if err != nil {
-		return nil, mapError(err)
-	}
-	result := make([]api4competios.EventManageDTO, len(values))
-	for index, value := range values {
-		result[index], err = mapManageEvent(value)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
+	return translateEach(values, err, mapManageEvent)
 }
 
 func (a *Application) OrganiserEvent(ctx context.Context, principal api4competios.Principal, eventID string) (api4competios.EventManageDTO, error) {
@@ -132,10 +89,7 @@ func (a *Application) OrganiserEvent(ctx context.Context, principal api4competio
 		return api4competios.EventManageDTO{}, api4competios.ErrInvalid
 	}
 	value, err := a.events.OrganiserEvent(ctx, eventCaller(principal), competios.EventID(eventID))
-	if err != nil {
-		return api4competios.EventManageDTO{}, mapError(err)
-	}
-	return mapManageEvent(value)
+	return translateChecked(value, err, mapManageEvent)
 }
 
 func (a *Application) OrganiserEventAtPath(ctx context.Context, principal api4competios.Principal, path string) (api4competios.EventManageDTO, error) {
@@ -143,10 +97,7 @@ func (a *Application) OrganiserEventAtPath(ctx context.Context, principal api4co
 		return api4competios.EventManageDTO{}, api4competios.ErrInvalid
 	}
 	value, err := a.events.OrganiserEventAtPath(ctx, eventCaller(principal), path)
-	if err != nil {
-		return api4competios.EventManageDTO{}, mapError(err)
-	}
-	return mapManageEvent(value)
+	return translateChecked(value, err, mapManageEvent)
 }
 
 func (a *Application) EventOwnerSpaces(ctx context.Context, principal api4competios.Principal) ([]api4competios.EventOwnerSpaceDTO, error) {
@@ -154,14 +105,9 @@ func (a *Application) EventOwnerSpaces(ctx context.Context, principal api4compet
 		return nil, api4competios.ErrInvalid
 	}
 	values, err := a.eventOwnerSpaces.ListEventOwnerSpaces(ctx, principal)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	result := make([]api4competios.EventOwnerSpaceDTO, len(values))
-	for index, value := range values {
-		result[index] = api4competios.EventOwnerSpaceDTO{SpaceID: value.SpaceID, Title: value.Title, SpaceType: value.SpaceType}
-	}
-	return result, nil
+	return translateEach(values, err, func(value EventOwnerSpace) (api4competios.EventOwnerSpaceDTO, error) {
+		return api4competios.EventOwnerSpaceDTO{SpaceID: value.SpaceID, Title: value.Title, SpaceType: value.SpaceType}, nil
+	})
 }
 
 // CreateEvent requires no calendar capability. The owning Space is resolved
@@ -197,11 +143,7 @@ func (a *Application) CreateEvent(ctx context.Context, principal api4competios.P
 			SportKey: command.SportKey, OtherSport: command.OtherSport, Tags: append([]string(nil), command.Tags...)},
 		Primary: primary,
 	})
-	if err != nil {
-		return api4competios.EventMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageEvent(outcome.Workspace)
-	return api4competios.EventMutationDTO{EventManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapEventMutation)
 }
 
 func (a *Application) AddTournament(ctx context.Context, principal api4competios.Principal, command api4competios.AddTournamentCommand) (api4competios.EventMutationDTO, error) {
@@ -215,11 +157,7 @@ func (a *Application) AddTournament(ctx context.Context, principal api4competios
 	outcome, err := a.events.AddTournament(ctx, eventCaller(principal), competios.AddTournamentCommand{
 		CommandID: command.IdempotencyKey, EventID: competios.EventID(command.EventID),
 		ExpectedEventVersion: command.ExpectedEventVersion, Tournament: input})
-	if err != nil {
-		return api4competios.EventMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageEvent(outcome.Workspace)
-	return api4competios.EventMutationDTO{EventManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapEventMutation)
 }
 
 func (a *Application) PublishEvent(ctx context.Context, principal api4competios.Principal, command api4competios.PublishEventCommand) (api4competios.EventMutationDTO, error) {
@@ -233,11 +171,7 @@ func (a *Application) PublishEvent(ctx context.Context, principal api4competios.
 	outcome, err := a.events.PublishEvent(ctx, eventCaller(principal), competios.PublishEventCommand{
 		CommandID: command.IdempotencyKey, EventID: competios.EventID(command.EventID),
 		ExpectedEventVersion: command.ExpectedEventVersion, ExpectedTournamentVersions: versions})
-	if err != nil {
-		return api4competios.EventMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageEvent(outcome.Workspace)
-	return api4competios.EventMutationDTO{EventManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapEventMutation)
 }
 
 func (a *Application) EnrollTournament(ctx context.Context, principal api4competios.Principal, command api4competios.EnrollTournamentCommand) (api4competios.TournamentMutationDTO, error) {
@@ -253,11 +187,7 @@ func (a *Application) EnrollTournament(ctx context.Context, principal api4compet
 		EntryID:           competios.EntryID(command.EntryID), ParticipantID: competios.ParticipantID(command.ParticipantID),
 		DisplayName: command.DisplayName, PublicDisplayName: command.PublicDisplayName, Roster: roster,
 	})
-	if err != nil {
-		return api4competios.TournamentMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageTournament(outcome.Workspace)
-	return api4competios.TournamentMutationDTO{TournamentManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapTournamentMutation)
 }
 
 func (a *Application) LockTournamentEnrollment(ctx context.Context, principal api4competios.Principal, command api4competios.LockTournamentEnrollmentCommand) (api4competios.TournamentMutationDTO, error) {
@@ -273,11 +203,7 @@ func (a *Application) LockTournamentEnrollment(ctx context.Context, principal ap
 		Policy:            competios.SeedPolicy(command.Policy), RandomSeed: command.RandomSeed, AdminOrder: order,
 		RankingSnapshotID: command.RankingSnapshotID,
 	})
-	if err != nil {
-		return api4competios.TournamentMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageTournament(outcome.Workspace)
-	return api4competios.TournamentMutationDTO{TournamentManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapTournamentMutation)
 }
 
 func (a *Application) ScheduleTournamentContest(ctx context.Context, principal api4competios.Principal, command api4competios.ScheduleTournamentContestCommand) (api4competios.TournamentMutationDTO, error) {
@@ -289,11 +215,7 @@ func (a *Application) ScheduleTournamentContest(ctx context.Context, principal a
 		ContestID:         competios.ContestID(command.ContestID), WindowStartsAt: command.WindowStartsAt,
 		WindowEndsAt: command.WindowEndsAt, DeadlineAt: command.DeadlineAt,
 	})
-	if err != nil {
-		return api4competios.TournamentMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageTournament(outcome.Workspace)
-	return api4competios.TournamentMutationDTO{TournamentManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapTournamentMutation)
 }
 
 func (a *Application) ConfirmTournamentSchedule(ctx context.Context, principal api4competios.Principal, command api4competios.ConfirmTournamentScheduleCommand) (api4competios.TournamentMutationDTO, error) {
@@ -304,32 +226,19 @@ func (a *Application) ConfirmTournamentSchedule(ctx context.Context, principal a
 		TournamentDeskRef: deskRef(command.TournamentDeskRef, command.ExpectedCompetitionVersion),
 		ContestID:         competios.ContestID(command.ContestID), StartsAt: command.StartsAt,
 	})
-	if err != nil {
-		return api4competios.TournamentMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageTournament(outcome.Workspace)
-	return api4competios.TournamentMutationDTO{TournamentManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapTournamentMutation)
 }
 
 func (a *Application) RecordTournamentResult(ctx context.Context, principal api4competios.Principal, command api4competios.RecordTournamentResultCommand) (api4competios.TournamentMutationDTO, error) {
 	if a.events == nil {
 		return api4competios.TournamentMutationDTO{}, api4competios.ErrInvalid
 	}
-	placements := make([]competios.Placement, len(command.Placements))
-	for index, placement := range command.Placements {
-		placements[index] = competios.Placement{EntryID: competios.EntryID(placement.EntryID), Rank: placement.Rank,
-			Status: competios.PlacementStatus(placement.Status)}
-	}
 	outcome, err := a.events.RecordTournamentResult(ctx, eventCaller(principal), competios.RecordTournamentResultCommand{
 		TournamentDeskRef: deskRef(command.TournamentDeskRef, command.ExpectedCompetitionVersion),
 		ResultID:          competios.OrganiserResultID(command.ResultID), ContestID: competios.ContestID(command.ContestID),
-		Placements: placements,
+		Placements: mapPlacements(command.Placements),
 	})
-	if err != nil {
-		return api4competios.TournamentMutationDTO{}, mapError(err)
-	}
-	projection, err := mapManageTournament(outcome.Workspace)
-	return api4competios.TournamentMutationDTO{TournamentManageDTO: projection, Replayed: outcome.Replayed}, err
+	return translateChecked(outcome, err, mapTournamentMutation)
 }
 
 func eventCaller(principal api4competios.Principal) contract4competios.CallerContext {

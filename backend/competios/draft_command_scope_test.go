@@ -6,6 +6,7 @@ import (
 )
 
 func TestDraftScopedCommandNamespaceCanonicalizesOwnerHistory(t *testing.T) {
+	t.Parallel()
 	principal := DraftPrincipal{Subject: "creator-1", SpaceID: "space-1"}
 	namespace, err := NewDraftScopedCommandNamespace(principal, chessRaidersGameID, []DraftID{"draft-z", "draft-a", "draft-m"})
 	if err != nil {
@@ -43,6 +44,7 @@ func TestDraftScopedCommandNamespaceCanonicalizesOwnerHistory(t *testing.T) {
 }
 
 func TestDraftScopesBindEachMutationAndRejectCrossContextReuse(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	title := "Scoped Chess Raiders Cup"
 	start := StartOrResumeDraftCommand{CommandID: "scope-start", Principal: principal, GameID: draft.GameID, RulesetVersion: draft.RulesetVersion, DraftID: draft.ID}

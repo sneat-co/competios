@@ -21,9 +21,11 @@ func TestRepositoryConformance(t *testing.T) {
 	}
 }
 
-func TestProtectedCompetitionReceiptIsStoredByValueAndBindsLoadedOwner(t *testing.T) {
+// protectedCompetition returns an empty repository and one valid protected
+// creation for it.
+func protectedCompetition(t *testing.T) (*Repository, *competios.Competition, competios.CompetitionCreationReceipt) {
+	t.Helper()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
-	repository := NewWithCompetitionCreationClock(func() time.Time { return now })
 	competition, err := competios.NewCompetitionGenesisCandidate(competios.NewCompetitionInput{
 		ID: "protected-competition", Name: "Protected Competition", OwnerSpaceID: "owner-space",
 		GameID: "generic-game", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson,
@@ -51,6 +53,11 @@ func TestProtectedCompetitionReceiptIsStoredByValueAndBindsLoadedOwner(t *testin
 			ReservedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute),
 		},
 	}
+	return NewWithCompetitionCreationClock(func() time.Time { return now }), competition, receipt
+}
+
+func TestProtectedCompetitionReceiptIsStoredByValueAndBindsLoadedOwner(t *testing.T) {
+	repository, competition, receipt := protectedCompetition(t)
 	stored, created, err := repository.EnsureCompetitionCreation(context.Background(), competition, receipt)
 	if err != nil || !created || stored.ID != competition.ID {
 		t.Fatalf("protected create = (%+v, %v, %v)", stored, created, err)
@@ -502,7 +509,7 @@ func TestSynchronousLegacyNamespaceMigrationLimitMemory(t *testing.T) {
 		}
 		state.drafts[draft.ID] = draft
 	}
-	if _, err := prepareScopedCommandNamespace(state, competios.AuthenticatedDraftOwner(principal), "chess-raiders"); !errors.Is(err, competios.ErrDraftMigrationRequired) {
+	if _, _, err := prepareScopedCommandNamespace(state, competios.AuthenticatedDraftOwner(principal), competios.DraftScopedCommand{GameID: "chess-raiders"}); !errors.Is(err, competios.ErrDraftMigrationRequired) {
 		t.Fatalf("oversized synchronous memory migration = %v, want ErrDraftMigrationRequired", err)
 	}
 }

@@ -139,10 +139,11 @@ func TestMintedLinkSmokeKnockout(t *testing.T) {
 	// Enroll Alice and Bob with real display names.
 	for _, p := range []struct{ id, name string }{{"alice", "Alice"}, {"bob", "Bob"}} {
 		entry := competios.Entry{
-			ID:            competios.EntryID(p.id),
-			ParticipantID: competios.ParticipantID(p.id),
-			Kind:          competios.ParticipantKindPerson,
-			DisplayName:   p.name,
+			ID:                competios.EntryID(p.id),
+			ParticipantID:     competios.ParticipantID(p.id),
+			Kind:              competios.ParticipantKindPerson,
+			DisplayName:       p.name,
+			PublicDisplayName: true,
 			Acceptance: competios.EntryAcceptance{
 				ActorUserID: "organiser", ActorRole: "organiser",
 				EvidenceID: "ev-" + p.id, AcceptedAt: now,
@@ -310,10 +311,11 @@ func TestMintedLinkSmokeRoundRobin(t *testing.T) {
 	}
 	for _, p := range players {
 		entry := competios.Entry{
-			ID:            competios.EntryID(p.id),
-			ParticipantID: competios.ParticipantID(p.id),
-			Kind:          competios.ParticipantKindPerson,
-			DisplayName:   p.name,
+			ID:                competios.EntryID(p.id),
+			ParticipantID:     competios.ParticipantID(p.id),
+			Kind:              competios.ParticipantKindPerson,
+			DisplayName:       p.name,
+			PublicDisplayName: true,
 			Acceptance: competios.EntryAcceptance{
 				ActorUserID: "organiser", ActorRole: "organiser",
 				EvidenceID: "ev-" + p.id, AcceptedAt: now,

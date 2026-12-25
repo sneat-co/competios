@@ -18,6 +18,7 @@ import (
 // Every emitted physical point is failed after the transaction has staged all
 // earlier writes, then retried and read through the public repository API.
 func TestPhysicalWriteRollbackConformance(t *testing.T) {
+	t.Parallel()
 	runPhysicalWriteRollbackConformance(t, func() dal.DB {
 		return rollbackOnCallbackErrorDB{DB: sneatcoretesting.NewInMemoryTestDB()}
 	})
@@ -301,13 +302,13 @@ func seedPhysicalDraft(t testing.TB, repository *Repository, draft *competios.Dr
 	previous := persistedDraftRecord{persistedDraftPayload: manifest, DraftID: draft.ID, OwnerSubject: draft.OwnerSubject, OwnerSpaceID: draft.OwnerSpaceID, GameID: draft.GameID, OwnerPage: 0}
 	ctx := context.Background()
 	if err := repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{OwnerPage: 0}, false, repository.failDraft); err != nil {
+		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{OwnerPage: 0}, repository.failDraft); err != nil {
 			return err
 		}
 		if err := writeDraftSlot(ctx, tx, competios.AuthenticatedDraftOwner(principal), draft.GameID, draft.ID, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, []competios.DraftID{draft.ID}, persistedDraftOwnerPage{}, false, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, []competios.DraftID{draft.ID}, repository.failDraft); err != nil {
 			return err
 		}
 		return writeDraftOwnerIndex(ctx, tx, competios.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)
@@ -319,7 +320,7 @@ func seedPhysicalDraft(t testing.TB, repository *Repository, draft *competios.Dr
 
 func replacePersistedDraft(ctx context.Context, repository *Repository, draft *competios.Draft, previous persistedDraftRecord) error {
 	return repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		if err := writeDraft(ctx, tx, draft, previous, true, repository.failDraft); err != nil {
+		if err := writeDraft(ctx, tx, draft, previous, repository.failDraft); err != nil {
 			return err
 		}
 		return repository.finishDraftCommit()
@@ -328,13 +329,13 @@ func replacePersistedDraft(ctx context.Context, repository *Repository, draft *c
 
 func seedOwnerPage(ctx context.Context, repository *Repository, principal competios.DraftPrincipal, ids []competios.DraftID) error {
 	return repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, persistedDraftOwnerPage{}, false, repository.failDraft)
+		return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, repository.failDraft)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
 func replaceOwnerPage(ctx context.Context, repository *Repository, principal competios.DraftPrincipal, ids []competios.DraftID, previous persistedDraftPayload) error {
 	return repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, persistedDraftOwnerPage{persistedDraftPayload: previous}, true, repository.failDraft)
+		return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, repository.failDraft)
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 

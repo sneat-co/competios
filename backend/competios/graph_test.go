@@ -6,6 +6,7 @@ import (
 )
 
 func TestStageGraphRejectsMalformedStableReferences(t *testing.T) {
+	t.Parallel()
 	valid, err := buildStages("cup", Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 2,
@@ -45,6 +46,7 @@ func TestStageGraphRejectsMalformedStableReferences(t *testing.T) {
 }
 
 func TestStageGraphQualifierFanoutMustBeExplicit(t *testing.T) {
+	t.Parallel()
 	stages := fanoutStages()
 	format := Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2}
 	if err := validateStageGraph(format, cloneStagesForTest(stages)); !errors.Is(err, ErrInvalidFormat) {

@@ -14,14 +14,9 @@ func (c *Competition) acceptExecutionEvent(commandID string, event contract4comp
 	if commandID == "" || commandID != string(event.CommandID) || contract4competios.ValidateExecutionEvent(event) != nil || event.CompetitionID != contract4competios.CompetitionID(c.ID) {
 		return EventAcknowledgementOutcome{}, ErrInvalidCommand
 	}
-	hash, processed, err := c.checkCommand(commandID, executionEventAction, event)
-	if err != nil {
-		return EventAcknowledgementOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[EventAcknowledgementOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
+	hash, outcome, replayed, err := startCommand[EventAcknowledgementOutcome](c, commandID, executionEventAction, event)
+	if err != nil || replayed {
+		return outcome, err
 	}
 	contest := findContestInStages(c.Stages, ContestID(event.ContestID))
 	if contest == nil || contest.ExecutionBinding == nil {
@@ -48,26 +43,22 @@ func (c *Competition) acceptExecutionEvent(commandID string, event contract4comp
 			return EventAcknowledgementOutcome{}, ErrContestNotStarted
 		}
 		result, err := orderedResultFromExecutionEvent(c, contest, event)
+		if err == nil {
+			_, err = c.applyResult(result, event.OccurredAt)
+		}
 		if err != nil {
 			return EventAcknowledgementOutcome{}, err
 		}
-		if _, err = c.applyResult(result, event.OccurredAt); err != nil {
-			return EventAcknowledgementOutcome{}, err
-		}
-	case contract4competios.LifecycleEventFailed, contract4competios.LifecycleEventCancelled:
+	default: // failed or cancelled: the event has been validated
 		if contest.Status != ContestStatusReady && contest.Status != ContestStatusStarted {
 			return EventAcknowledgementOutcome{}, ErrContestNotReady
 		}
 		contest.Status = ContestStatusAwaitingAdjudication
 		contest.Revision++
-	default:
-		return EventAcknowledgementOutcome{}, ErrInvalidCommand
 	}
 	contest.ExecutionEvents = append(contest.ExecutionEvents, ExecutionEventAttestation{CommandID: commandID, Event: cloneExecutionEvent(event)})
-	outcome := EventAcknowledgementOutcome{ContestID: contest.ID}
-	if err := c.recordCommand(commandID, executionEventAction, hash, outcome, event.OccurredAt); err != nil {
-		return EventAcknowledgementOutcome{}, err
-	}
+	outcome = EventAcknowledgementOutcome{ContestID: contest.ID}
+	c.recordCommand(commandID, executionEventAction, hash, outcome, event.OccurredAt)
 	return outcome, nil
 }
 
@@ -128,10 +119,9 @@ func cloneExecutionEvent(event contract4competios.ExecutionEvent) contract4compe
 		}
 		payload.Failure = &failure
 	}
-	clone, err := contract4competios.NewExecutionEvent(payload)
-	if err != nil {
-		panic("valid execution event clone")
-	}
+	// An invalid event has the zero event as its clone, which every validation
+	// refuses.
+	clone, _ := contract4competios.NewExecutionEvent(payload)
 	return clone
 }
 

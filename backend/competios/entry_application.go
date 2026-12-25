@@ -50,7 +50,7 @@ func (s *IndividualEnrollmentApplicationService) GetCompetition(
 	}
 	competition, err := s.competitions.Get(ctx, CompetitionID(request.CompetitionID))
 	if err != nil || competition.Visibility != VisibilityPublic {
-		return contract4competios.CompetitionProjection{}, mapIndividualEnrollmentError(err)
+		return contract4competios.CompetitionProjection{}, mapEnrollmentError(err)
 	}
 	return projectCompetitionSnapshot(competitionOutcomeSnapshot(competition)), nil
 }
@@ -69,7 +69,7 @@ func (s *IndividualEnrollmentApplicationService) GetEntry(
 	}
 	competition, err := s.competitions.Get(ctx, CompetitionID(request.CompetitionID))
 	if err != nil {
-		return contract4competios.EntryProjection{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryProjection{}, mapEnrollmentError(err)
 	}
 	snapshot, err := competition.EntryLifecycleSnapshot(EntryID(request.EntryID))
 	if err != nil || snapshot.ParticipantID != ParticipantID(identity.UserID) {
@@ -100,53 +100,21 @@ func (s *IndividualEnrollmentApplicationService) RequestEntry(
 		len(command.Participant.SelectedMemberIDs) != 0 {
 		return contract4competios.EntryOutcome{}, contract4competios.ErrInvalidTransition
 	}
-	internal := requestIndividualEntryCommand{
-		CommandID:                string(command.Metadata.CommandID),
-		ExpectedAggregateVersion: expected,
-		EntryID:                  EntryID(command.EntryID),
-		ParticipantID:            ParticipantID(identity.UserID),
-		ActorUserID:              identity.UserID,
-		AuthorityEvidenceID:      identity.EvidenceID,
-	}
 	current, err := s.competitions.Get(
 		ctx,
 		CompetitionID(command.CompetitionID),
 	)
 	if err != nil || current.Visibility != VisibilityPublic {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 	}
-	if replayed, found, replayErr := current.replayIndividualEntryMutation(
-		internal.CommandID,
-		entryActionRequestIndividual,
-		individualEntryCommandPayload{
-			ExpectedAggregateVersion: internal.ExpectedAggregateVersion,
-			EntryID:                  internal.EntryID,
-			ParticipantID:            internal.ParticipantID,
-			ActorUserID:              internal.ActorUserID,
-		},
-	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
-	} else if found {
-		return projectIndividualEntryOutcome(command.CompetitionID, replayed, true), nil
-	}
-	now := s.now()
-	var outcome IndividualEntryMutationOutcome
-	_, err = s.competitions.Update(
-		ctx,
-		CompetitionID(command.CompetitionID),
-		func(competition *Competition) error {
+	return s.mutate(ctx, command.EntryCommandBase, current, identity, expected, entryActionRequestIndividual,
+		func(competition *Competition, internal individualEntryCommand, now time.Time) (IndividualEntryMutationOutcome, error) {
 			if competition.Visibility != VisibilityPublic {
-				return ErrCompetitionNotFound
+				return IndividualEntryMutationOutcome{}, ErrCompetitionNotFound
 			}
-			var updateErr error
-			outcome, updateErr = competition.requestIndividualEntry(internal, now)
-			return updateErr
+			return competition.requestIndividualEntry(requestIndividualEntryCommand(internal), now)
 		},
 	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
-	}
-	return projectIndividualEntryOutcome(command.CompetitionID, outcome, true), nil
 }
 
 func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
@@ -161,7 +129,36 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 	if err != nil || command.Metadata.CommandID == "" || command.EntryID == "" {
 		return contract4competios.EntryOutcome{}, contract4competios.ErrInvalidTransition
 	}
-	internal := withdrawIndividualEntryCommand{
+	current, err := s.competitions.Get(
+		ctx,
+		CompetitionID(command.CompetitionID),
+	)
+	if err != nil {
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
+	}
+	snapshot, err := current.EntryLifecycleSnapshot(EntryID(command.EntryID))
+	if err != nil || snapshot.ParticipantID != ParticipantID(identity.UserID) {
+		return contract4competios.EntryOutcome{}, contract4competios.ErrNotFound
+	}
+	return s.mutate(ctx, command.EntryCommandBase, current, identity, expected, entryActionWithdrawIndividual,
+		func(competition *Competition, internal individualEntryCommand, now time.Time) (IndividualEntryMutationOutcome, error) {
+			return competition.withdrawIndividualEntry(withdrawIndividualEntryCommand(internal), now)
+		},
+	)
+}
+
+// mutate replays a command that the Competition has already processed without
+// a write, or applies it.
+func (s *IndividualEnrollmentApplicationService) mutate(
+	ctx context.Context,
+	command contract4competios.EntryCommandBase,
+	current *Competition,
+	identity IndividualEnrollmentIdentity,
+	expected int64,
+	action string,
+	mutation func(*Competition, individualEntryCommand, time.Time) (IndividualEntryMutationOutcome, error),
+) (contract4competios.EntryOutcome, error) {
+	internal := individualEntryCommand{
 		CommandID:                string(command.Metadata.CommandID),
 		ExpectedAggregateVersion: expected,
 		EntryID:                  EntryID(command.EntryID),
@@ -169,50 +166,18 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 		ActorUserID:              identity.UserID,
 		AuthorityEvidenceID:      identity.EvidenceID,
 	}
-	current, err := s.competitions.Get(
-		ctx,
-		CompetitionID(command.CompetitionID),
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
-	}
-	snapshot, err := current.EntryLifecycleSnapshot(internal.EntryID)
-	if err != nil || snapshot.ParticipantID != internal.ParticipantID {
-		return contract4competios.EntryOutcome{}, contract4competios.ErrNotFound
-	}
-	if replayed, found, replayErr := current.replayIndividualEntryMutation(
-		internal.CommandID,
-		entryActionWithdrawIndividual,
-		individualEntryCommandPayload{
-			ExpectedAggregateVersion: internal.ExpectedAggregateVersion,
-			EntryID:                  internal.EntryID,
-			ParticipantID:            internal.ParticipantID,
-			ActorUserID:              internal.ActorUserID,
-		},
-	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
-	} else if found {
-		return projectIndividualEntryOutcome(command.CompetitionID, replayed, false), nil
-	}
-	now := s.now()
-	var outcome IndividualEntryMutationOutcome
-	_, err = s.competitions.Update(
-		ctx,
-		CompetitionID(command.CompetitionID),
-		func(competition *Competition) error {
-			current, snapshotErr := competition.EntryLifecycleSnapshot(EntryID(command.EntryID))
-			if snapshotErr != nil || current.ParticipantID != ParticipantID(identity.UserID) {
-				return ErrEntryNotFound
-			}
-			var updateErr error
-			outcome, updateErr = competition.withdrawIndividualEntry(internal, now)
+	outcome, replayed, err := current.replayIndividualEntryMutation(internal.CommandID, action, internal.payload())
+	if err == nil && !replayed {
+		now := s.now()
+		_, err = s.competitions.Update(ctx, CompetitionID(command.CompetitionID), func(competition *Competition) (updateErr error) {
+			outcome, updateErr = mutation(competition, internal, now)
 			return updateErr
-		},
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		})
 	}
-	return projectIndividualEntryOutcome(command.CompetitionID, outcome, false), nil
+	if err != nil {
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
+	}
+	return projectIndividualEntryOutcome(command.CompetitionID, outcome, action == entryActionRequestIndividual), nil
 }
 
 func (s *IndividualEnrollmentApplicationService) resolveIdentity(
@@ -315,7 +280,7 @@ func validPublicCompetitionCaller(caller contract4competios.CallerContext) bool 
 	}
 }
 
-func mapIndividualEnrollmentError(err error) error {
+func mapEnrollmentError(err error) error {
 	if err == nil {
 		return contract4competios.ErrNotFound
 	}
@@ -335,9 +300,12 @@ func mapIndividualEnrollmentError(err error) error {
 		return contract4competios.ErrCommandConflict
 	case errors.Is(err, ErrInvalidCommand),
 		errors.Is(err, ErrInvalidCompetition),
+		errors.Is(err, ErrInvalidEntry),
 		errors.Is(err, ErrCompetitionNotEnrolling),
 		errors.Is(err, ErrDuplicateParticipant),
-		errors.Is(err, ErrCompetitionFull):
+		errors.Is(err, ErrCompetitionFull),
+		errors.Is(err, ErrEntryTransitionNotAllowed),
+		errors.Is(err, ErrEnrollmentInvitationRequired):
 		return contract4competios.ErrInvalidTransition
 	default:
 		return err

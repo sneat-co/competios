@@ -8,6 +8,7 @@ import (
 )
 
 func TestOrderedResultSerializesExecutionEventID(t *testing.T) {
+	t.Parallel()
 	encoded, err := json.Marshal(OrderedResult{
 		ExecutionEventID: contract4competios.ExecutionEventID("execution-event-1"),
 	})

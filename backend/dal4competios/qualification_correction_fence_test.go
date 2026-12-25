@@ -137,6 +137,7 @@ func qualificationCorrectionFenceFixture(t *testing.T) (repository *Repository, 
 }
 
 func TestCorrectionFenceRefusesMissingSupersedesIDBeforeAnyTransaction(t *testing.T) {
+	t.Parallel()
 	repository, competitionID, _, _ := qualificationCorrectionFenceFixture(t)
 	called := false
 	command := competios.QualificationCommand{
@@ -156,6 +157,7 @@ func TestCorrectionFenceRefusesMissingSupersedesIDBeforeAnyTransaction(t *testin
 }
 
 func TestCorrectionFenceRefusesUnadjudicatedStartAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	repository, competitionID, relation, _ := qualificationCorrectionFenceFixture(t)
 	ctx := context.Background()
 	before, err := repository.GetQualificationState(ctx, competitionID)
@@ -196,6 +198,7 @@ func TestCorrectionFenceRefusesUnadjudicatedStartAndWritesNothing(t *testing.T) 
 }
 
 func TestCorrectionFenceCommitsWhenAdjudicationMatchesTheStartedContest(t *testing.T) {
+	t.Parallel()
 	repository, competitionID, relation, adjudicationID := qualificationCorrectionFenceFixture(t)
 	ctx := context.Background()
 	called := false
@@ -234,6 +237,7 @@ func TestCorrectionFenceCommitsWhenAdjudicationMatchesTheStartedContest(t *testi
 // UpdateQualificationStateWithCorrectionFence re-derives from inside its own
 // transaction.
 func TestHasStartedContestReflectsThePreflightAndIsNotAloneAuthoritative(t *testing.T) {
+	t.Parallel()
 	repository, competitionID, _, _ := qualificationCorrectionFenceFixture(t)
 	ctx := context.Background()
 	started, err := repository.HasStartedContest(ctx, competitionID)
