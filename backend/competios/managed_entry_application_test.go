@@ -408,10 +408,7 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 		!managedAttemptNeedsOrganiserAttention(attempt) {
 		t.Fatalf("accepted Team invitation projection = %+v", organiser)
 	}
-	competition := &Competition{
-		Version: 3,
-	}
-	queue := projectManagedOrganiserQueueEntry(attempt, competition)
+	queue := projectManagedAttempt(attempt, 3, 0, contract4competios.ProjectionPurposeOrganiser)
 	if len(queue.History) != 0 || queue.InvitationID != "" ||
 		len(queue.AvailableActions) != 1 {
 		t.Fatalf("minimal organiser queue projection = %+v", queue)

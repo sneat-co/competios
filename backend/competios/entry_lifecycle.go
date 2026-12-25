@@ -1,10 +1,9 @@
 package competios
 
 import (
-	"encoding/json"
+	"cmp"
 	"errors"
 	"slices"
-	"sort"
 	"time"
 )
 
@@ -47,7 +46,8 @@ type IndividualEntryMutationOutcome struct {
 	ContentRevision  int64                   `json:"contentRevision"`
 }
 
-type requestIndividualEntryCommand struct {
+// individualEntryCommand is what a person asks for their own entry.
+type individualEntryCommand struct {
 	CommandID                string
 	ExpectedAggregateVersion int64
 	EntryID                  EntryID
@@ -56,14 +56,10 @@ type requestIndividualEntryCommand struct {
 	AuthorityEvidenceID      string
 }
 
-type withdrawIndividualEntryCommand struct {
-	CommandID                string
-	ExpectedAggregateVersion int64
-	EntryID                  EntryID
-	ParticipantID            ParticipantID
-	ActorUserID              string
-	AuthorityEvidenceID      string
-}
+type (
+	requestIndividualEntryCommand  individualEntryCommand
+	withdrawIndividualEntryCommand individualEntryCommand
+)
 
 type individualEntryCommandPayload struct {
 	ExpectedAggregateVersion int64         `json:"expectedAggregateVersion"`
@@ -71,6 +67,16 @@ type individualEntryCommandPayload struct {
 	ParticipantID            ParticipantID `json:"participantID"`
 	ActorUserID              string        `json:"actorUserID"`
 	AuthorityEvidenceID      string        `json:"authorityEvidenceID"`
+}
+
+func (command individualEntryCommand) payload() individualEntryCommandPayload {
+	return individualEntryCommandPayload{
+		ExpectedAggregateVersion: command.ExpectedAggregateVersion,
+		EntryID:                  command.EntryID,
+		ParticipantID:            command.ParticipantID,
+		ActorUserID:              command.ActorUserID,
+		AuthorityEvidenceID:      command.AuthorityEvidenceID,
+	}
 }
 
 type CompetitionStaleVersionError struct {
@@ -85,6 +91,8 @@ func (e *CompetitionStaleVersionError) Unwrap() error {
 	return ErrCompetitionStaleVersion
 }
 
+// replayIndividualEntryMutation restores the authority evidence of the first
+// attempt, because the authority issues new evidence for every retry.
 func (c *Competition) replayIndividualEntryMutation(
 	commandID, action string,
 	payload individualEntryCommandPayload,
@@ -93,89 +101,79 @@ func (c *Competition) replayIndividualEntryMutation(
 	if !exists {
 		return IndividualEntryMutationOutcome{}, false, nil
 	}
-	if processed.Action != action {
-		return IndividualEntryMutationOutcome{}, false, ErrCommandConflict
-	}
-	outcome, err := replayOutcome[IndividualEntryMutationOutcome](&processed)
-	if err != nil {
-		return IndividualEntryMutationOutcome{}, false, err
-	}
-	if len(outcome.Entry.History) == 0 {
-		return IndividualEntryMutationOutcome{}, false, ErrInvalidCompetition
-	}
-	payload.AuthorityEvidenceID =
-		outcome.Entry.History[len(outcome.Entry.History)-1].
-			AuthorityEvidenceID
-	hash := commandPayloadHash(action, payload)
-	if processed.PayloadHash != hash {
+	outcome, _ := replayOutcome[IndividualEntryMutationOutcome](&processed)
+	payload.AuthorityEvidenceID = lastEntryTransition(outcome.Entry).AuthorityEvidenceID
+	if processed.Action != action || processed.PayloadHash != commandPayloadHash(action, payload) {
 		return IndividualEntryMutationOutcome{}, false, ErrCommandConflict
 	}
 	outcome.Replayed = true
-	return cloneIndividualEntryMutationOutcome(outcome), true, nil
+	return outcome, true, nil
 }
 
-func (c *Competition) requestIndividualEntry(
-	command requestIndividualEntryCommand,
-	now time.Time,
-) (IndividualEntryMutationOutcome, error) {
-	if c == nil ||
-		command.EntryID == "" ||
+// startIndividualEntryMutation replays the command, or admits it and returns
+// the payload hash that its receipt needs.
+func (c *Competition) startIndividualEntryMutation(command individualEntryCommand, action string, now time.Time) (hash string, outcome IndividualEntryMutationOutcome, replayed bool, err error) {
+	if command.EntryID == "" ||
 		command.ParticipantID == "" ||
 		command.ActorUserID == "" ||
 		command.AuthorityEvidenceID == "" ||
 		command.ExpectedAggregateVersion < 0 ||
 		now.IsZero() {
-		return IndividualEntryMutationOutcome{}, ErrInvalidCommand
+		return "", outcome, false, ErrInvalidCommand
 	}
-	payload := individualEntryCommandPayload{
-		ExpectedAggregateVersion: command.ExpectedAggregateVersion,
-		EntryID:                  command.EntryID,
-		ParticipantID:            command.ParticipantID,
-		ActorUserID:              command.ActorUserID,
-		AuthorityEvidenceID:      command.AuthorityEvidenceID,
+	if outcome, replayed, err = c.replayIndividualEntryMutation(command.CommandID, action, command.payload()); err != nil || replayed {
+		return "", outcome, replayed, err
 	}
-	if replayed, found, err := c.replayIndividualEntryMutation(
-		command.CommandID,
-		entryActionRequestIndividual,
-		payload,
-	); err != nil {
-		return IndividualEntryMutationOutcome{}, err
-	} else if found {
-		return replayed, nil
-	}
-	hash, _, err := c.checkCommand(
-		command.CommandID,
-		entryActionRequestIndividual,
-		payload,
-	)
-	if err != nil {
-		return IndividualEntryMutationOutcome{}, err
+	if hash, _, err = c.checkCommand(command.CommandID, action, command.payload()); err != nil {
+		return "", outcome, false, err
 	}
 	if command.ExpectedAggregateVersion != c.Version {
-		return IndividualEntryMutationOutcome{}, &CompetitionStaleVersionError{
-			CurrentAggregateVersion: c.Version,
-		}
+		return "", outcome, false, &CompetitionStaleVersionError{CurrentAggregateVersion: c.Version}
 	}
-	if c.Status != CompetitionStatusEnrolling ||
-		c.ParticipantKind != ParticipantKindPerson ||
+	if c.Status != CompetitionStatusEnrolling {
+		return "", outcome, false, ErrCompetitionNotEnrolling
+	}
+	return hash, outcome, false, nil
+}
+
+func (c *Competition) recordIndividualEntryMutation(command individualEntryCommand, action, hash string, entry EntryLifecycleSnapshot, promoted *EntryLifecycleSnapshot, now time.Time) IndividualEntryMutationOutcome {
+	outcome := IndividualEntryMutationOutcome{
+		Entry:            entry,
+		Promoted:         promoted,
+		AggregateVersion: c.Version + 1,
+		ContentRevision:  c.Version + 1,
+	}
+	c.recordCommand(command.CommandID, action, hash, outcome, now)
+	return outcome
+}
+
+func (c *Competition) requestIndividualEntry(
+	request requestIndividualEntryCommand,
+	now time.Time,
+) (IndividualEntryMutationOutcome, error) {
+	command := individualEntryCommand(request)
+	hash, outcome, replayed, err := c.startIndividualEntryMutation(command, entryActionRequestIndividual, now)
+	if err != nil || replayed {
+		return outcome, err
+	}
+	if c.ParticipantKind != ParticipantKindPerson ||
 		c.EnrollmentPolicy != EnrollmentPolicyOpen {
-		return IndividualEntryMutationOutcome{}, ErrCompetitionNotEnrolling
+		return outcome, ErrCompetitionNotEnrolling
 	}
 	if existingEntryID, exists := c.entryIDForParticipant(command.ParticipantID); exists &&
 		existingEntryID != command.EntryID {
-		return IndividualEntryMutationOutcome{}, ErrDuplicateParticipant
+		return outcome, ErrDuplicateParticipant
 	}
-	history := make([]EntryTransition, 0, 2)
-	if previous, previousErr := c.EntryLifecycleSnapshot(command.EntryID); previousErr == nil {
-		if previous.ParticipantID != command.ParticipantID ||
-			previous.State != EntryLifecycleWithdrawn {
-			return IndividualEntryMutationOutcome{}, ErrDuplicateParticipant
-		}
-		history = append(history, cloneEntryTransitions(previous.History)...)
-	} else if !errors.Is(previousErr, ErrEntryNotFound) {
-		return IndividualEntryMutationOutcome{}, previousErr
+	snapshot, err := c.EntryLifecycleSnapshot(command.EntryID)
+	switch {
+	case errors.Is(err, ErrEntryNotFound):
+		snapshot = EntryLifecycleSnapshot{EntryID: command.EntryID, ParticipantID: command.ParticipantID, Kind: ParticipantKindPerson}
+	case err != nil:
+		return outcome, err
+	case snapshot.ParticipantID != command.ParticipantID || snapshot.State != EntryLifecycleWithdrawn:
+		return outcome, ErrDuplicateParticipant
 	}
-	entry := Entry{
+	position, err := c.placeEntry(Entry{
 		ID:            command.EntryID,
 		ParticipantID: command.ParticipantID,
 		Kind:          ParticipantKindPerson,
@@ -185,1386 +183,406 @@ func (c *Competition) requestIndividualEntry(
 			EvidenceID:  command.AuthorityEvidenceID,
 			AcceptedAt:  now.UTC(),
 		},
-	}
-	if err := c.validateEntry(entry); err != nil {
-		return IndividualEntryMutationOutcome{}, err
-	}
-	required, err := c.Format.RequiredEntries()
+	})
 	if err != nil {
-		return IndividualEntryMutationOutcome{}, err
+		return outcome, err
 	}
 	state := EntryLifecycleEnrolled
-	position := uint16(0)
-	if len(c.Entries) >= required {
+	if position > 0 {
 		state = EntryLifecycleWaitlisted
-		if len(c.Waitlist) >= int(^uint16(0)) {
-			return IndividualEntryMutationOutcome{}, ErrCompetitionFull
-		}
-		c.Waitlist = append(c.Waitlist, cloneEntry(entry))
-		position = uint16(len(c.Waitlist))
-	} else {
-		c.Entries = append(c.Entries, cloneEntry(entry))
 	}
-	fromState := EntryLifecycleState("")
-	if len(history) > 0 {
-		fromState = history[len(history)-1].ToState
-	}
-	history = append(history, EntryTransition{
-		CommandID:           command.CommandID,
-		ActorUserID:         command.ActorUserID,
-		AuthorityEvidenceID: command.AuthorityEvidenceID,
-		FromState:           fromState,
-		ToState:             state,
-		OccurredAt:          now.UTC(),
-	})
-	outcome := IndividualEntryMutationOutcome{
-		Entry: EntryLifecycleSnapshot{
-			EntryID:          entry.ID,
-			ParticipantID:    entry.ParticipantID,
-			Kind:             entry.Kind,
-			State:            state,
-			WaitlistPosition: position,
-			History:          history,
-		},
-		AggregateVersion: c.Version + 1,
-		ContentRevision:  c.Version + 1,
-	}
-	c.recordCommand(command.CommandID, entryActionRequestIndividual, hash, outcome, now.UTC())
-	return cloneIndividualEntryMutationOutcome(outcome), nil
+	snapshot = snapshot.moved(command, state, now.UTC())
+	snapshot.WaitlistPosition = position
+	return c.recordIndividualEntryMutation(command, entryActionRequestIndividual, hash, snapshot, nil, now.UTC()), nil
 }
 
 func (c *Competition) withdrawIndividualEntry(
-	command withdrawIndividualEntryCommand,
+	request withdrawIndividualEntryCommand,
 	now time.Time,
 ) (IndividualEntryMutationOutcome, error) {
-	if c == nil ||
-		command.EntryID == "" ||
-		command.ParticipantID == "" ||
-		command.ActorUserID == "" ||
-		command.AuthorityEvidenceID == "" ||
-		command.ExpectedAggregateVersion < 0 ||
-		now.IsZero() {
-		return IndividualEntryMutationOutcome{}, ErrInvalidCommand
+	command := individualEntryCommand(request)
+	hash, outcome, replayed, err := c.startIndividualEntryMutation(command, entryActionWithdrawIndividual, now)
+	if err != nil || replayed {
+		return outcome, err
 	}
-	payload := individualEntryCommandPayload{
-		ExpectedAggregateVersion: command.ExpectedAggregateVersion,
-		EntryID:                  command.EntryID,
-		ParticipantID:            command.ParticipantID,
-		ActorUserID:              command.ActorUserID,
-		AuthorityEvidenceID:      command.AuthorityEvidenceID,
-	}
-	if replayed, found, err := c.replayIndividualEntryMutation(
-		command.CommandID,
-		entryActionWithdrawIndividual,
-		payload,
-	); err != nil {
-		return IndividualEntryMutationOutcome{}, err
-	} else if found {
-		return replayed, nil
-	}
-	hash, _, err := c.checkCommand(
-		command.CommandID,
-		entryActionWithdrawIndividual,
-		payload,
-	)
+	timelines, err := c.entryTimelines()
 	if err != nil {
-		return IndividualEntryMutationOutcome{}, err
+		return outcome, err
 	}
-	if command.ExpectedAggregateVersion != c.Version {
-		return IndividualEntryMutationOutcome{}, &CompetitionStaleVersionError{
-			CurrentAggregateVersion: c.Version,
-		}
-	}
-	if c.Status != CompetitionStatusEnrolling {
-		return IndividualEntryMutationOutcome{}, ErrCompetitionNotEnrolling
-	}
-	previous, err := c.EntryLifecycleSnapshot(command.EntryID)
+	snapshot, err := c.entrySnapshot(timelines, command.EntryID)
 	if err != nil {
-		return IndividualEntryMutationOutcome{}, err
+		return outcome, err
 	}
-	if previous.ParticipantID != command.ParticipantID ||
-		previous.State != EntryLifecycleEnrolled && previous.State != EntryLifecycleWaitlisted {
-		return IndividualEntryMutationOutcome{}, ErrEntryNotFound
+	if snapshot.ParticipantID != command.ParticipantID {
+		return outcome, ErrEntryNotFound
 	}
-	var withdrawn Entry
+	next := c.withOwnEntryCollections()
+	withdrawal, err := next.removeEntry(command.CommandID, command.EntryID, now.UTC())
+	if err != nil {
+		return outcome, err
+	}
 	var promoted *EntryLifecycleSnapshot
-	if index := entryIndex(c.Entries, command.EntryID); index >= 0 {
-		withdrawn = cloneEntry(c.Entries[index])
-		var promotedEntry Entry
-		var promotedPrevious EntryLifecycleSnapshot
-		if len(c.Waitlist) > 0 {
-			promotedEntry = cloneEntry(c.Waitlist[0])
-			var promotedErr error
-			promotedPrevious, promotedErr = c.EntryLifecycleSnapshot(promotedEntry.ID)
-			if promotedErr != nil {
-				return IndividualEntryMutationOutcome{}, promotedErr
-			}
-			promotedManaged, promotedManagedIndex, managedErr :=
-				c.managedAttemptByEntryID(promotedEntry.ID)
-			if managedErr != nil {
-				return IndividualEntryMutationOutcome{}, managedErr
-			}
-			if promotedManagedIndex >= 0 &&
-				(promotedManaged.State != ManagedEntryStateWaitlisted ||
-					promotedManaged.AcceptedEntry == nil ||
-					!entriesEqual(
-						*promotedManaged.AcceptedEntry,
-						promotedEntry,
-					) ||
-					len(promotedManaged.History) >=
-						maxManagedTransitionsPerAttempt-1) {
-				return IndividualEntryMutationOutcome{},
-					ErrInvalidCompetition
-			}
+	if withdrawal.PromotedEntryID != "" {
+		waiting, err := c.entrySnapshot(timelines, withdrawal.PromotedEntryID)
+		if err != nil {
+			return outcome, err
 		}
-		c.Entries = append(c.Entries[:index], c.Entries[index+1:]...)
-		if promotedEntry.ID != "" {
-			c.Waitlist = c.Waitlist[1:]
-			c.Entries = append(c.Entries, promotedEntry)
-			promotedHistory := append(
-				cloneEntryTransitions(promotedPrevious.History),
-				EntryTransition{
-					CommandID:           command.CommandID,
-					ActorUserID:         command.ActorUserID,
-					AuthorityEvidenceID: command.AuthorityEvidenceID,
-					FromState:           EntryLifecycleWaitlisted,
-					ToState:             EntryLifecycleEnrolled,
-					OccurredAt:          now.UTC(),
-				},
-			)
-			promoted = &EntryLifecycleSnapshot{
-				EntryID:       promotedEntry.ID,
-				ParticipantID: promotedEntry.ParticipantID,
-				Kind:          promotedEntry.Kind,
-				State:         EntryLifecycleEnrolled,
-				History:       promotedHistory,
-			}
-		}
-	} else if index := entryIndex(c.Waitlist, command.EntryID); index >= 0 {
-		withdrawn = cloneEntry(c.Waitlist[index])
-		c.Waitlist = append(c.Waitlist[:index], c.Waitlist[index+1:]...)
-	} else {
-		return IndividualEntryMutationOutcome{}, ErrEntryNotFound
+		waiting = waiting.moved(command, EntryLifecycleEnrolled, now.UTC())
+		promoted = &waiting
 	}
-	withdrawnHistory := append(
-		cloneEntryTransitions(previous.History),
-		EntryTransition{
-			CommandID:           command.CommandID,
-			ActorUserID:         command.ActorUserID,
-			AuthorityEvidenceID: command.AuthorityEvidenceID,
-			FromState:           previous.State,
-			ToState:             EntryLifecycleWithdrawn,
-			OccurredAt:          now.UTC(),
-		},
-	)
-	outcome := IndividualEntryMutationOutcome{
-		Entry: EntryLifecycleSnapshot{
-			EntryID:       withdrawn.ID,
-			ParticipantID: withdrawn.ParticipantID,
-			Kind:          withdrawn.Kind,
-			State:         EntryLifecycleWithdrawn,
-			History:       withdrawnHistory,
-		},
-		Promoted:         promoted,
-		AggregateVersion: c.Version + 1,
-		ContentRevision:  c.Version + 1,
-	}
-	withdrawal := WithdrawalRecord{
-		CommandID:     command.CommandID,
-		EntrySnapshot: withdrawn,
-		WithdrawnAt:   now.UTC(),
-	}
-	if previous.State == EntryLifecycleWaitlisted {
-		withdrawal.WasWaitlisted = true
-	}
-	if promoted != nil {
-		withdrawal.PromotedEntryID = promoted.EntryID
-	}
-	c.Withdrawals = append(c.Withdrawals, withdrawal)
-	c.recordCommand(command.CommandID, entryActionWithdrawIndividual, hash, outcome, now.UTC())
-	return cloneIndividualEntryMutationOutcome(outcome), nil
+	*c = *next
+	return c.recordIndividualEntryMutation(
+		command, entryActionWithdrawIndividual, hash,
+		snapshot.moved(command, EntryLifecycleWithdrawn, now.UTC()), promoted, now.UTC(),
+	), nil
 }
 
+// moved returns the snapshot after one more transition out of the waitlist or
+// into a place.
+func (snapshot EntryLifecycleSnapshot) moved(command individualEntryCommand, state EntryLifecycleState, at time.Time) EntryLifecycleSnapshot {
+	snapshot.History = append(cloneEntryTransitions(snapshot.History), EntryTransition{
+		CommandID:           command.CommandID,
+		ActorUserID:         command.ActorUserID,
+		AuthorityEvidenceID: command.AuthorityEvidenceID,
+		FromState:           snapshot.State,
+		ToState:             state,
+		OccurredAt:          at,
+	})
+	snapshot.State = state
+	snapshot.WaitlistPosition = 0
+	return snapshot
+}
+
+func lastEntryTransition(snapshot EntryLifecycleSnapshot) EntryTransition {
+	if len(snapshot.History) == 0 {
+		return EntryTransition{}
+	}
+	return snapshot.History[len(snapshot.History)-1]
+}
+
+// EntryLifecycleSnapshot returns the state and the history of an entry as the
+// command ledger proves them.
 func (c *Competition) EntryLifecycleSnapshot(entryID EntryID) (EntryLifecycleSnapshot, error) {
-	if c == nil || entryID == "" {
+	timelines, err := c.entryTimelines()
+	if err != nil {
+		return EntryLifecycleSnapshot{}, err
+	}
+	return c.entrySnapshot(timelines, entryID)
+}
+
+func (c *Competition) entrySnapshot(timelines entryTimelines, entryID EntryID) (EntryLifecycleSnapshot, error) {
+	entry := c.storedEntryByID(entryID)
+	if entry == nil {
 		return EntryLifecycleSnapshot{}, ErrEntryNotFound
 	}
-	managed, err := c.managedEntryValidationProjection()
-	if err != nil {
+	snapshot := EntryLifecycleSnapshot{
+		EntryID:       entry.ID,
+		ParticipantID: entry.ParticipantID,
+		Kind:          entry.Kind,
+		History:       timelines.history(entryIdentity{entry.ID, entry.ParticipantID}, c.Version),
+	}
+	if len(snapshot.History) == 0 {
 		return EntryLifecycleSnapshot{}, ErrInvalidCompetition
 	}
-	type identifiedCommand struct {
-		id      string
-		command ProcessedCommand
+	snapshot.State = lastEntryTransition(snapshot).ToState
+	if snapshot.State == EntryLifecycleWaitlisted {
+		snapshot.WaitlistPosition = uint16(entryIndex(c.Waitlist, entryID) + 1)
 	}
-	processed := make([]identifiedCommand, 0, len(c.ProcessedCommands))
-	for commandID, command := range c.ProcessedCommands {
-		processed = append(processed, identifiedCommand{
-			id:      commandID,
-			command: command,
-		})
-	}
-	sort.Slice(processed, func(i, j int) bool {
-		return processed[i].command.AggregateVersion <
-			processed[j].command.AggregateVersion
-	})
-	var latest EntryLifecycleSnapshot
-	var latestVersion int64
-	for _, identified := range processed {
-		command := identified.command
-		switch command.Action {
-		case entryActionRequestIndividual, entryActionWithdrawIndividual:
-			var outcome IndividualEntryMutationOutcome
-			if err := json.Unmarshal(command.Outcome, &outcome); err != nil {
-				return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-			}
-			for _, candidate := range []*EntryLifecycleSnapshot{
-				&outcome.Entry,
-				outcome.Promoted,
-			} {
-				if candidate != nil &&
-					candidate.EntryID == entryID &&
-					outcome.AggregateVersion > latestVersion {
-					latest = cloneEntryLifecycleSnapshot(*candidate)
-					latestVersion = outcome.AggregateVersion
-				}
-			}
-		case managedEntryActionRequest, managedEntryActionAccept,
-			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managed.lifecycle.event(
-				identified.id,
-				entryID,
-			)
-			if eventErr != nil {
-				return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-			}
-			if !found {
-				continue
-			}
-			if latestVersion == 0 {
-				latest = EntryLifecycleSnapshot{
-					EntryID:       event.entry.ID,
-					ParticipantID: event.entry.ParticipantID,
-					Kind:          event.entry.Kind,
-				}
-			}
-			if latest.EntryID != event.entry.ID ||
-				latest.ParticipantID != event.entry.ParticipantID ||
-				latest.Kind != event.entry.Kind {
-				return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-			}
-			event.transition.FromState = latest.State
-			latest.State = event.transition.ToState
-			latest.History = append(latest.History, event.transition)
-			latestVersion = command.AggregateVersion
-		case "withdraw":
-			if latestVersion == 0 {
-				continue
-			}
-			withdrawal := withdrawalForCommand(c.Withdrawals, identified.id)
-			if withdrawal == nil {
-				continue
-			}
-			switch {
-			case withdrawal.EntrySnapshot.ID == entryID:
-				latest.State = EntryLifecycleWithdrawn
-				latest.WaitlistPosition = 0
-				latest.History = append(latest.History, EntryTransition{
-					CommandID:  identified.id,
-					FromState:  latest.History[len(latest.History)-1].ToState,
-					ToState:    EntryLifecycleWithdrawn,
-					OccurredAt: command.ProcessedAt,
-				})
-				latestVersion = command.AggregateVersion
-			case withdrawal.PromotedEntryID == entryID:
-				latest.State = EntryLifecycleEnrolled
-				latest.WaitlistPosition = 0
-				latest.History = append(latest.History, EntryTransition{
-					CommandID:  identified.id,
-					FromState:  EntryLifecycleWaitlisted,
-					ToState:    EntryLifecycleEnrolled,
-					OccurredAt: command.ProcessedAt,
-				})
-				latestVersion = command.AggregateVersion
-			}
-		case "enroll":
-			if latestVersion == 0 {
-				continue
-			}
-			entry := c.storedEntryByID(entryID)
-			if entry == nil {
-				continue
-			}
-			hash := commandPayloadHash("enroll", *entry)
-			if command.PayloadHash != hash {
-				continue
-			}
-			var outcome EnrollOutcome
-			if json.Unmarshal(command.Outcome, &outcome) != nil {
-				return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-			}
-			state := EntryLifecycleEnrolled
-			if outcome.Waitlisted {
-				state = EntryLifecycleWaitlisted
-			}
-			latest.ParticipantID = entry.ParticipantID
-			latest.Kind = entry.Kind
-			latest.State = state
-			latest.History = append(latest.History, EntryTransition{
-				CommandID:           identified.id,
-				ActorUserID:         entry.Acceptance.ActorUserID,
-				AuthorityEvidenceID: entry.Acceptance.EvidenceID,
-				FromState:           latest.History[len(latest.History)-1].ToState,
-				ToState:             state,
-				OccurredAt:          command.ProcessedAt,
-			})
-			latestVersion = command.AggregateVersion
-		}
-	}
-	if latestVersion > 0 {
-		return c.withCurrentEntryPosition(latest)
-	}
-	return c.legacyEntryLifecycleSnapshot(entryID, managed.lifecycle)
+	return snapshot, nil
 }
 
-type managedLifecycleEvent struct {
-	entry      Entry
+// recordedCommand is a processed command with its ID.
+type recordedCommand struct {
+	id string
+	ProcessedCommand
+}
+
+// commandsInOrder returns the command ledger in the order of its versions.
+func (c *Competition) commandsInOrder() []recordedCommand {
+	commands := make([]recordedCommand, 0, len(c.ProcessedCommands))
+	for commandID, processed := range c.ProcessedCommands {
+		commands = append(commands, recordedCommand{commandID, processed})
+	}
+	slices.SortFunc(commands, func(left, right recordedCommand) int {
+		return cmp.Or(cmp.Compare(left.AggregateVersion, right.AggregateVersion), cmp.Compare(left.id, right.id))
+	})
+	return commands
+}
+
+type entryIdentity struct {
+	entryID       EntryID
+	participantID ParticipantID
+}
+
+type entryEvent struct {
+	version    int64
 	transition EntryTransition
 }
 
-type managedLifecycleEventIndex map[string]map[EntryID]managedLifecycleEvent
+// entryTimelines holds the lifecycle events of every entry, whichever of the
+// released, individual and managed commands caused them. It is the only place
+// that derives entry history, so a snapshot can never disagree with Validate.
+type entryTimelines map[entryIdentity][]entryEvent
 
-type managedEntryValidationProjection struct {
-	attempts  []ManagedEntryAttempt
-	lifecycle managedLifecycleEventIndex
-}
-
-func (index managedLifecycleEventIndex) event(
-	commandID string,
-	entryID EntryID,
-) (managedLifecycleEvent, bool, error) {
-	byEntry := index[commandID]
-	if byEntry == nil {
-		return managedLifecycleEvent{}, false, nil
+func (timelines entryTimelines) add(identity entryIdentity, command recordedCommand, actorUserID, evidenceID string, state EntryLifecycleState) {
+	events := timelines[identity]
+	transition := EntryTransition{
+		CommandID:           command.id,
+		ActorUserID:         actorUserID,
+		AuthorityEvidenceID: evidenceID,
+		ToState:             state,
+		OccurredAt:          command.ProcessedAt,
 	}
-	event, found := byEntry[entryID]
-	return event, found, nil
+	if len(events) > 0 {
+		transition.FromState = events[len(events)-1].transition.ToState
+	}
+	timelines[identity] = append(events, entryEvent{command.AggregateVersion, transition})
 }
 
-func (c *Competition) managedEntryValidationProjection() (
-	managedEntryValidationProjection,
-	error,
-) {
-	attempts, err := c.managedEntryAttemptsSnapshot()
+// history returns the transitions of an entry up to a version.
+func (timelines entryTimelines) history(identity entryIdentity, through int64) []EntryTransition {
+	var history []EntryTransition
+	for _, event := range timelines[identity] {
+		if event.version <= through {
+			history = append(history, event.transition)
+		}
+	}
+	return history
+}
+
+func (timelines entryTimelines) changedAfter(identity entryIdentity, version int64) bool {
+	events := timelines[identity]
+	return len(events) > 0 && events[len(events)-1].version > version
+}
+
+func (c *Competition) entryTimelines() (entryTimelines, error) {
+	commands := c.commandsInOrder()
+	managed, err := c.managedEntryLedger(commands)
 	if err != nil {
-		return managedEntryValidationProjection{}, err
+		return nil, err
 	}
-	lifecycle, err := c.buildManagedLifecycleEventIndex()
-	if err != nil {
-		return managedEntryValidationProjection{}, err
-	}
-	return managedEntryValidationProjection{
-		attempts:  attempts,
-		lifecycle: lifecycle,
-	}, nil
+	return c.entryTimelinesOf(commands, managed), nil
 }
 
-func (c *Competition) buildManagedLifecycleEventIndex() (
-	managedLifecycleEventIndex,
-	error,
-) {
-	type identifiedCommand struct {
-		id        string
-		processed ProcessedCommand
-	}
-	commands := make([]identifiedCommand, 0)
-	for commandID, processed := range c.ProcessedCommands {
-		if isManagedEntryAction(processed.Action) {
-			commands = append(commands, identifiedCommand{
-				id:        commandID,
-				processed: processed,
-			})
+// entryTimelinesOf reads the outcomes of a ledger. An outcome that does not
+// decode has no events; Validate refuses its command.
+func (c *Competition) entryTimelinesOf(commands []recordedCommand, managed managedEntryLedger) entryTimelines {
+	timelines := make(entryTimelines)
+	enrolled := c.enrolledEntries()
+	for _, command := range commands {
+		switch command.Action {
+		case "enroll":
+			// A corrected roster no longer matches the payload of its enrolment.
+			if entry, known := enrolled[command.PayloadHash]; known {
+				outcome, _ := replayOutcome[EnrollOutcome](&command.ProcessedCommand)
+				state := EntryLifecycleEnrolled
+				if outcome.Waitlisted {
+					state = EntryLifecycleWaitlisted
+				}
+				timelines.add(entryIdentity{entry.ID, entry.ParticipantID}, command, entry.Acceptance.ActorUserID, entry.Acceptance.EvidenceID, state)
+			}
+		case "withdraw":
+			if withdrawal := withdrawalForCommand(c.Withdrawals, command.id); withdrawal != nil {
+				entry := withdrawal.EntrySnapshot
+				timelines.add(entryIdentity{entry.ID, entry.ParticipantID}, command, "", "", EntryLifecycleWithdrawn)
+				if promoted := c.storedEntryByID(withdrawal.PromotedEntryID); promoted != nil {
+					timelines.add(entryIdentity{promoted.ID, promoted.ParticipantID}, command, "", "", EntryLifecycleEnrolled)
+				}
+			}
+		case entryActionRequestIndividual, entryActionWithdrawIndividual:
+			outcome, _ := replayOutcome[IndividualEntryMutationOutcome](&command.ProcessedCommand)
+			snapshots := []EntryLifecycleSnapshot{outcome.Entry}
+			if outcome.Promoted != nil {
+				snapshots = append(snapshots, *outcome.Promoted)
+			}
+			for _, snapshot := range snapshots {
+				last := lastEntryTransition(snapshot)
+				timelines.add(entryIdentity{snapshot.EntryID, snapshot.ParticipantID}, command, last.ActorUserID, last.AuthorityEvidenceID, snapshot.State)
+			}
+		default:
+			if outcome, isManaged := managed.outcomes[command.id]; isManaged {
+				timelines.addManaged(command, outcome)
+			}
 		}
 	}
-	sort.Slice(commands, func(left, right int) bool {
-		return commands[left].processed.AggregateVersion <
-			commands[right].processed.AggregateVersion
-	})
-	index := make(managedLifecycleEventIndex, len(commands))
-	acceptedByEntry := make(map[EntryID]Entry)
-	add := func(
-		command identifiedCommand,
-		entry Entry,
-		audit ManagedEntryTransition,
-		state ManagedEntryState,
-		overrideWithAcceptance bool,
-	) error {
-		if entry.Kind != ParticipantKindPerson {
-			return nil
+	return timelines
+}
+
+// addManaged adds what a managed command did to accepted personal entries. A
+// place, unlike a withdrawal, is attributed to the person who accepted it.
+func (timelines entryTimelines) addManaged(command recordedCommand, outcome ManagedEntryMutationOutcome) {
+	states := map[ManagedEntryState]EntryLifecycleState{
+		ManagedEntryStateEnrolled:   EntryLifecycleEnrolled,
+		ManagedEntryStateWaitlisted: EntryLifecycleWaitlisted,
+		ManagedEntryStateWithdrawn:  EntryLifecycleWithdrawn,
+	}
+	last := outcome.Attempt.History[len(outcome.Attempt.History)-1]
+	entry := outcome.Attempt.AcceptedEntry
+	if state, visible := states[outcome.Attempt.State]; visible && entry != nil && entry.Kind == ParticipantKindPerson {
+		actorUserID, evidenceID := last.ActorUserID, last.AuthorityEvidenceID
+		if command.Action != managedEntryActionWithdraw {
+			actorUserID, evidenceID = entry.Acceptance.ActorUserID, entry.Acceptance.EvidenceID
 		}
-		event, found, err := managedLifecycleEventFromReceipt(
-			command.id,
-			command.processed,
-			entry,
-			audit,
-			state,
-			overrideWithAcceptance,
-		)
-		if err != nil || !found {
-			return err
-		}
-		if index[command.id] == nil {
-			index[command.id] =
-				make(map[EntryID]managedLifecycleEvent, 2)
-		}
-		if _, duplicate := index[command.id][entry.ID]; duplicate {
-			return ErrInvalidCompetition
-		}
-		index[command.id][entry.ID] = event
+		timelines.add(entryIdentity{entry.ID, entry.ParticipantID}, command, actorUserID, evidenceID, state)
+	}
+	if promoted := outcome.PromotedEntry; promoted != nil && promoted.Kind == ParticipantKindPerson {
+		timelines.add(entryIdentity{promoted.ID, promoted.ParticipantID}, command, last.ActorUserID, last.AuthorityEvidenceID, EntryLifecycleEnrolled)
+	}
+}
+
+// storedEntries returns every entry that the Competition remembers: current
+// ones first, then the withdrawn ones, latest first.
+func (c *Competition) storedEntries() []Entry {
+	entries := slices.Concat(c.Entries, c.Waitlist)
+	for _, withdrawal := range slices.Backward(c.Withdrawals) {
+		entries = append(entries, withdrawal.EntrySnapshot)
+	}
+	return entries
+}
+
+func (c *Competition) findStoredEntry(matches func(Entry) bool) *Entry {
+	entries := c.storedEntries()
+	index := slices.IndexFunc(entries, matches)
+	if index < 0 {
 		return nil
 	}
-	for _, command := range commands {
-		var receipt managedEntryMutationReceipt
-		if json.Unmarshal(command.processed.Outcome, &receipt) != nil ||
-			receipt.Schema != managedEntryReceiptSchema {
-			return nil, ErrInvalidCompetition
-		}
-		attempt := receipt.Attempt
-		if attempt.Reset != nil {
-			if attempt.Reset.AcceptedEntry == nil {
-				delete(acceptedByEntry, attempt.EntryID)
-			} else {
-				acceptedByEntry[attempt.EntryID] =
-					cloneEntry(*attempt.Reset.AcceptedEntry)
-			}
-		}
-		if attempt.AcceptedEntry != nil {
-			acceptedByEntry[attempt.EntryID] =
-				cloneEntry(*attempt.AcceptedEntry)
-		}
-		if accepted, exists := acceptedByEntry[attempt.EntryID]; exists {
-			if err := add(
-				command,
-				accepted,
-				attempt.Transition,
-				attempt.State,
-				command.processed.Action !=
-					managedEntryActionWithdraw,
-			); err != nil {
-				return nil, err
-			}
-		}
-		if receipt.PromotedAttempt != nil {
-			promotion := receipt.PromotedAttempt
-			accepted, exists := acceptedByEntry[promotion.EntryID]
-			if !exists {
-				return nil, ErrInvalidCompetition
-			}
-			if err := add(
-				command,
-				accepted,
-				promotion.Transition,
-				ManagedEntryStateEnrolled,
-				false,
-			); err != nil {
-				return nil, err
-			}
-		}
-		if receipt.PromotedEntry != nil &&
-			(receipt.PromotedAttempt == nil ||
-				receipt.PromotedAttempt.EntryID !=
-					receipt.PromotedEntry.ID) {
-			if err := add(
-				command,
-				*receipt.PromotedEntry,
-				attempt.Transition,
-				ManagedEntryStateEnrolled,
-				false,
-			); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return index, nil
+	entry := cloneEntry(entries[index])
+	return &entry
 }
 
-func managedLifecycleEventFromReceipt(
-	commandID string,
-	processed ProcessedCommand,
-	entry Entry,
-	audit ManagedEntryTransition,
-	state ManagedEntryState,
-	overrideWithAcceptance bool,
-) (managedLifecycleEvent, bool, error) {
-	event := managedLifecycleEvent{}
-	event.entry = cloneEntry(entry)
-	switch state {
-	case ManagedEntryStateEnrolled:
-		event.transition.ToState = EntryLifecycleEnrolled
-	case ManagedEntryStateWaitlisted:
-		event.transition.ToState = EntryLifecycleWaitlisted
-	case ManagedEntryStateWithdrawn:
-		event.transition.ToState = EntryLifecycleWithdrawn
-	default:
-		return managedLifecycleEvent{}, false, nil
-	}
-	if overrideWithAcceptance {
-		audit.ActorUserID = event.entry.Acceptance.ActorUserID
-		audit.AuthorityEvidenceID =
-			event.entry.Acceptance.EvidenceID
-	}
-	if event.entry.Kind != ParticipantKindPerson ||
-		audit.ActorUserID == "" ||
-		audit.AuthorityEvidenceID == "" {
-		return managedLifecycleEvent{}, false, ErrInvalidCompetition
-	}
-	event.transition.CommandID = commandID
-	event.transition.ActorUserID = audit.ActorUserID
-	event.transition.AuthorityEvidenceID = audit.AuthorityEvidenceID
-	event.transition.OccurredAt = processed.ProcessedAt
-	return event, true, nil
-}
-
-func (c *Competition) withCurrentEntryPosition(
-	snapshot EntryLifecycleSnapshot,
-) (EntryLifecycleSnapshot, error) {
-	switch snapshot.State {
-	case EntryLifecycleEnrolled:
-		if entryIndex(c.Entries, snapshot.EntryID) < 0 {
-			return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-		}
-		snapshot.WaitlistPosition = 0
-	case EntryLifecycleWaitlisted:
-		index := entryIndex(c.Waitlist, snapshot.EntryID)
-		if index < 0 || index >= int(^uint16(0)) {
-			return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-		}
-		snapshot.WaitlistPosition = uint16(index + 1)
-	case EntryLifecycleWithdrawn:
-		if entryIndex(c.Waitlist, snapshot.EntryID) >= 0 ||
-			len(snapshot.History) == 0 {
-			return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-		}
-		if index := entryIndex(c.Entries, snapshot.EntryID); index >= 0 {
-			last := snapshot.History[len(snapshot.History)-1]
-			withdrawal := withdrawalForCommand(
-				c.Withdrawals,
-				last.CommandID,
-			)
-			if withdrawal == nil || !withdrawal.PostLock ||
-				!entriesEqual(
-					c.Entries[index],
-					withdrawal.EntrySnapshot,
-				) {
-				return EntryLifecycleSnapshot{},
-					ErrInvalidCompetition
-			}
-		}
-		snapshot.WaitlistPosition = 0
-	default:
-		return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-	}
-	return snapshot, nil
+func (c *Competition) storedEntryByID(entryID EntryID) *Entry {
+	return c.findStoredEntry(func(entry Entry) bool { return entry.ID == entryID })
 }
 
 func (c *Competition) entryIDForParticipant(
 	participantID ParticipantID,
 ) (EntryID, bool) {
-	for _, entries := range [][]Entry{c.Entries, c.Waitlist} {
-		for _, entry := range entries {
-			if entry.ParticipantID == participantID {
-				return entry.ID, true
-			}
-		}
+	entry := c.findStoredEntry(func(entry Entry) bool { return entry.ParticipantID == participantID })
+	if entry == nil {
+		return "", false
 	}
-	for index := len(c.Withdrawals) - 1; index >= 0; index-- {
-		entry := c.Withdrawals[index].EntrySnapshot
-		if entry.ParticipantID == participantID {
-			return entry.ID, true
-		}
-	}
-	return "", false
+	return entry.ID, true
 }
 
-func (c *Competition) legacyEntryLifecycleSnapshot(
-	entryID EntryID,
-	managed managedLifecycleEventIndex,
-) (EntryLifecycleSnapshot, error) {
-	var entry *Entry
-	state := EntryLifecycleEnrolled
-	position := uint16(0)
-	if index := entryIndex(c.Entries, entryID); index >= 0 {
-		candidate := cloneEntry(c.Entries[index])
-		entry = &candidate
-	} else if index := entryIndex(c.Waitlist, entryID); index >= 0 {
-		candidate := cloneEntry(c.Waitlist[index])
-		entry = &candidate
-		state = EntryLifecycleWaitlisted
-		position = uint16(index + 1)
-	} else {
-		for index := len(c.Withdrawals) - 1; index >= 0; index-- {
-			if c.Withdrawals[index].EntrySnapshot.ID == entryID {
-				candidate := cloneEntry(c.Withdrawals[index].EntrySnapshot)
-				entry = &candidate
-				state = EntryLifecycleWithdrawn
-				break
-			}
-		}
+// enrolledEntries maps the payload hash of a released enrolment to its entry.
+// A post-lock withdrawal marks the stored entry after its enrolment was
+// recorded, so the entry counts without that mark too.
+func (c *Competition) enrolledEntries() map[string]Entry {
+	enrolled := make(map[string]Entry)
+	for _, entry := range c.storedEntries() {
+		entry.WithdrawnAt = time.Time{}
+		enrolled[commandPayloadHash("enroll", entry)] = entry
 	}
-	if entry == nil {
-		return EntryLifecycleSnapshot{}, ErrEntryNotFound
-	}
-	history := make([]EntryTransition, 0, 3)
-	type versionedTransition struct {
-		version    int64
-		transition EntryTransition
-	}
-	var transitions []versionedTransition
-	for commandID, processed := range c.ProcessedCommands {
-		switch processed.Action {
-		case "enroll":
-			hash := commandPayloadHash("enroll", *entry)
-			if processed.PayloadHash == hash {
-				var outcome EnrollOutcome
-				if json.Unmarshal(processed.Outcome, &outcome) == nil {
-					toState := EntryLifecycleEnrolled
-					if outcome.Waitlisted {
-						toState = EntryLifecycleWaitlisted
-					}
-					transitions = append(transitions, versionedTransition{
-						version: processed.AggregateVersion,
-						transition: EntryTransition{
-							CommandID:           commandID,
-							ActorUserID:         entry.Acceptance.ActorUserID,
-							AuthorityEvidenceID: entry.Acceptance.EvidenceID,
-							ToState:             toState,
-							OccurredAt:          processed.ProcessedAt,
-						},
-					})
-				}
-			}
-		case "withdraw":
-			withdrawal := withdrawalForCommand(c.Withdrawals, commandID)
-			if withdrawal != nil && withdrawal.EntrySnapshot.ID == entryID {
-				fromState := EntryLifecycleEnrolled
-				if withdrawal.WasWaitlisted {
-					fromState = EntryLifecycleWaitlisted
-				}
-				transitions = append(transitions, versionedTransition{
-					version: processed.AggregateVersion,
-					transition: EntryTransition{
-						CommandID:  commandID,
-						FromState:  fromState,
-						ToState:    EntryLifecycleWithdrawn,
-						OccurredAt: processed.ProcessedAt,
-					},
-				})
-			}
-			if withdrawal != nil && withdrawal.PromotedEntryID == entryID {
-				transitions = append(transitions, versionedTransition{
-					version: processed.AggregateVersion,
-					transition: EntryTransition{
-						CommandID:  commandID,
-						FromState:  EntryLifecycleWaitlisted,
-						ToState:    EntryLifecycleEnrolled,
-						OccurredAt: processed.ProcessedAt,
-					},
-				})
-			}
-		case managedEntryActionRequest, managedEntryActionAccept,
-			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managed.event(
-				commandID,
-				entryID,
-			)
-			if eventErr != nil {
-				return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-			}
-			if found &&
-				event.entry.ParticipantID == entry.ParticipantID {
-				transitions = append(transitions, versionedTransition{
-					version:    processed.AggregateVersion,
-					transition: event.transition,
-				})
-			}
-		}
-	}
-	sort.Slice(transitions, func(i, j int) bool {
-		return transitions[i].version < transitions[j].version
-	})
-	for _, transition := range transitions {
-		history = append(history, transition.transition)
-	}
-	if len(history) == 0 {
-		return EntryLifecycleSnapshot{}, ErrInvalidCompetition
-	}
-	return EntryLifecycleSnapshot{
-		EntryID:          entry.ID,
-		ParticipantID:    entry.ParticipantID,
-		Kind:             entry.Kind,
-		State:            state,
-		WaitlistPosition: position,
-		History:          history,
-	}, nil
+	return enrolled
 }
 
 func (c *Competition) validateIndividualEntryMutationOutcome(
-	commandID, action string,
-	processed ProcessedCommand,
-	raw json.RawMessage,
-	managed managedLifecycleEventIndex,
+	command recordedCommand,
+	timelines entryTimelines,
 ) bool {
-	var outcome IndividualEntryMutationOutcome
-	if err := json.Unmarshal(raw, &outcome); err != nil ||
+	outcome, err := replayOutcome[IndividualEntryMutationOutcome](&command.ProcessedCommand)
+	last := lastEntryTransition(outcome.Entry)
+	if err != nil ||
 		outcome.Replayed ||
-		outcome.AggregateVersion != processed.AggregateVersion ||
-		outcome.ContentRevision != processed.AggregateVersion ||
-		!validEntryLifecycleSnapshot(outcome.Entry) {
-		return false
-	}
-	payloadHash := commandPayloadHash(
-		action,
-		individualEntryCommandPayload{
-			ExpectedAggregateVersion: processed.PreviousAggregateVersion,
+		outcome.AggregateVersion != command.AggregateVersion ||
+		outcome.ContentRevision != command.AggregateVersion ||
+		last.ActorUserID == "" ||
+		last.AuthorityEvidenceID == "" ||
+		!c.validIndividualEntrySnapshot(outcome.Entry, command, timelines) ||
+		command.PayloadHash != commandPayloadHash(command.Action, individualEntryCommandPayload{
+			ExpectedAggregateVersion: command.PreviousAggregateVersion,
 			EntryID:                  outcome.Entry.EntryID,
 			ParticipantID:            outcome.Entry.ParticipantID,
-			ActorUserID:              outcome.Entry.History[len(outcome.Entry.History)-1].ActorUserID,
-			AuthorityEvidenceID: outcome.Entry.History[len(outcome.Entry.History)-1].
-				AuthorityEvidenceID,
-		},
-	)
-	if processed.PayloadHash != payloadHash ||
-		!c.validEntryLifecycleHistory(outcome.Entry, managed) ||
-		!c.validCanonicalEntryLifecycleHistory(
-			outcome.Entry,
-			processed.AggregateVersion,
-			managed,
-		) {
+			ActorUserID:              last.ActorUserID,
+			AuthorityEvidenceID:      last.AuthorityEvidenceID,
+		}) {
 		return false
 	}
-	last := outcome.Entry.History[len(outcome.Entry.History)-1]
-	if last.CommandID != commandID ||
-		!last.OccurredAt.Equal(processed.ProcessedAt) {
+	if command.Action == entryActionRequestIndividual {
+		return outcome.Promoted == nil && outcome.Entry.State != EntryLifecycleWithdrawn
+	}
+	withdrawal := withdrawalForCommand(c.Withdrawals, command.id)
+	if withdrawal == nil ||
+		outcome.Entry.State != EntryLifecycleWithdrawn ||
+		withdrawal.EntrySnapshot.ID != outcome.Entry.EntryID ||
+		withdrawal.EntrySnapshot.ParticipantID != outcome.Entry.ParticipantID ||
+		withdrawal.WasWaitlisted != (last.FromState == EntryLifecycleWaitlisted) ||
+		!withdrawal.WithdrawnAt.Equal(command.ProcessedAt) {
 		return false
 	}
-	switch action {
-	case entryActionRequestIndividual:
-		return outcome.Promoted == nil &&
-			(outcome.Entry.State == EntryLifecycleEnrolled ||
-				outcome.Entry.State == EntryLifecycleWaitlisted) &&
-			c.hasStoredEntryIdentity(
-				outcome.Entry.EntryID,
-				outcome.Entry.ParticipantID,
-			) &&
-			c.validLatestEntryLifecycleBinding(
-				outcome.Entry,
-				processed.AggregateVersion,
-				managed,
-			)
-	case entryActionWithdrawIndividual:
-		if outcome.Entry.State != EntryLifecycleWithdrawn ||
-			len(outcome.Entry.History) < 2 ||
-			(last.FromState != EntryLifecycleEnrolled &&
-				last.FromState != EntryLifecycleWaitlisted) {
-			return false
-		}
-		withdrawal := withdrawalForCommand(c.Withdrawals, commandID)
-		if withdrawal == nil ||
-			withdrawal.EntrySnapshot.ID != outcome.Entry.EntryID ||
-			withdrawal.EntrySnapshot.ParticipantID != outcome.Entry.ParticipantID ||
-			withdrawal.WasWaitlisted !=
-				(last.FromState == EntryLifecycleWaitlisted) ||
-			!withdrawal.WithdrawnAt.Equal(processed.ProcessedAt) {
-			return false
-		}
-		if outcome.Promoted == nil {
-			return withdrawal.PromotedEntryID == "" &&
-				c.validLatestEntryLifecycleBinding(
-					outcome.Entry,
-					processed.AggregateVersion,
-					managed,
-				)
-		}
-		if !validEntryLifecycleSnapshot(*outcome.Promoted) ||
-			!c.validEntryLifecycleHistory(*outcome.Promoted, managed) ||
-			!c.validCanonicalEntryLifecycleHistory(
-				*outcome.Promoted,
-				processed.AggregateVersion,
-				managed,
-			) ||
-			outcome.Promoted.State != EntryLifecycleEnrolled ||
-			!c.hasStoredEntryIdentity(
-				outcome.Promoted.EntryID,
-				outcome.Promoted.ParticipantID,
-			) ||
-			withdrawal.PromotedEntryID != outcome.Promoted.EntryID {
-			return false
-		}
-		promotedLast := outcome.Promoted.History[len(outcome.Promoted.History)-1]
-		return promotedLast.CommandID == commandID &&
-			promotedLast.ActorUserID == last.ActorUserID &&
-			promotedLast.AuthorityEvidenceID == last.AuthorityEvidenceID &&
-			promotedLast.FromState == EntryLifecycleWaitlisted &&
-			promotedLast.ToState == EntryLifecycleEnrolled &&
-			promotedLast.OccurredAt.Equal(processed.ProcessedAt) &&
-			c.validLatestEntryLifecycleBinding(
-				outcome.Entry,
-				processed.AggregateVersion,
-				managed,
-			) &&
-			c.validLatestEntryLifecycleBinding(
-				*outcome.Promoted,
-				processed.AggregateVersion,
-				managed,
-			)
+	if outcome.Promoted == nil {
+		return withdrawal.PromotedEntryID == ""
+	}
+	promoted := lastEntryTransition(*outcome.Promoted)
+	return withdrawal.PromotedEntryID == outcome.Promoted.EntryID &&
+		c.validIndividualEntrySnapshot(*outcome.Promoted, command, timelines) &&
+		promoted.FromState == EntryLifecycleWaitlisted &&
+		promoted.ToState == EntryLifecycleEnrolled &&
+		promoted.ActorUserID == last.ActorUserID &&
+		promoted.AuthorityEvidenceID == last.AuthorityEvidenceID
+}
+
+// validIndividualEntrySnapshot checks a recorded snapshot against the ledger.
+// Until the entry changes again, its state must also be the live one.
+func (c *Competition) validIndividualEntrySnapshot(
+	snapshot EntryLifecycleSnapshot,
+	command recordedCommand,
+	timelines entryTimelines,
+) bool {
+	identity := entryIdentity{snapshot.EntryID, snapshot.ParticipantID}
+	return snapshot.EntryID != "" &&
+		snapshot.ParticipantID != "" &&
+		snapshot.Kind == ParticipantKindPerson &&
+		snapshot.State == lastEntryTransition(snapshot).ToState &&
+		(snapshot.WaitlistPosition != 0) == (snapshot.State == EntryLifecycleWaitlisted) &&
+		slices.EqualFunc(snapshot.History, timelines.history(identity, command.AggregateVersion), func(recorded, proved EntryTransition) bool {
+			sameInstant := recorded.OccurredAt.Equal(proved.OccurredAt)
+			recorded.OccurredAt = proved.OccurredAt
+			return sameInstant && recorded == proved &&
+				validEntryTransition(recorded.FromState, recorded.ToState) &&
+				c.acceptedForTransition(snapshot, recorded)
+		}) &&
+		(timelines.changedAfter(identity, command.AggregateVersion) || c.entryIsNow(identity, snapshot.State))
+}
+
+func validEntryTransition(from, to EntryLifecycleState) bool {
+	switch from {
+	case "", EntryLifecycleWithdrawn:
+		return to == EntryLifecycleEnrolled || to == EntryLifecycleWaitlisted
+	case EntryLifecycleWaitlisted:
+		return to == EntryLifecycleEnrolled || to == EntryLifecycleWithdrawn
 	default:
-		return false
+		return to == EntryLifecycleWithdrawn
 	}
 }
 
-func (c *Competition) validCanonicalEntryLifecycleHistory(
-	snapshot EntryLifecycleSnapshot,
-	throughVersion int64,
-	managed managedLifecycleEventIndex,
-) bool {
-	type versionedTransition struct {
-		version    int64
-		transition EntryTransition
-	}
-	events := make([]versionedTransition, 0, len(snapshot.History))
-	for commandID, processed := range c.ProcessedCommands {
-		if processed.AggregateVersion > throughVersion {
-			continue
-		}
-		switch processed.Action {
-		case entryActionRequestIndividual, entryActionWithdrawIndividual:
-			var outcome IndividualEntryMutationOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil {
-				return false
-			}
-			for _, candidate := range []*EntryLifecycleSnapshot{
-				&outcome.Entry,
-				outcome.Promoted,
-			} {
-				if candidate == nil ||
-					candidate.EntryID != snapshot.EntryID ||
-					candidate.ParticipantID != snapshot.ParticipantID ||
-					len(candidate.History) == 0 {
-					continue
-				}
-				last := candidate.History[len(candidate.History)-1]
-				toState := candidate.State
-				events = append(events, versionedTransition{
-					version: processed.AggregateVersion,
-					transition: EntryTransition{
-						CommandID:           commandID,
-						ActorUserID:         last.ActorUserID,
-						AuthorityEvidenceID: last.AuthorityEvidenceID,
-						ToState:             toState,
-						OccurredAt:          processed.ProcessedAt,
-					},
-				})
-			}
-		case managedEntryActionRequest, managedEntryActionAccept,
-			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managed.event(
-				commandID,
-				snapshot.EntryID,
-			)
-			if eventErr != nil {
-				return false
-			}
-			if found &&
-				event.entry.ParticipantID == snapshot.ParticipantID {
-				events = append(events, versionedTransition{
-					version:    processed.AggregateVersion,
-					transition: event.transition,
-				})
-			}
-		case "enroll":
-			entry := c.entryForLegacyEnrollment(snapshot, processed)
-			if entry == nil {
-				continue
-			}
-			var outcome EnrollOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil {
-				return false
-			}
-			toState := EntryLifecycleEnrolled
-			if outcome.Waitlisted {
-				toState = EntryLifecycleWaitlisted
-			}
-			events = append(events, versionedTransition{
-				version: processed.AggregateVersion,
-				transition: EntryTransition{
-					CommandID:           commandID,
-					ActorUserID:         entry.Acceptance.ActorUserID,
-					AuthorityEvidenceID: entry.Acceptance.EvidenceID,
-					ToState:             toState,
-					OccurredAt:          processed.ProcessedAt,
-				},
-			})
-		case "withdraw":
-			withdrawal := withdrawalForCommand(c.Withdrawals, commandID)
-			if withdrawal == nil {
-				continue
-			}
-			toState := EntryLifecycleState("")
-			switch {
-			case withdrawal.EntrySnapshot.ID == snapshot.EntryID &&
-				withdrawal.EntrySnapshot.ParticipantID ==
-					snapshot.ParticipantID:
-				toState = EntryLifecycleWithdrawn
-			case withdrawal.PromotedEntryID == snapshot.EntryID:
-				toState = EntryLifecycleEnrolled
-			}
-			if toState != "" {
-				events = append(events, versionedTransition{
-					version: processed.AggregateVersion,
-					transition: EntryTransition{
-						CommandID:  commandID,
-						ToState:    toState,
-						OccurredAt: processed.ProcessedAt,
-					},
-				})
-			}
-		}
-	}
-	sort.Slice(events, func(i, j int) bool {
-		return events[i].version < events[j].version
-	})
-	expected := make([]EntryTransition, len(events))
-	state := EntryLifecycleState("")
-	for index, event := range events {
-		transition := event.transition
-		transition.FromState = state
-		expected[index] = transition
-		state = transition.ToState
-	}
-	return state == snapshot.State &&
-		slices.Equal(expected, snapshot.History)
-}
-
-func (c *Competition) entryForLegacyEnrollment(
-	snapshot EntryLifecycleSnapshot,
-	processed ProcessedCommand,
-) *Entry {
-	matches := func(entry Entry) *Entry {
-		if entry.ID != snapshot.EntryID ||
-			entry.ParticipantID != snapshot.ParticipantID {
-			return nil
-		}
-		hash := commandPayloadHash("enroll", entry)
-		if processed.PayloadHash != hash {
-			return nil
-		}
-		candidate := cloneEntry(entry)
-		return &candidate
-	}
-	for _, entries := range [][]Entry{c.Entries, c.Waitlist} {
-		for _, entry := range entries {
-			if candidate := matches(entry); candidate != nil {
-				return candidate
-			}
-		}
-	}
-	for _, withdrawal := range c.Withdrawals {
-		if candidate := matches(withdrawal.EntrySnapshot); candidate != nil {
-			return candidate
-		}
-	}
-	return nil
-}
-
-func (c *Competition) validEntryLifecycleHistory(
-	snapshot EntryLifecycleSnapshot,
-	managed managedLifecycleEventIndex,
-) bool {
-	var previousVersion int64
-	for _, transition := range snapshot.History {
-		processed, exists := c.ProcessedCommands[transition.CommandID]
-		if !exists ||
-			!processed.ProcessedAt.Equal(transition.OccurredAt) ||
-			processed.AggregateVersion <= previousVersion {
-			return false
-		}
-		switch processed.Action {
-		case "enroll", "withdraw",
-			entryActionRequestIndividual, entryActionWithdrawIndividual,
-			managedEntryActionRequest, managedEntryActionAccept,
-			managedEntryActionApprove, managedEntryActionWithdraw:
-		default:
-			return false
-		}
-		switch processed.Action {
-		case entryActionRequestIndividual:
-			if transition.ActorUserID == "" ||
-				transition.AuthorityEvidenceID == "" {
-				return false
-			}
-			payloadHash := commandPayloadHash(
-				entryActionRequestIndividual,
-				individualEntryCommandPayload{
-					ExpectedAggregateVersion: processed.PreviousAggregateVersion,
-					EntryID:                  snapshot.EntryID,
-					ParticipantID:            snapshot.ParticipantID,
-					ActorUserID:              transition.ActorUserID,
-					AuthorityEvidenceID:      transition.AuthorityEvidenceID,
-				},
-			)
-			if processed.PayloadHash != payloadHash ||
-				!c.hasAcceptanceForTransition(snapshot, transition) {
-				return false
-			}
-		case entryActionWithdrawIndividual:
-			if transition.ActorUserID == "" ||
-				transition.AuthorityEvidenceID == "" {
-				return false
-			}
-			withdrawal := withdrawalForCommand(
-				c.Withdrawals,
-				transition.CommandID,
-			)
-			if withdrawal == nil {
-				return false
-			}
-			entryID := snapshot.EntryID
-			participantID := snapshot.ParticipantID
-			if transition.FromState == EntryLifecycleWaitlisted &&
-				transition.ToState == EntryLifecycleEnrolled {
-				entryID = withdrawal.EntrySnapshot.ID
-				participantID = withdrawal.EntrySnapshot.ParticipantID
-			}
-			payloadHash := commandPayloadHash(
-				entryActionWithdrawIndividual,
-				individualEntryCommandPayload{
-					ExpectedAggregateVersion: processed.PreviousAggregateVersion,
-					EntryID:                  entryID,
-					ParticipantID:            participantID,
-					ActorUserID:              transition.ActorUserID,
-					AuthorityEvidenceID:      transition.AuthorityEvidenceID,
-				},
-			)
-			if processed.PayloadHash != payloadHash {
-				return false
-			}
-		case managedEntryActionRequest, managedEntryActionAccept,
-			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managed.event(
-				transition.CommandID,
-				snapshot.EntryID,
-			)
-			if eventErr != nil || !found ||
-				event.entry.ParticipantID != snapshot.ParticipantID ||
-				event.transition.ToState != transition.ToState ||
-				event.transition.ActorUserID != transition.ActorUserID ||
-				event.transition.AuthorityEvidenceID !=
-					transition.AuthorityEvidenceID {
-				return false
-			}
-			var receipt managedEntryMutationReceipt
-			if json.Unmarshal(processed.Outcome, &receipt) != nil ||
-				receipt.Schema != managedEntryReceiptSchema {
-				return false
-			}
-			payloadHash := commandPayloadHash(
-				processed.Action,
-				managedMutationPayloadForReceipt(
-					c.ID,
-					processed.PreviousAggregateVersion,
-					receipt,
-				),
-			)
-			if processed.PayloadHash != payloadHash {
-				return false
-			}
-		case "enroll":
-			entry := c.acceptanceEntryForTransition(snapshot, transition)
-			if entry == nil {
-				return false
-			}
-			payloadHash := commandPayloadHash("enroll", *entry)
-			if processed.PayloadHash != payloadHash {
-				return false
-			}
-		case "withdraw":
-			withdrawal := withdrawalForCommand(
-				c.Withdrawals,
-				transition.CommandID,
-			)
-			if withdrawal == nil {
-				return false
-			}
-			switch {
-			case transition.ToState == EntryLifecycleWithdrawn:
-				if withdrawal.EntrySnapshot.ID != snapshot.EntryID ||
-					withdrawal.EntrySnapshot.ParticipantID !=
-						snapshot.ParticipantID {
-					return false
-				}
-			case transition.FromState == EntryLifecycleWaitlisted &&
-				transition.ToState == EntryLifecycleEnrolled:
-				if withdrawal.PromotedEntryID != snapshot.EntryID {
-					return false
-				}
-			default:
-				return false
-			}
-			payloadHash := commandPayloadHash(
-				"withdraw",
-				withdrawal.EntrySnapshot.ID,
-			)
-			if processed.PayloadHash != payloadHash {
-				return false
-			}
-		}
-		switch {
-		case transition.ToState == EntryLifecycleWithdrawn:
-			if processed.Action != "withdraw" &&
-				processed.Action != entryActionWithdrawIndividual &&
-				processed.Action != managedEntryActionWithdraw {
-				return false
-			}
-		case transition.FromState == EntryLifecycleWaitlisted &&
-			transition.ToState == EntryLifecycleEnrolled:
-			if processed.Action != "withdraw" &&
-				processed.Action != entryActionWithdrawIndividual &&
-				processed.Action != managedEntryActionWithdraw {
-				return false
-			}
-		default:
-			if processed.Action != "enroll" &&
-				processed.Action != entryActionRequestIndividual &&
-				processed.Action != managedEntryActionRequest &&
-				processed.Action != managedEntryActionAccept &&
-				processed.Action != managedEntryActionApprove {
-				return false
-			}
-		}
-		previousVersion = processed.AggregateVersion
-	}
-	return true
-}
-
-func (c *Competition) hasAcceptanceForTransition(
+// acceptedForTransition requires that a person's own acceptance stands behind
+// every request and enrolment in an individual history.
+func (c *Competition) acceptedForTransition(
 	snapshot EntryLifecycleSnapshot,
 	transition EntryTransition,
 ) bool {
-	return c.acceptanceEntryForTransition(snapshot, transition) != nil
+	action := c.ProcessedCommands[transition.CommandID].Action
+	return action != entryActionRequestIndividual && action != "enroll" ||
+		c.findStoredEntry(func(entry Entry) bool {
+			return entry.ID == snapshot.EntryID &&
+				entry.ParticipantID == snapshot.ParticipantID &&
+				entry.Acceptance.ActorUserID == transition.ActorUserID &&
+				entry.Acceptance.ActorRole == "self" &&
+				entry.Acceptance.EvidenceID == transition.AuthorityEvidenceID &&
+				entry.Acceptance.AcceptedAt.Equal(transition.OccurredAt)
+		}) != nil
 }
 
-func (c *Competition) acceptanceEntryForTransition(
-	snapshot EntryLifecycleSnapshot,
-	transition EntryTransition,
-) *Entry {
-	matches := func(entry Entry) bool {
-		return entry.ID == snapshot.EntryID &&
-			entry.ParticipantID == snapshot.ParticipantID &&
-			entry.Acceptance.ActorUserID == transition.ActorUserID &&
-			entry.Acceptance.ActorRole == "self" &&
-			entry.Acceptance.EvidenceID == transition.AuthorityEvidenceID &&
-			entry.Acceptance.AcceptedAt.Equal(transition.OccurredAt)
+func (c *Competition) entryIsNow(identity entryIdentity, state EntryLifecycleState) bool {
+	isIn := func(entries []Entry) bool {
+		index := entryIndex(entries, identity.entryID)
+		return index >= 0 && entries[index].ParticipantID == identity.participantID
 	}
-	for _, entries := range [][]Entry{c.Entries, c.Waitlist} {
-		for _, entry := range entries {
-			if matches(entry) {
-				candidate := cloneEntry(entry)
-				return &candidate
-			}
-		}
-	}
-	for _, withdrawal := range c.Withdrawals {
-		if matches(withdrawal.EntrySnapshot) {
-			candidate := cloneEntry(withdrawal.EntrySnapshot)
-			return &candidate
-		}
-	}
-	return nil
-}
-
-func (c *Competition) hasStoredEntryIdentity(
-	entryID EntryID,
-	participantID ParticipantID,
-) bool {
-	for _, entries := range [][]Entry{c.Entries, c.Waitlist} {
-		for _, entry := range entries {
-			if entry.ID == entryID && entry.ParticipantID == participantID {
-				return true
-			}
-		}
-	}
-	for _, withdrawal := range c.Withdrawals {
-		if withdrawal.EntrySnapshot.ID == entryID &&
-			withdrawal.EntrySnapshot.ParticipantID == participantID {
-			return true
-		}
-	}
-	return false
-}
-
-func (c *Competition) validLatestEntryLifecycleBinding(
-	snapshot EntryLifecycleSnapshot,
-	commandVersion int64,
-	managed managedLifecycleEventIndex,
-) bool {
-	latestVersion := commandVersion
-	for commandID, processed := range c.ProcessedCommands {
-		if processed.AggregateVersion <= latestVersion {
-			continue
-		}
-		switch processed.Action {
-		case entryActionRequestIndividual, entryActionWithdrawIndividual:
-			var outcome IndividualEntryMutationOutcome
-			if json.Unmarshal(processed.Outcome, &outcome) != nil {
-				return false
-			}
-			if outcome.Entry.EntryID == snapshot.EntryID ||
-				outcome.Promoted != nil &&
-					outcome.Promoted.EntryID == snapshot.EntryID {
-				latestVersion = processed.AggregateVersion
-			}
-		case managedEntryActionRequest, managedEntryActionAccept,
-			managedEntryActionApprove, managedEntryActionWithdraw:
-			event, found, eventErr := managed.event(
-				commandID,
-				snapshot.EntryID,
-			)
-			if eventErr != nil {
-				return false
-			}
-			if found &&
-				event.entry.ParticipantID == snapshot.ParticipantID {
-				latestVersion = processed.AggregateVersion
-			}
-		case "withdraw":
-			withdrawal := withdrawalForCommand(
-				c.Withdrawals,
-				commandID,
-			)
-			if withdrawal != nil &&
-				(withdrawal.EntrySnapshot.ID == snapshot.EntryID ||
-					withdrawal.PromotedEntryID == snapshot.EntryID) {
-				latestVersion = processed.AggregateVersion
-			}
-		case "enroll":
-			if entry := c.storedEntryByID(snapshot.EntryID); entry != nil {
-				hash := commandPayloadHash("enroll", *entry)
-				if processed.PayloadHash == hash {
-					latestVersion = processed.AggregateVersion
-				}
-			}
-		}
-	}
-	if latestVersion != commandVersion {
-		return true
-	}
-	switch snapshot.State {
-	case EntryLifecycleEnrolled:
-		index := entryIndex(c.Entries, snapshot.EntryID)
-		return index >= 0 &&
-			c.Entries[index].ParticipantID == snapshot.ParticipantID
-	case EntryLifecycleWaitlisted:
-		index := entryIndex(c.Waitlist, snapshot.EntryID)
-		return index >= 0 &&
-			c.Waitlist[index].ParticipantID == snapshot.ParticipantID
-	case EntryLifecycleWithdrawn:
-		return entryIndex(c.Entries, snapshot.EntryID) < 0 &&
-			entryIndex(c.Waitlist, snapshot.EntryID) < 0 &&
-			c.hasStoredEntryIdentity(snapshot.EntryID, snapshot.ParticipantID)
-	default:
-		return false
-	}
-}
-
-func (c *Competition) storedEntryByID(entryID EntryID) *Entry {
-	for _, entries := range [][]Entry{c.Entries, c.Waitlist} {
-		for index := range entries {
-			if entries[index].ID == entryID {
-				entry := cloneEntry(entries[index])
-				return &entry
-			}
-		}
-	}
-	for index := len(c.Withdrawals) - 1; index >= 0; index-- {
-		if c.Withdrawals[index].EntrySnapshot.ID == entryID {
-			entry := cloneEntry(c.Withdrawals[index].EntrySnapshot)
-			return &entry
-		}
-	}
-	return nil
-}
-
-func validEntryLifecycleSnapshot(snapshot EntryLifecycleSnapshot) bool {
-	if snapshot.EntryID == "" ||
-		snapshot.ParticipantID == "" ||
-		snapshot.Kind != ParticipantKindPerson ||
-		len(snapshot.History) == 0 {
-		return false
-	}
-	switch snapshot.State {
-	case EntryLifecycleEnrolled, EntryLifecycleWithdrawn:
-		if snapshot.WaitlistPosition != 0 {
-			return false
-		}
-	case EntryLifecycleWaitlisted:
-		if snapshot.WaitlistPosition == 0 {
-			return false
-		}
-	default:
-		return false
-	}
-	expectedFrom := EntryLifecycleState("")
-	for index, transition := range snapshot.History {
-		if transition.CommandID == "" ||
-			transition.OccurredAt.IsZero() ||
-			transition.FromState != expectedFrom {
-			return false
-		}
-		switch transition.ToState {
-		case EntryLifecycleEnrolled, EntryLifecycleWaitlisted, EntryLifecycleWithdrawn:
-		default:
-			return false
-		}
-		if index == 0 {
-			if transition.ToState != EntryLifecycleEnrolled &&
-				transition.ToState != EntryLifecycleWaitlisted {
-				return false
-			}
-		} else {
-			switch {
-			case transition.FromState == EntryLifecycleWithdrawn &&
-				(transition.ToState == EntryLifecycleEnrolled ||
-					transition.ToState == EntryLifecycleWaitlisted):
-			case transition.FromState == EntryLifecycleWaitlisted &&
-				(transition.ToState == EntryLifecycleEnrolled ||
-					transition.ToState == EntryLifecycleWithdrawn):
-			case transition.FromState == EntryLifecycleEnrolled &&
-				transition.ToState == EntryLifecycleWithdrawn:
-			default:
-				return false
-			}
-		}
-		expectedFrom = transition.ToState
-	}
-	return expectedFrom == snapshot.State
+	enrolled, waitlisted := isIn(c.Entries), isIn(c.Waitlist)
+	return enrolled == (state == EntryLifecycleEnrolled) && waitlisted == (state == EntryLifecycleWaitlisted)
 }
 
 func cloneEntryTransitions(values []EntryTransition) []EntryTransition {
 	return append([]EntryTransition(nil), values...)
-}
-
-func cloneEntryLifecycleSnapshot(snapshot EntryLifecycleSnapshot) EntryLifecycleSnapshot {
-	snapshot.History = cloneEntryTransitions(snapshot.History)
-	return snapshot
-}
-
-func cloneIndividualEntryMutationOutcome(
-	outcome IndividualEntryMutationOutcome,
-) IndividualEntryMutationOutcome {
-	outcome.Entry = cloneEntryLifecycleSnapshot(outcome.Entry)
-	if outcome.Promoted != nil {
-		promoted := cloneEntryLifecycleSnapshot(*outcome.Promoted)
-		outcome.Promoted = &promoted
-	}
-	return outcome
 }

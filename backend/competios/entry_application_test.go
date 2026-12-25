@@ -139,7 +139,7 @@ func TestIndividualEnrollmentApplicationConstructorAndPureMappings(t *testing.T)
 		t.Fatalf("stale error text = %q", stale.Error())
 	}
 	var mappedStale *contract4competios.StaleVersionError
-	if !errors.As(mapIndividualEnrollmentError(stale), &mappedStale) ||
+	if !errors.As(mapEnrollmentError(stale), &mappedStale) ||
 		mappedStale.CurrentAggregateVersion != "v7" {
 		t.Fatalf("mapped stale = %#v", mappedStale)
 	}
@@ -156,8 +156,8 @@ func TestIndividualEnrollmentApplicationConstructorAndPureMappings(t *testing.T)
 		ErrCompetitionFull:         contract4competios.ErrInvalidTransition,
 		sentinel:                   sentinel,
 	} {
-		if got := mapIndividualEnrollmentError(input); !errors.Is(got, want) {
-			t.Errorf("mapIndividualEnrollmentError(%v) = %v, want %v", input, got, want)
+		if got := mapEnrollmentError(input); !errors.Is(got, want) {
+			t.Errorf("mapEnrollmentError(%v) = %v, want %v", input, got, want)
 		}
 	}
 }

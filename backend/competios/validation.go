@@ -138,14 +138,11 @@ func (c *Competition) Validate() error {
 			return ErrInvalidCompetition
 		}
 	}
-	managed, err := c.managedEntryValidationProjection()
+	commands := c.commandsInOrder()
+	managed, err := c.managedEntryLedger(commands)
 	if err != nil ||
-		!c.validateProcessedCommandsWithManaged(
-			managed.lifecycle,
-		) ||
-		!c.validateManagedEntryAttemptsFromProjection(
-			managed.attempts,
-		) {
+		!c.validateProcessedCommands(commands, c.entryTimelinesOf(commands, managed)) ||
+		!c.validateManagedEntryAttempts(managed.attempts) {
 		return ErrInvalidCompetition
 	}
 	return nil
@@ -1343,17 +1340,7 @@ func qualifierIDs(placements []Placement, advanceCount int) []EntryID {
 	return qualifiers
 }
 
-func (c *Competition) validateProcessedCommands() bool {
-	managed, err := c.managedEntryValidationProjection()
-	if err != nil {
-		return false
-	}
-	return c.validateProcessedCommandsWithManaged(managed.lifecycle)
-}
-
-func (c *Competition) validateProcessedCommandsWithManaged(
-	managed managedLifecycleEventIndex,
-) bool {
+func (c *Competition) validateProcessedCommands(commands []recordedCommand, timelines entryTimelines) bool {
 	occupiedVersions := make(map[int64]struct{}, len(c.ProcessedCommands)*2)
 	pendingCommandIDs := make(map[string]struct{})
 	occupy := func(version int64) bool {
@@ -1366,18 +1353,12 @@ func (c *Competition) validateProcessedCommandsWithManaged(
 		occupiedVersions[version] = struct{}{}
 		return true
 	}
-	for commandID, command := range c.ProcessedCommands {
-		if commandID == "" || !validCommandAction(command.Action) ||
+	for _, command := range commands {
+		if command.id == "" ||
 			!validCommandHash(command.PayloadHash) ||
 			command.PreviousAggregateVersion != command.AggregateVersion-1 ||
 			command.ProcessedAt.IsZero() ||
-			!validateProcessedOutcome(
-				c,
-				commandID,
-				command.Action,
-				command.Outcome,
-				managed,
-			) ||
+			!c.validateProcessedOutcome(command, timelines) ||
 			!occupy(command.AggregateVersion) {
 			return false
 		}
@@ -1426,25 +1407,6 @@ func (c *Competition) validateProcessedCommandsWithManaged(
 	return int64(len(occupiedVersions)) == c.Version
 }
 
-func validCommandAction(action string) bool {
-	switch action {
-	case "create-competition", "enroll", "withdraw",
-		entryActionRequestIndividual, entryActionWithdrawIndividual,
-		managedEntryActionInvite, managedEntryActionRequest,
-		managedEntryActionAccept, managedEntryActionApprove,
-		managedEntryActionReject, managedEntryActionRevoke,
-		managedEntryActionWithdraw,
-		"lock-enrollment",
-		"request-scheduling", "confirm-schedule", "mark-scheduling-deadline-missed",
-		"lock-lineups", executionEventAction, "launch-contest",
-		"adjudicate-contest", qualifiedEventRosterCorrectionAction,
-		"record-organiser-result":
-		return true
-	default:
-		return false
-	}
-}
-
 func validCommandHash(value string) bool {
 	if len(value) != 64 {
 		return false
@@ -1453,41 +1415,32 @@ func validCommandHash(value string) bool {
 	return err == nil
 }
 
-func validateProcessedOutcome(
-	c *Competition,
-	commandID, action string,
-	raw json.RawMessage,
-	managed managedLifecycleEventIndex,
-) bool {
-	switch action {
+func (c *Competition) validateProcessedOutcome(command recordedCommand, timelines entryTimelines) bool {
+	commandID, raw := command.id, command.Outcome
+	switch command.Action {
 	case "create-competition":
 		var outcome CreateCompetitionOutcome
 		input := c.creationInput()
-		processed, exists := c.ProcessedCommands[commandID]
-		hash := commandPayloadHash("create-competition", input)
 		// The create-competition command may omit PostLockWithdrawalPolicy
 		// (normalized in NewCompetition) and/or ExecutionPolicy (optional at
 		// creation, selected before freeze). Its recorded payload hash is over
 		// the input as sent, so validate the current aggregate against all four
 		// as-sent forms. This is optional-at-creation normalization, not
 		// legacy-data compatibility (the cutover is greenfield, no pre-policy
-		// records exist):
-		//   1. Input without PostLockWithdrawalPolicy.
-		//   2. Input without ExecutionPolicy.
-		//   3. Both omitted.
-		inputBeforeDefault := input
-		inputBeforeDefault.PostLockWithdrawalPolicy = ""
-		beforeDefaultHash := commandPayloadHash("create-competition", inputBeforeDefault)
-		inputNoPolicy := input
-		inputNoPolicy.ExecutionPolicy = ExecutionPolicy{}
-		noPolicyHash := commandPayloadHash("create-competition", inputNoPolicy)
-		inputNoPolicyNoDefault := inputNoPolicy
-		inputNoPolicyNoDefault.PostLockWithdrawalPolicy = ""
-		noPolicyNoDefaultHash := commandPayloadHash("create-competition", inputNoPolicyNoDefault)
-		hashMatches := slices.Contains([]string{hash, beforeDefaultHash, noPolicyHash, noPolicyNoDefaultHash}, processed.PayloadHash)
-		return exists && hashMatches &&
-			processed.PreviousAggregateVersion == 0 && processed.AggregateVersion == 1 &&
-			processed.ProcessedAt.Equal(c.CreatedAt) &&
+		// records exist).
+		withoutWithdrawalPolicy, withoutExecutionPolicy := input, input
+		withoutWithdrawalPolicy.PostLockWithdrawalPolicy = ""
+		withoutExecutionPolicy.ExecutionPolicy = ExecutionPolicy{}
+		withoutBoth := withoutExecutionPolicy
+		withoutBoth.PostLockWithdrawalPolicy = ""
+		return slices.ContainsFunc(
+			[]NewCompetitionInput{input, withoutWithdrawalPolicy, withoutExecutionPolicy, withoutBoth},
+			func(sent NewCompetitionInput) bool {
+				return command.PayloadHash == commandPayloadHash(command.Action, sent)
+			},
+		) &&
+			command.PreviousAggregateVersion == 0 && command.AggregateVersion == 1 &&
+			command.ProcessedAt.Equal(c.CreatedAt) &&
 			decodeOutcome(raw, &outcome, "Replayed", "CompetitionID") && !outcome.Replayed && outcome.CompetitionID == c.ID
 	case "enroll":
 		var outcome EnrollOutcome
@@ -1506,29 +1459,7 @@ func validateProcessedOutcome(
 			) &&
 			validContestIDs(c, outcome.AwaitingAdjudicationContestIDs)
 	case entryActionRequestIndividual, entryActionWithdrawIndividual:
-		processed, exists := c.ProcessedCommands[commandID]
-		return exists &&
-			c.validateIndividualEntryMutationOutcome(
-				commandID,
-				action,
-				processed,
-				raw,
-				managed,
-			)
-	case managedEntryActionInvite, managedEntryActionRequest,
-		managedEntryActionAccept, managedEntryActionApprove,
-		managedEntryActionReject, managedEntryActionRevoke,
-		managedEntryActionWithdraw:
-		var receipt managedEntryMutationReceipt
-		processed, exists := c.ProcessedCommands[commandID]
-		return exists &&
-			len(raw) > 0 &&
-			len(raw) <= maxManagedDeltaJSONBytes &&
-			json.Unmarshal(raw, &receipt) == nil &&
-			receipt.Schema == managedEntryReceiptSchema &&
-			!receipt.Replayed &&
-			receipt.AggregateVersion == processed.AggregateVersion &&
-			receipt.ContentRevision == processed.AggregateVersion
+		return c.validateIndividualEntryMutationOutcome(command, timelines)
 	case "lock-enrollment":
 		var outcome LockEnrollmentOutcome
 		required, err := c.Format.RequiredEntries()
@@ -1540,14 +1471,13 @@ func validateProcessedOutcome(
 			findContestInStages(c.Stages, outcome.ContestID) != nil && validSchedulingStatus(outcome.Status)
 	case "confirm-schedule":
 		var outcome SchedulingOutcome
-		processed := c.ProcessedCommands[commandID]
 		return decodeOutcome(raw, &outcome, "Replayed", "ContestID", "Status") &&
 			!outcome.Replayed &&
 			findContestInStages(c.Stages, outcome.ContestID) != nil &&
 			validSchedulingStatus(outcome.Status) &&
 			!c.hasPostLockWithdrawalForContestAt(
 				outcome.ContestID,
-				processed.ProcessedAt,
+				command.ProcessedAt,
 			)
 	case "lock-lineups":
 		var outcome LockLineupsOutcome
@@ -1583,7 +1513,8 @@ func validateProcessedOutcome(
 			outcome.EntryID != "" && outcome.Relation.ID != "" && outcome.Roster.ID != "" &&
 			c.findEntry(outcome.EntryID) != nil
 	default:
-		return false
+		// managedEntryLedger has validated the receipt of every managed command.
+		return isManagedEntryAction(command.Action)
 	}
 }
 

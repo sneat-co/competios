@@ -50,7 +50,7 @@ func (s *IndividualEnrollmentApplicationService) GetCompetition(
 	}
 	competition, err := s.competitions.Get(ctx, CompetitionID(request.CompetitionID))
 	if err != nil || competition.Visibility != VisibilityPublic {
-		return contract4competios.CompetitionProjection{}, mapIndividualEnrollmentError(err)
+		return contract4competios.CompetitionProjection{}, mapEnrollmentError(err)
 	}
 	return projectCompetitionSnapshot(competitionOutcomeSnapshot(competition)), nil
 }
@@ -69,7 +69,7 @@ func (s *IndividualEnrollmentApplicationService) GetEntry(
 	}
 	competition, err := s.competitions.Get(ctx, CompetitionID(request.CompetitionID))
 	if err != nil {
-		return contract4competios.EntryProjection{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryProjection{}, mapEnrollmentError(err)
 	}
 	snapshot, err := competition.EntryLifecycleSnapshot(EntryID(request.EntryID))
 	if err != nil || snapshot.ParticipantID != ParticipantID(identity.UserID) {
@@ -113,7 +113,7 @@ func (s *IndividualEnrollmentApplicationService) RequestEntry(
 		CompetitionID(command.CompetitionID),
 	)
 	if err != nil || current.Visibility != VisibilityPublic {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 	}
 	if replayed, found, replayErr := current.replayIndividualEntryMutation(
 		internal.CommandID,
@@ -125,7 +125,7 @@ func (s *IndividualEnrollmentApplicationService) RequestEntry(
 			ActorUserID:              internal.ActorUserID,
 		},
 	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(replayErr)
 	} else if found {
 		return projectIndividualEntryOutcome(command.CompetitionID, replayed, true), nil
 	}
@@ -144,7 +144,7 @@ func (s *IndividualEnrollmentApplicationService) RequestEntry(
 		},
 	)
 	if err != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 	}
 	return projectIndividualEntryOutcome(command.CompetitionID, outcome, true), nil
 }
@@ -174,7 +174,7 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 		CompetitionID(command.CompetitionID),
 	)
 	if err != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 	}
 	snapshot, err := current.EntryLifecycleSnapshot(internal.EntryID)
 	if err != nil || snapshot.ParticipantID != internal.ParticipantID {
@@ -190,7 +190,7 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 			ActorUserID:              internal.ActorUserID,
 		},
 	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(replayErr)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(replayErr)
 	} else if found {
 		return projectIndividualEntryOutcome(command.CompetitionID, replayed, false), nil
 	}
@@ -210,7 +210,7 @@ func (s *IndividualEnrollmentApplicationService) WithdrawEntry(
 		},
 	)
 	if err != nil {
-		return contract4competios.EntryOutcome{}, mapIndividualEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 	}
 	return projectIndividualEntryOutcome(command.CompetitionID, outcome, false), nil
 }
@@ -315,7 +315,7 @@ func validPublicCompetitionCaller(caller contract4competios.CallerContext) bool 
 	}
 }
 
-func mapIndividualEnrollmentError(err error) error {
+func mapEnrollmentError(err error) error {
 	if err == nil {
 		return contract4competios.ErrNotFound
 	}
@@ -335,9 +335,12 @@ func mapIndividualEnrollmentError(err error) error {
 		return contract4competios.ErrCommandConflict
 	case errors.Is(err, ErrInvalidCommand),
 		errors.Is(err, ErrInvalidCompetition),
+		errors.Is(err, ErrInvalidEntry),
 		errors.Is(err, ErrCompetitionNotEnrolling),
 		errors.Is(err, ErrDuplicateParticipant),
-		errors.Is(err, ErrCompetitionFull):
+		errors.Is(err, ErrCompetitionFull),
+		errors.Is(err, ErrEntryTransitionNotAllowed),
+		errors.Is(err, ErrEnrollmentInvitationRequired):
 		return contract4competios.ErrInvalidTransition
 	default:
 		return err

@@ -1874,10 +1874,12 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 				snapshotErr,
 			)
 		}
-		if !competition.validateProcessedCommands() {
+		commands := competition.commandsInOrder()
+		timelines, timelineErr := competition.entryTimelines()
+		if timelineErr != nil || !competition.validateProcessedCommands(commands, timelines) {
 			t.Fatal("maximum attempt processed commands invalid")
 		}
-		if !competition.validateManagedEntryAttempts() {
+		if !competition.validateManagedEntryAttempts(attempts) {
 			t.Fatal("maximum attempt ledger invalid")
 		}
 		if err := competition.Validate(); err != nil {

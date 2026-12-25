@@ -2,6 +2,8 @@ package competios
 
 import (
 	"errors"
+	"math"
+	"slices"
 	"strings"
 	"time"
 )
@@ -96,23 +98,55 @@ func (c *Competition) enrollAtVersion(commandID string, entry Entry, expectedVer
 	if c.Status != CompetitionStatusEnrolling {
 		return EnrollOutcome{}, ErrCompetitionNotEnrolling
 	}
-	if err := c.validateEntry(entry); err != nil {
-		return EnrollOutcome{}, err
-	}
-
-	required, err := c.Format.RequiredEntries()
+	position, err := c.placeEntry(entry)
 	if err != nil {
 		return EnrollOutcome{}, err
 	}
-	outcome.Waitlisted = len(c.Entries) >= required
-	entry = cloneEntry(entry)
-	if outcome.Waitlisted {
-		c.Waitlist = append(c.Waitlist, entry)
-	} else {
-		c.Entries = append(c.Entries, entry)
-	}
+	outcome.Waitlisted = position > 0
 	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
+}
+
+// placeEntry adds an entry to an enrolling Competition, or to the end of its
+// waitlist once every place is taken. It returns the waitlist position.
+func (c *Competition) placeEntry(entry Entry) (uint16, error) {
+	if err := c.validateEntry(entry); err != nil {
+		return 0, err
+	}
+	// An invalid format offers no places; Validate refuses it.
+	places, _ := c.Format.RequiredEntries()
+	if len(c.Entries) < places {
+		c.Entries = append(c.Entries, cloneEntry(entry))
+		return 0, nil
+	}
+	if len(c.Waitlist) >= math.MaxUint16 {
+		return 0, ErrCompetitionFull
+	}
+	c.Waitlist = append(c.Waitlist, cloneEntry(entry))
+	return uint16(len(c.Waitlist)), nil
+}
+
+// removeEntry takes an entry out of an enrolling Competition and gives its
+// place to the head of the waitlist.
+func (c *Competition) removeEntry(commandID string, entryID EntryID, now time.Time) (WithdrawalRecord, error) {
+	withdrawal := WithdrawalRecord{CommandID: commandID, WithdrawnAt: now}
+	if index := entryIndex(c.Waitlist, entryID); index >= 0 {
+		withdrawal.WasWaitlisted = true
+		withdrawal.EntrySnapshot = cloneEntry(c.Waitlist[index])
+		c.Waitlist = slices.Delete(c.Waitlist, index, index+1)
+	} else if index := entryIndex(c.Entries, entryID); index >= 0 {
+		withdrawal.EntrySnapshot = cloneEntry(c.Entries[index])
+		c.Entries = slices.Delete(c.Entries, index, index+1)
+		if len(c.Waitlist) > 0 {
+			withdrawal.PromotedEntryID = c.Waitlist[0].ID
+			c.Entries = append(c.Entries, c.Waitlist[0])
+			c.Waitlist = slices.Delete(c.Waitlist, 0, 1)
+		}
+	} else {
+		return WithdrawalRecord{}, ErrEntryNotFound
+	}
+	c.Withdrawals = append(c.Withdrawals, withdrawal)
+	return withdrawal, nil
 }
 
 // TournamentEnrollmentEvidencePrefix is what an organiser desk enrolment cites
@@ -178,45 +212,12 @@ func (c *Competition) withdraw(commandID string, entryID EntryID, now time.Time)
 		return outcome, err
 	}
 	if c.Status == CompetitionStatusEnrolling {
-		withdrawal := WithdrawalRecord{CommandID: commandID, WithdrawnAt: now}
-		if index := entryIndex(c.Entries, entryID); index >= 0 {
-			if len(c.Waitlist) > 0 {
-				promoted := c.Waitlist[0]
-				managed, managedIndex, managedErr :=
-					c.managedAttemptByEntryID(promoted.ID)
-				if managedErr != nil {
-					return WithdrawalOutcome{}, managedErr
-				}
-				if managedIndex >= 0 &&
-					(managed.State != ManagedEntryStateWaitlisted ||
-						managed.AcceptedEntry == nil ||
-						!entriesEqual(*managed.AcceptedEntry, promoted) ||
-						len(managed.History) >=
-							maxManagedTransitionsPerAttempt-1) {
-					return WithdrawalOutcome{}, ErrInvalidCompetition
-				}
-				outcome.PromotedEntryID = promoted.ID
-			}
-			withdrawal.EntrySnapshot = cloneEntry(c.Entries[index])
-			withdrawal.PromotedEntryID = outcome.PromotedEntryID
-			c.Entries = append(c.Entries[:index], c.Entries[index+1:]...)
-			if len(c.Waitlist) > 0 {
-				c.Entries = append(c.Entries, c.Waitlist[0])
-				c.Waitlist = c.Waitlist[1:]
-			}
-		} else if index := entryIndex(c.Waitlist, entryID); index >= 0 {
-			outcome.WasWaitlisted = true
-			withdrawal.WasWaitlisted = true
-			withdrawal.EntrySnapshot = cloneEntry(c.Waitlist[index])
-			c.Waitlist = append(c.Waitlist[:index], c.Waitlist[index+1:]...)
-		} else {
-			return WithdrawalOutcome{}, ErrEntryNotFound
-		}
-		c.Withdrawals = append(c.Withdrawals, withdrawal)
-		c.recordCommand(commandID, action, hash, outcome, now)
-		return outcome, nil
+		var withdrawal WithdrawalRecord
+		withdrawal, err = c.removeEntry(commandID, entryID, now)
+		outcome.WasWaitlisted, outcome.PromotedEntryID = withdrawal.WasWaitlisted, withdrawal.PromotedEntryID
+	} else {
+		outcome, err = c.applyPostLockWithdrawal(commandID, entryID, now)
 	}
-	outcome, err = c.applyPostLockWithdrawal(commandID, entryID, now)
 	if err != nil {
 		return WithdrawalOutcome{}, err
 	}

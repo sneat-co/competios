@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -82,7 +82,7 @@ func (s *ManagedEnrollmentApplicationService) GetCompetition(
 		CompetitionID(request.CompetitionID),
 	)
 	if err != nil {
-		return contract4competios.CompetitionProjection{}, mapManagedEnrollmentError(err)
+		return contract4competios.CompetitionProjection{}, mapEnrollmentError(err)
 	}
 	if _, err := s.resolveOrganiser(ctx, request.Caller, competition); err != nil {
 		return contract4competios.CompetitionProjection{}, err
@@ -93,7 +93,7 @@ func (s *ManagedEnrollmentApplicationService) GetCompetition(
 	attempts, err := competition.ManagedEntryAttemptsSnapshot()
 	if err != nil {
 		return contract4competios.CompetitionProjection{},
-			mapManagedEnrollmentError(err)
+			mapEnrollmentError(err)
 	}
 	for _, attempt := range attempts {
 		if !managedAttemptNeedsOrganiserAttention(attempt) {
@@ -101,9 +101,11 @@ func (s *ManagedEnrollmentApplicationService) GetCompetition(
 		}
 		projection.ApprovalQueue = append(
 			projection.ApprovalQueue,
-			projectManagedOrganiserQueueEntry(
+			projectManagedAttempt(
 				attempt,
-				competition,
+				competition.Version,
+				0,
+				contract4competios.ProjectionPurposeOrganiser,
 			),
 		)
 	}
@@ -122,13 +124,11 @@ func (s *ManagedEnrollmentApplicationService) GetEntry(
 		CompetitionID(request.CompetitionID),
 	)
 	if err != nil {
-		return contract4competios.EntryProjection{}, mapManagedEnrollmentError(err)
+		return contract4competios.EntryProjection{}, mapEnrollmentError(err)
 	}
-	attempt, index, snapshotErr :=
-		competition.managedAttemptByEntryID(EntryID(request.EntryID))
-	if snapshotErr != nil {
-		return contract4competios.EntryProjection{},
-			mapManagedEnrollmentError(snapshotErr)
+	attempt, index, err := competition.managedAttemptByEntryID(EntryID(request.EntryID))
+	if err != nil {
+		return contract4competios.EntryProjection{}, mapEnrollmentError(err)
 	}
 	if index < 0 {
 		if request.Purpose == contract4competios.ProjectionPurposeParticipant {
@@ -157,667 +157,271 @@ func (s *ManagedEnrollmentApplicationService) GetEntry(
 		); resolveErr != nil {
 			return contract4competios.EntryProjection{}, resolveErr
 		}
-	case contract4competios.ProjectionPurposeOrganiser:
+	default:
 		// M4b exposes only the organiser attention queue on the competition
 		// projection. Complete organiser entry detail belongs to M4c.
 		return contract4competios.EntryProjection{}, contract4competios.ErrNotFound
-	default:
-		return contract4competios.EntryProjection{}, contract4competios.ErrNotFound
 	}
-	return projectManagedEntry(attempt, competition, request.Purpose), nil
+	return projectManagedAttempt(
+		attempt,
+		competition.Version,
+		uint16(entryIndex(competition.Waitlist, attempt.EntryID)+1),
+		request.Purpose,
+	), nil
 }
 
 func (s *ManagedEnrollmentApplicationService) RequestEntry(
 	ctx context.Context,
 	command contract4competios.RequestEntryCommand,
 ) (contract4competios.EntryOutcome, error) {
-	expected, err := parseManagedEntryCommandBase(command.EntryCommandBase)
+	internal, current, err := s.startAttempt(ctx, command.EntryCommandBase, command.Participant, ManagedEntryOriginRequest)
 	if err != nil {
 		return contract4competios.EntryOutcome{}, err
 	}
-	participantID, kind, selected, err := managedParticipantReference(
-		command.Participant,
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, err
+	if current.Visibility != VisibilityPublic {
+		return contract4competios.EntryOutcome{}, contract4competios.ErrNotFound
 	}
-	current, err := s.competitions.Get(
-		ctx,
-		CompetitionID(command.CompetitionID),
-	)
-	if err != nil || current.Visibility != VisibilityPublic {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
-	}
-	if kind == ParticipantKindPerson &&
+	if internal.Kind == ParticipantKindPerson &&
 		current.EnrollmentPolicy == EnrollmentPolicyOpen {
-		attempts, snapshotErr := current.managedEntryAttemptsSnapshot()
-		if snapshotErr != nil {
-			return contract4competios.EntryOutcome{},
-				mapManagedEnrollmentError(snapshotErr)
+		attempts, err := current.managedEntryAttemptsSnapshot()
+		if err != nil {
+			return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 		}
-		hasManagedHistory := false
-		for _, attempt := range attempts {
-			if attempt.EntryID == EntryID(command.EntryID) ||
-				attempt.ParticipantID == participantID {
-				hasManagedHistory = true
-				break
-			}
-		}
-		if !hasManagedHistory {
+		if !slices.ContainsFunc(attempts, func(attempt ManagedEntryAttempt) bool {
+			return attempt.EntryID == internal.EntryID || attempt.ParticipantID == internal.ParticipantID
+		}) {
 			return s.individual.RequestEntry(ctx, command)
 		}
 	}
-	internal := managedEntryCommand{
-		CommandID:                string(command.Metadata.CommandID),
-		ExpectedAggregateVersion: expected,
-		EntryID:                  EntryID(command.EntryID),
-		ParticipantID:            participantID,
-		Kind:                     kind,
-		Origin:                   ManagedEntryOriginRequest,
-		SelectedMembers:          selected,
-	}
-	reservationRequest := managedAuthorityReservationRequest(
-		command.EntryCommandBase,
-	)
-	if kind == ParticipantKindPerson {
-		reserved, reserveErr := s.reserveIndividual(
-			ctx,
-			command.Caller,
-			reservationRequest,
-			participantID,
-		)
-		if reserveErr != nil {
-			return contract4competios.EntryOutcome{}, reserveErr
-		}
-		applyIndividualReservation(&internal, reserved)
-	} else {
-		reserved, reserveErr := s.reserveTeamProposal(
-			ctx,
-			command.Caller,
-			SpaceID(participantID),
-			reservationRequest,
-		)
-		if reserveErr != nil {
-			return contract4competios.EntryOutcome{}, reserveErr
-		}
-		applyTeamReservation(&internal, reserved)
-	}
-	// Competition-fit details are protected application data. Resolve and
-	// reserve the participant authority first so an unauthorised caller cannot
-	// probe roster bounds or participant-kind compatibility by varying input.
-	if !managedSelectedMembersFitCompetition(current, kind, selected) {
-		return contract4competios.EntryOutcome{},
-			contract4competios.ErrInvalidTransition
-	}
-	now := s.now()
-	if kind == ParticipantKindPerson {
-		internal.AcceptedAt = now
-	}
-	if !current.validManagedAuthorityReservation(
-		internal,
-		managedEntryActionRequest,
-		now,
-	) {
-		return contract4competios.EntryOutcome{},
-			contract4competios.ErrInvalidTransition
-	}
-	if replayed, found, replayErr := current.replayManagedEntryMutation(
-		internal,
-		managedEntryActionRequest,
-	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(replayErr)
-	} else if found {
-		purpose := contract4competios.ProjectionPurposeParticipant
-		if kind == ParticipantKindTeam {
-			purpose = ""
-		}
-		return projectManagedEntryOutcome(
-			command.CompetitionID,
-			replayed,
-			purpose,
-		), nil
-	}
-	var outcome ManagedEntryMutationOutcome
-	_, err = s.competitions.Update(
-		ctx,
-		CompetitionID(command.CompetitionID),
-		func(competition *Competition) error {
+	return s.mutate(ctx, command.EntryCommandBase, current, internal, managedEntryActionRequest,
+		func(competition *Competition, internal managedEntryCommand, now time.Time) (ManagedEntryMutationOutcome, error) {
 			if competition.Visibility != VisibilityPublic {
-				return ErrCompetitionNotFound
+				return ManagedEntryMutationOutcome{}, ErrCompetitionNotFound
 			}
-			mutationCommand := internal
-			mutationNow := s.now()
-			if kind == ParticipantKindPerson {
-				mutationCommand.AcceptedAt = mutationNow
-			}
-			var updateErr error
-			outcome, updateErr = competition.requestManagedEntry(
-				mutationCommand,
-				mutationNow,
-			)
-			return updateErr
+			return competition.requestManagedEntry(internal, now)
 		},
 	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
-	}
-	purpose := contract4competios.ProjectionPurposeParticipant
-	if kind == ParticipantKindTeam {
-		purpose = ""
-	}
-	return projectManagedEntryOutcome(command.CompetitionID, outcome, purpose), nil
 }
 
 func (s *ManagedEnrollmentApplicationService) InviteEntry(
 	ctx context.Context,
 	command contract4competios.InviteEntryCommand,
 ) (contract4competios.EntryOutcome, error) {
-	expected, err := parseManagedEntryCommandBase(command.EntryCommandBase)
+	internal, current, err := s.startAttempt(ctx, command.EntryCommandBase, command.Participant, ManagedEntryOriginInvitation)
 	if err != nil {
 		return contract4competios.EntryOutcome{}, err
 	}
-	participantID, kind, selected, err := managedParticipantReference(
-		command.Participant,
-	)
+	return s.mutate(ctx, command.EntryCommandBase, current, internal, managedEntryActionInvite, (*Competition).inviteManagedEntry)
+}
+
+func (s *ManagedEnrollmentApplicationService) startAttempt(
+	ctx context.Context,
+	command contract4competios.EntryCommandBase,
+	participant contract4competios.ParticipantReference,
+	origin ManagedEntryOrigin,
+) (managedEntryCommand, *Competition, error) {
+	expected, err := parseManagedEntryCommandBase(command)
 	if err != nil {
-		return contract4competios.EntryOutcome{}, err
+		return managedEntryCommand{}, nil, err
 	}
-	current, err := s.competitions.Get(
-		ctx,
-		CompetitionID(command.CompetitionID),
-	)
+	participantID, kind, selected, err := managedParticipantReference(participant)
 	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
+		return managedEntryCommand{}, nil, err
 	}
-	reservedOrganiser, err := s.reserveOrganiser(
-		ctx,
-		command.Caller,
-		current,
-		managedAuthorityReservationRequest(command.EntryCommandBase),
-	)
+	current, err := s.competitions.Get(ctx, CompetitionID(command.CompetitionID))
 	if err != nil {
-		return contract4competios.EntryOutcome{}, err
+		return managedEntryCommand{}, nil, mapEnrollmentError(err)
 	}
-	if !managedSelectedMembersFitCompetition(current, kind, selected) {
-		return contract4competios.EntryOutcome{},
-			contract4competios.ErrInvalidTransition
-	}
-	internal := managedEntryCommand{
+	return managedEntryCommand{
 		CommandID:                string(command.Metadata.CommandID),
 		ExpectedAggregateVersion: expected,
 		EntryID:                  EntryID(command.EntryID),
 		ParticipantID:            participantID,
 		Kind:                     kind,
-		Origin:                   ManagedEntryOriginInvitation,
+		Origin:                   origin,
 		SelectedMembers:          selected,
-	}
-	applyOrganiserReservation(&internal, reservedOrganiser)
-	now := s.now()
-	if !current.validManagedAuthorityReservation(
-		internal,
-		managedEntryActionInvite,
-		now,
-	) {
-		return contract4competios.EntryOutcome{},
-			contract4competios.ErrInvalidTransition
-	}
-	if replayed, found, replayErr := current.replayManagedEntryMutation(
-		internal,
-		managedEntryActionInvite,
-	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(replayErr)
-	} else if found {
-		return projectManagedEntryOutcome(
-			command.CompetitionID,
-			replayed,
-			contract4competios.ProjectionPurposeOrganiser,
-		), nil
-	}
-	var outcome ManagedEntryMutationOutcome
-	_, err = s.competitions.Update(
-		ctx,
-		CompetitionID(command.CompetitionID),
-		func(competition *Competition) error {
-			mutationNow := s.now()
-			var updateErr error
-			outcome, updateErr = competition.inviteManagedEntry(
-				internal,
-				mutationNow,
-			)
-			return updateErr
-		},
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
-	}
-	return projectManagedEntryOutcome(
-		command.CompetitionID,
-		outcome,
-		contract4competios.ProjectionPurposeOrganiser,
-	), nil
+	}, current, nil
 }
 
 func (s *ManagedEnrollmentApplicationService) AcceptEntry(
 	ctx context.Context,
 	command contract4competios.AcceptEntryCommand,
 ) (contract4competios.EntryOutcome, error) {
-	expected, err := parseManagedEntryCommandBase(command.EntryCommandBase)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, err
-	}
-	current, err := s.competitions.Get(
-		ctx,
-		CompetitionID(command.CompetitionID),
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
-	}
-	attempt, index, snapshotErr := current.managedAttemptForCommand(
-		EntryID(command.EntryID),
-		string(command.Metadata.CommandID),
-		managedEntryActionAccept,
-	)
-	if snapshotErr != nil {
-		attempt, index, err = current.managedAttemptByEntryID(
-			EntryID(command.EntryID),
-		)
-		if err != nil {
-			return contract4competios.EntryOutcome{},
-				mapManagedEnrollmentError(err)
-		}
-	}
-	if index < 0 {
-		return contract4competios.EntryOutcome{}, contract4competios.ErrNotFound
-	}
-	internal := managedApplicationCommandForAttempt(
-		command.EntryCommandBase,
-		expected,
-		attempt,
-	)
-	reservationRequest := managedAuthorityReservationRequest(
-		command.EntryCommandBase,
-	)
-	purpose := contract4competios.ProjectionPurposeParticipant
-	if attempt.Kind == ParticipantKindPerson {
-		reserved, reserveErr := s.reserveIndividual(
-			ctx,
-			command.Caller,
-			reservationRequest,
-			attempt.ParticipantID,
-		)
-		if reserveErr != nil {
-			return contract4competios.EntryOutcome{}, reserveErr
-		}
-		applyIndividualReservation(&internal, reserved)
-	} else {
-		purpose = contract4competios.ProjectionPurposeTeamManager
-		reserved, reserveErr := s.reserveTeamAcceptance(
-			ctx,
-			command.Caller,
-			SpaceID(attempt.ParticipantID),
-			rosterMemberIDs(attempt.SelectedMembers),
-			reservationRequest,
-		)
-		if reserveErr != nil {
-			return contract4competios.EntryOutcome{}, reserveErr
-		}
-		roster, rosterErr := canonicalRosterMembers(reserved.Roster)
-		if rosterErr != nil {
-			return contract4competios.EntryOutcome{},
-				contract4competios.ErrInvalidTransition
-		}
-		applyTeamAcceptanceReservation(&internal, reserved)
-		internal.AcceptedAt = reserved.AcceptedAt
-		internal.AcceptedRoster = roster
-	}
-	if snapshotErr != nil {
-		return contract4competios.EntryOutcome{},
-			mapManagedEnrollmentError(snapshotErr)
-	}
-	now := s.now()
-	if attempt.Kind == ParticipantKindPerson {
-		internal.AcceptedAt = now
-	}
-	if !current.validManagedAuthorityReservation(
-		internal,
-		managedEntryActionAccept,
-		now,
-	) {
-		return contract4competios.EntryOutcome{},
-			contract4competios.ErrInvalidTransition
-	}
-	if replayed, found, replayErr := current.replayManagedEntryMutation(
-		internal,
-		managedEntryActionAccept,
-	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(replayErr)
-	} else if found {
-		return projectManagedEntryOutcome(
-			command.CompetitionID,
-			replayed,
-			purpose,
-		), nil
-	}
-	var outcome ManagedEntryMutationOutcome
-	_, err = s.competitions.Update(
-		ctx,
-		CompetitionID(command.CompetitionID),
-		func(competition *Competition) error {
-			mutationCommand := internal
-			mutationNow := s.now()
-			if attempt.Kind == ParticipantKindPerson {
-				mutationCommand.AcceptedAt = mutationNow
-			}
-			var updateErr error
-			outcome, updateErr = competition.acceptManagedEntry(
-				mutationCommand,
-				mutationNow,
-			)
-			return updateErr
-		},
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
-	}
-	return projectManagedEntryOutcome(command.CompetitionID, outcome, purpose), nil
+	return s.changeAttempt(ctx, command.EntryCommandBase, managedEntryActionAccept, (*Competition).acceptManagedEntry, nil)
 }
 
 func (s *ManagedEnrollmentApplicationService) ApproveEntry(
 	ctx context.Context,
 	command contract4competios.ApproveEntryCommand,
 ) (contract4competios.EntryOutcome, error) {
-	return s.mutateAsOrganiser(
-		ctx,
-		command.EntryCommandBase,
-		managedEntryActionApprove,
-		func(
-			competition *Competition,
-			internal managedEntryCommand,
-			now time.Time,
-		) (ManagedEntryMutationOutcome, error) {
-			return competition.approveManagedEntry(internal, now)
-		},
-	)
+	return s.changeAttempt(ctx, command.EntryCommandBase, managedEntryActionApprove, (*Competition).approveManagedEntry, nil)
 }
 
 func (s *ManagedEnrollmentApplicationService) RejectEntry(
 	ctx context.Context,
 	command contract4competios.RejectEntryCommand,
 ) (contract4competios.EntryOutcome, error) {
-	return s.mutateAsOrganiser(
-		ctx,
-		command.EntryCommandBase,
-		managedEntryActionReject,
-		func(
-			competition *Competition,
-			internal managedEntryCommand,
-			now time.Time,
-		) (ManagedEntryMutationOutcome, error) {
-			return competition.rejectManagedEntry(internal, now)
-		},
-	)
+	return s.changeAttempt(ctx, command.EntryCommandBase, managedEntryActionReject, (*Competition).rejectManagedEntry, nil)
 }
 
 func (s *ManagedEnrollmentApplicationService) RevokeInvitation(
 	ctx context.Context,
 	command contract4competios.RevokeInvitationCommand,
 ) (contract4competios.EntryOutcome, error) {
-	return s.mutateAsOrganiser(
-		ctx,
-		command.EntryCommandBase,
-		managedEntryActionRevoke,
-		func(
-			competition *Competition,
-			internal managedEntryCommand,
-			now time.Time,
-		) (ManagedEntryMutationOutcome, error) {
-			return competition.revokeManagedInvitation(internal, now)
-		},
-	)
-}
-
-type managedOrganiserMutation func(
-	*Competition,
-	managedEntryCommand,
-	time.Time,
-) (ManagedEntryMutationOutcome, error)
-
-func (s *ManagedEnrollmentApplicationService) mutateAsOrganiser(
-	ctx context.Context,
-	command contract4competios.EntryCommandBase,
-	action string,
-	mutate managedOrganiserMutation,
-) (contract4competios.EntryOutcome, error) {
-	expected, err := parseManagedEntryCommandBase(command)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, err
-	}
-	current, err := s.competitions.Get(
-		ctx,
-		CompetitionID(command.CompetitionID),
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
-	}
-	reserved, err := s.reserveOrganiser(
-		ctx,
-		command.Caller,
-		current,
-		managedAuthorityReservationRequest(command),
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, err
-	}
-	attempt, index, snapshotErr := current.managedAttemptForCommand(
-		EntryID(command.EntryID),
-		string(command.Metadata.CommandID),
-		action,
-	)
-	if snapshotErr != nil {
-		return contract4competios.EntryOutcome{},
-			mapManagedEnrollmentError(snapshotErr)
-	}
-	if index < 0 {
-		return contract4competios.EntryOutcome{}, contract4competios.ErrNotFound
-	}
-	internal := managedApplicationCommandForAttempt(command, expected, attempt)
-	applyOrganiserReservation(&internal, reserved)
-	now := s.now()
-	if !current.validManagedAuthorityReservation(
-		internal,
-		action,
-		now,
-	) {
-		return contract4competios.EntryOutcome{},
-			contract4competios.ErrInvalidTransition
-	}
-	if replayed, found, replayErr := current.replayManagedEntryMutation(
-		internal,
-		action,
-	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(replayErr)
-	} else if found {
-		return projectManagedEntryOutcome(
-			command.CompetitionID,
-			replayed,
-			contract4competios.ProjectionPurposeOrganiser,
-		), nil
-	}
-	var outcome ManagedEntryMutationOutcome
-	_, err = s.competitions.Update(
-		ctx,
-		CompetitionID(command.CompetitionID),
-		func(competition *Competition) error {
-			replayed, found, replayErr := competition.replayManagedEntryMutation(
-				internal,
-				action,
-			)
-			if replayErr != nil {
-				return replayErr
-			}
-			if found {
-				outcome = replayed
-				return nil
-			}
-			if internal.ExpectedAggregateVersion != competition.Version {
-				return &CompetitionStaleVersionError{
-					CurrentAggregateVersion: competition.Version,
-				}
-			}
-			liveAttempt, liveIndex, snapshotErr :=
-				competition.managedAttemptByEntryID(
-					EntryID(command.EntryID),
-				)
-			if snapshotErr != nil {
-				return snapshotErr
-			}
-			if liveIndex < 0 ||
-				liveAttempt.ParticipantID != attempt.ParticipantID ||
-				liveAttempt.Kind != attempt.Kind ||
-				!managedCommandMatchesAttempt(internal, liveAttempt) {
-				return ErrEntryNotFound
-			}
-			mutationNow := s.now()
-			var updateErr error
-			outcome, updateErr = mutate(
-				competition,
-				internal,
-				mutationNow,
-			)
-			return updateErr
-		},
-	)
-	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
-	}
-	return projectManagedEntryOutcome(
-		command.CompetitionID,
-		outcome,
-		contract4competios.ProjectionPurposeOrganiser,
-	), nil
+	return s.changeAttempt(ctx, command.EntryCommandBase, managedEntryActionRevoke, (*Competition).revokeManagedInvitation, nil)
 }
 
 func (s *ManagedEnrollmentApplicationService) WithdrawEntry(
 	ctx context.Context,
 	command contract4competios.WithdrawEntryCommand,
 ) (contract4competios.EntryOutcome, error) {
-	expected, err := parseManagedEntryCommandBase(command.EntryCommandBase)
+	return s.changeAttempt(ctx, command.EntryCommandBase, managedEntryActionWithdraw, (*Competition).withdrawManagedEntry,
+		func() (contract4competios.EntryOutcome, error) { return s.individual.WithdrawEntry(ctx, command) },
+	)
+}
+
+type managedEntryMutation func(
+	*Competition,
+	managedEntryCommand,
+	time.Time,
+) (ManagedEntryMutationOutcome, error)
+
+// changeAttempt runs a command on an existing attempt. An entry that has no
+// managed attempt belongs to the released individual flow, where the action
+// has one.
+func (s *ManagedEnrollmentApplicationService) changeAttempt(
+	ctx context.Context,
+	command contract4competios.EntryCommandBase,
+	action string,
+	mutation managedEntryMutation,
+	released func() (contract4competios.EntryOutcome, error),
+) (contract4competios.EntryOutcome, error) {
+	expected, err := parseManagedEntryCommandBase(command)
 	if err != nil {
 		return contract4competios.EntryOutcome{}, err
 	}
-	current, err := s.competitions.Get(
-		ctx,
-		CompetitionID(command.CompetitionID),
-	)
+	current, err := s.competitions.Get(ctx, CompetitionID(command.CompetitionID))
 	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 	}
-	attempt, index, snapshotErr := current.managedAttemptForCommand(
+	attempt, found, lookupErr := current.managedAttemptForCommand(
 		EntryID(command.EntryID),
 		string(command.Metadata.CommandID),
-		managedEntryActionWithdraw,
+		action,
 	)
-	if snapshotErr != nil {
-		attempt, index, err = current.managedAttemptByEntryID(
-			EntryID(command.EntryID),
-		)
-		if err != nil {
-			return contract4competios.EntryOutcome{},
-				mapManagedEnrollmentError(err)
+	decision, _ := managedAuthorityDecisionAndScope(action, attempt.Kind, attempt.ParticipantID, current.OwnerSpaceID)
+	if !found && decision != EnrollmentAuthorityOrganiser {
+		if lookupErr != nil && !errors.Is(lookupErr, ErrCommandConflict) {
+			return contract4competios.EntryOutcome{}, mapEnrollmentError(lookupErr)
 		}
+		if released != nil {
+			return released()
+		}
+		return contract4competios.EntryOutcome{}, contract4competios.ErrNotFound
 	}
-	if index < 0 {
-		return s.individual.WithdrawEntry(ctx, command)
+	internal := managedEntryCommand{
+		CommandID:                string(command.Metadata.CommandID),
+		ExpectedAggregateVersion: expected,
+		EntryID:                  attempt.EntryID,
+		ParticipantID:            attempt.ParticipantID,
+		Kind:                     attempt.Kind,
+		Origin:                   attempt.Origin,
+		InvitationCommandID:      attempt.InvitationCommandID,
+		SelectedMembers:          cloneRosterMembers(attempt.SelectedMembers),
 	}
-	internal := managedApplicationCommandForAttempt(
-		command.EntryCommandBase,
-		expected,
-		attempt,
-	)
-	reservationRequest := managedAuthorityReservationRequest(
-		command.EntryCommandBase,
-	)
-	purpose := contract4competios.ProjectionPurposeParticipant
-	if attempt.Kind == ParticipantKindPerson {
-		reserved, reserveErr := s.reserveIndividual(
+	// Only an authorised caller learns that the lookup failed.
+	if err := s.authorise(ctx, command, current, &internal, action); err != nil {
+		return contract4competios.EntryOutcome{}, err
+	}
+	if lookupErr != nil || !found {
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(lookupErr)
+	}
+	return s.mutateAuthorised(ctx, command, current, internal, action, mutation)
+}
+
+func (s *ManagedEnrollmentApplicationService) mutate(
+	ctx context.Context,
+	command contract4competios.EntryCommandBase,
+	current *Competition,
+	internal managedEntryCommand,
+	action string,
+	mutation managedEntryMutation,
+) (contract4competios.EntryOutcome, error) {
+	if err := s.authorise(ctx, command, current, &internal, action); err != nil {
+		return contract4competios.EntryOutcome{}, err
+	}
+	// Competition-fit details are protected application data. Resolve and
+	// reserve the participant authority first so an unauthorised caller cannot
+	// probe roster bounds or participant-kind compatibility by varying input.
+	if internal.Kind != current.ParticipantKind ||
+		internal.Kind == ParticipantKindTeam && len(internal.SelectedMembers) > current.RosterPolicy.MaxTeamMembers {
+		return contract4competios.EntryOutcome{}, contract4competios.ErrInvalidTransition
+	}
+	return s.mutateAuthorised(ctx, command, current, internal, action, mutation)
+}
+
+func (s *ManagedEnrollmentApplicationService) mutateAuthorised(
+	ctx context.Context,
+	command contract4competios.EntryCommandBase,
+	current *Competition,
+	internal managedEntryCommand,
+	action string,
+	mutation managedEntryMutation,
+) (contract4competios.EntryOutcome, error) {
+	if !current.validManagedAuthorityReservation(internal, action, s.now()) {
+		return contract4competios.EntryOutcome{}, contract4competios.ErrInvalidTransition
+	}
+	outcome, replayed, err := current.replayManagedEntryMutation(internal, action)
+	if err == nil && !replayed {
+		_, err = s.competitions.Update(
 			ctx,
-			command.Caller,
-			reservationRequest,
-			attempt.ParticipantID,
+			CompetitionID(command.CompetitionID),
+			func(competition *Competition) error {
+				// A command that has lost its race is stale, even if its
+				// authority expired while the store retried.
+				if _, processed := competition.ProcessedCommands[internal.CommandID]; !processed &&
+					competition.Version != internal.ExpectedAggregateVersion {
+					return &CompetitionStaleVersionError{CurrentAggregateVersion: competition.Version}
+				}
+				now := s.now()
+				if internal.Kind == ParticipantKindPerson &&
+					(action == managedEntryActionRequest || action == managedEntryActionAccept) {
+					internal.AcceptedAt = now
+				}
+				var mutationErr error
+				outcome, mutationErr = mutation(competition, internal, now)
+				return mutationErr
+			},
 		)
-		if reserveErr != nil {
-			return contract4competios.EntryOutcome{}, reserveErr
-		}
-		applyIndividualReservation(&internal, reserved)
-	} else {
-		purpose = contract4competios.ProjectionPurposeTeamManager
-		reserved, reserveErr := s.reserveTeamManager(
-			ctx,
-			command.Caller,
-			SpaceID(attempt.ParticipantID),
-			reservationRequest,
-		)
-		if reserveErr != nil {
-			return contract4competios.EntryOutcome{}, reserveErr
-		}
-		applyTeamReservation(&internal, reserved)
 	}
-	if snapshotErr != nil {
-		return contract4competios.EntryOutcome{},
-			mapManagedEnrollmentError(snapshotErr)
-	}
-	now := s.now()
-	if !current.validManagedAuthorityReservation(
-		internal,
-		managedEntryActionWithdraw,
-		now,
-	) {
-		return contract4competios.EntryOutcome{},
-			contract4competios.ErrInvalidTransition
-	}
-	if replayed, found, replayErr := current.replayManagedEntryMutation(
-		internal,
-		managedEntryActionWithdraw,
-	); replayErr != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(replayErr)
-	} else if found {
-		return projectManagedEntryOutcome(
-			command.CompetitionID,
-			replayed,
-			purpose,
-		), nil
-	}
-	var outcome ManagedEntryMutationOutcome
-	_, err = s.competitions.Update(
-		ctx,
-		CompetitionID(command.CompetitionID),
-		func(competition *Competition) error {
-			liveAttempt, liveIndex, snapshotErr :=
-				competition.managedAttemptByEntryID(
-					EntryID(command.EntryID),
-				)
-			if snapshotErr != nil {
-				return snapshotErr
-			}
-			if liveIndex < 0 ||
-				liveAttempt.ParticipantID != attempt.ParticipantID ||
-				liveAttempt.Kind != attempt.Kind ||
-				!managedCommandMatchesAttempt(internal, liveAttempt) {
-				return ErrEntryNotFound
-			}
-			mutationNow := s.now()
-			var updateErr error
-			outcome, updateErr = competition.withdrawManagedEntry(
-				internal,
-				mutationNow,
-			)
-			return updateErr
-		},
-	)
 	if err != nil {
-		return contract4competios.EntryOutcome{}, mapManagedEnrollmentError(err)
+		return contract4competios.EntryOutcome{}, mapEnrollmentError(err)
 	}
-	return projectManagedEntryOutcome(command.CompetitionID, outcome, purpose), nil
+	return contract4competios.EntryOutcome{
+		CompetitionID: command.CompetitionID,
+		Entry: projectManagedAttempt(
+			outcome.Attempt,
+			outcome.AggregateVersion,
+			outcome.WaitlistPosition,
+			managedOutcomePurpose(internal, action),
+		),
+		Replayed: outcome.Replayed,
+	}, nil
+}
+
+// managedOutcomePurpose returns for whom the outcome of an action is
+// projected. Proposing a Team gives no authority to manage its entry.
+func managedOutcomePurpose(command managedEntryCommand, action string) contract4competios.ProjectionPurpose {
+	switch decision, _ := managedAuthorityDecisionAndScope(action, command.Kind, command.ParticipantID, ""); decision {
+	case EnrollmentAuthorityOrganiser:
+		return contract4competios.ProjectionPurposeOrganiser
+	case EnrollmentAuthorityIndividualSelf:
+		return contract4competios.ProjectionPurposeParticipant
+	case EnrollmentAuthorityTeamProposal:
+		return ""
+	default:
+		return contract4competios.ProjectionPurposeTeamManager
+	}
 }
 
 func parseManagedEntryCommandBase(
@@ -854,9 +458,6 @@ func managedParticipantReference(
 		if participant.TeamSpaceID == "" || participant.UserID != "" {
 			return "", "", nil, contract4competios.ErrInvalidTransition
 		}
-		if len(participant.SelectedMemberIDs) > maxManagedSelectedMembers {
-			return "", "", nil, contract4competios.ErrInvalidTransition
-		}
 		selected := make([]RosterMember, len(participant.SelectedMemberIDs))
 		for index, memberID := range participant.SelectedMemberIDs {
 			selected[index] = RosterMember{UserID: string(memberID)}
@@ -881,8 +482,8 @@ func canonicalRosterMembers(
 		return nil, ErrInvalidEntry
 	}
 	result := append([]RosterMember(nil), members...)
-	sort.Slice(result, func(left, right int) bool {
-		return result[left].UserID < result[right].UserID
+	slices.SortFunc(result, func(left, right RosterMember) int {
+		return strings.Compare(left.UserID, right.UserID)
 	})
 	for index, member := range result {
 		if strings.TrimSpace(member.UserID) == "" ||
@@ -893,145 +494,12 @@ func canonicalRosterMembers(
 	return result, nil
 }
 
-func managedSelectedMembersFitCompetition(
-	competition *Competition,
-	kind ParticipantKind,
-	selected []RosterMember,
-) bool {
-	if competition == nil || competition.ParticipantKind != kind {
-		return false
-	}
-	return kind != ParticipantKindTeam ||
-		len(selected) <= competition.RosterPolicy.MaxTeamMembers
-}
-
 func rosterMemberIDs(members []RosterMember) []string {
 	result := make([]string, len(members))
 	for index, member := range members {
 		result[index] = member.UserID
 	}
 	return result
-}
-
-func managedApplicationCommandForAttempt(
-	command contract4competios.EntryCommandBase,
-	expected int64,
-	attempt ManagedEntryAttempt,
-) managedEntryCommand {
-	return managedEntryCommand{
-		CommandID:                string(command.Metadata.CommandID),
-		ExpectedAggregateVersion: expected,
-		EntryID:                  attempt.EntryID,
-		ParticipantID:            attempt.ParticipantID,
-		Kind:                     attempt.Kind,
-		Origin:                   attempt.Origin,
-		InvitationCommandID:      attempt.InvitationCommandID,
-		SelectedMembers:          append([]RosterMember(nil), attempt.SelectedMembers...),
-	}
-}
-
-func managedAuthorityReservationRequest(
-	command contract4competios.EntryCommandBase,
-) EnrollmentAuthorityReservationRequest {
-	return EnrollmentAuthorityReservationRequest{
-		CommandID:     string(command.Metadata.CommandID),
-		CompetitionID: CompetitionID(command.CompetitionID),
-		EntryID:       EntryID(command.EntryID),
-	}
-}
-
-func applyIndividualReservation(
-	command *managedEntryCommand,
-	reserved ReservedIndividualEnrollmentIdentity,
-) {
-	command.ActorUserID = reserved.UserID
-	command.ActorRole = "self"
-	command.AuthorityEvidenceID = reserved.EvidenceID
-	command.AuthorityReservation =
-		cloneEnrollmentAuthorityReservation(&reserved.Reservation)
-}
-
-func applyOrganiserReservation(
-	command *managedEntryCommand,
-	reserved ReservedCompetitionOrganiserIdentity,
-) {
-	command.ActorUserID = reserved.UserID
-	command.ActorRole = reserved.Role
-	command.AuthorityEvidenceID = reserved.EvidenceID
-	command.AuthorityReservation =
-		cloneEnrollmentAuthorityReservation(&reserved.Reservation)
-}
-
-func applyTeamReservation(
-	command *managedEntryCommand,
-	reserved ReservedTeamEnrollmentIdentity,
-) {
-	command.ActorUserID = reserved.UserID
-	command.ActorRole = reserved.Role
-	command.AuthorityEvidenceID = reserved.EvidenceID
-	command.AuthorityReservation =
-		cloneEnrollmentAuthorityReservation(&reserved.Reservation)
-}
-
-func applyTeamAcceptanceReservation(
-	command *managedEntryCommand,
-	reserved ReservedTeamEntryAcceptance,
-) {
-	command.ActorUserID = reserved.UserID
-	command.ActorRole = reserved.Role
-	command.AuthorityEvidenceID = reserved.EvidenceID
-	command.AuthorityReservation =
-		cloneEnrollmentAuthorityReservation(&reserved.Reservation)
-}
-
-func projectManagedEntry(
-	attempt ManagedEntryAttempt,
-	competition *Competition,
-	purpose contract4competios.ProjectionPurpose,
-) contract4competios.EntryProjection {
-	return projectManagedAttempt(
-		attempt,
-		competition.Version,
-		managedWaitlistPosition(competition, attempt),
-		purpose,
-	)
-}
-
-func projectManagedOrganiserQueueEntry(
-	attempt ManagedEntryAttempt,
-	competition *Competition,
-) contract4competios.EntryProjection {
-	projection := projectManagedAttempt(
-		attempt,
-		competition.Version,
-		managedWaitlistPosition(competition, attempt),
-		contract4competios.ProjectionPurposeOrganiser,
-	)
-	projection.InvitationID = ""
-	projection.History = nil
-	return projection
-}
-
-func projectManagedEntryOutcome(
-	competitionID contract4competios.CompetitionID,
-	outcome ManagedEntryMutationOutcome,
-	purpose contract4competios.ProjectionPurpose,
-) contract4competios.EntryOutcome {
-	entry := projectManagedAttempt(
-		outcome.Attempt,
-		outcome.AggregateVersion,
-		outcome.WaitlistPosition,
-		purpose,
-	)
-	if purpose == contract4competios.ProjectionPurposeOrganiser {
-		entry.InvitationID = ""
-		entry.History = nil
-	}
-	return contract4competios.EntryOutcome{
-		CompetitionID: competitionID,
-		Entry:         entry,
-		Replayed:      outcome.Replayed,
-	}
 }
 
 func projectManagedAttempt(
@@ -1074,6 +542,10 @@ func projectManagedAttempt(
 			}
 	}
 	projection.AvailableActions = managedAvailableActions(attempt, purpose)
+	if purpose == contract4competios.ProjectionPurposeOrganiser {
+		projection.InvitationID = ""
+		projection.History = nil
+	}
 	return projection
 }
 
@@ -1141,20 +613,6 @@ func managedAttemptNeedsOrganiserAttention(attempt ManagedEntryAttempt) bool {
 	)) > 0
 }
 
-func managedWaitlistPosition(
-	competition *Competition,
-	attempt ManagedEntryAttempt,
-) uint16 {
-	if attempt.State != ManagedEntryStateWaitlisted {
-		return 0
-	}
-	index := entryIndex(competition.Waitlist, attempt.EntryID)
-	if index < 0 || index >= int(^uint16(0)) {
-		return 0
-	}
-	return uint16(index + 1)
-}
-
 func managedEntryStateToContract(
 	state ManagedEntryState,
 ) contract4competios.EntryState {
@@ -1178,145 +636,118 @@ func managedEntryStateToContract(
 	}
 }
 
-func mapManagedEnrollmentError(err error) error {
-	if err == nil {
-		return contract4competios.ErrNotFound
+// reservedAuthority is the answer of any enrolment authority to a reservation.
+type reservedAuthority struct {
+	userID      string
+	role        string
+	evidenceID  string
+	scopeID     string
+	reservation EnrollmentAuthorityReservation
+	acceptedAt  time.Time
+	roster      []RosterMember
+}
+
+func reservedTeamAuthority(identity TeamEnrollmentIdentity, reservation EnrollmentAuthorityReservation) reservedAuthority {
+	return reservedAuthority{
+		userID:      identity.UserID,
+		role:        identity.Role,
+		evidenceID:  identity.EvidenceID,
+		scopeID:     string(identity.TeamSpaceID),
+		reservation: reservation,
 	}
-	var stale *CompetitionStaleVersionError
-	if errors.As(err, &stale) {
-		return &contract4competios.StaleVersionError{
-			CurrentAggregateVersion: opaqueAggregateVersion(
-				stale.CurrentAggregateVersion,
-			),
-		}
+}
+
+// authorise reserves the authority that an action needs and records it in the
+// command.
+func (s *ManagedEnrollmentApplicationService) authorise(
+	ctx context.Context,
+	base contract4competios.EntryCommandBase,
+	competition *Competition,
+	command *managedEntryCommand,
+	action string,
+) error {
+	request := EnrollmentAuthorityReservationRequest{
+		CommandID:     command.CommandID,
+		CompetitionID: CompetitionID(base.CompetitionID),
+		EntryID:       EntryID(base.EntryID),
 	}
-	switch {
-	case errors.Is(err, ErrCompetitionNotFound),
-		errors.Is(err, ErrEntryNotFound):
-		return contract4competios.ErrNotFound
-	case errors.Is(err, ErrCommandConflict):
-		return contract4competios.ErrCommandConflict
-	case errors.Is(err, ErrInvalidCommand),
-		errors.Is(err, ErrInvalidCompetition),
-		errors.Is(err, ErrInvalidEntry),
-		errors.Is(err, ErrCompetitionNotEnrolling),
-		errors.Is(err, ErrDuplicateParticipant),
-		errors.Is(err, ErrCompetitionFull),
-		errors.Is(err, ErrEntryTransitionNotAllowed),
-		errors.Is(err, ErrEnrollmentInvitationRequired):
-		return contract4competios.ErrInvalidTransition
-	default:
+	decision, scopeID := managedAuthorityDecisionAndScope(action, command.Kind, command.ParticipantID, competition.OwnerSpaceID)
+	var reserved reservedAuthority
+	var err error
+	if decision == EnrollmentAuthorityTeamAcceptance {
+		reserved, err = s.reserveTeamAcceptance(ctx, base.Caller, SpaceID(scopeID), rosterMemberIDs(command.SelectedMembers), request)
+	} else {
+		reserved, err = reserveAuthority(base.Caller, request, decision, scopeID, func() (reservedAuthority, error) {
+			switch decision {
+			case EnrollmentAuthorityIndividualSelf:
+				reserved, err := s.individualAuthority.ReserveIndividualEnrollmentIdentity(ctx, base.Caller, request)
+				return reservedAuthority{
+					userID:      reserved.UserID,
+					role:        "self",
+					evidenceID:  reserved.EvidenceID,
+					scopeID:     reserved.UserID,
+					reservation: reserved.Reservation,
+				}, err
+			case EnrollmentAuthorityOrganiser:
+				reserved, err := s.organiserAuthority.ReserveCompetitionOrganiser(ctx, base.Caller, competition.OwnerSpaceID, request)
+				return reservedAuthority{
+					userID:      reserved.UserID,
+					role:        reserved.Role,
+					evidenceID:  reserved.EvidenceID,
+					scopeID:     string(reserved.SpaceID),
+					reservation: reserved.Reservation,
+				}, err
+			case EnrollmentAuthorityTeamProposal:
+				reserved, err := s.teamAuthority.ReserveTeamEntryProposal(ctx, base.Caller, SpaceID(scopeID), request)
+				return reservedTeamAuthority(reserved.TeamEnrollmentIdentity, reserved.Reservation), err
+			default:
+				reserved, err := s.teamAuthority.ReserveTeamEntryManager(ctx, base.Caller, SpaceID(scopeID), request)
+				return reservedTeamAuthority(reserved.TeamEnrollmentIdentity, reserved.Reservation), err
+			}
+		})
+	}
+	if err != nil {
 		return err
 	}
+	command.ActorUserID = reserved.userID
+	command.ActorRole = reserved.role
+	command.AuthorityEvidenceID = reserved.evidenceID
+	command.AuthorityReservation = &reserved.reservation
+	command.AcceptedAt = reserved.acceptedAt
+	command.AcceptedRoster = reserved.roster
+	return nil
 }
 
-func (s *ManagedEnrollmentApplicationService) reserveIndividual(
-	ctx context.Context,
+// reserveAuthority admits only a reservation that answers exactly this request.
+// Every refusal looks the same to the caller.
+func reserveAuthority(
 	caller contract4competios.CallerContext,
 	request EnrollmentAuthorityReservationRequest,
-	participantID ParticipantID,
-) (ReservedIndividualEnrollmentIdentity, error) {
-	if participantID == "" || !validAuthenticatedEnrollmentCaller(caller) {
-		return ReservedIndividualEnrollmentIdentity{},
-			contract4competios.ErrNotFound
+	decision EnrollmentAuthorityDecision,
+	scopeID string,
+	reserve func() (reservedAuthority, error),
+) (reservedAuthority, error) {
+	if scopeID == "" || !validAuthenticatedEnrollmentCaller(caller) {
+		return reservedAuthority{}, contract4competios.ErrNotFound
 	}
-	reserved, err := s.individualAuthority.
-		ReserveIndividualEnrollmentIdentity(ctx, caller, request)
+	reserved, err := reserve()
 	if err != nil ||
-		strings.TrimSpace(reserved.UserID) == "" ||
-		ParticipantID(reserved.UserID) != participantID ||
-		strings.TrimSpace(reserved.EvidenceID) == "" ||
+		strings.TrimSpace(reserved.userID) == "" ||
+		strings.TrimSpace(reserved.role) == "" ||
+		strings.TrimSpace(reserved.evidenceID) == "" ||
+		reserved.scopeID != scopeID ||
 		!validReservedAuthorityIdentity(
-			reserved.Reservation,
+			reserved.reservation,
 			request,
-			reserved.UserID,
-			"self",
-			reserved.EvidenceID,
-			EnrollmentAuthorityIndividualSelf,
-			string(participantID),
+			reserved.userID,
+			reserved.role,
+			reserved.evidenceID,
+			decision,
+			scopeID,
 		) {
-		return ReservedIndividualEnrollmentIdentity{},
-			contract4competios.ErrNotFound
+		return reservedAuthority{}, contract4competios.ErrNotFound
 	}
-	reserved.Reservation = canonicalAuthorityReservation(
-		reserved.Reservation,
-	)
-	return reserved, nil
-}
-
-func (s *ManagedEnrollmentApplicationService) reserveOrganiser(
-	ctx context.Context,
-	caller contract4competios.CallerContext,
-	competition *Competition,
-	request EnrollmentAuthorityReservationRequest,
-) (ReservedCompetitionOrganiserIdentity, error) {
-	if competition == nil || !validAuthenticatedEnrollmentCaller(caller) {
-		return ReservedCompetitionOrganiserIdentity{},
-			contract4competios.ErrNotFound
-	}
-	reserved, err := s.organiserAuthority.ReserveCompetitionOrganiser(
-		ctx,
-		caller,
-		competition.OwnerSpaceID,
-		request,
-	)
-	if err != nil ||
-		strings.TrimSpace(reserved.UserID) == "" ||
-		reserved.SpaceID != competition.OwnerSpaceID ||
-		strings.TrimSpace(reserved.Role) == "" ||
-		strings.TrimSpace(reserved.EvidenceID) == "" ||
-		!validReservedAuthorityIdentity(
-			reserved.Reservation,
-			request,
-			reserved.UserID,
-			reserved.Role,
-			reserved.EvidenceID,
-			EnrollmentAuthorityOrganiser,
-			string(competition.OwnerSpaceID),
-		) {
-		return ReservedCompetitionOrganiserIdentity{},
-			contract4competios.ErrNotFound
-	}
-	reserved.Reservation = canonicalAuthorityReservation(
-		reserved.Reservation,
-	)
-	return reserved, nil
-}
-
-func (s *ManagedEnrollmentApplicationService) reserveTeamProposal(
-	ctx context.Context,
-	caller contract4competios.CallerContext,
-	teamSpaceID SpaceID,
-	request EnrollmentAuthorityReservationRequest,
-) (ReservedTeamEnrollmentIdentity, error) {
-	if teamSpaceID == "" || !validAuthenticatedEnrollmentCaller(caller) {
-		return ReservedTeamEnrollmentIdentity{}, contract4competios.ErrNotFound
-	}
-	reserved, err := s.teamAuthority.ReserveTeamEntryProposal(
-		ctx,
-		caller,
-		teamSpaceID,
-		request,
-	)
-	if err != nil ||
-		!validTeamEnrollmentIdentity(
-			reserved.TeamEnrollmentIdentity,
-			teamSpaceID,
-		) ||
-		!validReservedAuthorityIdentity(
-			reserved.Reservation,
-			request,
-			reserved.UserID,
-			reserved.Role,
-			reserved.EvidenceID,
-			EnrollmentAuthorityTeamProposal,
-			string(teamSpaceID),
-		) {
-		return ReservedTeamEnrollmentIdentity{}, contract4competios.ErrNotFound
-	}
-	reserved.Reservation = canonicalAuthorityReservation(
-		reserved.Reservation,
-	)
+	reserved.reservation = canonicalAuthorityReservation(reserved.reservation)
 	return reserved, nil
 }
 
@@ -1326,77 +757,20 @@ func (s *ManagedEnrollmentApplicationService) reserveTeamAcceptance(
 	teamSpaceID SpaceID,
 	selectedMemberIDs []string,
 	request EnrollmentAuthorityReservationRequest,
-) (ReservedTeamEntryAcceptance, error) {
-	if teamSpaceID == "" || !validAuthenticatedEnrollmentCaller(caller) {
-		return ReservedTeamEntryAcceptance{}, contract4competios.ErrNotFound
+) (reservedAuthority, error) {
+	reserved, err := reserveAuthority(caller, request, EnrollmentAuthorityTeamAcceptance, string(teamSpaceID), func() (reservedAuthority, error) {
+		acceptance, err := s.teamAuthority.ReserveTeamEntryAcceptance(ctx, caller, teamSpaceID, selectedMemberIDs, request)
+		reserved := reservedTeamAuthority(acceptance.TeamEnrollmentIdentity, acceptance.Reservation)
+		reserved.acceptedAt = acceptance.AcceptedAt.UTC()
+		reserved.roster = acceptance.Roster
+		return reserved, err
+	})
+	if err != nil || reserved.acceptedAt.IsZero() || len(reserved.roster) > maxManagedSelectedMembers {
+		return reservedAuthority{}, contract4competios.ErrNotFound
 	}
-	reserved, err := s.teamAuthority.ReserveTeamEntryAcceptance(
-		ctx,
-		caller,
-		teamSpaceID,
-		append([]string(nil), selectedMemberIDs...),
-		request,
-	)
-	if err != nil ||
-		!validTeamEnrollmentIdentity(
-			reserved.TeamEnrollmentIdentity,
-			teamSpaceID,
-		) ||
-		reserved.AcceptedAt.IsZero() ||
-		len(reserved.Roster) > maxManagedSelectedMembers ||
-		!validReservedAuthorityIdentity(
-			reserved.Reservation,
-			request,
-			reserved.UserID,
-			reserved.Role,
-			reserved.EvidenceID,
-			EnrollmentAuthorityTeamAcceptance,
-			string(teamSpaceID),
-		) {
-		return ReservedTeamEntryAcceptance{}, contract4competios.ErrNotFound
+	if reserved.roster, err = canonicalRosterMembers(reserved.roster); err != nil {
+		return reservedAuthority{}, contract4competios.ErrInvalidTransition
 	}
-	reserved.AcceptedAt = reserved.AcceptedAt.UTC()
-	reserved.Roster = append([]RosterMember(nil), reserved.Roster...)
-	reserved.Reservation = canonicalAuthorityReservation(
-		reserved.Reservation,
-	)
-	return reserved, nil
-}
-
-func (s *ManagedEnrollmentApplicationService) reserveTeamManager(
-	ctx context.Context,
-	caller contract4competios.CallerContext,
-	teamSpaceID SpaceID,
-	request EnrollmentAuthorityReservationRequest,
-) (ReservedTeamEnrollmentIdentity, error) {
-	if teamSpaceID == "" || !validAuthenticatedEnrollmentCaller(caller) {
-		return ReservedTeamEnrollmentIdentity{}, contract4competios.ErrNotFound
-	}
-	reserved, err := s.teamAuthority.ReserveTeamEntryManager(
-		ctx,
-		caller,
-		teamSpaceID,
-		request,
-	)
-	if err != nil ||
-		!validTeamEnrollmentIdentity(
-			reserved.TeamEnrollmentIdentity,
-			teamSpaceID,
-		) ||
-		!validReservedAuthorityIdentity(
-			reserved.Reservation,
-			request,
-			reserved.UserID,
-			reserved.Role,
-			reserved.EvidenceID,
-			EnrollmentAuthorityTeamManager,
-			string(teamSpaceID),
-		) {
-		return ReservedTeamEnrollmentIdentity{}, contract4competios.ErrNotFound
-	}
-	reserved.Reservation = canonicalAuthorityReservation(
-		reserved.Reservation,
-	)
 	return reserved, nil
 }
 
