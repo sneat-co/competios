@@ -207,7 +207,12 @@ func (r *Repository) ListPendingAttendanceProjections(_ context.Context, limit i
 		}
 		result = append(result, competios.CloneAttendanceProjectionRecord(stored))
 	}
-	sortAttendanceRecords(result)
+	sort.Slice(result, func(i, j int) bool {
+		if order := result[i].EnqueuedAt.Compare(result[j].EnqueuedAt); order != 0 {
+			return order < 0
+		}
+		return result[i].EntryID < result[j].EntryID
+	})
 	if len(result) > limit {
 		result = result[:limit]
 	}
@@ -249,6 +254,8 @@ func (r *Repository) GetAttendanceProjection(_ context.Context, entryID competio
 	return competios.CloneAttendanceProjectionRecord(stored), nil
 }
 
+// ListEventAttendanceProjections answers in entry order, as the durable index
+// does.
 func (r *Repository) ListEventAttendanceProjections(_ context.Context, eventID competios.EventID) ([]competios.AttendanceProjectionRecord, error) {
 	if competios.ValidateEventID(eventID) != nil {
 		return nil, competios.ErrInvalidAttendanceProjection
@@ -262,15 +269,6 @@ func (r *Repository) ListEventAttendanceProjections(_ context.Context, eventID c
 		}
 		result = append(result, competios.CloneAttendanceProjectionRecord(stored))
 	}
-	sortAttendanceRecords(result)
+	sort.Slice(result, func(i, j int) bool { return result[i].EntryID < result[j].EntryID })
 	return result, nil
-}
-
-func sortAttendanceRecords(values []competios.AttendanceProjectionRecord) {
-	sort.Slice(values, func(i, j int) bool {
-		if !values[i].EnqueuedAt.Equal(values[j].EnqueuedAt) {
-			return values[i].EnqueuedAt.Before(values[j].EnqueuedAt)
-		}
-		return values[i].EntryID < values[j].EntryID
-	})
 }

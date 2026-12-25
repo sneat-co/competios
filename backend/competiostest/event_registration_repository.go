@@ -35,6 +35,8 @@ var eventRegistrationRepositoryChecks = []func(competios.EventRegistrationReposi
 	checkAttendancePrivacyFence,
 	checkRegistrationLookupMisses,
 	checkRegistrationReadsDoNotAlias,
+	checkRegistrationListOrder,
+	checkRegistrationRefusals,
 }
 
 // checkRegistrationReceiptIdempotency proves the umbrella receipt is written
@@ -219,8 +221,9 @@ func checkPaidAttemptMonotonicity(repository competios.EventRegistrationReposito
 		return []error{fmt.Errorf("first put = (created=%v, %v)", created, err)}
 	}
 	var violations []error
-	if stored.State != contract4competios.ParticipationPaymentHeld {
-		violations = append(violations, fmt.Errorf("stored state = %q", stored.State))
+	read, err := repository.GetPaidParticipationAttempt(ctx, held.AttemptID)
+	if err != nil || stored.State != contract4competios.ParticipationPaymentHeld || read.State != stored.State {
+		violations = append(violations, fmt.Errorf("stored state = %q, read = (%q, %v)", stored.State, read.State, err))
 	}
 	paid := held
 	paid.State, paid.ExpiresAt = contract4competios.ParticipationPaymentPaid, nil
@@ -466,4 +469,98 @@ func checkRegistrationReadsDoNotAlias(repository competios.EventRegistrationRepo
 		violations = append(violations, fmt.Errorf("a returned receipt aliases storage: %+v", reloaded.Children[0]))
 	}
 	return violations
+}
+
+// checkRegistrationListOrder proves that lists answer in a stable order, scoped
+// to the Event, and that a bounded outbox pass starts with the oldest intention.
+func checkRegistrationListOrder(repository competios.EventRegistrationRepository) []error {
+	ctx := context.Background()
+	fixture := newRegistrationFixture()
+	for _, commandID := range []string{"reg-c", "reg-a", "reg-b"} {
+		receipt := fixture.receipt(commandID, "evt-registration", "acc-participant", []string{"free"}, []int64{0})
+		if _, _, err := repository.EnsureEventRegistrationReceipt(ctx, receipt); err != nil {
+			return []error{fmt.Errorf("order seed %s: %w", commandID, err)}
+		}
+	}
+	elsewhere := fixture.attendance("elsewhere", "reg-order", fixture.now)
+	elsewhere.EventID = "evt-elsewhere"
+	for _, record := range []competios.AttendanceProjectionRecord{
+		fixture.attendance("newest", "reg-order", fixture.now.Add(time.Minute)),
+		fixture.attendance("oldest-b", "reg-order", fixture.now.Add(-time.Minute)),
+		fixture.attendance("oldest-a", "reg-order", fixture.now.Add(-time.Minute)),
+		elsewhere,
+	} {
+		if _, _, err := repository.EnqueueAttendanceProjection(ctx, record); err != nil {
+			return []error{fmt.Errorf("order seed %s: %w", record.EntryID, err)}
+		}
+	}
+	entries := func(records []competios.AttendanceProjectionRecord, err error) string {
+		names := make([]string, 0, len(records))
+		for _, record := range records {
+			names = append(names, string(record.EntryID))
+		}
+		return fmt.Sprint(names, err)
+	}
+	receipts, err := repository.ListEventRegistrationReceipts(ctx, "evt-registration", "acc-participant")
+	commands := make([]string, 0, len(receipts))
+	for _, receipt := range receipts {
+		commands = append(commands, receipt.CommandID)
+	}
+	var violations []error
+	for _, list := range []struct{ name, got, want string }{
+		{"receipts", fmt.Sprint(commands, err), "[reg-a reg-b reg-c] <nil>"},
+		{"bounded outbox pass", entries(repository.ListPendingAttendanceProjections(ctx, 2)), "[ent-oldest-a ent-oldest-b] <nil>"},
+		{"unbounded outbox pass", entries(repository.ListPendingAttendanceProjections(ctx, 0)), "[ent-oldest-a ent-oldest-b ent-elsewhere ent-newest] <nil>"},
+		{"attendance of the Event", entries(repository.ListEventAttendanceProjections(ctx, "evt-registration")), "[ent-newest ent-oldest-a ent-oldest-b] <nil>"},
+	} {
+		if list.got != list.want {
+			violations = append(violations, fmt.Errorf("%s = %s, want %s", list.name, list.got, list.want))
+		}
+	}
+	return violations
+}
+
+// checkRegistrationRefusals proves that malformed records and lookups are
+// refused before they reach storage.
+func checkRegistrationRefusals(repository competios.EventRegistrationRepository) []error {
+	ctx := context.Background()
+	fixture := newRegistrationFixture()
+	receipt := fixture.receipt("reg-refused", "evt-registration", "acc-participant", []string{"free"}, []int64{0})
+	return checkRefusals([]refusal{
+		{"receipt without children", competios.ErrInvalidRegistrationCommand, func() error {
+			receipt.Children = nil
+			_, _, err := repository.EnsureEventRegistrationReceipt(ctx, receipt)
+			return err
+		}},
+		{"unknown outcome", competios.ErrInvalidRegistrationCommand, func() error {
+			_, err := repository.RecordRegistrationChildOutcome(ctx, receipt.CommandID, "trn-free", competios.RegistrationChildOutcome{Status: "unknown"})
+			return err
+		}},
+		{"receipts of no account", competios.ErrInvalidRegistrationCommand, func() error {
+			_, err := repository.ListEventRegistrationReceipts(ctx, "evt-registration", "")
+			return err
+		}},
+		{"receipts of no Event", competios.ErrInvalidRegistrationCommand, func() error {
+			_, err := repository.ListEventRegistrationReceipts(ctx, "", "acc-participant")
+			return err
+		}},
+		{"attempt without a price", competios.ErrInvalidRegistrationCommand, func() error {
+			attempt := fixture.attempt("refused", "reg-refused", contract4competios.ParticipationPaymentPaid, nil)
+			attempt.Price = competios.ParticipationPrice{}
+			_, _, err := repository.PutPaidParticipationAttempt(ctx, attempt)
+			return err
+		}},
+		{"attendance of no Event", competios.ErrInvalidAttendanceProjection, func() error {
+			_, err := repository.ListEventAttendanceProjections(ctx, "")
+			return err
+		}},
+		{"receipt after refused commands", competios.ErrRegistrationNotFound, func() error {
+			_, err := repository.GetEventRegistrationReceipt(ctx, receipt.CommandID)
+			return err
+		}},
+		{"attempt after refused commands", competios.ErrRegistrationAttemptNotFound, func() error {
+			_, err := repository.GetPaidParticipationAttempt(ctx, "att-refused")
+			return err
+		}},
+	})
 }
