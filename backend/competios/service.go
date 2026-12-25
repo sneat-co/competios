@@ -54,29 +54,22 @@ func (s *Service) CreateCompetition(
 	commandID string,
 	input NewCompetitionInput,
 ) (CreateCompetitionOutcome, *Competition, error) {
-	existing, err := s.repository.Get(ctx, input.ID)
-	if err == nil {
-		return replayCreateCompetition(existing, commandID, input)
-	}
+	outcome, existing, err := s.replayCreateCompetition(ctx, commandID, input)
 	if !errors.Is(err, ErrCompetitionNotFound) {
-		return CreateCompetitionOutcome{}, nil, err
+		return outcome, existing, err
 	}
 	if err := s.rulesets.ValidateCompetition(ctx, rulesetRefFromInput(input)); err != nil {
 		return CreateCompetitionOutcome{}, nil, err
 	}
 	competition, err := NewCompetitionGenesisCandidate(input, commandID)
+	if err == nil {
+		err = s.repository.Create(ctx, competition)
+	}
+	if errors.Is(err, ErrCompetitionAlreadyExists) { // another request has won the race
+		return s.replayCreateCompetition(ctx, commandID, input)
+	}
 	if err != nil {
 		return CreateCompetitionOutcome{}, nil, err
-	}
-	if err := s.repository.Create(ctx, competition); err != nil {
-		if !errors.Is(err, ErrCompetitionAlreadyExists) {
-			return CreateCompetitionOutcome{}, nil, err
-		}
-		existing, err := s.repository.Get(ctx, input.ID)
-		if err != nil {
-			return CreateCompetitionOutcome{}, nil, err
-		}
-		return replayCreateCompetition(existing, commandID, input)
 	}
 	clone, err := CloneCompetition(competition)
 	return CreateCompetitionOutcome{CompetitionID: competition.ID}, clone, err
@@ -638,7 +631,11 @@ func buildProviderExecutedExecutionRequest(competition Competition, contest Cont
 	return contract4competios.NewExecutionRequest(contract4competios.ExecutionRequestPayload{ID: requestID, ProviderID: provider.ProviderID(), AdapterID: provider.AdapterID(), CompetitionID: contract4competios.CompetitionID(competition.ID), ContestID: contract4competios.ContestID(contest.ID), CommandID: contract4competios.CommandID(commandID), GameID: contract4competios.GameID(competition.GameID), RulesetVersion: contract4competios.RulesetVersion(competition.RulesetVersion), Callback: provider.CallbackResource(requestID), Profile: contract4competios.ExecutionProfile{Kind: contract4competios.ExecutionProfileProviderExecuted, ProviderExecuted: &contract4competios.ProviderExecutedProfile{Slots: slots, Configuration: input.Configuration, NotBefore: input.NotBefore, Deadline: input.Deadline}}})
 }
 
-func replayCreateCompetition(existing *Competition, commandID string, input NewCompetitionInput) (CreateCompetitionOutcome, *Competition, error) {
+func (s *Service) replayCreateCompetition(ctx context.Context, commandID string, input NewCompetitionInput) (CreateCompetitionOutcome, *Competition, error) {
+	existing, err := s.repository.Get(ctx, input.ID)
+	if err != nil {
+		return CreateCompetitionOutcome{}, nil, err
+	}
 	_, outcome, replayed, err := startCommand[CreateCompetitionOutcome](existing, commandID, "create-competition", input)
 	if err == nil && !replayed {
 		err = ErrCompetitionAlreadyExists
