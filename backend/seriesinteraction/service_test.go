@@ -840,7 +840,9 @@ func TestInteractionExecuteSettlesCrashAfterEffectBeforeLeaseRetry(t *testing.T)
 	}
 }
 
-func TestSeriesProjectionSourceUsesAggregateTransactionReceiptConformance(t *testing.T) {
+// seriesSourceProof composes the real Series source over the memory repository.
+func seriesSourceProof(t *testing.T) (*SeriesProjectionSource, ProjectionSourceCommandFixture) {
+	t.Helper()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	repository := seriesmemory.NewRepository()
 	creator, edition := series.CreatorID("creator-a"), series.EditionID("season-1")
@@ -856,10 +858,16 @@ func TestSeriesProjectionSourceUsesAggregateTransactionReceiptConformance(t *tes
 	source := &SeriesProjectionSource{Reader: fixture, Service: domainService, Repository: repository, Bindings: fixture, Projector: fixture}
 	interaction := StoredInteraction{Hash: hashString("source-conformance"), BotProfileID: "bot", PrincipalRef: IdentityDigest(hashString("principal")), Purpose: contract4competios.InteractionPurposeCommitment, Surface: contract4competios.InteractionSurfaceWeb, AllowedActions: []contract4competios.InteractionAction{contract4competios.InteractionActionAcceptInvite, contract4competios.InteractionActionDeclineInvite}, OperationRef: testOperationRef(), BindingRef: testBindingRef(), ExpectedVersion: "v1", ExpiresAt: now.Add(time.Hour)}
 	proof := ProjectionSourceCommandFixture{Subject: Subject{BotProfileID: "bot", PrincipalRef: contract4competios.AuthenticatedPrincipalRef(creator)}, Interaction: interaction, Action: contract4competios.InteractionActionAcceptInvite, Conflict: contract4competios.InteractionActionDeclineInvite, CommandID: "source-command", Version: "v1"}
+	return source, proof
+}
+
+func TestSeriesProjectionSourceUsesAggregateTransactionReceiptConformance(t *testing.T) {
+	source, proof := seriesSourceProof(t)
+	repository, creator, edition := source.Repository, series.CreatorID("creator-a"), series.EditionID("season-1")
 	if err := CheckProjectionSourceCommandConformance(context.Background(), source, proof); err != nil {
 		t.Fatalf("real Series source: %v", err)
 	}
-	stored, err := repository.Get(context.Background(), aggregate.SpaceID)
+	stored, err := repository.Get(context.Background(), "series-space")
 	if err != nil || len(stored.Commands) != 1 || stored.Applications[creator].Commitments[edition].State != series.CommitmentAccepted {
 		t.Fatalf("aggregate=%+v err=%v", stored, err)
 	}
