@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -44,18 +45,28 @@ func (r *ProductionEditionSlugResolver) ResolveEditionSlug(ctx context.Context, 
 	if r == nil || r.repository == nil || !validPresentationSlug(slug) || spaceID == "" {
 		return "", series.ErrInvalidSeries
 	}
-	id, err := r.repository.ResolveEditionIDBySlug(ctx, spaceID, slug)
+	edition, err := editionBySlug(ctx, r.repository, spaceID, slug)
 	if err != nil {
 		return "", normalizeEditionNotFound(err)
 	}
-	edition, err := r.repository.GetEdition(ctx, spaceID, id)
-	if err != nil {
-		return "", normalizeEditionNotFound(err)
-	}
-	if edition.SpaceID != spaceID || edition.ID != id || edition.Slug != slug || series.ValidatePersistedEdition(edition) != nil {
+	if series.ValidatePersistedEdition(edition) != nil {
 		return "", series.ErrInvalidSeries
 	}
-	return id, nil
+	return edition.ID, nil
+}
+
+// editionBySlug reads the Edition that a slug index names, and accepts it only
+// when the aggregate agrees that it has that address.
+func editionBySlug(ctx context.Context, repository series.EditionSlugIdentityRepository, spaceID series.SpaceID, slug string) (series.Edition, error) {
+	id, err := repository.ResolveEditionIDBySlug(ctx, spaceID, slug)
+	if err != nil {
+		return series.Edition{}, err
+	}
+	edition, err := repository.GetEdition(ctx, spaceID, id)
+	if err == nil && (edition.SpaceID != spaceID || edition.ID != id || edition.Slug != slug) {
+		err = series.ErrInvalidSeries
+	}
+	return edition, err
 }
 
 func (r *ProductionEditionSlugResolver) EditionSlug(ctx context.Context, spaceID series.SpaceID, id series.EditionID) (string, error) {
@@ -288,33 +299,27 @@ func (p *RepositoryPublicPresentation) SeriesPresentation(ctx context.Context, s
 func (p *RepositoryPublicPresentation) validateDocumentActions(ctx context.Context, spaceID series.SpaceID, config SeriesPresentationConfig) error {
 	for _, action := range config.Actions {
 		target := action.Target
-		switch target.Kind {
-		case "application-privacy-notice":
-			if target.SeriesSlug != config.Slug {
-				return series.ErrInvalidSeries
-			}
-			document, err := p.seriesService.ApplicationPrivacyNotice(ctx, spaceID, target.DocumentVersion)
-			if err != nil {
-				return err
-			}
-			if document.Version != target.DocumentVersion {
-				return series.ErrInvalidSeries
-			}
-		case "edition-participation-requirements":
-			if target.SeriesSlug != config.Slug || !configuredEdition(config, target.EditionSlug) {
-				return series.ErrInvalidSeries
-			}
-			id, err := p.editions.ResolveEditionIDBySlug(ctx, spaceID, target.EditionSlug)
-			if err != nil {
-				return normalizeEditionNotFound(err)
-			}
-			document, err := p.seriesService.ParticipationRequirements(ctx, spaceID, id, target.DocumentVersion)
-			if err != nil {
-				return err
-			}
-			if document.Version != target.DocumentVersion {
-				return series.ErrInvalidSeries
-			}
+		notice, requirements := target.Kind == "application-privacy-notice", target.Kind == "edition-participation-requirements"
+		if !notice && !requirements {
+			continue
+		}
+		if target.SeriesSlug != config.Slug || requirements && !configuredEdition(config, target.EditionSlug) {
+			return series.ErrInvalidSeries
+		}
+		var document series.PublicDocument
+		var err error
+		if notice {
+			document, err = p.seriesService.ApplicationPrivacyNotice(ctx, spaceID, target.DocumentVersion)
+		} else if id, resolveErr := p.editions.ResolveEditionIDBySlug(ctx, spaceID, target.EditionSlug); resolveErr != nil {
+			err = normalizeEditionNotFound(resolveErr)
+		} else {
+			document, err = p.seriesService.ParticipationRequirements(ctx, spaceID, id, target.DocumentVersion)
+		}
+		if err != nil {
+			return err
+		}
+		if document.Version != target.DocumentVersion {
+			return series.ErrInvalidSeries
 		}
 	}
 	return nil
@@ -324,7 +329,7 @@ func (p *RepositoryPublicPresentation) EditionPresentation(ctx context.Context, 
 	if p == nil || spaceID == "" || editionID == "" || !validPresentationSlug(slug) {
 		return EditionPresentation{}, series.ErrInvalidSeries
 	}
-	_, config, err := p.publicSeriesConfigForSpace(ctx, spaceID)
+	config, err := p.publicSeriesConfigForSpace(ctx, spaceID)
 	if err != nil {
 		return EditionPresentation{}, err
 	}
@@ -384,96 +389,68 @@ func (p *RepositoryPublicPresentation) publicSeriesConfig(ctx context.Context, s
 	return public, config, nil
 }
 
-func (p *RepositoryPublicPresentation) publicSeriesConfigForSpace(ctx context.Context, spaceID series.SpaceID) (series.PublicSeriesProjection, SeriesPresentationConfig, error) {
-	if p == nil || spaceID == "" {
-		return series.PublicSeriesProjection{}, SeriesPresentationConfig{}, series.ErrSeriesNotFound
-	}
-	var found *struct {
-		public series.PublicSeriesProjection
-		config SeriesPresentationConfig
-	}
-	keys := make([]string, 0, len(p.bySeriesSlug))
-	for slug := range p.bySeriesSlug {
-		keys = append(keys, slug)
-	}
-	sort.Strings(keys)
-	for _, slug := range keys {
+func (p *RepositoryPublicPresentation) publicSeriesConfigForSpace(ctx context.Context, spaceID series.SpaceID) (SeriesPresentationConfig, error) {
+	var found []SeriesPresentationConfig
+	for _, slug := range slices.Sorted(maps.Keys(p.bySeriesSlug)) {
 		public, config, err := p.publicSeriesConfig(ctx, slug)
 		if errors.Is(err, series.ErrSeriesNotFound) {
 			continue
 		}
 		if err != nil {
-			return series.PublicSeriesProjection{}, SeriesPresentationConfig{}, err
+			return SeriesPresentationConfig{}, err
 		}
-		if public.SpaceID != spaceID {
-			continue
+		if public.SpaceID == spaceID {
+			found = append(found, config)
 		}
-		if found != nil {
-			return series.PublicSeriesProjection{}, SeriesPresentationConfig{}, series.ErrInvalidSeries
-		}
-		found = &struct {
-			public series.PublicSeriesProjection
-			config SeriesPresentationConfig
-		}{public: public, config: config}
 	}
-	if found == nil {
-		return series.PublicSeriesProjection{}, SeriesPresentationConfig{}, series.ErrSeriesNotFound
+	switch len(found) {
+	case 0:
+		return SeriesPresentationConfig{}, series.ErrSeriesNotFound
+	case 1:
+		return found[0], nil
+	default:
+		return SeriesPresentationConfig{}, series.ErrInvalidSeries
 	}
-	return found.public, found.config, nil
 }
 
 func (p *RepositoryPublicPresentation) materializeConfiguredEditions(ctx context.Context, spaceID series.SpaceID, config SeriesPresentationConfig) (*EditionPresentation, []EditionSummary, error) {
 	var current *EditionPresentation
 	if config.CurrentEditionSlug != "" {
-		id, err := p.editions.ResolveEditionIDBySlug(ctx, spaceID, config.CurrentEditionSlug)
-		if err != nil {
-			// A configured current edition whose document is not yet written
-			// degrades to an empty "not yet open" shell — the series projection
-			// (description, rules) still renders. Only a genuine infrastructure
-			// error (not ErrEditionNotFound) propagates.
-			if !errors.Is(err, series.ErrEditionNotFound) {
-				return nil, nil, err
-			}
-		} else {
-			edition, err := p.editions.GetEdition(ctx, spaceID, id)
-			if err != nil {
-				if !errors.Is(err, series.ErrEditionNotFound) {
-					return nil, nil, err
-				}
-			} else {
-				presented, err := p.editionPresentation(ctx, config, edition)
-				if err != nil {
-					return nil, nil, err
-				}
-				current = &presented
-			}
+		var err error
+		if current, err = p.provisionedEdition(ctx, spaceID, config, config.CurrentEditionSlug); err != nil {
+			return nil, nil, err
 		}
 	}
 	history := make([]EditionSummary, 0, len(config.HistoryEditionSlugs))
 	for _, slug := range config.HistoryEditionSlugs {
-		id, err := p.editions.ResolveEditionIDBySlug(ctx, spaceID, slug)
-		if err != nil {
-			// A history edition not yet provisioned is skipped rather than
-			// treated as a series-level failure.
-			if !errors.Is(err, series.ErrEditionNotFound) {
-				return nil, nil, err
-			}
-			continue
-		}
-		edition, err := p.editions.GetEdition(ctx, spaceID, id)
-		if err != nil {
-			if !errors.Is(err, series.ErrEditionNotFound) {
-				return nil, nil, err
-			}
-			continue
-		}
-		presented, err := p.editionPresentation(ctx, config, edition)
+		presented, err := p.provisionedEdition(ctx, spaceID, config, slug)
 		if err != nil {
 			return nil, nil, err
 		}
-		history = append(history, presented.EditionSummary)
+		if presented != nil {
+			history = append(history, presented.EditionSummary)
+		}
 	}
 	return current, history, nil
+}
+
+// provisionedEdition presents a configured Edition, or nil when its document is
+// not yet written: the series projection (description, rules) still renders,
+// with a "not yet open" shell in place of the current edition and without the
+// missing history one. Only a genuine infrastructure error propagates.
+func (p *RepositoryPublicPresentation) provisionedEdition(ctx context.Context, spaceID series.SpaceID, config SeriesPresentationConfig, slug string) (*EditionPresentation, error) {
+	edition, err := editionBySlug(ctx, p.editions, spaceID, slug)
+	if errors.Is(err, series.ErrEditionNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	presented, err := p.editionPresentation(ctx, config, edition)
+	if err != nil {
+		return nil, err
+	}
+	return &presented, nil
 }
 
 func (p *RepositoryPublicPresentation) editionPresentation(ctx context.Context, config SeriesPresentationConfig, edition series.Edition) (EditionPresentation, error) {
@@ -484,15 +461,9 @@ func (p *RepositoryPublicPresentation) editionPresentation(ctx context.Context, 
 	if !exists {
 		return EditionPresentation{}, series.ErrSeriesNotFound
 	}
-	competition, err := p.competitions.Get(ctx, edition.Target.CompetitionID)
+	competition, err := p.targetCompetition(ctx, edition)
 	if err != nil {
-		if errors.Is(err, competios.ErrCompetitionNotFound) {
-			return EditionPresentation{}, series.ErrSeriesNotFound
-		}
 		return EditionPresentation{}, err
-	}
-	if !validPublicEditionCompetition(edition, competition) {
-		return EditionPresentation{}, series.ErrInvalidSeries
 	}
 	entrants, fixtures, champion := buildCompetitionProjection(competition)
 	sum := editionSummaryFrom(edition, competition, route.Slug)
@@ -501,30 +472,20 @@ func (p *RepositoryPublicPresentation) editionPresentation(ctx context.Context, 
 }
 
 func (p *RepositoryPublicPresentation) competitionPresentation(ctx context.Context, route competitionRoute) (CompetitionPresentation, error) {
-	public, config, err := p.publicSeriesConfig(ctx, route.seriesSlug)
+	public, _, err := p.publicSeriesConfig(ctx, route.seriesSlug)
 	if err != nil {
 		return CompetitionPresentation{}, err
 	}
-	id, err := p.editions.ResolveEditionIDBySlug(ctx, public.SpaceID, route.editionSlug)
+	edition, err := editionBySlug(ctx, p.editions, public.SpaceID, route.editionSlug)
 	if err != nil {
 		return CompetitionPresentation{}, normalizeEditionNotFound(err)
 	}
-	edition, err := p.editions.GetEdition(ctx, public.SpaceID, id)
-	if err != nil {
-		return CompetitionPresentation{}, normalizeEditionNotFound(err)
-	}
-	if edition.SpaceID != public.SpaceID || edition.Slug != route.editionSlug || edition.Target == nil || !configuredEdition(config, route.editionSlug) {
+	if edition.Target == nil {
 		return CompetitionPresentation{}, series.ErrInvalidSeries
 	}
-	competition, err := p.competitions.Get(ctx, edition.Target.CompetitionID)
+	competition, err := p.targetCompetition(ctx, edition)
 	if err != nil {
-		if errors.Is(err, competios.ErrCompetitionNotFound) {
-			return CompetitionPresentation{}, series.ErrSeriesNotFound
-		}
 		return CompetitionPresentation{}, err
-	}
-	if !validPublicEditionCompetition(edition, competition) {
-		return CompetitionPresentation{}, series.ErrInvalidSeries
 	}
 	summary := editionSummaryFrom(edition, competition, route.config.Slug)
 	entrants, fixtures, champion := buildCompetitionProjection(competition)
@@ -543,7 +504,7 @@ func (p *RepositoryPublicPresentation) competitionPresentation(ctx context.Conte
 }
 
 func configuredEdition(config SeriesPresentationConfig, slug string) bool {
-	return config.CurrentEditionSlug == slug || containsString(config.HistoryEditionSlugs, slug)
+	return config.CurrentEditionSlug == slug || slices.Contains(config.HistoryEditionSlugs, slug)
 }
 
 func configuredCompetition(config SeriesPresentationConfig, editionSlug string) (CompetitionPresentationConfig, bool) {
@@ -555,13 +516,16 @@ func configuredCompetition(config SeriesPresentationConfig, editionSlug string) 
 	return CompetitionPresentationConfig{}, false
 }
 
-func containsString(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
-			return true
-		}
+// targetCompetition reads the public Competition that an Edition presents.
+func (p *RepositoryPublicPresentation) targetCompetition(ctx context.Context, edition series.Edition) (*competios.Competition, error) {
+	competition, err := p.competitions.Get(ctx, edition.Target.CompetitionID)
+	if errors.Is(err, competios.ErrCompetitionNotFound) {
+		return nil, series.ErrSeriesNotFound
 	}
-	return false
+	if err == nil && !validPublicEditionCompetition(edition, competition) {
+		err = series.ErrInvalidSeries
+	}
+	return competition, err
 }
 
 func validPublicEditionCompetition(edition series.Edition, competition *competios.Competition) bool {

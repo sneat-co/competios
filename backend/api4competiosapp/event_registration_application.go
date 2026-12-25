@@ -62,10 +62,7 @@ func (a *Application) SubmitEventRegistration(
 		CommandID: command.IdempotencyKey, EventID: competios.EventID(command.EventID),
 		ExpectedEventVersion: command.ExpectedEventVersion,
 		ApplicantAccountID:   competios.AccountID(principal.Subject), Selections: selections})
-	if err != nil {
-		return api4competios.EventRegistrationDTO{}, mapError(err)
-	}
-	return mapEventRegistration(outcome.Receipt), nil
+	return translate(outcome.Receipt, err, mapEventRegistration)
 }
 
 func (a *Application) ParticipantRegistration(ctx context.Context, principal api4competios.Principal, registrationID string) (api4competios.EventRegistrationDTO, error) {
@@ -73,10 +70,7 @@ func (a *Application) ParticipantRegistration(ctx context.Context, principal api
 		return api4competios.EventRegistrationDTO{}, api4competios.ErrInvalid
 	}
 	receipt, err := a.registrations.ParticipantRegistration(ctx, eventCaller(principal), registrationID)
-	if err != nil {
-		return api4competios.EventRegistrationDTO{}, mapError(err)
-	}
-	return mapEventRegistration(receipt), nil
+	return translate(receipt, err, mapEventRegistration)
 }
 
 func (a *Application) ParticipantRegistrations(ctx context.Context, principal api4competios.Principal, eventID string) ([]api4competios.EventRegistrationDTO, error) {
@@ -84,14 +78,9 @@ func (a *Application) ParticipantRegistrations(ctx context.Context, principal ap
 		return nil, api4competios.ErrInvalid
 	}
 	receipts, err := a.registrations.ParticipantRegistrations(ctx, eventCaller(principal), competios.EventID(eventID))
-	if err != nil {
-		return nil, mapError(err)
-	}
-	result := make([]api4competios.EventRegistrationDTO, len(receipts))
-	for index, receipt := range receipts {
-		result[index] = mapEventRegistration(receipt)
-	}
-	return result, nil
+	return translateEach(receipts, err, func(receipt competios.EventRegistrationReceipt) (api4competios.EventRegistrationDTO, error) {
+		return mapEventRegistration(receipt), nil
+	})
 }
 
 // OrganiserEventAttendance reads the projected RSVP answers. It is a read and
@@ -102,15 +91,10 @@ func (a *Application) OrganiserEventAttendance(ctx context.Context, principal ap
 		return nil, api4competios.ErrInvalid
 	}
 	views, err := a.attendance.OrganiserEventAttendance(ctx, eventCaller(principal), competios.EventID(eventID))
-	if err != nil {
-		return nil, mapError(err)
-	}
-	result := make([]api4competios.AttendanceStatusDTO, len(views))
-	for index, view := range views {
-		result[index] = api4competios.AttendanceStatusDTO{EntryID: string(view.EntryID),
-			TournamentID: string(view.TournamentID), State: string(view.State), Status: view.Status}
-	}
-	return result, nil
+	return translateEach(views, err, func(view competios.AttendanceStatusView) (api4competios.AttendanceStatusDTO, error) {
+		return api4competios.AttendanceStatusDTO{EntryID: string(view.EntryID),
+			TournamentID: string(view.TournamentID), State: string(view.State), Status: view.Status}, nil
+	})
 }
 
 // acceptedParticipationOffer echoes back exactly what the browser says it was

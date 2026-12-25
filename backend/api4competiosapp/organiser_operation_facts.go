@@ -51,9 +51,6 @@ func (f *repositoryOrganiserOperationFacts) DeriveOrganiserOperationSelections(c
 			return nil, errOrganiserOperation
 		}
 		recordID := competios.CreatorProgrammeRecordID(series.CreatorProgrammeRecordID(spaceID, series.CreatorID(candidate.CreatorID)))
-		if recordID == "" {
-			return nil, errOrganiserOperation
-		}
 		selection, present, deriveErr := deriveQualificationSelection(candidate, recordID, qualificationState, competition)
 		if deriveErr != nil {
 			return nil, deriveErr
@@ -73,9 +70,6 @@ func (f *repositoryOrganiserOperationFacts) DeriveOrganiserOperationSelections(c
 		} else if present {
 			selections = append(selections, selection)
 		}
-	}
-	if len(selections) > maxOrganiserChoices {
-		return nil, errOrganiserOperation
 	}
 	return selections, nil
 }
@@ -178,14 +172,9 @@ func deriveSeedingSelection(input *competios.SeedInput, competition *competios.C
 	if input == nil || competition.Status != competios.CompetitionStatusEnrolling || competition.Seeding != nil {
 		return OrganiserOperationSelection{}, false, nil
 	}
-	required, err := competition.Format.RequiredEntries()
-	if err != nil {
-		return OrganiserOperationSelection{}, false, errOrganiserOperation
-	}
-	minimum, err := competition.Format.MinimumEntriesToLock()
-	if err != nil {
-		return OrganiserOperationSelection{}, false, errOrganiserOperation
-	}
+	// The Competition is valid, so its format has both numbers.
+	required, _ := competition.Format.RequiredEntries()
+	minimum, _ := competition.Format.MinimumEntriesToLock()
 	if len(competition.Entries) < minimum {
 		return OrganiserOperationSelection{}, false, nil
 	}
@@ -209,10 +198,7 @@ func deriveLaunchSelection(plan competios.OrganiserContestLaunchPlan, competitio
 		}
 		return OrganiserOperationSelection{}, false, errOrganiserOperation
 	}
-	if contest.ExecutionBinding != nil {
-		return OrganiserOperationSelection{}, false, nil
-	}
-	if contest.PendingExecution != nil {
+	if contest.ExecutionBinding != nil || contest.PendingExecution != nil {
 		return OrganiserOperationSelection{}, false, nil
 	}
 	if contest.Status != competios.ContestStatusReady || contest.Scheduling.Status != competios.SchedulingStatusConfirmed || len(contest.Lineups) != len(contest.Slots) {

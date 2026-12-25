@@ -108,12 +108,12 @@ func (s *repositoryOrganiserOperationState) ReadOrganiserOperationWorkspace(ctx 
 	if s == nil || s.editions == nil || s.competitions == nil || s.facts == nil || spaceID == "" || editionID == "" {
 		return organiserOperationWorkspace{}, errOrganiserOperation
 	}
-	edition, err := s.editions.GetEdition(ctx, spaceID, editionID)
-	if err != nil || edition.SpaceID != spaceID || edition.ID != editionID || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil {
-		return organiserOperationWorkspace{}, errOrganiserOperation
+	competitionID, err := editionCompetition(ctx, s.editions, spaceID, editionID)
+	if err != nil {
+		return organiserOperationWorkspace{}, err
 	}
-	competition, err := s.competitions.GetCompetition(ctx, edition.Target.CompetitionID)
-	if err != nil || competition == nil || competition.ID != edition.Target.CompetitionID || competition.OwnerSpaceID != competios.SpaceID(spaceID) || competition.Version < 1 {
+	competition, err := s.competitions.GetCompetition(ctx, competitionID)
+	if err != nil || competition == nil || competition.ID != competitionID || competition.OwnerSpaceID != competios.SpaceID(spaceID) || competition.Version < 1 {
 		return organiserOperationWorkspace{}, errOrganiserOperation
 	}
 	selections, err := s.facts.DeriveOrganiserOperationSelections(ctx, spaceID, editionID, competition)
@@ -126,6 +126,16 @@ func (s *repositoryOrganiserOperationState) ReadOrganiserOperationWorkspace(ctx 
 		}
 	}
 	return cloneOrganiserWorkspace(organiserOperationWorkspace{CompetitionID: competition.ID, CompetitionVersion: competition.Version, Selections: selections}), nil
+}
+
+// editionCompetition reads the exact Competition that a valid Edition is bound
+// to.
+func editionCompetition(ctx context.Context, editions series.EditionSlugIdentityRepository, spaceID series.SpaceID, editionID series.EditionID) (competios.CompetitionID, error) {
+	edition, err := editions.GetEdition(ctx, spaceID, editionID)
+	if err != nil || edition.SpaceID != spaceID || edition.ID != editionID || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil {
+		return "", errOrganiserOperation
+	}
+	return edition.Target.CompetitionID, nil
 }
 
 // OrganiserOperationRecord is server-only persistence data. Although exported
@@ -208,14 +218,8 @@ func NewProductionOrganiserOperations(config ProductionOrganiserOperationsConfig
 		len(config.IdentityKey) < 32 || !validOrganiserInternalRef(config.DeploymentScope, 128) || config.Now == nil || config.Random == nil {
 		return nil, errOrganiserOperation
 	}
-	facts, err := newRepositoryOrganiserOperationFacts(config.Series, config.Qualifications, config.Plans)
-	if err != nil {
-		return nil, err
-	}
-	state, err := newRepositoryOrganiserOperationState(config.Editions, config.Competitions, facts)
-	if err != nil {
-		return nil, err
-	}
+	facts := &repositoryOrganiserOperationFacts{series: config.Series, qualifications: config.Qualifications, plans: config.Plans}
+	state := &repositoryOrganiserOperationState{editions: config.Editions, competitions: config.Competitions, facts: facts}
 	return &productionOrganiserOperations{authority: config.Authority, state: state, editions: config.Editions, handles: config.Handles, qualify: config.Qualifications, compete: config.Competitions, identity: append([]byte(nil), config.IdentityKey...), scope: config.DeploymentScope, now: config.Now, random: config.Random}, nil
 }
 
@@ -229,12 +233,9 @@ func (p *productionOrganiserOperations) ReadOrganiserOperations(ctx context.Cont
 	}
 	result := api4competios.OrganiserOperationsWorkspaceDTO{CompetitionVersion: workspace.CompetitionVersion, Options: make([]api4competios.OrganiserOperationOptionDTO, 0, len(workspace.Selections))}
 	for _, choice := range workspace.Selections {
-		handle, record, err := p.issue(ctx, op, choice)
+		handle, err := p.issue(ctx, op, choice)
 		if err != nil {
 			return api4competios.OrganiserOperationsWorkspaceDTO{}, err
-		}
-		if record.Selection.CompetitionVersion != workspace.CompetitionVersion {
-			return api4competios.OrganiserOperationsWorkspaceDTO{}, errOrganiserOperation
 		}
 		result.Options = append(result.Options, api4competios.OrganiserOperationOptionDTO{Action: string(choice.Action), Label: choice.Label, SelectionHandle: handle})
 	}
@@ -266,21 +267,14 @@ func (p *productionOrganiserOperations) ExecuteOrganiserOperation(ctx context.Co
 	// but before re-deriving mutable state. The successful mutation itself is
 	// expected to change that state, so a retry must not become falsely stale.
 	if record.Outcome != nil {
-		if record.CommandDigest != commandDigest {
-			return api4competios.OrganiserOperationDTO{}, api4competios.ErrConflict
-		}
-		outcome := *record.Outcome
-		outcome.Replayed = true
-		return outcome, nil
+		return replayedOutcome(record), nil
 	}
 	reserved, execute, err := p.handles.ReserveOrganiserOperation(ctx, hash, commandDigest, now, now.Add(organiserLease))
 	if err != nil {
 		return api4competios.OrganiserOperationDTO{}, mapError(err)
 	}
 	if reserved.Outcome != nil {
-		outcome := *reserved.Outcome
-		outcome.Replayed = true
-		return outcome, nil
+		return replayedOutcome(reserved), nil
 	}
 	if !execute {
 		return api4competios.OrganiserOperationDTO{}, api4competios.ErrConflict
@@ -300,9 +294,6 @@ func (p *productionOrganiserOperations) ExecuteOrganiserOperation(ctx context.Co
 	if recovered, found, recoveryErr := p.recoverExact(ctx, op, storedSelection, domainCommandID); recoveryErr != nil {
 		return api4competios.OrganiserOperationDTO{}, recoveryErr
 	} else if found {
-		if recovered.Action != string(command.Action) || recovered.CompetitionVersion < 1 {
-			return api4competios.OrganiserOperationDTO{}, errOrganiserOperation
-		}
 		if completeErr := p.handles.CompleteOrganiserOperation(ctx, hash, commandDigest, reserved.RedemptionGeneration, recovered, p.now().UTC()); completeErr != nil {
 			return api4competios.OrganiserOperationDTO{}, completeErr
 		}
@@ -325,7 +316,7 @@ func (p *productionOrganiserOperations) ExecuteOrganiserOperation(ctx context.Co
 	if err := p.authorize(ctx, op); err != nil {
 		return api4competios.OrganiserOperationDTO{}, err
 	}
-	outcome, err := p.execute(ctx, op, choice, command.IdempotencyKey)
+	outcome, err := p.execute(ctx, op, choice, domainCommandID)
 	if err != nil {
 		return api4competios.OrganiserOperationDTO{}, err
 	}
@@ -336,22 +327,32 @@ func (p *productionOrganiserOperations) ExecuteOrganiserOperation(ctx context.Co
 }
 
 func (p *productionOrganiserOperations) authorize(ctx context.Context, op OrganiserOperationContext) error {
+	return authorizeOrganiser(ctx, p.authority, op)
+}
+
+func replayedOutcome(record OrganiserOperationRecord) api4competios.OrganiserOperationDTO {
+	outcome := *record.Outcome
+	outcome.Replayed = true
+	return outcome
+}
+
+func authorizeOrganiser(ctx context.Context, authority OrganiserOperationAuthority, op OrganiserOperationContext) error {
 	if op.ActorSubject == "" || op.SeriesSpace == "" || op.EditionID == "" {
 		return errOrganiserOperation
 	}
-	if err := p.authority.AuthorizeOrganiserOperation(ctx, op.SeriesSpace, op.ActorSubject); err != nil {
+	if err := authority.AuthorizeOrganiserOperation(ctx, op.SeriesSpace, op.ActorSubject); err != nil {
 		return api4competios.ErrForbidden
 	}
 	return nil
 }
 
 func (p *productionOrganiserOperations) current(ctx context.Context, op OrganiserOperationContext) (organiserOperationWorkspace, error) {
-	edition, err := p.editions.GetEdition(ctx, op.SeriesSpace, op.EditionID)
-	if err != nil || edition.SpaceID != op.SeriesSpace || edition.ID != op.EditionID || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil {
-		return organiserOperationWorkspace{}, errOrganiserOperation
+	competitionID, err := editionCompetition(ctx, p.editions, op.SeriesSpace, op.EditionID)
+	if err != nil {
+		return organiserOperationWorkspace{}, err
 	}
 	workspace, err := p.state.ReadOrganiserOperationWorkspace(ctx, op.SeriesSpace, op.EditionID)
-	if err != nil || workspace.CompetitionID != edition.Target.CompetitionID || workspace.CompetitionVersion < 1 || len(workspace.Selections) > maxOrganiserChoices {
+	if err != nil || workspace.CompetitionID != competitionID || workspace.CompetitionVersion < 1 || len(workspace.Selections) > maxOrganiserChoices {
 		return organiserOperationWorkspace{}, errOrganiserOperation
 	}
 	competition, getErr := p.compete.GetCompetition(ctx, workspace.CompetitionID)
@@ -381,10 +382,10 @@ func (p *productionOrganiserOperations) findCurrent(ctx context.Context, op Orga
 	return OrganiserOperationSelection{}, api4competios.ErrStale
 }
 
-func (p *productionOrganiserOperations) issue(ctx context.Context, op OrganiserOperationContext, selection OrganiserOperationSelection) (string, OrganiserOperationRecord, error) {
+func (p *productionOrganiserOperations) issue(ctx context.Context, op OrganiserOperationContext, selection OrganiserOperationSelection) (string, error) {
 	raw := make([]byte, 24)
 	if err := p.random(raw); err != nil {
-		return "", OrganiserOperationRecord{}, err
+		return "", err
 	}
 	handle := "ops1." + base64.RawURLEncoding.EncodeToString(raw)
 	now := p.now().UTC()
@@ -396,104 +397,96 @@ func (p *productionOrganiserOperations) issue(ctx context.Context, op OrganiserO
 		PrivatePayloadExpiresAt: now.Add(organiserPrivateRetention), ReplayExpiresAt: now.Add(organiserReceiptReplayWindow),
 	}
 	if err := p.handles.CreateOrganiserOperation(ctx, record); err != nil {
-		return "", OrganiserOperationRecord{}, err
+		return "", err
 	}
-	return handle, record, nil
+	return handle, nil
 }
 
 func (p *productionOrganiserOperations) binds(record OrganiserOperationRecord, op OrganiserOperationContext) bool {
 	return record.Hash != "" && hmac.Equal([]byte(record.BindingDigest), []byte(digestOperationBinding(p.identity, p.scope, op))) && hmac.Equal([]byte(record.ActorDigest), []byte(digestActor(p.identity, op.ActorSubject)))
 }
 
+// recoverExact answers with the outcome of the exact command when the domain
+// already holds its receipt.
 func (p *productionOrganiserOperations) recoverExact(ctx context.Context, op OrganiserOperationContext, choice OrganiserOperationSelection, commandID string) (api4competios.OrganiserOperationDTO, bool, error) {
+	version, found, pending, err := p.probe(ctx, op, choice, commandID)
+	if err != nil || !found && !pending {
+		return api4competios.OrganiserOperationDTO{}, false, err
+	}
+	replayed, err := p.apply(ctx, op, choice, commandID)
+	if err != nil && choice.Action == api4competios.OrganiserOperationLaunchContest {
+		return api4competios.OrganiserOperationDTO{}, false, err
+	}
+	if err == nil && pending {
+		version, replayed, _, err = p.probe(ctx, op, choice, commandID)
+	}
+	if err != nil || !replayed {
+		return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
+	}
+	return recoveredOrganiserOutcome(choice, version), true, nil
+}
+
+// probe looks for the receipt of the exact command without executing it. It
+// reports the Competition version of the receipt; pending means that a launch
+// was reserved but has no provider answer yet.
+func (p *productionOrganiserOperations) probe(ctx context.Context, op OrganiserOperationContext, choice OrganiserOperationSelection, commandID string) (version int64, found, pending bool, err error) {
 	switch choice.Action {
 	case api4competios.OrganiserOperationQualifyChampion:
-		command := qualificationCommand(choice, op.ActorSubject, commandID)
-		_, found, err := p.qualify.ProbeQualifiedChampionReceipt(ctx, command)
-		if err != nil || !found {
-			return api4competios.OrganiserOperationDTO{}, false, err
-		}
-		outcome, err := p.qualify.AssignQualifiedChampion(ctx, command, p.now().UTC())
-		if err != nil || !outcome.Replayed {
-			return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
-		}
-		return recoveredOrganiserOutcome(choice, choice.CompetitionVersion), true, nil
+		_, found, err = p.qualify.ProbeQualifiedChampionReceipt(ctx, qualificationCommand(choice, op.ActorSubject, commandID))
+		return choice.CompetitionVersion, found, false, err
 	case api4competios.OrganiserOperationCorrectQualifiedRoster:
 		command := rosterCorrectionCommand(choice, op.ActorSubject, commandID)
-		qualificationOutcome, qualificationFound, err := p.qualify.ProbeQualifiedRosterCorrectionReceipt(ctx, command)
+		qualification, inLedger, err := p.qualify.ProbeQualifiedRosterCorrectionReceipt(ctx, command)
 		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, false, err
+			return 0, false, false, err
 		}
-		competitionOutcome, version, competitionFound, err := p.compete.ProbeQualifiedRosterCorrectionReceipt(ctx, choice.CompetitionID, command)
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, false, err
+		competition, version, inCompetition, err := p.compete.ProbeQualifiedRosterCorrectionReceipt(ctx, choice.CompetitionID, command)
+		if err == nil && (inLedger != inCompetition || inLedger && !sameCorrectionOutcome(qualification, competition)) {
+			err = competios.ErrInvalidQualification
 		}
-		if qualificationFound != competitionFound {
-			return api4competios.OrganiserOperationDTO{}, false, competios.ErrInvalidQualification
-		}
-		if !qualificationFound {
-			return api4competios.OrganiserOperationDTO{}, false, nil
-		}
-		if !sameCorrectionOutcome(qualificationOutcome, competitionOutcome) {
-			return api4competios.OrganiserOperationDTO{}, false, competios.ErrInvalidQualification
-		}
-		outcome, err := p.qualify.CorrectQualifiedEventRoster(ctx, command, p.now().UTC())
-		if err != nil || !outcome.Replayed {
-			return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
-		}
-		return recoveredOrganiserOutcome(choice, version), true, nil
+		return version, inLedger, false, err
 	case api4competios.OrganiserOperationLockQualifiedRoster:
 		command := rosterLockCommand(choice, commandID)
-		rosterFound, err := p.qualify.ProbeQualifiedEventRoster(ctx, command, op.ActorSubject)
+		inLedger, err := p.qualify.ProbeQualifiedEventRoster(ctx, command, op.ActorSubject)
 		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, false, err
+			return 0, false, false, err
 		}
-		_, version, competitionFound, err := p.compete.ProbeEnrollmentReceipt(ctx, choice.CompetitionID, commandID, command.Entry)
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, false, err
+		_, version, inCompetition, err := p.compete.ProbeEnrollmentReceipt(ctx, choice.CompetitionID, commandID, command.Entry)
+		if err == nil && inLedger != inCompetition {
+			err = competios.ErrInvalidEventRoster
 		}
-		if rosterFound != competitionFound {
-			return api4competios.OrganiserOperationDTO{}, false, competios.ErrInvalidEventRoster
-		}
-		if !rosterFound {
-			return api4competios.OrganiserOperationDTO{}, false, nil
-		}
-		outcome, err := p.qualify.LockQualifiedEventRoster(ctx, command, op.ActorSubject)
-		if err != nil || !outcome.Replayed {
-			return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
-		}
-		return recoveredOrganiserOutcome(choice, version), true, nil
+		return version, inLedger, false, err
 	case api4competios.OrganiserOperationLockBracket:
-		seeding := seedingCommand(choice, op.ActorSubject)
-		_, version, found, err := p.compete.ProbeLockEnrollmentReceipt(ctx, choice.CompetitionID, commandID, seeding)
-		if err != nil || !found {
-			return api4competios.OrganiserOperationDTO{}, false, err
-		}
-		outcome, err := p.compete.LockEnrollment(ctx, choice.CompetitionID, commandID, seeding, p.now().UTC())
-		if err != nil || !outcome.Replayed {
-			return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
-		}
-		return recoveredOrganiserOutcome(choice, version), true, nil
+		_, version, found, err = p.compete.ProbeLockEnrollmentReceipt(ctx, choice.CompetitionID, commandID, seedingCommand(choice, op.ActorSubject))
 	case api4competios.OrganiserOperationLaunchContest:
-		_, version, completed, pending, err := p.compete.ProbeLaunchReceipt(ctx, choice.CompetitionID, commandID, choice.ContestID)
-		if err != nil || (!completed && !pending) {
-			return api4competios.OrganiserOperationDTO{}, false, err
-		}
-		outcome, err := p.compete.LaunchContestAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, choice.ContestID, p.now().UTC())
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, false, err
-		}
-		if pending {
-			_, version, completed, _, err = p.compete.ProbeLaunchReceipt(ctx, choice.CompetitionID, commandID, choice.ContestID)
-			if err != nil || !completed {
-				return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
-			}
-		} else if !outcome.Replayed {
-			return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
-		}
-		return recoveredOrganiserOutcome(choice, version), true, nil
+		_, version, found, pending, err = p.compete.ProbeLaunchReceipt(ctx, choice.CompetitionID, commandID, choice.ContestID)
 	default:
-		return api4competios.OrganiserOperationDTO{}, false, errOrganiserOperation
+		err = errOrganiserOperation
+	}
+	return version, found, pending, err
+}
+
+// apply runs the domain command that a selection stands for.
+func (p *productionOrganiserOperations) apply(ctx context.Context, op OrganiserOperationContext, choice OrganiserOperationSelection, commandID string) (replayed bool, err error) {
+	now := p.now().UTC()
+	switch choice.Action {
+	case api4competios.OrganiserOperationQualifyChampion:
+		outcome, err := p.qualify.AssignQualifiedChampion(ctx, qualificationCommand(choice, op.ActorSubject, commandID), now)
+		return outcome.Replayed, err
+	case api4competios.OrganiserOperationCorrectQualifiedRoster:
+		outcome, err := p.qualify.CorrectQualifiedEventRoster(ctx, rosterCorrectionCommand(choice, op.ActorSubject, commandID), now)
+		return outcome.Replayed, err
+	case api4competios.OrganiserOperationLockQualifiedRoster:
+		outcome, err := p.qualify.LockQualifiedEventRoster(ctx, rosterLockCommand(choice, commandID), op.ActorSubject)
+		return outcome.Replayed, err
+	case api4competios.OrganiserOperationLockBracket:
+		outcome, err := p.compete.LockEnrollmentAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, seedingCommand(choice, op.ActorSubject), now)
+		return outcome.Replayed, err
+	case api4competios.OrganiserOperationLaunchContest:
+		outcome, err := p.compete.LaunchContestAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, choice.ContestID, now)
+		return outcome.Replayed, err
+	default:
+		return false, errOrganiserOperation
 	}
 }
 
@@ -528,49 +521,13 @@ func sameCorrectionOutcome(left, right competios.QualifiedEventRosterCorrectionO
 	return errA == nil && errB == nil && bytes.Equal(a, b)
 }
 
-func (p *productionOrganiserOperations) execute(ctx context.Context, op OrganiserOperationContext, choice OrganiserOperationSelection, idempotencyKey string) (api4competios.OrganiserOperationDTO, error) {
-	commandID := operationCommandID(p.identity, p.scope, op.ActorSubject, choice, idempotencyKey)
-	replayed := false
-	switch choice.Action {
-	case api4competios.OrganiserOperationQualifyChampion:
-		value := qualificationCommand(choice, op.ActorSubject, commandID)
-		o, err := p.qualify.AssignQualifiedChampion(ctx, value, p.now().UTC())
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, err
-		}
-		replayed = o.Replayed
-	case api4competios.OrganiserOperationCorrectQualifiedRoster:
-		value := rosterCorrectionCommand(choice, op.ActorSubject, commandID)
-		o, err := p.qualify.CorrectQualifiedEventRoster(ctx, value, p.now().UTC())
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, err
-		}
-		replayed = o.Replayed
-	case api4competios.OrganiserOperationLockQualifiedRoster:
-		value := rosterLockCommand(choice, commandID)
-		o, err := p.qualify.LockQualifiedEventRoster(ctx, value, op.ActorSubject)
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, err
-		}
-		replayed = o.Replayed
-	case api4competios.OrganiserOperationLockBracket:
-		value := seedingCommand(choice, op.ActorSubject)
-		o, err := p.compete.LockEnrollmentAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, value, p.now().UTC())
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, err
-		}
-		replayed = o.Replayed
-	case api4competios.OrganiserOperationLaunchContest:
-		o, err := p.compete.LaunchContestAtVersion(ctx, choice.CompetitionID, commandID, choice.CompetitionVersion, choice.ContestID, p.now().UTC())
-		if err != nil {
-			return api4competios.OrganiserOperationDTO{}, err
-		}
-		replayed = o.Replayed
-	default:
-		return api4competios.OrganiserOperationDTO{}, errOrganiserOperation
+func (p *productionOrganiserOperations) execute(ctx context.Context, op OrganiserOperationContext, choice OrganiserOperationSelection, commandID string) (api4competios.OrganiserOperationDTO, error) {
+	replayed, err := p.apply(ctx, op, choice, commandID)
+	if err != nil {
+		return api4competios.OrganiserOperationDTO{}, err
 	}
 	competition, err := p.compete.GetCompetition(ctx, choice.CompetitionID)
-	if err != nil || competition == nil || competition.Version < 1 {
+	if err != nil {
 		return api4competios.OrganiserOperationDTO{}, errOrganiserOperation
 	}
 	return api4competios.OrganiserOperationDTO{CompetitionVersion: competition.Version, Action: string(choice.Action), Replayed: replayed}, nil
@@ -580,22 +537,22 @@ func validPrivateSelection(value OrganiserOperationSelection) bool {
 	if !validOrganiserInternalRef(value.Key, 128) || len(value.StateDigest) != 64 || !validOrganiserInternalRef(string(value.CompetitionID), 128) || value.CompetitionVersion < 1 || !validOrganiserAction(string(value.Action)) || !validOrganiserOptionLabel(value.Label) {
 		return false
 	}
-	if _, err := hex.DecodeString(value.StateDigest); err != nil || value.StateDigest != canonicalSelectionDigest(value) {
+	if value.StateDigest != canonicalSelectionDigest(value) {
 		return false
 	}
-	switch value.Action {
-	case api4competios.OrganiserOperationQualifyChampion:
-		return value.Qualification != nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID == ""
-	case api4competios.OrganiserOperationCorrectQualifiedRoster:
-		return value.Qualification == nil && value.RosterCorrection != nil && value.RosterLock == nil && value.Seeding == nil && value.ContestID == ""
-	case api4competios.OrganiserOperationLockQualifiedRoster:
-		return value.Qualification == nil && value.RosterLock != nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID == ""
-	case api4competios.OrganiserOperationLockBracket:
-		return value.Qualification == nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding != nil && value.ContestID == ""
-	case api4competios.OrganiserOperationLaunchContest:
-		return value.Qualification == nil && value.RosterLock == nil && value.RosterCorrection == nil && value.Seeding == nil && value.ContestID != ""
+	// Exactly the payload of the action is present.
+	for action, present := range map[api4competios.OrganiserOperationAction]bool{
+		api4competios.OrganiserOperationQualifyChampion:        value.Qualification != nil,
+		api4competios.OrganiserOperationCorrectQualifiedRoster: value.RosterCorrection != nil,
+		api4competios.OrganiserOperationLockQualifiedRoster:    value.RosterLock != nil,
+		api4competios.OrganiserOperationLockBracket:            value.Seeding != nil,
+		api4competios.OrganiserOperationLaunchContest:          value.ContestID != "",
+	} {
+		if present != (action == value.Action) {
+			return false
+		}
 	}
-	return false
+	return true
 }
 
 func validOrganiserInternalRef(value string, limit int) bool {
@@ -904,17 +861,10 @@ func NewOfflineTournamentPort(config OfflineTournamentPortConfig) (OfflineTourna
 }
 
 func (p *productionOfflineTournamentPort) ResolveOfflineCompetition(ctx context.Context, op OrganiserOperationContext) (competios.CompetitionID, error) {
-	if op.ActorSubject == "" || op.SeriesSpace == "" || op.EditionID == "" {
-		return "", errOrganiserOperation
+	if err := authorizeOrganiser(ctx, p.authority, op); err != nil {
+		return "", err
 	}
-	if err := p.authority.AuthorizeOrganiserOperation(ctx, op.SeriesSpace, op.ActorSubject); err != nil {
-		return "", api4competios.ErrForbidden
-	}
-	edition, err := p.editions.GetEdition(ctx, op.SeriesSpace, op.EditionID)
-	if err != nil || edition.SpaceID != op.SeriesSpace || edition.ID != op.EditionID || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil {
-		return "", errOrganiserOperation
-	}
-	return edition.Target.CompetitionID, nil
+	return editionCompetition(ctx, p.editions, op.SeriesSpace, op.EditionID)
 }
 
 var _ OfflineTournamentPort = (*productionOfflineTournamentPort)(nil)
