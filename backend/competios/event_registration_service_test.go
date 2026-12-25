@@ -78,6 +78,7 @@ type registrationDesk struct {
 	paid         competios.Tournament
 	free         competios.Tournament
 	team         competios.Tournament
+	authorizer   *eventOrganiserAuthorizer
 	now          time.Time
 }
 
@@ -136,30 +137,35 @@ func newRegistrationDesk(t *testing.T, registrar *bookOnlineRegistrar, projector
 	if desk.free.ID == "" || desk.paid.ID == "" || desk.team.ID == "" {
 		t.Fatalf("the desk needs a free, a paid and a team Tournament: %+v", published.Workspace.Tournaments)
 	}
-	desk.competitions, err = competios.NewService(repository, &fakeEnrollmentAuthorizer{}, nil, &fakeAdjudicationAuthorizer{},
-		&fakeRulesets{}, &fakeScheduling{}, &fakeExecutionProvider{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var registrarPort competios.BookOnlineRegistrar
 	if registrar != nil {
 		registrarPort = registrar
-	}
-	desk.registration, err = competios.NewEventRegistrationService(repository, repository, desk.competitions,
-		registrarPort, authorizer, func() time.Time { return now })
-	if err != nil {
-		t.Fatal(err)
 	}
 	var projectorPort competios.AttendanceProjector
 	if projector != nil {
 		projectorPort = projector
 	}
-	desk.attendance, err = competios.NewEventAttendanceService(repository, repository, desk.competitions,
-		projectorPort, authorizer, func() time.Time { return now })
-	if err != nil {
+	desk.authorizer = authorizer
+	desk.connect(t, repository, repository, repository, registrarPort, projectorPort)
+	return desk
+}
+
+// connect builds the services of the desk over the given ports.
+func (d *registrationDesk) connect(t *testing.T, events competios.EventRepository, registrations competios.EventRegistrationRepository,
+	competitions competios.Repository, registrar competios.BookOnlineRegistrar, projector competios.AttendanceProjector) {
+	t.Helper()
+	now := func() time.Time { return d.now }
+	var err error
+	if d.competitions, err = competios.NewService(competitions, &fakeEnrollmentAuthorizer{}, nil, &fakeAdjudicationAuthorizer{},
+		&fakeRulesets{}, &fakeScheduling{}, &fakeExecutionProvider{}); err != nil {
 		t.Fatal(err)
 	}
-	return desk
+	if d.registration, err = competios.NewEventRegistrationService(events, registrations, d.competitions, registrar, d.authorizer, now); err != nil {
+		t.Fatal(err)
+	}
+	if d.attendance, err = competios.NewEventAttendanceService(registrations, events, d.competitions, projector, d.authorizer, now); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func participantCaller() contract4competios.CallerContext {
