@@ -43,10 +43,10 @@ func (c *Competition) acceptExecutionEvent(commandID string, event contract4comp
 			return EventAcknowledgementOutcome{}, ErrContestNotStarted
 		}
 		result, err := orderedResultFromExecutionEvent(c, contest, event)
-		if err != nil {
-			return EventAcknowledgementOutcome{}, err
+		if err == nil {
+			_, err = c.applyResult(result, event.OccurredAt)
 		}
-		if _, err = c.applyResult(result, event.OccurredAt); err != nil {
+		if err != nil {
 			return EventAcknowledgementOutcome{}, err
 		}
 	default: // failed or cancelled: the event has been validated

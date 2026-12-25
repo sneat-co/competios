@@ -106,9 +106,6 @@ func validateStageGraph(format Format, stages []Stage) error {
 		for contestIndex := range stages[stageIndex].Contests {
 			contest := stages[stageIndex].Contests[contestIndex]
 			for slotIndex, slot := range contest.Slots {
-				if slot.Source == nil && format.Kind != FormatKindByeCapableKnockoutV1 {
-					return ErrInvalidFormat
-				}
 				if slot.Source != nil && !slotHasDestination(destinations, contest.ID, slotIndex) {
 					return ErrInvalidFormat
 				}

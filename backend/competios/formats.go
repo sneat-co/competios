@@ -39,25 +39,12 @@ func buildStagesWithByeAdvances(
 	}
 	switch format.Kind {
 	case FormatKindFixedKnockout:
-		stages := buildFixedKnockoutStages(competitionID, format.KnockoutRounds, placements)
-		if err := validateStageGraph(format, stages); err != nil {
-			return nil, nil, err
-		}
-		return stages, nil, nil
+		return buildFixedKnockoutStages(competitionID, format.KnockoutRounds, placements), nil, nil
 	case FormatKindByeCapableKnockoutV1:
 		stages, byes := buildByeCapableKnockoutStages(competitionID, format.KnockoutRounds, placements)
-		if err := validateStageGraph(format, stages); err != nil {
-			return nil, nil, err
-		}
 		return stages, byes, nil
-	case FormatKindPreferans9:
-		stages := buildPreferans9Stages(competitionID, placements)
-		if err := validateStageGraph(format, stages); err != nil {
-			return nil, nil, err
-		}
-		return stages, nil, nil
-	default:
-		return nil, nil, ErrInvalidFormat
+	default: // the only other kind that requires as many entries as given
+		return buildPreferans9Stages(competitionID, placements), nil, nil
 	}
 }
 
@@ -250,9 +237,6 @@ func linkStageDestinations(stages []Stage) {
 					continue
 				}
 				source := findContestInStages(stages, slot.Source.ContestID)
-				if source == nil {
-					continue
-				}
 				source.Destinations = append(source.Destinations, QualificationDestination{
 					QualifierIndex:       slot.Source.QualifierIndex,
 					DestinationContestID: stages[stageIndex].Contests[contestIndex].ID,

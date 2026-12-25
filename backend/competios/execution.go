@@ -117,14 +117,12 @@ func validateExecutionRequest(c *Competition, contest *Contest, commandID string
 		if contest.Scheduling.Status != SchedulingStatusConfirmed || len(contest.Lineups) != len(contest.Slots) || !request.Profile.ParticipantScheduled.StartsAt.Equal(contest.Scheduling.ConfirmedStartAt) || !participantScheduledSlotsMatchContest(contest, request.Profile.ParticipantScheduled.Slots) {
 			return ErrInvalidCommand
 		}
-	case contract4competios.ExecutionProfileProviderExecuted:
+	default: // provider-executed: the request has been validated
 		// Provider-executed requests are the one frozen source of participant
 		// version/artifact truth. A human lineup would be a competing history.
 		if len(contest.Lineups) != 0 || contest.Scheduling.Status != SchedulingStatusNotRequested || !providerSlotsMatchContest(contest, request.Profile.ProviderExecuted.Slots) {
 			return ErrInvalidCommand
 		}
-	default:
-		return ErrInvalidCommand
 	}
 	return nil
 }

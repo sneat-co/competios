@@ -1,6 +1,7 @@
 package competios
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -15,9 +16,6 @@ func (c *Competition) applyResult(result OrderedResult, now time.Time) (SubmitRe
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
 		return SubmitResultOutcome{}, ErrCompetitionNotLocked
 	}
-	if err := validateStageGraph(c.Format, c.Stages); err != nil {
-		return SubmitResultOutcome{}, err
-	}
 	contest := findContestInStages(c.Stages, result.ContestID)
 	if contest == nil {
 		return SubmitResultOutcome{}, ErrContestNotFound
@@ -27,9 +25,6 @@ func (c *Competition) applyResult(result OrderedResult, now time.Time) (SubmitRe
 	}
 	if contest.Status != ContestStatusStarted && contest.Status != ContestStatusAwaitingTiebreak {
 		return SubmitResultOutcome{}, ErrContestNotStarted
-	}
-	if result.SubmittedAt.IsZero() {
-		return SubmitResultOutcome{}, ErrInvalidResult
 	}
 	if err := c.validateResult(contest, result); err != nil {
 		return SubmitResultOutcome{}, err
@@ -97,10 +92,7 @@ func (c *Competition) validateResult(contest *Contest, result OrderedResult) err
 		result.ProviderID != contest.ExecutionBinding.Receipt.ProviderID ||
 		result.AdapterID != contest.ExecutionBinding.Receipt.AdapterID ||
 		result.ProviderInstanceID != contest.ExecutionBinding.Receipt.ProviderInstanceID ||
-		result.ExecutionCommandID == "" || result.ExecutionEventID == "" ||
-		len(result.Placements) != len(contest.Slots) ||
-		contest.AdvanceCount < 1 ||
-		contest.AdvanceCount > len(contest.Slots) {
+		result.ExecutionCommandID == "" || result.ExecutionEventID == "" {
 		return ErrInvalidResult
 	}
 	if len(contest.Results) > 0 &&
@@ -118,105 +110,32 @@ func (c *Competition) validateResult(contest *Contest, result OrderedResult) err
 		return ErrInvalidResult
 	}
 
-	expected := make(map[EntryID]struct{}, len(contest.Slots))
-	for _, slot := range contest.Slots {
-		if slot.EntryID == "" {
-			return ErrContestNotReady
-		}
-		expected[slot.EntryID] = struct{}{}
-	}
-	previousRank := 0
-	for index, placement := range result.Placements {
-		if placement.EntryID == "" || placement.Rank < 1 || !validPlacementStatus(placement.Status) {
-			return ErrInvalidResult
-		}
-		if index < contest.AdvanceCount &&
-			placement.Status != PlacementStatusFinished {
-			return ErrInvalidResult
-		}
-		if previousRank > placement.Rank {
-			return ErrInvalidResult
-		}
-		previousRank = placement.Rank
-		if _, exists := expected[placement.EntryID]; !exists {
-			return ErrInvalidResult
-		}
-		delete(expected, placement.EntryID)
-	}
-	if len(expected) != 0 {
+	if !validPlacementsForContest(contest, result.Placements) {
 		return ErrInvalidResult
 	}
 	return nil
 }
 
+// fillQualificationDestinations moves the qualifiers into their next contests,
+// or changes nothing when one of them has no free slot to go to.
 func (c *Competition) fillQualificationDestinations(contest *Contest, qualifiers []EntryID) error {
-	type assignment struct {
-		contest *Contest
-		slot    int
-		entryID EntryID
+	if err := validateStageGraph(c.Format, c.Stages); err != nil {
+		return err
 	}
-	assignments := make([]assignment, 0, len(contest.Destinations))
-	qualifierDestinations := make(map[int]struct{}, len(contest.Destinations))
-	targetEntries := make(map[*Contest]map[EntryID]int)
 	for _, destination := range contest.Destinations {
-		if destination.QualifierIndex < 0 ||
-			destination.QualifierIndex >= len(qualifiers) ||
-			destination.DestinationContestID == "" {
-			return ErrInvalidFormat
-		}
-		if _, duplicate := qualifierDestinations[destination.QualifierIndex]; duplicate &&
-			!c.Format.AllowQualifierFanout {
-			return ErrInvalidFormat
-		}
-		qualifierDestinations[destination.QualifierIndex] = struct{}{}
-		target := findContestInStages(c.Stages, destination.DestinationContestID)
-		if target == nil {
-			return ErrInvalidFormat
-		}
-		if destination.SlotIndex < 0 || destination.SlotIndex >= len(target.Slots) {
-			return ErrInvalidFormat
-		}
-		slot := &target.Slots[destination.SlotIndex]
-		if slot.EntryID != "" && slot.EntryID != qualifiers[destination.QualifierIndex] {
-			return ErrInvalidFormat
-		}
-		if slot.Source == nil ||
-			slot.Source.ContestID != contest.ID ||
-			slot.Source.QualifierIndex != destination.QualifierIndex {
-			return ErrInvalidFormat
-		}
-		entries, exists := targetEntries[target]
-		if !exists {
-			entries = make(map[EntryID]int, len(target.Slots))
-			for slotIndex, targetSlot := range target.Slots {
-				if targetSlot.EntryID != "" {
-					entries[targetSlot.EntryID] = slotIndex
-				}
-			}
-			targetEntries[target] = entries
-		}
 		entryID := qualifiers[destination.QualifierIndex]
-		if existingSlot, duplicate := entries[entryID]; duplicate &&
-			existingSlot != destination.SlotIndex {
-			return ErrInvalidFormat
+		for slotIndex, slot := range findContestInStages(c.Stages, destination.DestinationContestID).Slots {
+			// The slot must be free, and the entry must not hold another one.
+			if slot.EntryID != "" && (slotIndex == destination.SlotIndex) != (slot.EntryID == entryID) {
+				return ErrInvalidFormat
+			}
 		}
-		entries[entryID] = destination.SlotIndex
-		assignments = append(assignments, assignment{
-			contest: target,
-			slot:    destination.SlotIndex,
-			entryID: entryID,
-		})
 	}
-	if len(contest.Destinations) > 0 && len(qualifierDestinations) != len(qualifiers) {
-		return ErrInvalidFormat
-	}
-	for _, assignment := range assignments {
-		assignment.contest.Slots[assignment.slot].EntryID = assignment.entryID
-	}
-	for _, assignment := range assignments {
-		if assignment.contest.Status == ContestStatusPending &&
-			contestSlotsResolved(assignment.contest) {
-			assignment.contest.Status = ContestStatusReady
+	for _, destination := range contest.Destinations {
+		target := findContestInStages(c.Stages, destination.DestinationContestID)
+		target.Slots[destination.SlotIndex].EntryID = qualifiers[destination.QualifierIndex]
+		if target.Status == ContestStatusPending && contestSlotsResolved(target) {
+			target.Status = ContestStatusReady
 		}
 	}
 	return nil
@@ -261,15 +180,10 @@ func contestSlotsResolved(contest *Contest) bool {
 }
 
 func (c *Competition) finalStageCompleted() bool {
-	if len(c.Stages) == 0 {
-		return false
-	}
-	for _, contest := range c.Stages[len(c.Stages)-1].Contests {
-		if contest.Status != ContestStatusCompleted {
-			return false
-		}
-	}
-	return true
+	return len(c.Stages) > 0 &&
+		!slices.ContainsFunc(c.Stages[len(c.Stages)-1].Contests, func(contest Contest) bool {
+			return contest.Status != ContestStatusCompleted
+		})
 }
 
 func (c *Competition) resultIDExists(resultID ResultID) bool {

@@ -357,10 +357,10 @@ func (c *Competition) lockEnrollment(
 	}
 
 	placements, err := seedFormatEntries(c.Format, c.Entries, seeding)
-	if err != nil {
-		return LockEnrollmentOutcome{}, err
+	var stages []Stage
+	if err == nil {
+		stages, err = buildScheduleStages(c.ID, c.Format, placements)
 	}
-	stages, err := buildScheduleStages(c.ID, c.Format, placements)
 	if err != nil {
 		return LockEnrollmentOutcome{}, err
 	}
