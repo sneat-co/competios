@@ -1,14 +1,17 @@
 // Package faulttest proves that code notices the failure of every port call it
 // makes. A test runs one scenario over wrapped ports; EveryCall then repeats
-// the scenario once per recorded call, with only that call faulted.
+// the scenario once per recorded call, with only that call faulted. The
+// repetitions run concurrently, so a scenario must build its own state.
 package faulttest
 
 import (
 	"errors"
 	"maps"
 	"reflect"
+	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 )
 
 // ErrInjected is the failure returned in place of a faulted call's result.
@@ -133,8 +136,19 @@ func sweep(t Reporter, mode Mode, scenario func(*Script) error) (calls []string,
 		t.Errorf("scenario failed without a fault: %v", err)
 		return nil, nil
 	}
-	for index := range clean.calls {
-		if scenario(&Script{mode: mode, at: index + 1}) == nil {
+	noticed := make([]bool, len(clean.calls))
+	var workers sync.WaitGroup
+	next := atomic.Int64{}
+	for range runtime.GOMAXPROCS(0) {
+		workers.Go(func() {
+			for index := next.Add(1) - 1; index < int64(len(noticed)); index = next.Add(1) - 1 {
+				noticed[index] = scenario(&Script{mode: mode, at: int(index) + 1}) != nil
+			}
+		})
+	}
+	workers.Wait()
+	for index := range noticed {
+		if !noticed[index] {
 			unnoticed = append(unnoticed, index)
 		}
 	}
