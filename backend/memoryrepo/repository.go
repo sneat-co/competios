@@ -2,7 +2,6 @@ package memoryrepo
 
 import (
 	"context"
-	"reflect"
 	"sort"
 	"sync"
 	"time"
@@ -229,26 +228,15 @@ func (r *Repository) Update(
 	if err := validateCompetitionSource(r.state, competitionID, stored); err != nil {
 		return nil, err
 	}
-	candidate, err := competios.CloneCompetition(stored)
-	if err != nil {
-		return nil, err
-	}
-	if err := update(candidate); err != nil {
-		return nil, err
-	}
-	if candidate.ID != competitionID {
-		return nil, competios.ErrInvalidCompetition
-	}
-	if err := candidate.Validate(); err != nil {
-		return nil, err
-	}
-	if err := validateCompetitionSource(r.state, competitionID, candidate); err != nil {
-		return nil, err
-	}
-	if reflect.DeepEqual(candidate, stored) {
-		return competios.CloneCompetition(candidate)
-	}
-	committed, err := competios.CloneCompetition(candidate)
+	committed, err := revise(stored, competios.CloneCompetition, func(candidate *competios.Competition) error {
+		if candidate.ID != competitionID {
+			return competios.ErrInvalidCompetition
+		}
+		if err := candidate.Validate(); err != nil {
+			return err
+		}
+		return validateCompetitionSource(r.state, competitionID, candidate)
+	}, update)
 	if err != nil {
 		return nil, err
 	}
