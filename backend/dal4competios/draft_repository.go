@@ -1329,7 +1329,7 @@ func writeDraft(ctx context.Context, tx dal.ReadwriteTransaction, draft *competi
 	}
 	return chunkWrite{
 		key: func(index int) *record.Key { return draftChildKey(draft.ID, chunksCollection, index) }, chunks: chunks, previous: previous.ChunkCount,
-		hook: hook, setPoint: draftChunkSetPoint, deletePoint: draftChunkDeletePoint,
+		before: at(hook, draftChunkSetPoint), beforeDelete: at(hook, draftChunkDeletePoint),
 	}.set(ctx, tx)
 }
 
@@ -1380,7 +1380,7 @@ func writeDraftStartReceipt(ctx context.Context, tx dal.ReadwriteTransaction, pr
 		key: func(index int) *record.Key {
 			return draftStartReceiptChunkKey(principal, gameID, receipt.Receipt.CommandID, index)
 		}, chunks: chunks,
-		hook: hook, setPoint: draftReceiptChunkSetPoint, deletePoint: noWritePoint,
+		before: at(hook, draftReceiptChunkSetPoint),
 	}.set(ctx, tx)
 }
 
@@ -1406,7 +1406,7 @@ func writeDraftMutationResult(ctx context.Context, tx dal.ReadwriteTransaction, 
 		key: func(index int) *record.Key {
 			return draftMutationResultChunkKey(principal, draftID, result.CommandID, index)
 		}, chunks: chunks,
-		hook: hook, setPoint: draftMutationResultChunkSetPoint, deletePoint: noWritePoint,
+		before: at(hook, draftMutationResultChunkSetPoint),
 	}.set(ctx, tx)
 }
 
@@ -1429,7 +1429,7 @@ func writeDraftPrimarySwitchReceipt(ctx context.Context, tx dal.ReadwriteTransac
 		key: func(index int) *record.Key {
 			return draftPrimarySwitchReceiptChunkKey(principal, gameID, receipt.CommandID, index)
 		}, chunks: chunks,
-		hook: hook, setPoint: draftPrimarySwitchReceiptChunkSetPoint, deletePoint: noWritePoint,
+		before: at(hook, draftPrimarySwitchReceiptChunkSetPoint),
 	}.set(ctx, tx)
 }
 
@@ -1543,7 +1543,7 @@ func writeSubmittedCompetition(ctx context.Context, tx dal.ReadwriteTransaction,
 	}
 	return chunkWrite{
 		key: func(index int) *record.Key { return competitionChunkKey(competition.ID, index) }, chunks: chunks,
-		hook: hook, setPoint: submittedCompetitionChunkSetPoint, deletePoint: noWritePoint,
+		before: at(hook, submittedCompetitionChunkSetPoint),
 	}.set(ctx, tx)
 }
 
@@ -1576,7 +1576,7 @@ func writeDraftOwnerPage(
 	// claim an impossible public aggregate boundary.
 	return chunkWrite{
 		key: func(index int) *record.Key { return draftOwnerPageChunkKey(principal, pageNumber, index) }, chunks: chunks,
-		hook: hook, setPoint: draftOwnerPageChunkSetPoint, deletePoint: noWritePoint,
+		before: at(hook, draftOwnerPageChunkSetPoint),
 	}.set(ctx, tx)
 }
 

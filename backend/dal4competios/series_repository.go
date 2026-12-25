@@ -357,12 +357,10 @@ func (r *Repository) createSeries(ctx context.Context, value *series.Series) err
 		if err := tx.Insert(ctx, entry.Record); err != nil {
 			return err
 		}
-		for i, data := range chunks {
-			chunk := newPersistedSeriesChunkEntry(value.SpaceID, i)
-			chunk.Data.Data = data
-			if err := tx.Insert(ctx, chunk.Record); err != nil {
-				return err
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return seriesChunkKey(value.SpaceID, index) }, chunks: chunks,
+		}).insert(ctx, tx); err != nil {
+			return err
 		}
 		slug.Data.SpaceID = value.SpaceID
 		if err := tx.Insert(ctx, slug.Record); err != nil {
@@ -543,15 +541,11 @@ func (r *Repository) EnsureSeriesCatalogueBootstrap(
 		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterSeriesAggregateWritePoint); hookErr != nil {
 			return hookErr
 		}
-		for index, data := range chunks {
-			chunk := newPersistedSeriesChunkEntry(value.SpaceID, index)
-			chunk.Data.Data = data
-			if insertErr := tx.Insert(txCtx, chunk.Record); insertErr != nil {
-				return insertErr
-			}
-			if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterSeriesChunkWritePoint(index)); hookErr != nil {
-				return hookErr
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return seriesChunkKey(value.SpaceID, index) }, chunks: chunks,
+			after: at(r.failReferenceBootstrap, referenceBootstrapAfterSeriesChunkWritePoint),
+		}).insert(txCtx, tx); err != nil {
+			return err
 		}
 		slug.Data.SpaceID = value.SpaceID
 		if insertErr := tx.Insert(txCtx, slug.Record); insertErr != nil {
@@ -867,17 +861,10 @@ func (r *Repository) UpdateSeries(ctx context.Context, id series.SpaceID, update
 		if err := tx.Set(ctx, entry.Record); err != nil {
 			return err
 		}
-		for i, data := range chunks {
-			chunk := newPersistedSeriesChunkEntry(id, i)
-			chunk.Data.Data = data
-			if err := tx.Set(ctx, chunk.Record); err != nil {
-				return err
-			}
-		}
-		for i := len(chunks); i < previous.ChunkCount; i++ {
-			if err := tx.Delete(ctx, seriesChunkKey(id, i)); err != nil {
-				return err
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return seriesChunkKey(id, index) }, chunks: chunks, previous: previous.ChunkCount,
+		}).set(ctx, tx); err != nil {
+			return err
 		}
 		result, err = series.Clone(candidate)
 		return err

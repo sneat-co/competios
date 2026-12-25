@@ -454,15 +454,11 @@ func (r *Repository) EnsureEditionTargetCompetition(
 		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionManifestWritePoint); hookErr != nil {
 			return hookErr
 		}
-		for index, data := range chunks {
-			chunk := newPersistedCompetitionChunkEntry(competition.ID, index)
-			chunk.Data.Data = data
-			if insertErr := tx.Insert(txCtx, chunk.Record); insertErr != nil {
-				return insertErr
-			}
-			if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionChunkWritePoint(index)); hookErr != nil {
-				return hookErr
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return competitionChunkKey(competition.ID, index) }, chunks: chunks,
+			after: at(r.failReferenceBootstrap, referenceBootstrapAfterCompetitionChunkWritePoint),
+		}).insert(txCtx, tx); err != nil {
+			return err
 		}
 		stored, err = competios.CloneCompetition(competition)
 		created = true
@@ -955,15 +951,11 @@ func (r *Repository) writeCompetitionCreationInTransaction(
 	if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionManifestWritePoint); hookErr != nil {
 		return hookErr
 	}
-	for index, data := range claim.chunks {
-		chunk := newPersistedCompetitionChunkEntry(competitionID, index)
-		chunk.Data.Data = data
-		if insertErr := tx.Insert(txCtx, chunk.Record); insertErr != nil {
-			return insertErr
-		}
-		if hookErr := r.failReferenceBootstrap(referenceBootstrapAfterCompetitionChunkWritePoint(index)); hookErr != nil {
-			return hookErr
-		}
+	if err := (chunkWrite{
+		key: func(index int) *record.Key { return competitionChunkKey(competitionID, index) }, chunks: claim.chunks,
+		after: at(r.failReferenceBootstrap, referenceBootstrapAfterCompetitionChunkWritePoint),
+	}).insert(txCtx, tx); err != nil {
+		return err
 	}
 	return nil
 }

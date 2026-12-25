@@ -358,15 +358,11 @@ func (r *Repository) Create(ctx context.Context, competition *competios.Competit
 		if err := tx.Insert(ctx, entry.Record); err != nil {
 			return err
 		}
-		for index, data := range chunks {
-			chunkEntry := newPersistedCompetitionChunkEntry(competition.ID, index)
-			chunkEntry.Data.Data = data
-			if err := r.failDraft(competitionChunkInsertPoint(index)); err != nil {
-				return err
-			}
-			if err := tx.Insert(ctx, chunkEntry.Record); err != nil {
-				return err
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return competitionChunkKey(competition.ID, index) }, chunks: chunks,
+			before: at(r.failDraft, competitionChunkInsertPoint),
+		}).insert(ctx, tx); err != nil {
+			return err
 		}
 		return r.finishDraftCommit()
 	})
@@ -469,23 +465,11 @@ func (r *Repository) Update(
 		if err := tx.Set(ctx, entry.Record); err != nil {
 			return err
 		}
-		for index, data := range chunks {
-			chunkEntry := newPersistedCompetitionChunkEntry(competitionID, index)
-			chunkEntry.Data.Data = data
-			if err := r.failDraft(submittedCompetitionChunkSetPoint(index)); err != nil {
-				return err
-			}
-			if err := tx.Set(ctx, chunkEntry.Record); err != nil {
-				return err
-			}
-		}
-		for index := len(chunks); index < previous.ChunkCount; index++ {
-			if err := r.failDraft(competitionChunkDeletePoint(index)); err != nil {
-				return err
-			}
-			if err := tx.Delete(ctx, competitionChunkKey(competitionID, index)); err != nil {
-				return err
-			}
+		if err := (chunkWrite{
+			key: func(index int) *record.Key { return competitionChunkKey(competitionID, index) }, chunks: chunks, previous: previous.ChunkCount,
+			before: at(r.failDraft, submittedCompetitionChunkSetPoint), beforeDelete: at(r.failDraft, competitionChunkDeletePoint),
+		}).set(ctx, tx); err != nil {
+			return err
 		}
 		result = competition
 		return r.finishDraftCommit()

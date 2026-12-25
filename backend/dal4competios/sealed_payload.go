@@ -185,34 +185,32 @@ type chunkWrite struct {
 	chunks [][]byte
 	// previous is the chunk count of the payload that is replaced.
 	previous int
-	// The hooks are test seams that name each physical write.
-	hook        func(point string) error
-	setPoint    func(index int) string
-	deletePoint func(index int) string
+	// The optional hooks are test seams around each physical write.
+	before, after, beforeDelete func(index int) error
 }
 
-func noWriteHook(string) error { return nil }
-func noWritePoint(int) string  { return "" }
-
-func (w chunkWrite) record(index int) record.Record {
-	return record.NewDataWithID(fmt.Sprintf("%06d", index), w.key(index), &persistedChunk{Data: w.chunks[index]}).Record
+// at names the indexed write that a hook is called for.
+func at(hook func(point string) error, point func(index int) string) func(index int) error {
+	return func(index int) error { return hook(point(index)) }
 }
 
-// set overwrites the chunks and deletes those that the payload has no longer.
-func (w chunkWrite) set(ctx context.Context, tx dal.ReadwriteTransaction) error {
-	for index := range w.chunks {
-		if err := w.hook(w.setPoint(index)); err != nil {
-			return err
-		}
-		if err := tx.Set(ctx, w.record(index)); err != nil {
-			return err
-		}
+func callHook(hook func(index int) error, index int) error {
+	if hook == nil {
+		return nil
 	}
-	for index := len(w.chunks); index < w.previous; index++ {
-		if err := w.hook(w.deletePoint(index)); err != nil {
+	return hook(index)
+}
+
+func (w chunkWrite) store(write func(record.Record) error) error {
+	for index, data := range w.chunks {
+		if err := callHook(w.before, index); err != nil {
 			return err
 		}
-		if err := tx.Delete(ctx, w.key(index)); err != nil {
+		chunk := record.NewDataWithID(fmt.Sprintf("%06d", index), w.key(index), &persistedChunk{Data: data})
+		if err := write(chunk.Record); err != nil {
+			return err
+		}
+		if err := callHook(w.after, index); err != nil {
 			return err
 		}
 	}
@@ -221,11 +219,19 @@ func (w chunkWrite) set(ctx context.Context, tx dal.ReadwriteTransaction) error 
 
 // insert stores the chunks of a new payload.
 func (w chunkWrite) insert(ctx context.Context, tx dal.ReadwriteTransaction) error {
-	for index := range w.chunks {
-		if err := tx.Insert(ctx, w.record(index)); err != nil {
+	return w.store(func(chunk record.Record) error { return tx.Insert(ctx, chunk) })
+}
+
+// set overwrites the chunks and deletes those that the payload has no longer.
+func (w chunkWrite) set(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	if err := w.store(func(chunk record.Record) error { return tx.Set(ctx, chunk) }); err != nil {
+		return err
+	}
+	for index := len(w.chunks); index < w.previous; index++ {
+		if err := callHook(w.beforeDelete, index); err != nil {
 			return err
 		}
-		if err := w.hook(w.setPoint(index)); err != nil {
+		if err := tx.Delete(ctx, w.key(index)); err != nil {
 			return err
 		}
 	}

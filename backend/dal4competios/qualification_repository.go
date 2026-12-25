@@ -577,17 +577,10 @@ func writeCompetitionInTransaction(ctx context.Context, tx dal.ReadwriteTransact
 	if err := tx.Set(ctx, entry.Record); err != nil {
 		return err
 	}
-	for i, data := range chunks {
-		chunk := newPersistedCompetitionChunkEntry(competition.ID, i)
-		chunk.Data.Data = data
-		if err := tx.Set(ctx, chunk.Record); err != nil {
-			return err
-		}
-	}
-	for i := len(chunks); i < previous.ChunkCount; i++ {
-		if err := tx.Delete(ctx, competitionChunkKey(competition.ID, i)); err != nil {
-			return err
-		}
+	if err := (chunkWrite{
+		key: func(index int) *record.Key { return competitionChunkKey(competition.ID, index) }, chunks: chunks, previous: previous.ChunkCount,
+	}).set(ctx, tx); err != nil {
+		return err
 	}
 	return nil
 }
