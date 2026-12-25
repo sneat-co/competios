@@ -10,6 +10,7 @@ import (
 	"github.com/sneat-co/competios/backend/api4competios"
 	"github.com/sneat-co/competios/backend/api4competiosapp"
 	"github.com/sneat-co/competios/backend/competios"
+	"github.com/sneat-co/competios/backend/internal/faultports"
 	"github.com/sneat-co/competios/backend/internal/faulttest"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 )
@@ -19,10 +20,10 @@ import (
 func TestConformanceNoticesEveryAdapterDefect(t *testing.T) {
 	t.Parallel()
 	sweepChecks(t, []func(competios.Repository) []error{checkRepositoryCommands}, func(script *faulttest.Script) competios.Repository {
-		return faultyRepository{memoryrepo.New(), script}
+		return faultports.Competitions{Repository: memoryrepo.New(), Script: script}
 	})
 	sweepChecks(t, slices.Concat(managedEnrollmentChecks, executionPolicyIsolationChecks, []func(competios.Repository) []error{checkIndividualEnrollmentApplication}), func(script *faulttest.Script) competios.Repository {
-		return faultyRepository{memoryrepo.New(), script}
+		return faultports.Competitions{Repository: memoryrepo.New(), Script: script}
 	}, "Create")
 	sweepLenientChecks(t, []func(competios.RulesetValidator) []error{checkRulesetValidator}, func(script *faulttest.Script) competios.RulesetValidator {
 		return faultyRuleset{strictRulesetValidator{}, script}
@@ -92,29 +93,6 @@ func TestRepositoryConformanceNoticesLostRaces(t *testing.T) {
 			t.Errorf("%s: violations = %v", name, violations)
 		}
 	}
-}
-
-type faultyRepository struct {
-	competios.Repository
-	script *faulttest.Script
-}
-
-func (f faultyRepository) Create(a0 context.Context, a1 *competios.Competition) (err error) {
-	err = f.Repository.Create(a0, a1)
-	f.script.Results("Create", &err)
-	return
-}
-
-func (f faultyRepository) Get(a0 context.Context, a1 competios.CompetitionID) (r0 *competios.Competition, err error) {
-	r0, err = f.Repository.Get(a0, a1)
-	f.script.Results("Get", &err, &r0)
-	return
-}
-
-func (f faultyRepository) Update(a0 context.Context, a1 competios.CompetitionID, a2 func(competition *competios.Competition) error) (r0 *competios.Competition, err error) {
-	r0, err = f.Repository.Update(a0, a1, a2)
-	f.script.Results("Update", &err, &r0)
-	return
 }
 
 type faultyRuleset struct {
