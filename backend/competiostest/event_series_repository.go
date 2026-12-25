@@ -215,6 +215,11 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	if err != nil || created || !competios.EventSeriesEqual(series.Series, replayed.Series) {
 		violations = append(violations, fmt.Errorf("addition replay = (created=%v, %+v, %v)", created, replayed.Series, err))
 	}
+	// Editions are listed by address, not in the order they were attached.
+	editions, err := repository.ListEventSeriesEditions(ctx, edition.SeriesSpaceID)
+	if err != nil || len(editions) != 2 || editions[0].EventID != historical.Record.Event.ID || editions[1].EventID != first.Record.Event.ID {
+		violations = append(violations, fmt.Errorf("editions after an addition = (%+v, %v)", editions, err))
+	}
 	// An addition built against the Series revision that has just been
 	// superseded is stale, whatever else it carries.
 	stale, err := fixture.seedScoredEvent(ctx, repository, "create-stale", "stale-games",
@@ -238,6 +243,16 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	phantomAddition := fixture.additionToSeries(phantomEdition, phantom, stale)
 	if _, _, _, _, err = repository.AttachEventToSeries(ctx, phantomAddition); !errors.Is(err, competios.ErrSeriesNotFound) {
 		violations = append(violations, fmt.Errorf("addition to an absent Series = %v", err))
+	}
+	// The attachment is the only change an Event may carry.
+	renamed := stale
+	renamed.Record = must(competios.CloneEventRecord(stale.Record))
+	renamed.Record.Event.Name = "Smuggled Name"
+	smuggling := staleEdition
+	smuggling.CommandID, smuggling.PayloadSeed = "add-renamed", "u10"
+	smugglingAddition := fixture.additionToSeries(smuggling, series.Series, renamed)
+	if _, _, _, _, err = repository.AttachEventToSeries(ctx, smugglingAddition); !errors.Is(err, competios.ErrEventMappingConflict) {
+		violations = append(violations, fmt.Errorf("addition that also renames the Event = %v", err))
 	}
 	// An Event that moved after the conversion form was rendered is fenced on
 	// its own version, not only on the Series's.
@@ -487,5 +502,19 @@ func checkSeriesLookupMisses(repository EventSeriesRepositoryHarness) []error {
 	if _, err := repository.ListEventSeriesEditions(ctx, "srs-absent"); !errors.Is(err, competios.ErrSeriesNotFound) {
 		violations = append(violations, fmt.Errorf("editions of an absent Series = %v", err))
 	}
-	return violations
+	// A command or an identity that cannot be valid never reaches the store.
+	return append(violations, checkRefusals([]refusal{
+		{"creation without a payload", competios.ErrInvalidSeriesRecord, func() error {
+			_, _, _, _, err := repository.CreateSeriesFromEvent(ctx, competios.SeriesCreationFromEvent{})
+			return err
+		}},
+		{"addition without a payload", competios.ErrInvalidSeriesRecord, func() error {
+			_, _, _, _, err := repository.AttachEventToSeries(ctx, competios.SeriesEditionAddition{})
+			return err
+		}},
+		{"attachment of an unnamed Event", competios.ErrInvalidEventRecord, func() error {
+			_, err := repository.GetEventSeriesAttachment(ctx, "")
+			return err
+		}},
+	})...)
 }
