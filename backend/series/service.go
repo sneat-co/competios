@@ -567,7 +567,7 @@ func (s *Service) RevokeOrCorrect(ctx context.Context, caller CallerContext, id 
 	}
 	return s.staff(ctx, caller, id, "revoke-or-correct-commitment", c, CapabilityManageSeries, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		x := a.commitment(c.EditionID)
-		if x.State == CommitmentNone || x.State == CommitmentRevoked || x.State == CommitmentCorrected {
+		if !activeCommitmentState(x.State) {
 			return ErrInvalidTransition
 		}
 		to := CommitmentRevoked
@@ -698,7 +698,7 @@ func privateDataRedactionCommandID(target PrivateDataRedactionTarget) CommandID 
 }
 func (s *Service) terminalCommitments(a *CreatorApplication, caller CallerContext, c Command, to CommitmentState) {
 	for id, x := range a.Commitments {
-		if x.State == CommitmentInvited || x.State == CommitmentAccepted || x.State == CommitmentConfirmed {
+		if activeCommitmentState(x.State) {
 			s.commit(a, id, x, to, caller, c)
 		}
 	}

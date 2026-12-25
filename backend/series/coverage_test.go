@@ -220,6 +220,31 @@ func TestCommitmentCorrectionsAndReviewerAuthorization(t *testing.T) {
 	}
 }
 
+// A settled commitment has no further transition: revoking one would store a
+// history that every bound read of the application then rejects as corrupt.
+func TestSettledCommitmentsCannotBeRevoked(t *testing.T) {
+	t.Parallel()
+	for name, settle := range map[string]programmeCall{
+		"declined":  asApplicant((*series.Service).DeclineInvite),
+		"withdrawn": asApplicant((*series.Service).Withdraw),
+	} {
+		p := programmeAt(t, "invited")
+		if _, err := settle(p, p.command("settle")); err != nil {
+			t.Fatal(err)
+		}
+		if outcome, err := revoke(p, p.command("revoke")); !errors.Is(err, series.ErrInvalidTransition) {
+			t.Errorf("%s: revoke = %+v, %v", name, outcome, err)
+		}
+		stored, err := p.repository.Get(context.Background(), programmeSpace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bound, err := series.ValidateBoundCreatorApplication(stored, programmeCreator, "edition"); err != nil || string(bound.Commitment.State) != name {
+			t.Errorf("%s: bound application = %+v, %v", name, bound.Commitment, err)
+		}
+	}
+}
+
 func TestDraftLifecycleRejectsInvalidChangesAndDeclinedInvitationIsAudited(t *testing.T) {
 	ctx, service, repository := testService(t, "space")
 	organiser := series.CallerContext{SubjectID: "organiser"}
