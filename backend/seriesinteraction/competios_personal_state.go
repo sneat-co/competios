@@ -2,9 +2,6 @@ package seriesinteraction
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"strconv"
 
@@ -77,116 +74,118 @@ func (p *CompetiosTournamentPersonalState) PersonalTournamentState(ctx context.C
 	if err != nil {
 		return TournamentPersonalState{}, ErrInvalidInteraction
 	}
-	edition, err := p.editions.GetEdition(ctx, binding.SpaceID, binding.EditionID)
-	if err != nil || edition.SpaceID != binding.SpaceID || edition.ID != binding.EditionID || edition.Slug != binding.EditionSlug || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil {
-		return TournamentPersonalState{}, ErrInvalidInteraction
+	_, competition, err := resolveTargetCompetition(ctx, p.editions, p.competitions, binding.SpaceID, binding.EditionID, binding.EditionSlug)
+	if err != nil {
+		return TournamentPersonalState{}, err
 	}
-	competition, err := p.competitions.Get(ctx, edition.Target.CompetitionID)
-	if err != nil || competition == nil || competition.Validate() != nil || competition.ID != edition.Target.CompetitionID || competition.OwnerSpaceID != competios.SpaceID(binding.SpaceID) {
-		return TournamentPersonalState{}, ErrInvalidInteraction
-	}
-	qualification, err := p.qualifications.GetQualificationState(ctx, competition.ID)
-	if err != nil || qualification == nil || qualification.TargetCompetitionID != competition.ID || qualification.Validate() != nil {
-		return TournamentPersonalState{}, ErrInvalidInteraction
-	}
-
-	sourceRevision, err := personalSourceRevision(competition, qualification)
+	standing, err := resolveCreatorStanding(ctx, p.qualifications, competition, binding)
 	if err != nil {
 		return TournamentPersonalState{}, ErrInvalidInteraction
 	}
-	state := TournamentPersonalState{NextAction: personalNextAction(bound.Application.State, bound.Commitment.State), SourceRevision: sourceRevision}
-	recordID := series.CreatorProgrammeRecordID(binding.SpaceID, binding.CreatorID)
-	relation := qualification.EffectiveRelationForCreator(recordID)
-	if relation == nil {
+	state := TournamentPersonalState{NextAction: personalNextAction(bound.Application.State, bound.Commitment.State), SourceRevision: standing.sourceRevision}
+	if standing.relation == nil {
 		return state, nil
-	}
-	if relation.TargetCompetitionID != competition.ID || relation.CreatorUserID != string(binding.CreatorID) {
-		return TournamentPersonalState{}, ErrInvalidInteraction
 	}
 	state.Qualifier = &contract4competios.PersonalQualifierProjection{
 		State:        "qualified",
 		Registration: tournamentTarget(contract4competios.TournamentNavigationQualifier, binding),
 	}
-
-	roster, err := effectiveCreatorRoster(qualification, recordID, relation.ID)
-	if err != nil {
-		return TournamentPersonalState{}, ErrInvalidInteraction
-	}
-	if roster == nil {
+	if standing.roster == nil {
 		state.NextAction = "awaiting-roster"
 		return state, nil
 	}
-	entry, err := rosterEntry(competition, *roster)
-	if err != nil {
-		return TournamentPersonalState{}, ErrInvalidInteraction
-	}
-	state.EntryRoster = rosterProjection(*roster)
+	state.EntryRoster = rosterProjection(*standing.roster)
 	state.NextAction = "awaiting-bracket"
-	position, err := competition.CurrentEntryBracketPosition(entry.ID)
-	if err != nil {
-		return TournamentPersonalState{}, ErrInvalidInteraction
-	}
-	if position == nil {
+	if standing.position == nil {
 		return state, nil
 	}
-	if err := p.applyBracketPosition(ctx, binding, competition.ID, position, &state); err != nil {
+	if err := p.applyBracketPosition(ctx, binding, competition.ID, standing.position, &state); err != nil {
 		return TournamentPersonalState{}, ErrInvalidInteraction
 	}
 	return state, nil
 }
 
-func (p *CompetiosTournamentPersonalState) applyBracketPosition(ctx context.Context, binding TournamentBinding, competitionID competios.CompetitionID, position *competios.EntryBracketPosition, state *TournamentPersonalState) error {
-	if p == nil || p.battleNavigation == nil || position == nil || state == nil {
-		return ErrInvalidInteraction
+// resolveTargetCompetition reads one exact Edition of a Space and its
+// validated target competition.
+func resolveTargetCompetition(ctx context.Context, editions series.EditionSlugIdentityRepository, competitions competios.Repository, spaceID series.SpaceID, editionID series.EditionID, editionSlug string) (series.Edition, *competios.Competition, error) {
+	edition, err := editions.GetEdition(ctx, spaceID, editionID)
+	if err != nil || edition.SpaceID != spaceID || edition.ID != editionID || edition.Slug != editionSlug || edition.Target == nil || series.ValidatePersistedEdition(edition) != nil {
+		return series.Edition{}, nil, ErrInvalidInteraction
 	}
+	competition, err := competitions.Get(ctx, edition.Target.CompetitionID)
+	if err != nil || competition == nil || competition.Validate() != nil || competition.ID != edition.Target.CompetitionID || competition.OwnerSpaceID != competios.SpaceID(spaceID) {
+		return series.Edition{}, nil, ErrInvalidInteraction
+	}
+	return edition, competition, nil
+}
+
+// creatorStanding is how far a bound creator has progressed in one
+// competition. Each later field is nil until the stage before it is reached.
+type creatorStanding struct {
+	sourceRevision string
+	relation       *competios.QualificationRelation
+	roster         *competios.EventRosterSnapshot
+	position       *competios.EntryBracketPosition
+}
+
+func resolveCreatorStanding(ctx context.Context, qualifications competios.QualificationRepository, competition *competios.Competition, binding TournamentBinding) (standing creatorStanding, err error) {
+	qualification, err := qualifications.GetQualificationState(ctx, competition.ID)
+	if err != nil || qualification == nil || qualification.TargetCompetitionID != competition.ID || qualification.Validate() != nil {
+		return creatorStanding{}, ErrInvalidInteraction
+	}
+	standing.sourceRevision, err = projectionRevision("", qualification, strconv.FormatInt(competition.Version, 10))
+	recordID := series.CreatorProgrammeRecordID(binding.SpaceID, binding.CreatorID)
+	standing.relation = qualification.EffectiveRelationForCreator(recordID)
+	if standing.relation == nil {
+		return standing, err
+	}
+	if standing.relation.TargetCompetitionID != competition.ID || standing.relation.CreatorUserID != string(binding.CreatorID) {
+		return creatorStanding{}, ErrInvalidInteraction
+	}
+	standing.roster, err = effectiveCreatorRoster(qualification, recordID, standing.relation.ID)
+	if err != nil || standing.roster == nil {
+		return standing, err
+	}
+	entry, err := rosterEntry(competition, *standing.roster)
+	if err != nil {
+		return creatorStanding{}, err
+	}
+	standing.position, err = competition.CurrentEntryBracketPosition(entry.ID)
+	return standing, err
+}
+
+func (p *CompetiosTournamentPersonalState) applyBracketPosition(ctx context.Context, binding TournamentBinding, competitionID competios.CompetitionID, position *competios.EntryBracketPosition, state *TournamentPersonalState) error {
 	switch position.Kind {
 	case competios.EntryBracketPositionBye:
 		state.Pairing = &contract4competios.PersonalPairingProjection{State: "bye"}
 		state.NextAction = "awaiting-opponent"
 	case competios.EntryBracketPositionPairing:
 		state.Pairing = &contract4competios.PersonalPairingProjection{State: string(position.Contest.Status)}
-		hasBattle := false
-		if position.Contest.ExecutionBinding != nil {
+		hasBattle := position.Contest.ExecutionBinding != nil
+		if hasBattle {
 			ref, err := p.battleNavigation.IssueTournamentBattleNavigation(ctx, binding, competitionID, position.Contest.ID, position.Contest.ExecutionBinding)
 			if err != nil {
 				return ErrInvalidInteraction
 			}
 			state.Pairing.Battle = tournamentTarget(contract4competios.TournamentNavigationBattle, binding)
 			state.Pairing.Battle.OpaqueRef = ref
-			hasBattle = true
 		}
-		switch position.Contest.Status {
-		case competios.ContestStatusPending:
+		switch status := position.Contest.Status; {
+		case status == competios.ContestStatusPending:
 			state.NextAction = "awaiting-opponent"
-		case competios.ContestStatusReady:
-			if !hasBattle {
-				state.NextAction = "awaiting-battle"
-				break
-			}
+		case status == competios.ContestStatusReady && !hasBattle:
+			state.NextAction = "awaiting-battle"
+		case (status == competios.ContestStatusReady || status == competios.ContestStatusStarted) && hasBattle:
 			state.NextAction = "open-pairing"
-		case competios.ContestStatusStarted:
-			if !hasBattle {
-				return ErrInvalidInteraction
-			}
-			state.NextAction = "open-pairing"
-		case competios.ContestStatusAwaitingTiebreak:
-			if !hasBattle {
-				return ErrInvalidInteraction
-			}
+		case status == competios.ContestStatusAwaitingTiebreak && hasBattle:
 			state.NextAction = "awaiting-tiebreak"
-		case competios.ContestStatusAwaitingAdjudication:
+		case status == competios.ContestStatusAwaitingAdjudication:
 			state.NextAction = "awaiting-adjudication"
 		default:
 			return ErrInvalidInteraction
 		}
-	case competios.EntryBracketPositionEliminated:
-		state.Completion = &contract4competios.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "eliminated", History: tournamentTarget(contract4competios.TournamentNavigationHistory, binding)}
-		state.NextAction = "open-history"
-	case competios.EntryBracketPositionChampion:
-		state.Completion = &contract4competios.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "champion", History: tournamentTarget(contract4competios.TournamentNavigationHistory, binding)}
-		state.NextAction = "open-history"
-	case competios.EntryBracketPositionVoided:
-		state.Completion = &contract4competios.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: "voided", History: tournamentTarget(contract4competios.TournamentNavigationHistory, binding)}
+	case competios.EntryBracketPositionEliminated, competios.EntryBracketPositionChampion, competios.EntryBracketPositionVoided:
+		state.Completion = &contract4competios.PersonalCompletionProjection{EditionSlug: binding.EditionSlug, State: string(position.Kind), History: tournamentTarget(contract4competios.TournamentNavigationHistory, binding)}
 		state.NextAction = "open-history"
 	default:
 		return ErrInvalidInteraction
@@ -208,25 +207,19 @@ func personalNextAction(application series.ApplicationState, commitment series.C
 		return "awaiting-review"
 	case series.ApplicationShortlisted:
 		return "awaiting-decision"
-	case series.ApplicationDeclined, series.ApplicationWithdrawn:
-		return ""
 	case series.ApplicationApproved:
-	default:
-		return ""
+		switch commitment {
+		case series.CommitmentNone:
+			return "awaiting-invitation"
+		case series.CommitmentInvited:
+			return "accept-invitation"
+		case series.CommitmentAccepted:
+			return "awaiting-confirmation"
+		case series.CommitmentConfirmed:
+			return "open-qualifier"
+		}
 	}
-	if commitment == series.CommitmentNone {
-		return "awaiting-invitation"
-	}
-	switch commitment {
-	case series.CommitmentInvited:
-		return "accept-invitation"
-	case series.CommitmentAccepted:
-		return "awaiting-confirmation"
-	case series.CommitmentConfirmed:
-		return "open-qualifier"
-	default:
-		return ""
-	}
+	return ""
 }
 
 func tournamentTarget(kind contract4competios.TournamentNavigationKind, binding TournamentBinding) contract4competios.TournamentNavigationTarget {
@@ -300,16 +293,4 @@ func rosterProjection(roster competios.EventRosterSnapshot) *contract4competios.
 		members = append(members, contract4competios.PersonalEventRosterMemberProjection{Role: contract4competios.EventRosterRole(member.Role)})
 	}
 	return &contract4competios.PersonalEntryRosterProjection{Members: members, LockedAt: roster.LockedAt}
-}
-
-func personalSourceRevision(competition *competios.Competition, qualification *competios.QualificationState) (string, error) {
-	hash := sha256.New()
-	_, _ = hash.Write([]byte(strconv.FormatInt(competition.Version, 10)))
-	_, _ = hash.Write([]byte{0})
-	encoded, err := json.Marshal(qualification)
-	if err != nil {
-		return "", err
-	}
-	_, _ = hash.Write(encoded)
-	return base64.RawURLEncoding.EncodeToString(hash.Sum(nil)[:9]), nil
 }

@@ -3,6 +3,7 @@ package seriesinteraction
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -45,12 +46,9 @@ func CheckProjectionSourceCommandConformance(ctx context.Context, source Project
 	close(results)
 	var canonical []byte
 	for result := range results {
-		if result.err != nil {
-			return fmt.Errorf("identical execute: %w", result.err)
-		}
 		encoded, err := json.Marshal(result.projection)
-		if err != nil {
-			return err
+		if err = errors.Join(result.err, err); err != nil {
+			return fmt.Errorf("identical execute: %w", err)
 		}
 		if canonical == nil {
 			canonical = encoded

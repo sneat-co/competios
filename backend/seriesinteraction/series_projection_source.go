@@ -93,7 +93,8 @@ func (s *SeriesProjectionSource) ExecuteInteractionAction(ctx context.Context, s
 	if err != nil {
 		return contract4competios.PersonalTournamentStatusProjection{}, err
 	}
-	return s.projectionForReceipt(ctx, subject, interaction, binding, action, commandID)
+	projection, _, err := s.receiptProjection(ctx, subject, interaction, binding, action, commandID, true)
+	return projection, err
 }
 
 func (s *SeriesProjectionSource) FindInteractionCommand(ctx context.Context, subject Subject, interaction StoredInteraction, action contract4competios.InteractionAction, commandID, version string) (contract4competios.PersonalTournamentStatusProjection, bool, error) {
@@ -104,11 +105,17 @@ func (s *SeriesProjectionSource) FindInteractionCommand(ctx context.Context, sub
 	if err != nil {
 		return contract4competios.PersonalTournamentStatusProjection{}, false, err
 	}
+	return s.receiptProjection(ctx, subject, interaction, binding, action, commandID, false)
+}
+
+// receiptProjection rebuilds the projection from the aggregate that holds the
+// command's immutable receipt. A missing receipt is an error when required.
+func (s *SeriesProjectionSource) receiptProjection(ctx context.Context, subject Subject, interaction StoredInteraction, binding SeriesCommandBinding, action contract4competios.InteractionAction, commandID string, required bool) (contract4competios.PersonalTournamentStatusProjection, bool, error) {
 	aggregate, err := s.Repository.Get(ctx, binding.SpaceID)
 	if err != nil {
 		return contract4competios.PersonalTournamentStatusProjection{}, false, err
 	}
-	if _, found := aggregate.Commands[series.CommandID(commandID)]; !found {
+	if _, found := aggregate.Commands[series.CommandID(commandID)]; !found && !required {
 		return contract4competios.PersonalTournamentStatusProjection{}, false, nil
 	}
 	if _, err := series.ValidateCommandReceipt(aggregate, seriesAction(action), seriesCommand(binding, commandID)); err != nil {
@@ -129,28 +136,14 @@ func (s *SeriesProjectionSource) resolveBinding(ctx context.Context, subject Sub
 	return binding, nil
 }
 
-func (s *SeriesProjectionSource) projectionForReceipt(ctx context.Context, subject Subject, interaction StoredInteraction, binding SeriesCommandBinding, action contract4competios.InteractionAction, commandID string) (contract4competios.PersonalTournamentStatusProjection, error) {
-	aggregate, err := s.Repository.Get(ctx, binding.SpaceID)
-	if err != nil {
-		return contract4competios.PersonalTournamentStatusProjection{}, err
-	}
-	if _, err := series.ValidateCommandReceipt(aggregate, seriesAction(action), seriesCommand(binding, commandID)); err != nil {
-		return contract4competios.PersonalTournamentStatusProjection{}, ErrInvalidInteraction
-	}
-	return s.Projector.BuildPersonalSeriesProjection(ctx, subject, interaction, aggregate)
-}
-
 func seriesCommand(binding SeriesCommandBinding, commandID string) series.Command {
 	return series.Command{CommandID: series.CommandID(commandID), ExpectedVersion: binding.ExpectedVersion, CreatorID: binding.CreatorID, EditionID: binding.EditionID}
 }
 
+// seriesAction names a stateful action as its Series command receipt does.
 func seriesAction(action contract4competios.InteractionAction) string {
-	switch action {
-	case contract4competios.InteractionActionAcceptInvite:
-		return "accept-invitation"
-	case contract4competios.InteractionActionDeclineInvite:
+	if action == contract4competios.InteractionActionDeclineInvite {
 		return "decline-invitation"
-	default:
-		return ""
 	}
+	return "accept-invitation"
 }

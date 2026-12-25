@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -173,7 +174,12 @@ func New(repository Repository, authority Authority, source ProjectionSource, bi
 	if repository == nil || authority == nil || source == nil || binder == nil || bindings == nil || now == nil {
 		return nil, ErrInvalidInteraction
 	}
-	return &Service{repository: repository, authority: authority, source: source, binder: binder, bindings: bindings, now: now, random: func(b []byte) error { _, err := rand.Read(b); return err }}, nil
+	return &Service{repository: repository, authority: authority, source: source, binder: binder, bindings: bindings, now: now, random: systemRandom}, nil
+}
+
+func systemRandom(b []byte) error {
+	_, err := rand.Read(b)
+	return err
 }
 
 func (s *Service) DiscoverTournamentSeries(ctx context.Context, request contract4competios.TournamentSeriesDiscoveryRequest) ([]contract4competios.PublicTournamentSeriesProjection, error) {
@@ -241,13 +247,8 @@ func (s *Service) IssueInteraction(ctx context.Context, request contract4competi
 	if err := s.authority.AuthorizeInteractionIssue(ctx, requestedSubject, cloneInteraction(stored)); err != nil {
 		return "", ErrInvalidInteraction
 	}
-	if err := s.bindings.ValidateBinding(ctx, requestedSubject, request.OperationRef, request.BindingRef, request.Purpose); err != nil {
+	if err := s.validateBinding(ctx, requestedSubject, stored); err != nil {
 		return "", ErrInvalidInteraction
-	}
-	if registry, ok := s.bindings.(StoredBindingRegistry); ok {
-		if err := registry.ValidateStoredBinding(ctx, requestedSubject, cloneInteraction(stored)); err != nil {
-			return "", ErrInvalidInteraction
-		}
 	}
 	if err := s.repository.Create(ctx, stored); err != nil {
 		return "", err
@@ -290,6 +291,7 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request contract4compe
 	if !allows(stored.AllowedActions, action) {
 		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
 	}
+	caller := subject(request.BotProfileID, request.Subject)
 	if !navigationAction(action) {
 		// Authority was checked by resolve above. Only then may a durable receipt
 		// be returned; a changed projection after a successful command must not
@@ -300,22 +302,12 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request contract4compe
 			if commandErr != nil {
 				return contract4competios.InteractionOutcome{}, commandErr
 			}
-			if command.State == CommandCompleted {
-				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, command, handle)
-			}
-			settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, command)
-			if settleErr != nil {
-				return contract4competios.InteractionOutcome{}, settleErr
-			}
-			if settled.State == CommandCompleted {
-				return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
-			}
-			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
+			return s.receiptOutcome(ctx, caller, stored, command, handle)
 		}
 		if stored.LastCommandID != "" {
 			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeStale, Handle: handle, Action: action}, nil
 		}
-		if outcome, found, err := s.replayExistingCommand(ctx, request, stored, handle, action, version); found || err != nil {
+		if outcome, found, err := s.replayExistingCommand(ctx, caller, stored, handle, action, version); found || err != nil {
 			return outcome, err
 		}
 	}
@@ -330,7 +322,7 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request contract4compe
 		// Another surface can finish the command after our initial receipt miss.
 		// Recheck the exact receipt before declaring the callback stale.
 		if !navigationAction(action) {
-			if outcome, found, err := s.replayExistingCommand(ctx, request, stored, handle, action, version); found || err != nil {
+			if outcome, found, err := s.replayExistingCommand(ctx, caller, stored, handle, action, version); found || err != nil {
 				return outcome, err
 			}
 		}
@@ -349,44 +341,40 @@ func (s *Service) ExecuteInteraction(ctx context.Context, request contract4compe
 		if command.CommandID != commandID {
 			return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeStale, Handle: handle, Action: action}, nil
 		}
-		if command.State == CommandCompleted {
-			return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, command, handle)
-		}
-		settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, command)
-		if settleErr != nil {
-			return contract4competios.InteractionOutcome{}, settleErr
-		}
-		if settled.State == CommandCompleted {
-			return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
-		}
-		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
+		return s.receiptOutcome(ctx, caller, stored, command, handle)
 	}
-	result, err := s.source.ExecuteInteractionAction(ctx, subject(request.BotProfileID, request.Subject), cloneInteraction(stored), action, commandID, version)
+	result, err := s.source.ExecuteInteractionAction(ctx, caller, cloneInteraction(stored), action, commandID, version)
 	if err != nil {
 		// The durable command remains in-flight. Refresh asks Competios for its
 		// receipt rather than issuing a second domain command after a crash.
-		return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, nil
+		return s.inFlightOutcome(handle, action), nil
 	}
-	result = cloneProjection(result)
-	if err := s.validatePersonalProjection(ctx, subject(request.BotProfileID, request.Subject), stored, result); err != nil {
-		return contract4competios.InteractionOutcome{}, ErrInvalidInteraction
-	}
-	completed := contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeCompleted, Action: action, Projection: &result, ProjectionVersion: result.ProjectionVersion}
-	persisted, err := s.repository.UpdateCommand(ctx, commandHash, func(value *StoredCommand) error {
-		value.State = CommandCompleted
-		value.Outcome = completed
-		value.LeaseExpiresAt = time.Time{}
-		value.CompletedAt = s.now().UTC()
-		return nil
-	})
+	completed, err := s.completeCommand(ctx, caller, stored, command, result)
 	if err != nil {
 		return contract4competios.InteractionOutcome{}, err
 	}
-	return s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, persisted, handle)
+	return s.completedOutcome(ctx, caller, stored, completed, handle)
+}
+
+func (s *Service) inFlightOutcome(handle contract4competios.InteractionHandle, action contract4competios.InteractionAction) contract4competios.InteractionOutcome {
+	return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}
+}
+
+// receiptOutcome answers a repeated callback from its durable command, settling
+// a command whose worker died before recording the domain receipt.
+func (s *Service) receiptOutcome(ctx context.Context, caller Subject, stored StoredInteraction, command StoredCommand, handle contract4competios.InteractionHandle) (contract4competios.InteractionOutcome, error) {
+	settled, err := s.settleCommand(ctx, caller, stored, command)
+	if err != nil {
+		return contract4competios.InteractionOutcome{}, err
+	}
+	if settled.State == CommandCompleted {
+		return s.completedOutcome(ctx, caller, stored, settled, handle)
+	}
+	return s.inFlightOutcome(handle, command.Action), nil
 }
 
 // replayExistingCommand reuses an existing receipt without creating a claim.
-func (s *Service) replayExistingCommand(ctx context.Context, request contract4competios.ExecuteInteractionRequest, stored StoredInteraction, handle contract4competios.InteractionHandle, action contract4competios.InteractionAction, version string) (contract4competios.InteractionOutcome, bool, error) {
+func (s *Service) replayExistingCommand(ctx context.Context, caller Subject, stored StoredInteraction, handle contract4competios.InteractionHandle, action contract4competios.InteractionAction, version string) (contract4competios.InteractionOutcome, bool, error) {
 	existing, err := s.repository.GetCommand(ctx, hashString(commandID(stored, action, version)))
 	if errors.Is(err, ErrInteractionNotFound) {
 		return contract4competios.InteractionOutcome{}, false, nil
@@ -398,19 +386,8 @@ func (s *Service) replayExistingCommand(ctx context.Context, request contract4co
 	if linkErr != nil {
 		return contract4competios.InteractionOutcome{}, true, linkErr
 	}
-	if linked.State == CommandCompleted {
-		outcome, err := s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, linked, handle)
-		return outcome, true, err
-	}
-	settled, settleErr := s.settleCommand(ctx, contract4competios.ResolveInteractionRequest{BotProfileID: request.BotProfileID, Subject: request.Subject, Handle: handle, Surface: request.Surface}, stored, linked)
-	if settleErr != nil {
-		return contract4competios.InteractionOutcome{}, true, settleErr
-	}
-	if settled.State == CommandCompleted {
-		outcome, err := s.completedOutcome(ctx, subject(request.BotProfileID, request.Subject), stored, settled, handle)
-		return outcome, true, err
-	}
-	return contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeInFlight, Handle: handle, Action: action, RetryAfter: s.now().UTC().Add(2 * time.Second)}, true, nil
+	outcome, err := s.receiptOutcome(ctx, caller, stored, linked, handle)
+	return outcome, true, err
 }
 
 func (s *Service) RefreshInteraction(ctx context.Context, request contract4competios.ResolveInteractionRequest) (contract4competios.InteractionOutcome, error) {
@@ -423,7 +400,7 @@ func (s *Service) RefreshInteraction(ctx context.Context, request contract4compe
 		if command, commandErr := s.repository.GetCommand(ctx, commandHash); commandErr != nil {
 			return contract4competios.InteractionOutcome{}, commandErr
 		} else if command.State == CommandInFlight {
-			if _, settleErr := s.settleCommand(ctx, request, stored, command); settleErr != nil {
+			if _, settleErr := s.settleCommand(ctx, subject(request.BotProfileID, request.Subject), stored, command); settleErr != nil {
 				return contract4competios.InteractionOutcome{}, settleErr
 			}
 		}
@@ -442,14 +419,14 @@ func (s *Service) RefreshInteraction(ctx context.Context, request contract4compe
 // leasing or retrying a command. A callback that crashed after its domain
 // effect therefore settles its existing receipt instead of issuing a second
 // effect.
-func (s *Service) settleCommand(ctx context.Context, request contract4competios.ResolveInteractionRequest, stored StoredInteraction, command StoredCommand) (StoredCommand, error) {
+func (s *Service) settleCommand(ctx context.Context, caller Subject, stored StoredInteraction, command StoredCommand) (StoredCommand, error) {
 	if command.State == CommandCompleted {
 		return command, nil
 	}
-	if completed, found, findErr := s.source.FindInteractionCommand(ctx, subject(request.BotProfileID, request.Subject), cloneInteraction(stored), command.Action, command.CommandID, command.Version); findErr != nil {
+	if completed, found, findErr := s.source.FindInteractionCommand(ctx, caller, cloneInteraction(stored), command.Action, command.CommandID, command.Version); findErr != nil {
 		return StoredCommand{}, findErr
 	} else if found {
-		return s.completeCommand(ctx, subject(request.BotProfileID, request.Subject), stored, command, completed)
+		return s.completeCommand(ctx, caller, stored, command, completed)
 	}
 	if command.LeaseExpiresAt.After(s.now()) {
 		return command, nil
@@ -468,16 +445,16 @@ func (s *Service) settleCommand(ctx context.Context, request contract4competios.
 	}
 	// Re-check immediately after winning the lease. This closes the narrow
 	// interval in which a prior worker commits the domain receipt as it dies.
-	if completed, found, findErr := s.source.FindInteractionCommand(ctx, subject(request.BotProfileID, request.Subject), cloneInteraction(stored), claimedCommand.Action, claimedCommand.CommandID, claimedCommand.Version); findErr != nil {
+	if completed, found, findErr := s.source.FindInteractionCommand(ctx, caller, cloneInteraction(stored), claimedCommand.Action, claimedCommand.CommandID, claimedCommand.Version); findErr != nil {
 		return StoredCommand{}, findErr
 	} else if found {
-		return s.completeCommand(ctx, subject(request.BotProfileID, request.Subject), stored, claimedCommand, completed)
+		return s.completeCommand(ctx, caller, stored, claimedCommand, completed)
 	}
-	result, executeErr := s.source.ExecuteInteractionAction(ctx, subject(request.BotProfileID, request.Subject), cloneInteraction(stored), claimedCommand.Action, claimedCommand.CommandID, claimedCommand.Version)
+	result, executeErr := s.source.ExecuteInteractionAction(ctx, caller, cloneInteraction(stored), claimedCommand.Action, claimedCommand.CommandID, claimedCommand.Version)
 	if executeErr != nil {
 		return claimedCommand, nil
 	}
-	return s.completeCommand(ctx, subject(request.BotProfileID, request.Subject), stored, claimedCommand, result)
+	return s.completeCommand(ctx, caller, stored, claimedCommand, result)
 }
 
 func (s *Service) completeCommand(ctx context.Context, value Subject, stored StoredInteraction, command StoredCommand, projection contract4competios.PersonalTournamentStatusProjection) (StoredCommand, error) {
@@ -552,15 +529,20 @@ func (s *Service) resolve(ctx context.Context, bot contract4competios.BotProfile
 	// Binding existence and state are deliberately consulted last. Wrong
 	// principals, bots, surfaces and callers without current authority must not
 	// be able to probe whether an opaque binding exists or remains current.
-	if err := s.bindings.ValidateBinding(ctx, requestedSubject, stored.OperationRef, stored.BindingRef, stored.Purpose); err != nil {
+	if err := s.validateBinding(ctx, requestedSubject, stored); err != nil {
 		return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
 	}
-	if registry, ok := s.bindings.(StoredBindingRegistry); ok {
-		if err := registry.ValidateStoredBinding(ctx, requestedSubject, cloneInteraction(stored)); err != nil {
-			return StoredInteraction{}, contract4competios.InteractionOutcome{Status: contract4competios.InteractionOutcomeForbidden}, nil
-		}
-	}
 	return cloneInteraction(stored), contract4competios.InteractionOutcome{}, nil
+}
+
+func (s *Service) validateBinding(ctx context.Context, value Subject, stored StoredInteraction) error {
+	if err := s.bindings.ValidateBinding(ctx, value, stored.OperationRef, stored.BindingRef, stored.Purpose); err != nil {
+		return err
+	}
+	if registry, ok := s.bindings.(StoredBindingRegistry); ok {
+		return registry.ValidateStoredBinding(ctx, value, cloneInteraction(stored))
+	}
+	return nil
 }
 
 func hashHandle(value contract4competios.InteractionHandle) string { return hashString(string(value)) }
@@ -600,12 +582,7 @@ func commandID(stored StoredInteraction, action contract4competios.InteractionAc
 }
 
 func validAction(action contract4competios.InteractionAction) bool {
-	switch action {
-	case contract4competios.InteractionActionRefresh, contract4competios.InteractionActionOpenWeb, contract4competios.InteractionActionAcceptInvite, contract4competios.InteractionActionDeclineInvite, contract4competios.InteractionActionOpenQualifier, contract4competios.InteractionActionOpenEntry, contract4competios.InteractionActionOpenPairing, contract4competios.InteractionActionOpenBattle, contract4competios.InteractionActionOpenHistory:
-		return true
-	default:
-		return false
-	}
+	return navigationAction(action) || statefulAction(action)
 }
 func navigationAction(action contract4competios.InteractionAction) bool {
 	switch action {
@@ -631,19 +608,19 @@ func permittedAction(purpose contract4competios.InteractionPurpose, surface cont
 	if !validPurposeSurface(purpose, surface) {
 		return false
 	}
-	switch purpose {
-	case contract4competios.InteractionPurposePublicDiscovery, contract4competios.InteractionPurposePersonalStatus, contract4competios.InteractionPurposeApplication, contract4competios.InteractionPurposeNotification:
-		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb
-	case contract4competios.InteractionPurposeCommitment:
-		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionAcceptInvite || action == contract4competios.InteractionActionDeclineInvite
-	case contract4competios.InteractionPurposeQualifier:
-		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenQualifier
-	case contract4competios.InteractionPurposeEntryRoster:
-		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenEntry
-	case contract4competios.InteractionPurposePairing:
-		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenPairing || action == contract4competios.InteractionActionOpenBattle
-	case contract4competios.InteractionPurposeHistory:
-		return action == contract4competios.InteractionActionRefresh || action == contract4competios.InteractionActionOpenWeb || action == contract4competios.InteractionActionOpenHistory
+	switch action {
+	case contract4competios.InteractionActionRefresh, contract4competios.InteractionActionOpenWeb:
+		return true
+	case contract4competios.InteractionActionAcceptInvite, contract4competios.InteractionActionDeclineInvite:
+		return purpose == contract4competios.InteractionPurposeCommitment
+	case contract4competios.InteractionActionOpenQualifier:
+		return purpose == contract4competios.InteractionPurposeQualifier
+	case contract4competios.InteractionActionOpenEntry:
+		return purpose == contract4competios.InteractionPurposeEntryRoster
+	case contract4competios.InteractionActionOpenPairing, contract4competios.InteractionActionOpenBattle:
+		return purpose == contract4competios.InteractionPurposePairing
+	case contract4competios.InteractionActionOpenHistory:
+		return purpose == contract4competios.InteractionPurposeHistory
 	default:
 		return false
 	}
@@ -750,12 +727,19 @@ func validOpaqueRef(value, prefix string) bool {
 }
 
 func validSealedBindingRef(value string) bool {
-	parts := strings.Split(value, ".")
-	if len(parts) != 2 || parts[0] != "br2" || len(parts[1]) < 40 || len(parts[1]) > 2048 {
-		return false
+	_, ok := sealedBindingBytes(value)
+	return ok
+}
+
+// sealedBindingBytes decodes a br2 reference, which holds at least a nonce and
+// an authentication tag.
+func sealedBindingBytes(value string) ([]byte, bool) {
+	encoded, ok := strings.CutPrefix(value, "br2.")
+	if !ok || len(encoded) < 40 || len(encoded) > 2048 {
+		return nil, false
 	}
-	decoded, err := base64.RawURLEncoding.DecodeString(parts[1])
-	return err == nil && len(decoded) >= 28 && len(decoded) <= 1536
+	decoded, err := base64.RawURLEncoding.DecodeString(encoded)
+	return decoded, err == nil && len(decoded) >= 28 && len(decoded) <= 1536
 }
 
 func ValidIdentityDigest(value IdentityDigest) bool { return ValidStorageHash(string(value)) }
@@ -835,28 +819,16 @@ func cloneProjection(value contract4competios.PersonalTournamentStatusProjection
 	return value
 }
 
+// cloneOutcome detaches a command outcome, which only ever carries a projection.
 func cloneOutcome(value contract4competios.InteractionOutcome) contract4competios.InteractionOutcome {
 	if value.Projection != nil {
 		projection := cloneProjection(*value.Projection)
 		value.Projection = &projection
 	}
-	if value.Public != nil {
-		public := *value.Public
-		value.Public = &public
-	}
-	if value.Notification != nil {
-		notification := *value.Notification
-		value.Notification = &notification
-	}
 	return value
 }
 func allows(actions []contract4competios.InteractionAction, action contract4competios.InteractionAction) bool {
-	for _, candidate := range actions {
-		if candidate == action {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(actions, action)
 }
 
 func parseCallback(data string) (contract4competios.InteractionHandle, contract4competios.InteractionAction, string, bool) {
@@ -874,16 +846,17 @@ func parseCallback(data string) (contract4competios.InteractionHandle, contract4
 	return contract4competios.InteractionHandle(parts[1]), action, parts[3], true
 }
 
-func validVersion(value string) bool {
-	if value == "" || len(value) > 16 {
-		return false
-	}
-	for _, r := range value {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' {
-			return false
-		}
-	}
-	return true
+func validVersion(value string) bool { return validIdentifier(value, 16) }
+
+// validIdentifier accepts a bounded, case-sensitive ASCII identifier.
+func validIdentifier(value string, max int) bool {
+	return value != "" && len(value) <= max && !strings.ContainsFunc(value, func(r rune) bool {
+		return !safeTokenRune(r) && (r < 'A' || r > 'Z') && r != '_'
+	})
+}
+
+func safeTokenRune(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-'
 }
 
 func validPublicSeries(value contract4competios.PublicTournamentSeriesProjection) bool {
@@ -944,44 +917,17 @@ func validNavigation(value contract4competios.TournamentNavigationTarget) bool {
 }
 
 func validDocumentVersion(value contract4competios.DocumentVersion) bool {
-	if value == "" || len(value) > 120 {
-		return false
-	}
-	for _, r := range value {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' {
-			return false
-		}
-	}
-	return true
+	return validIdentifier(string(value), 120)
 }
 
 func validSlug(value string) bool {
-	if value == "" || len(value) > 64 || value[0] == '-' || value[len(value)-1] == '-' {
-		return false
-	}
-	for _, r := range value {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
-			return false
-		}
-	}
-	return true
+	return validSafeToken(value, 64) && value[0] != '-' && value[len(value)-1] != '-'
 }
 
 func validSafeToken(value string, max int) bool {
-	if value == "" || len(value) > max {
-		return false
-	}
-	for _, r := range value {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
-			return false
-		}
-	}
-	return true
+	return value != "" && len(value) <= max && !strings.ContainsFunc(value, func(r rune) bool { return !safeTokenRune(r) })
 }
 
 func validDisplay(value string, max int) bool {
-	if value == "" || len(value) > max || strings.ContainsAny(value, "\r\n\x00") || strings.Contains(strings.ToLower(value), "internal:") {
-		return false
-	}
-	return true
+	return value != "" && len(value) <= max && !strings.ContainsAny(value, "\r\n\x00") && !strings.Contains(strings.ToLower(value), "internal:")
 }

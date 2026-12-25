@@ -145,10 +145,7 @@ func (f *TournamentSeriesCardFacade) RefreshTournamentSeriesCard(ctx context.Con
 }
 
 func (f *TournamentSeriesCardFacade) cardForOutcome(handle contract4competios.InteractionHandle, expiresAt time.Time, presentation contract4competios.TournamentSeriesCardPresentation, outcome contract4competios.InteractionOutcome) (contract4competios.TournamentSeriesCard, error) {
-	if outcome.Status != contract4competios.InteractionOutcomeCompleted || outcome.Action != contract4competios.InteractionActionRefresh || outcome.Handle != handle || outcome.Projection == nil || outcome.ProjectionVersion != outcome.Projection.ProjectionVersion || !validCardPresentation(presentation, f.now()) || !validPersonalProjection(*outcome.Projection) {
-		return contract4competios.TournamentSeriesCard{}, ErrInvalidInteraction
-	}
-	if !validCardExpiry(expiresAt, f.now()) {
+	if outcome.Status != contract4competios.InteractionOutcomeCompleted || outcome.Action != contract4competios.InteractionActionRefresh || outcome.Handle != handle || outcome.Projection == nil || outcome.ProjectionVersion != outcome.Projection.ProjectionVersion || !validCardPresentation(presentation, f.now()) || !validPersonalProjection(*outcome.Projection) || !validCardExpiry(expiresAt, f.now()) {
 		return contract4competios.TournamentSeriesCard{}, ErrInvalidInteraction
 	}
 	launch := contract4competios.TournamentLaunchHandle(handle)
@@ -174,53 +171,34 @@ func (f *TournamentSeriesCardFacade) actions(handle contract4competios.Interacti
 	}
 	seriesSlug, editionSlug := presentation.Series.Slug, presentation.Edition.Slug
 	result := []contract4competios.TournamentSeriesCardAction{{Kind: contract4competios.TournamentSeriesCardActionRefresh, Callback: &refresh}}
-	appendHandoff := func(kind contract4competios.TournamentSeriesCardActionKind, target contract4competios.TournamentNavigationTarget) error {
-		if !validNavigation(target) {
-			return ErrInvalidInteraction
-		}
+	// cardForOutcome has validated every projected target already.
+	appendHandoff := func(kind contract4competios.TournamentSeriesCardActionKind, target contract4competios.TournamentNavigationTarget) {
 		handoff := contract4competios.TournamentWebHandoff{Target: target, LaunchHandle: launch, ExpiresAt: expiresAt}
 		result = append(result, contract4competios.TournamentSeriesCardAction{Kind: kind, Handoff: &handoff})
-		return nil
 	}
-	if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenApplication, contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationCreatorApplication, SeriesSlug: seriesSlug, EditionSlug: editionSlug}); err != nil {
-		return nil, err
-	}
-	if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenParticipationTerms, presentation.ParticipationRequirements); err != nil {
-		return nil, err
-	}
+	appendHandoff(contract4competios.TournamentSeriesCardActionOpenApplication, contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationCreatorApplication, SeriesSlug: seriesSlug, EditionSlug: editionSlug})
+	appendHandoff(contract4competios.TournamentSeriesCardActionOpenParticipationTerms, presentation.ParticipationRequirements)
 	if personal.Qualifier != nil && personal.Qualifier.Registration.Kind != "" {
-		if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenQualifier, personal.Qualifier.Registration); err != nil {
-			return nil, err
-		}
+		appendHandoff(contract4competios.TournamentSeriesCardActionOpenQualifier, personal.Qualifier.Registration)
 	}
 	if personal.EntryRoster != nil {
-		if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenEntry, contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEntry, SeriesSlug: seriesSlug, EditionSlug: editionSlug}); err != nil {
-			return nil, err
-		}
+		appendHandoff(contract4competios.TournamentSeriesCardActionOpenEntry, contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationEntry, SeriesSlug: seriesSlug, EditionSlug: editionSlug})
 	}
 	if personal.Pairing != nil {
-		if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenPairing, contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationPairing, SeriesSlug: seriesSlug, EditionSlug: editionSlug}); err != nil {
-			return nil, err
-		}
+		appendHandoff(contract4competios.TournamentSeriesCardActionOpenPairing, contract4competios.TournamentNavigationTarget{Kind: contract4competios.TournamentNavigationPairing, SeriesSlug: seriesSlug, EditionSlug: editionSlug})
 		if personal.Pairing.Battle.Kind != "" {
-			if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenBattle, personal.Pairing.Battle); err != nil {
-				return nil, err
-			}
+			appendHandoff(contract4competios.TournamentSeriesCardActionOpenBattle, personal.Pairing.Battle)
 		}
 	}
 	if presentation.Edition.Bracket.Kind != "" {
-		if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenBracket, presentation.Edition.Bracket); err != nil {
-			return nil, err
-		}
+		appendHandoff(contract4competios.TournamentSeriesCardActionOpenBracket, presentation.Edition.Bracket)
 	}
 	history := presentation.Edition.History
 	if personal.Completion != nil && personal.Completion.History.Kind != "" {
 		history = personal.Completion.History
 	}
 	if history.Kind != "" {
-		if err := appendHandoff(contract4competios.TournamentSeriesCardActionOpenHistory, history); err != nil {
-			return nil, err
-		}
+		appendHandoff(contract4competios.TournamentSeriesCardActionOpenHistory, history)
 	}
 	return result, nil
 }
