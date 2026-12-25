@@ -3,7 +3,7 @@ package integration4spaces
 import (
 	"context"
 	"errors"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/sneat-co/competios/backend/series"
@@ -121,9 +121,8 @@ func canonicalRoles(values []string) []string {
 			return nil
 		}
 	}
-	sort.Strings(roles)
-	roles = slicesCompact(roles)
-	return roles
+	slices.Sort(roles)
+	return slices.Compact(roles)
 }
 
 func isCoreManagementRole(role string) bool {
@@ -133,18 +132,4 @@ func isCoreManagementRole(role string) bool {
 	default:
 		return false
 	}
-}
-
-func slicesCompact(values []string) []string {
-	if len(values) < 2 {
-		return values
-	}
-	index := 1
-	for _, value := range values[1:] {
-		if value != values[index-1] {
-			values[index] = value
-			index++
-		}
-	}
-	return values[:index]
 }

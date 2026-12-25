@@ -16,7 +16,6 @@ import (
 	"github.com/sneat-co/competios/backend/series"
 	"github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
-	"github.com/sneat-co/sneat-go-core/facade"
 )
 
 const (
@@ -52,7 +51,7 @@ func (a *ReferenceBootstrapAuthorizer) ReserveReferenceBootstrapAuthority(ctx co
 	}
 	// Core owns current membership and ordinary-space/capability validation.
 	// A Competios stage can never request an unbounded authority window.
-	reservation, err := a.authority.ReserveRoleCapability(facade.NewContextWithUserID(ctx, provenance.ActorID), contract4spaceus.ReserveRoleCapabilityRequest{
+	reservation, err := reserveRole(ctx, a.authority, a.now().UTC(), "Core Spaces capability", provenance.ActorID, contract4spaceus.ReserveRoleCapabilityRequest{
 		ReserveCapabilityRequest: contract4spaceus.ReserveCapabilityRequest{
 			SpaceID:    coretypes.SpaceID(spaceID),
 			Capability: capabilityTournamentSeriesBootstrap,
@@ -62,21 +61,11 @@ func (a *ReferenceBootstrapAuthorizer) ReserveReferenceBootstrapAuthority(ctx co
 			TTL:        series.MaxReferenceBootstrapAuthorityReservationTTL,
 		},
 		RequiredRoles: a.roles,
-	})
+	}, series.ErrReferenceBootstrapAuthority)
 	if err != nil {
-		return series.ReferenceBootstrapAuthorityReservation{}, fmt.Errorf("reserve Core Spaces capability: %w", err)
+		return series.ReferenceBootstrapAuthorityReservation{}, err
 	}
-	if err = a.authority.ValidateReservation(ctx, reservation); err != nil {
-		return series.ReferenceBootstrapAuthorityReservation{}, fmt.Errorf("validate Core Spaces capability: %w", err)
-	}
-	if reservation.SpaceID != coretypes.SpaceID(spaceID) || reservation.ActorID != provenance.ActorID ||
-		reservation.Capability != capabilityTournamentSeriesBootstrap || reservation.Purpose != purposeReferenceBootstrap ||
-		reservation.Stage != string(provenance.Stage) || reservation.TTL <= 0 || reservation.TTL > series.MaxReferenceBootstrapAuthorityReservationTTL ||
-		reservation.IssuedAt.IsZero() || reservation.ExpiresAt.IsZero() || reservation.ID == "" || reservation.EvidenceID == "" || reservation.CommandDigest == "" {
-		return series.ReferenceBootstrapAuthorityReservation{}, series.ErrReferenceBootstrapAuthority
-	}
-	issuedAt, expiresAt := reservation.IssuedAt.UTC(), reservation.ExpiresAt.UTC()
-	if !expiresAt.After(issuedAt) || expiresAt.Sub(issuedAt) > series.MaxReferenceBootstrapAuthorityReservationTTL || a.now().UTC().Before(issuedAt) || !a.now().UTC().Before(expiresAt) {
+	if reservation.TTL <= 0 || reservation.TTL > series.MaxReferenceBootstrapAuthorityReservationTTL {
 		return series.ReferenceBootstrapAuthorityReservation{}, series.ErrReferenceBootstrapAuthority
 	}
 	return series.ReferenceBootstrapAuthorityReservation{
@@ -84,7 +73,7 @@ func (a *ReferenceBootstrapAuthorizer) ReserveReferenceBootstrapAuthority(ctx co
 		RootCommandID: provenance.RootCommandID, StageCommandID: provenance.StageCommandID,
 		ActorID: provenance.ActorID, SpaceID: spaceID, Stage: provenance.Stage,
 		Revision: strconv.Itoa(reservation.SpaceRevision), EvidenceID: reservation.EvidenceID,
-		ReservedAt: issuedAt, ExpiresAt: expiresAt,
+		ReservedAt: reservation.IssuedAt.UTC(), ExpiresAt: reservation.ExpiresAt.UTC(),
 	}, nil
 }
 
