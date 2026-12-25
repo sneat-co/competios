@@ -91,21 +91,13 @@ func (s *Service) PublicCatalogue(ctx context.Context) ([]PublicSeriesProjection
 	}
 	projections := make([]PublicSeriesProjection, 0, len(seriesList))
 	for _, series := range seriesList {
-		if series.Visibility != VisibilityPublic {
-			continue
-		}
-		visible, err := s.spaces.IsPublicSpace(ctx, series.SpaceID)
+		projection, visible, err := s.publicView(ctx, series)
 		if err != nil {
 			return nil, err
 		}
-		if !visible {
-			continue
+		if visible {
+			projections = append(projections, projection)
 		}
-		association, err := s.associations.OfficialAssociation(ctx, series.SpaceID)
-		if err != nil {
-			return nil, err
-		}
-		projections = append(projections, s.publicProjection(*series, association.Official))
 	}
 	sort.Slice(projections, func(i, j int) bool {
 		if projections[i].EditorialRank != projections[j].EditorialRank {
@@ -128,21 +120,28 @@ func (s *Service) PublicBySlug(ctx context.Context, slug string) (PublicSeriesPr
 	if err != nil {
 		return PublicSeriesProjection{}, err
 	}
+	projection, visible, err := s.publicView(ctx, value)
+	if err == nil && !visible {
+		err = ErrSeriesNotFound
+	}
+	return projection, err
+}
+
+// publicView projects a Series for an anonymous reader, and reports whether
+// they may see it: an unlisted Series, or one whose Space is not public, is
+// not visible.
+func (s *Service) publicView(ctx context.Context, value *Series) (projection PublicSeriesProjection, visible bool, err error) {
 	if value.Visibility != VisibilityPublic {
-		return PublicSeriesProjection{}, ErrSeriesNotFound
+		return projection, false, nil
 	}
-	visible, err := s.spaces.IsPublicSpace(ctx, value.SpaceID)
-	if err != nil {
-		return PublicSeriesProjection{}, err
-	}
-	if !visible {
-		return PublicSeriesProjection{}, ErrSeriesNotFound
+	if visible, err = s.spaces.IsPublicSpace(ctx, value.SpaceID); err != nil || !visible {
+		return projection, false, err
 	}
 	association, err := s.associations.OfficialAssociation(ctx, value.SpaceID)
 	if err != nil {
-		return PublicSeriesProjection{}, err
+		return projection, false, err
 	}
-	return s.publicProjection(*value, association.Official), nil
+	return s.publicProjection(*value, association.Official), true, nil
 }
 
 func (s *Service) Applicant(ctx context.Context, caller CallerContext, spaceID SpaceID, creatorID CreatorID) (ApplicantProjection, error) {
@@ -192,35 +191,23 @@ func (s *Service) ReviewerQueue(ctx context.Context, caller CallerContext, space
 	if err := s.authority.Authorize(ctx, spaceID, caller.SubjectID, CapabilityReview); err != nil {
 		return nil, "", 0, err
 	}
-	if limit < 1 || limit > 100 {
-		return nil, "", 0, ErrInvalidCommand
-	}
-	if len(afterCreatorID) > 128 {
+	if limit < 1 || limit > 100 || len(afterCreatorID) > 128 {
 		return nil, "", 0, ErrInvalidCommand
 	}
 	value, err := s.repository.Get(ctx, spaceID)
 	if err != nil {
 		return nil, "", 0, err
 	}
-	ids := make([]string, 0, len(value.Applications))
-	for creatorID := range value.Applications {
-		if string(creatorID) > afterCreatorID {
-			ids = append(ids, string(creatorID))
-		}
-	}
-	sort.Strings(ids)
-	more := len(ids) > limit
-	if more {
+	ids := value.creatorIDsAfter(CreatorID(afterCreatorID))
+	next := ""
+	if len(ids) > limit {
 		ids = ids[:limit]
+		next = string(ids[limit-1])
 	}
 	applications := make([]ReviewerApplicationProjection, 0, len(ids))
-	for _, rawID := range ids {
-		application := value.Applications[CreatorID(rawID)]
+	for _, id := range ids {
+		application := value.Applications[id]
 		applications = append(applications, reviewerProjection(application, s.visiblePrivate(application)))
-	}
-	next := ""
-	if more && len(ids) > 0 {
-		next = ids[len(ids)-1]
 	}
 	return applications, next, value.Version, nil
 }
@@ -251,9 +238,6 @@ func (s *Service) publicProjection(series Series, official bool) PublicSeriesPro
 		creator := PublicCreatorProjection{DisplayName: application.Profile.DisplayName, AvatarURL: application.Profile.AvatarURL, CoarseRegion: application.Profile.CoarseRegion, Category: application.Profile.Category, Primary: application.Profile.Primary, Status: application.State}
 		if application.PublicMetricsConsent {
 			for _, observation := range latestPrimaryObservations(application) {
-				if observation.VerificationStatus == VerificationRejected {
-					continue
-				}
 				creator.Metrics = append(creator.Metrics, PublicMetricProjection{Type: observation.Type, ExactValue: observation.ExactValue, Source: observation.Source, VerificationStatus: observation.VerificationStatus, ReportedAt: observation.ReportedAt, VerifiedAt: observation.VerifiedAt, Freshness: Freshness(observation, s.now().UTC())})
 			}
 		}
@@ -295,9 +279,6 @@ func aggregate(series Series) PublicMomentum {
 			continue
 		}
 		for _, observation := range latestPrimaryObservations(application) {
-			if observation.VerificationStatus == VerificationRejected {
-				continue
-			}
 			switch observation.Type {
 			case MetricSubscribers, MetricFollowers:
 				momentum.SubscribersFollowers = addMetricTotal(momentum.SubscribersFollowers, observation.ExactValue)
@@ -310,9 +291,6 @@ func aggregate(series Series) PublicMomentum {
 }
 
 func addMetricTotal(current, value int64) int64 {
-	if value <= 0 {
-		return current
-	}
 	if current >= MaxMetricExactValue || value > MaxMetricExactValue-current {
 		return MaxMetricExactValue
 	}
@@ -321,6 +299,8 @@ func addMetricTotal(current, value int64) int64 {
 
 // latestPrimaryObservations chooses one latest observation per metric type for
 // the creator-designated primary channel; secondary accounts never contribute.
+// A rejected latest observation withholds its metric: it must not resurrect an
+// older value.
 func latestPrimaryObservations(application CreatorApplication) []MetricObservation {
 	byType := make(map[MetricType]MetricObservation)
 	for _, observation := range application.Observations {
@@ -334,7 +314,9 @@ func latestPrimaryObservations(application CreatorApplication) []MetricObservati
 	}
 	result := make([]MetricObservation, 0, len(byType))
 	for _, observation := range byType {
-		result = append(result, observation)
+		if observation.VerificationStatus != VerificationRejected {
+			result = append(result, observation)
+		}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Type < result[j].Type })
 	return result

@@ -63,24 +63,24 @@ func validApplicationState(state ApplicationState) bool {
 }
 
 func validApplicationTerminalState(application CreatorApplication) bool {
-	terminal := application.State == ApplicationDeclined || application.State == ApplicationWithdrawn
-	if terminal != !application.TerminalAt.IsZero() {
+	terminated := terminal(application.State)
+	if terminated != !application.TerminalAt.IsZero() {
 		return false
 	}
 	if application.PrivateRedactedAt.IsZero() {
 		return true
 	}
-	return terminal && !application.PrivateRedactedAt.Before(application.TerminalAt.Add(TerminalPrivateRetention))
+	return terminated && !application.PrivateRedactedAt.Before(application.TerminalAt.Add(TerminalPrivateRetention))
 }
 
 func validPersistedCommitment(applicationState ApplicationState, creatorID CreatorID, key EditionID, commitment Commitment) bool {
 	if key == "" || commitment.EditionID != key || commitment.State == CommitmentNone || commitment.RecipientID != creatorID || commitment.TermsVersion == "" || commitment.Reason != "" || len(commitment.History) == 0 {
 		return false
 	}
-	if applicationState != ApplicationApproved && applicationState != ApplicationDeclined && applicationState != ApplicationWithdrawn {
+	if applicationState != ApplicationApproved && !terminal(applicationState) {
 		return false
 	}
-	if (applicationState == ApplicationDeclined || applicationState == ApplicationWithdrawn) && activeCommitmentState(commitment.State) {
+	if terminal(applicationState) && activeCommitmentState(commitment.State) {
 		return false
 	}
 	previous := CommitmentNone

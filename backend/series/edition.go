@@ -256,7 +256,7 @@ func ValidEditionCompetitionCreationReceipt(
 ) bool {
 	if !competios.ValidCompetitionCreationReceipt(receipt) || receipt.Delegation == nil ||
 		binding.Provenance.Stage != BootstrapStageCompetition ||
-		!reservationStructurallyBinds(binding.Authority, binding.Provenance, spaceID) {
+		!validReferenceBootstrapAuthorityReservationStructure(binding.Authority, binding.Provenance, spaceID) {
 		return false
 	}
 	request, delegation := receipt.Request, receipt.Delegation
@@ -298,18 +298,14 @@ func ValidatePersistedEdition(edition Edition) error {
 		!validBoundedBootstrapValue(string(edition.ID), MaxReferenceBootstrapCommandIDLength) || !validSlug(edition.Slug) ||
 		!validBoundedBootstrapValue(edition.Name, MaxReferenceBootstrapDisplayLength) ||
 		edition.Created.Provenance.Stage != BootstrapStageEdition ||
-		!reservationStructurallyBinds(edition.Created.Authority, edition.Created.Provenance, edition.SpaceID) {
+		!validReferenceBootstrapAuthorityReservationStructure(edition.Created.Authority, edition.Created.Provenance, edition.SpaceID) {
 		return ErrInvalidSeries
 	}
 	if edition.Target != nil && (competios.ValidateCompetitionID(edition.Target.CompetitionID) != nil || edition.Target.Provenance.Stage != BootstrapStageCompetition ||
-		!reservationStructurallyBinds(edition.Target.Authority, edition.Target.Provenance, edition.SpaceID)) {
+		!validReferenceBootstrapAuthorityReservationStructure(edition.Target.Authority, edition.Target.Provenance, edition.SpaceID)) {
 		return ErrInvalidSeries
 	}
 	return nil
-}
-
-func reservationStructurallyBinds(reservation ReferenceBootstrapAuthorityReservation, provenance BootstrapProvenance, spaceID SpaceID) bool {
-	return validReferenceBootstrapAuthorityReservationStructure(reservation, provenance, spaceID)
 }
 
 var _ EditionBootstrapPort = (*EditionService)(nil)

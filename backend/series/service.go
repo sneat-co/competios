@@ -66,70 +66,75 @@ func NewService(r Repository, spaces SpacePort, authority AuthorityPort, associa
 }
 
 func (s *Service) Create(ctx context.Context, caller CallerContext, c CreateSeriesCommand) (Outcome, error) {
-	if err := validateCreate(caller, c); err != nil {
-		return Outcome{}, err
+	existing, created, err := s.insertCatalogue(ctx, caller, c)
+	if err != nil || existing == nil {
+		return created, err
 	}
-	if err := s.spaces.VerifyTournamentSeriesSpace(ctx, c.SpaceID); err != nil {
-		return Outcome{}, err
-	}
-	if err := s.authority.Authorize(ctx, c.SpaceID, caller.SubjectID, CapabilityManageSeries); err != nil {
-		return Outcome{}, err
-	}
-	f, err := commandFingerprint("create-series", c)
-	if err != nil {
-		return Outcome{}, err
-	}
-	if existing, getErr := s.repository.Get(ctx, c.SpaceID); getErr == nil {
-		return replay(existing, c.CommandID, "create-series", f)
-	} else if !errors.Is(getErr, ErrSeriesNotFound) {
-		return Outcome{}, getErr
-	}
-	v := &Series{SpaceID: c.SpaceID, Slug: c.Slug, Name: c.Name, Visibility: c.Visibility, EditorialRank: c.EditorialRank, ConfirmedCapacity: c.ConfirmedCapacity, Version: 1, Applications: map[CreatorID]CreatorApplication{}, Commands: map[CommandID]CommandReceipt{}}
-	o := Outcome{SeriesVersion: 1}
-	v.Commands[c.CommandID] = CommandReceipt{Action: "create-series", Fingerprint: f, Outcome: o}
-	if err := s.repository.Create(ctx, v); err != nil {
-		if !errors.Is(err, ErrSeriesAlreadyExists) {
-			return Outcome{}, err
-		}
-		existing, getErr := s.repository.Get(ctx, c.SpaceID)
-		if getErr != nil {
-			return Outcome{}, getErr
-		}
-		return replay(existing, c.CommandID, "create-series", f)
-	}
-	return o, nil
+	return replay(existing, c.CommandID, createSeriesAction, createSeriesFingerprint(c))
 }
 
 // EnsureCatalogue is the idempotent host-managed creation boundary. Unlike
 // Create, an equal immutable Series reached through a different authorised
 // root command is a null action; any stable-ID payload difference fails closed.
 func (s *Service) EnsureCatalogue(ctx context.Context, caller CallerContext, c CreateSeriesCommand) (Outcome, error) {
-	if err := validateCreate(caller, c); err != nil {
-		return Outcome{}, err
-	}
-	if err := s.spaces.VerifyTournamentSeriesSpace(ctx, c.SpaceID); err != nil {
-		return Outcome{}, err
-	}
-	if err := s.authority.Authorize(ctx, c.SpaceID, caller.SubjectID, CapabilityManageSeries); err != nil {
-		return Outcome{}, err
-	}
-	if existing, err := s.repository.Get(ctx, c.SpaceID); err == nil {
-		return ensureExistingCatalogue(existing, c)
-	} else if !errors.Is(err, ErrSeriesNotFound) {
-		return Outcome{}, err
-	}
-	outcome, err := s.Create(ctx, caller, c)
-	if err == nil {
-		return outcome, nil
-	}
-	if !errors.Is(err, ErrInvalidCommand) && !errors.Is(err, ErrSeriesAlreadyExists) {
-		return Outcome{}, err
-	}
-	existing, getErr := s.repository.Get(ctx, c.SpaceID)
-	if getErr != nil {
-		return Outcome{}, getErr
+	existing, created, err := s.insertCatalogue(ctx, caller, c)
+	if err != nil || existing == nil {
+		return created, err
 	}
 	return ensureExistingCatalogue(existing, c)
+}
+
+// insertCatalogue authorises the caller and creates the Series unless its
+// Space already has one, in which case it returns the stored aggregate and
+// leaves the caller to decide whether that is a replay, a null action or a
+// conflict. A concurrent creation is resolved the same way.
+func (s *Service) insertCatalogue(ctx context.Context, caller CallerContext, c CreateSeriesCommand) (existing *Series, created Outcome, err error) {
+	if err = validateCreate(caller, c); err != nil {
+		return nil, Outcome{}, err
+	}
+	if err = s.authorizeCatalogue(ctx, caller, c.SpaceID); err != nil {
+		return nil, Outcome{}, err
+	}
+	if existing, err = s.repository.Get(ctx, c.SpaceID); !errors.Is(err, ErrSeriesNotFound) {
+		return existing, Outcome{}, err
+	}
+	candidate := newCatalogueSeries(c)
+	if err = s.repository.Create(ctx, candidate); errors.Is(err, ErrSeriesAlreadyExists) {
+		existing, err = s.repository.Get(ctx, c.SpaceID)
+		return existing, Outcome{}, err
+	}
+	if err != nil {
+		return nil, Outcome{}, err
+	}
+	return nil, Outcome{SeriesVersion: candidate.Version}, nil
+}
+
+func (s *Service) authorizeCatalogue(ctx context.Context, caller CallerContext, spaceID SpaceID) error {
+	if err := s.spaces.VerifyTournamentSeriesSpace(ctx, spaceID); err != nil {
+		return err
+	}
+	return s.authority.Authorize(ctx, spaceID, caller.SubjectID, CapabilityManageSeries)
+}
+
+const createSeriesAction = "create-series"
+
+// newCatalogueSeries is the genesis aggregate of one creation command,
+// carrying that command's receipt.
+func newCatalogueSeries(c CreateSeriesCommand) *Series {
+	return &Series{SpaceID: c.SpaceID, Slug: c.Slug, Name: c.Name, Visibility: c.Visibility, EditorialRank: c.EditorialRank,
+		ConfirmedCapacity: c.ConfirmedCapacity, Version: 1, Applications: map[CreatorID]CreatorApplication{},
+		Commands: map[CommandID]CommandReceipt{c.CommandID: createSeriesReceipt(c)}}
+}
+
+func createSeriesReceipt(c CreateSeriesCommand) CommandReceipt {
+	return CommandReceipt{Action: createSeriesAction, Fingerprint: createSeriesFingerprint(c), Outcome: Outcome{SeriesVersion: 1}}
+}
+
+// createSeriesFingerprint cannot fail: the command holds only strings and
+// integers, which JSON always encodes.
+func createSeriesFingerprint(c CreateSeriesCommand) string {
+	fingerprint, _ := commandFingerprint(createSeriesAction, c)
+	return fingerprint
 }
 
 func ensureExistingCatalogue(existing *Series, command CreateSeriesCommand) (Outcome, error) {
@@ -149,33 +154,18 @@ func (s *Service) EnsureBootstrapCatalogue(ctx context.Context, request EnsureSe
 		ConfirmedCapacity: request.Spec.ConfirmedCapacity,
 	}
 	caller := CallerContext{SubjectID: request.Provenance.ActorID}
-	if err := validateCreate(caller, command); err != nil ||
-		!ValidSeriesCatalogueBootstrapReceiptAt(SeriesCatalogueBootstrapReceipt{Provenance: request.Provenance, Authority: request.AuthorityReservation}, request.SpaceID, s.now().UTC()) {
+	receipt := SeriesCatalogueBootstrapReceipt{Provenance: request.Provenance, Authority: request.AuthorityReservation}
+	if validateCreate(caller, command) != nil || !ValidSeriesCatalogueBootstrapReceiptAt(receipt, request.SpaceID, s.now().UTC()) {
 		return ErrInvalidSeries
 	}
-	if err := s.spaces.VerifyTournamentSeriesSpace(ctx, request.SpaceID); err != nil {
-		return err
-	}
-	if err := s.authority.Authorize(ctx, request.SpaceID, caller.SubjectID, CapabilityManageSeries); err != nil {
+	if err := s.authorizeCatalogue(ctx, caller, request.SpaceID); err != nil {
 		return err
 	}
 	repository, ok := s.repository.(SeriesCatalogueBootstrapRepository)
 	if !ok {
 		return ErrPortNotConfigured
 	}
-	fingerprint, err := commandFingerprint("create-series", command)
-	if err != nil {
-		return err
-	}
-	outcome := Outcome{SeriesVersion: 1}
-	candidate := &Series{
-		SpaceID: request.SpaceID, Slug: request.Spec.Slug, Name: request.Spec.Name, Visibility: request.Spec.Visibility,
-		EditorialRank: request.Spec.EditorialRank, ConfirmedCapacity: request.Spec.ConfirmedCapacity, Version: 1,
-		Applications: map[CreatorID]CreatorApplication{}, Commands: map[CommandID]CommandReceipt{
-			command.CommandID: {Action: "create-series", Fingerprint: fingerprint, Outcome: outcome},
-		},
-	}
-	receipt := SeriesCatalogueBootstrapReceipt{Provenance: request.Provenance, Authority: request.AuthorityReservation}
+	candidate := newCatalogueSeries(command)
 	if !ValidSeriesCatalogueBootstrapCandidateAt(candidate, receipt, s.now().UTC()) {
 		return ErrInvalidSeries
 	}
@@ -204,24 +194,19 @@ func (s *Service) CreateDraft(ctx context.Context, caller CallerContext, id Spac
 	})
 }
 func (s *Service) UpdateDraft(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "update-draft", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "update-draft", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if a.State != ApplicationDraft {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
-		if e = validateProfile(c.Profile, true); e != nil {
-			return Outcome{}, e
+		if e := validateProfile(c.Profile, true); e != nil {
+			return e
 		}
-		if e = validateApplicationPrivate(c.Private, false); e != nil {
-			return Outcome{}, e
+		if e := validateApplicationPrivate(c.Private, false); e != nil {
+			return e
 		}
 		a.Profile, a.Private = c.Profile, c.Private
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		return nil
+	}))
 }
 
 // Apply submits one browser-prepared application atomically. The draft stays
@@ -247,7 +232,7 @@ func (s *Service) Apply(ctx context.Context, caller CallerContext, id SpaceID, c
 		}
 		// Resolve only on the first execution. The durable command receipt must
 		// remain replayable if the trusted document resolver is temporarily down.
-		if _, err := s.applicationPrivacyNotice(ctx, id, c.ApplicationNoticeVersion); err != nil {
+		if _, err := s.ApplicationPrivacyNotice(ctx, id, c.ApplicationNoticeVersion); err != nil {
 			return Outcome{}, err
 		}
 		if err := validateProfile(c.Profile, true); err != nil {
@@ -280,45 +265,31 @@ func (s *Service) Apply(ctx context.Context, caller CallerContext, id SpaceID, c
 }
 
 func (s *Service) Submit(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "submit-application", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "submit-application", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if a.State != ApplicationDraft {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		a.State = ApplicationSubmitted
-		s.audit(&a, caller, c, "submit-application", ApplicationDraft, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.audit(a, caller, c, "submit-application", ApplicationDraft, a.State)
+		return nil
+	}))
 }
 func (s *Service) SetPublicProfile(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "set-public-profile", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "set-public-profile", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if terminal(a.State) {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
-		if e = validateProfile(c.Profile, true); e != nil {
-			return Outcome{}, e
+		if e := validateProfile(c.Profile, true); e != nil {
+			return e
 		}
 		a.Profile = c.Profile
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		return nil
+	}))
 }
 func (s *Service) SetConsents(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "set-consents", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "set-consents", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if terminal(a.State) || c.ListingConsent == nil && c.MetricsConsent == nil {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		if c.ListingConsent != nil {
 			a.PublicListingConsent = *c.ListingConsent
@@ -326,84 +297,68 @@ func (s *Service) SetConsents(ctx context.Context, caller CallerContext, id Spac
 		if c.MetricsConsent != nil {
 			a.PublicMetricsConsent = *c.MetricsConsent
 		}
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		return nil
+	}))
 }
 func (s *Service) Review(ctx context.Context, caller CallerContext, id SpaceID, c Command, target ApplicationState) (Outcome, error) {
 	if target != ApplicationUnderReview && target != ApplicationShortlisted && target != ApplicationApproved && target != ApplicationDeclined {
 		return Outcome{}, ErrInvalidCommand
 	}
-	return s.staff(ctx, caller, id, "review-application", c, CapabilityReview, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.staff(ctx, caller, id, "review-application", c, CapabilityReview, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if !canReview(a.State, target) || (target == ApplicationDeclined && strings.TrimSpace(c.Reason) == "") {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		from := a.State
 		a.State = target
 		if c.Private.ReviewerNotes != "" {
 			if !validBoundedText(c.Private.ReviewerNotes, MaxCreatorReviewerNoteBytes, false) {
-				return Outcome{}, ErrInvalidCommand
+				return ErrInvalidCommand
 			}
 			a.Private.ReviewerNotes = c.Private.ReviewerNotes
 		}
 		if target == ApplicationDeclined {
 			if !validBoundedText(c.Reason, MaxCreatorReasonBytes, true) {
-				return Outcome{}, ErrInvalidCommand
+				return ErrInvalidCommand
 			}
 			a.Private.DeclineReason = c.Reason
 			a.TerminalAt = s.now().UTC()
-			s.terminalCommitments(&a, caller, c, CommitmentRevoked)
+			s.terminalCommitments(a, caller, c, CommitmentRevoked)
 		}
-		s.audit(&a, caller, c, "review-application", from, target)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.audit(a, caller, c, "review-application", from, target)
+		return nil
+	}))
 }
 func (s *Service) Withdraw(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "withdraw-application", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "withdraw-application", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if a.State == ApplicationDraft || terminal(a.State) {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		from := a.State
 		a.State = ApplicationWithdrawn
 		a.TerminalAt = s.now().UTC()
-		s.terminalCommitments(&a, caller, c, CommitmentWithdrawn)
-		s.audit(&a, caller, c, "withdraw-application", from, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.terminalCommitments(a, caller, c, CommitmentWithdrawn)
+		s.audit(a, caller, c, "withdraw-application", from, a.State)
+		return nil
+	}))
 }
 
 // RedactExpiredPrivateData removes private free text and contact details at the
 // terminal retention deadline. Audit facts, command receipts, public profile,
 // observations, and commitment history remain intact.
 func (s *Service) RedactExpiredPrivateData(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.staff(ctx, caller, id, "redact-expired-private-data", c, CapabilityRedactPrivate, func(v *Series) (Outcome, error) {
-		a, err := getApp(v, c.CreatorID)
-		if err != nil {
-			return Outcome{}, err
-		}
+	return s.staff(ctx, caller, id, "redact-expired-private-data", c, CapabilityRedactPrivate, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if !terminal(a.State) || a.TerminalAt.IsZero() || !a.PrivateRedactedAt.IsZero() {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		redactedAt := s.now().UTC()
 		if redactedAt.Before(a.TerminalAt.Add(TerminalPrivateRetention)) {
-			return Outcome{}, ErrPrivateRetentionNotDue
+			return ErrPrivateRetentionNotDue
 		}
 		a.Private = PrivateData{}
 		a.PrivateRedactedAt = redactedAt
-		s.audit(&a, caller, c, "redact-expired-private-data", a.State, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.audit(a, caller, c, "redact-expired-private-data", a.State, a.State)
+		return nil
+	}))
 }
 
 // SweepExpiredPrivateData performs a bounded, retry-safe retention pass. Each
@@ -472,142 +427,99 @@ func (s *Service) HidePublicListing(ctx context.Context, caller CallerContext, i
 	// The requested state is part of the idempotency fingerprint. Without this,
 	// a reused command ID could replay "hide" for a later "restore" request.
 	c.PublicListingHidden = &hidden
-	return s.staff(ctx, caller, id, "moderate-public-listing", c, CapabilityModerate, func(v *Series) (Outcome, error) {
-		if c.PublicListingHidden == nil {
-			return Outcome{}, ErrInvalidCommand
-		}
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
-		a.PubliclyHidden = *c.PublicListingHidden
-		s.audit(&a, caller, c, "moderate-public-listing", a.State, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+	return s.staff(ctx, caller, id, "moderate-public-listing", c, CapabilityModerate, onApplication(c, func(_ *Series, a *CreatorApplication) error {
+		a.PubliclyHidden = hidden
+		s.audit(a, caller, c, "moderate-public-listing", a.State, a.State)
+		return nil
+	}))
 }
 
 func (s *Service) Invite(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	if e := validateCommand(c); e != nil {
-		return Outcome{}, e
-	}
-	if caller.SubjectID == "" {
-		return Outcome{}, ErrUnauthorized
-	}
-	if e := s.authority.Authorize(ctx, id, caller.SubjectID, CapabilityManageSeries); e != nil {
+	if e := s.staffCaller(ctx, caller, id, c, CapabilityManageSeries); e != nil {
 		return Outcome{}, e
 	}
 	if c.EditionID == "" || !validBoundedText(c.TermsVersion, MaxCreatorTermsVersionBytes, true) {
 		return Outcome{}, ErrInvalidTransition
 	}
-	return s.apply(ctx, id, "invite-creator", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.apply(ctx, id, "invite-creator", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		x := a.commitment(c.EditionID)
 		if a.State != ApplicationApproved || x.State != CommitmentNone {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		// This sits after durable replay and expected-version checks, but before
 		// any mutation, preserving both outage-tolerant retries and fail-closed
 		// first invitations.
-		if _, e = s.participationRequirements(ctx, id, c.EditionID, c.TermsVersion); e != nil {
-			return Outcome{}, e
+		if _, e := s.ParticipationRequirements(ctx, id, c.EditionID, c.TermsVersion); e != nil {
+			return e
 		}
 		x.RecipientID, x.TermsVersion = c.CreatorID, c.TermsVersion
-		s.commit(&a, c.EditionID, x, CommitmentInvited, caller, c)
-		s.audit(&a, caller, c, "invite-creator", a.State, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.commit(a, c.EditionID, x, CommitmentInvited, caller, c)
+		s.audit(a, caller, c, "invite-creator", a.State, a.State)
+		return nil
+	}))
 }
 func (s *Service) DeclineInvite(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "decline-invitation", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "decline-invitation", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		x := a.commitment(c.EditionID)
 		if c.EditionID == "" || x.State != CommitmentInvited {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
-		s.commit(&a, c.EditionID, x, CommitmentDeclined, caller, c)
-		s.audit(&a, caller, c, "decline-invitation", a.State, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.commit(a, c.EditionID, x, CommitmentDeclined, caller, c)
+		s.audit(a, caller, c, "decline-invitation", a.State, a.State)
+		return nil
+	}))
 }
 func (s *Service) Accept(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "accept-invitation", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "accept-invitation", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		x := a.commitment(c.EditionID)
 		if c.EditionID == "" || a.State != ApplicationApproved || x.State != CommitmentInvited || x.RecipientID != c.CreatorID {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
-		if _, e = s.participationRequirements(ctx, id, c.EditionID, x.TermsVersion); e != nil {
-			return Outcome{}, e
+		if _, e := s.ParticipationRequirements(ctx, id, c.EditionID, x.TermsVersion); e != nil {
+			return e
 		}
-		s.commit(&a, c.EditionID, x, CommitmentAccepted, caller, c)
-		s.audit(&a, caller, c, "accept-invitation", a.State, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.commit(a, c.EditionID, x, CommitmentAccepted, caller, c)
+		s.audit(a, caller, c, "accept-invitation", a.State, a.State)
+		return nil
+	}))
 }
 
 // ApplicationPrivacyNotice exposes only a public, immutable document after
 // the caller has separately established that the series is public.
 func (s *Service) ApplicationPrivacyNotice(ctx context.Context, id SpaceID, version string) (PublicDocument, error) {
-	return s.applicationPrivacyNotice(ctx, id, version)
+	document, err := s.editions.ApplicationPrivacyNotice(ctx, id, version)
+	return publishableDocument(document, version, err)
 }
 
 func (s *Service) CurrentApplicationPrivacyNotice(ctx context.Context, id SpaceID) (PublicDocument, error) {
 	document, err := s.editions.CurrentApplicationPrivacyNotice(ctx, id)
-	if err != nil {
-		return PublicDocument{}, err
-	}
-	return s.validateCurrentApplicationPrivacyNotice(document)
+	return publishableDocument(document, document.Version, err)
 }
 
 // ParticipationRequirements exposes only a public, immutable edition document
 // after the caller has separately established that its series is public.
 func (s *Service) ParticipationRequirements(ctx context.Context, id SpaceID, editionID EditionID, version string) (PublicDocument, error) {
-	return s.participationRequirements(ctx, id, editionID, version)
-}
-
-func (s *Service) applicationPrivacyNotice(ctx context.Context, id SpaceID, version string) (PublicDocument, error) {
-	document, err := s.editions.ApplicationPrivacyNotice(ctx, id, version)
-	if err != nil {
-		return PublicDocument{}, err
-	}
-	if err := validatePublicDocument(document, version); err != nil {
-		return PublicDocument{}, err
-	}
-	return document, nil
-}
-
-func (s *Service) validateCurrentApplicationPrivacyNotice(document PublicDocument) (PublicDocument, error) {
-	if err := validatePublicDocument(document, document.Version); err != nil {
-		return PublicDocument{}, err
-	}
-	return document, nil
-}
-
-func (s *Service) participationRequirements(ctx context.Context, id SpaceID, editionID EditionID, version string) (PublicDocument, error) {
 	document, err := s.editions.ParticipationRequirements(ctx, id, editionID, version)
-	if err != nil {
-		return PublicDocument{}, err
+	return publishableDocument(document, version, err)
+}
+
+// publishableDocument withholds a document that its port failed to resolve or
+// that is not safe to render.
+func publishableDocument(document PublicDocument, version string, err error) (PublicDocument, error) {
+	if err == nil {
+		err = ValidatePublicDocument(document, version)
 	}
-	if err := validatePublicDocument(document, version); err != nil {
+	if err != nil {
 		return PublicDocument{}, err
 	}
 	return document, nil
 }
 
-func validatePublicDocument(document PublicDocument, version string) error {
+// ValidatePublicDocument validates the bounded public projection shared by an
+// application privacy notice and edition participation requirements. Production
+// configuration adapters use it at construction time so malformed configured
+// copy cannot leave a route mounted only to fail when a creator first reads it.
+func ValidatePublicDocument(document PublicDocument, version string) error {
 	if document.Version != version || !validBoundedText(document.Version, MaxCreatorTermsVersionBytes, true) ||
 		!validBoundedText(document.Title, MaxCreatorDocumentTitleBytes, true) || len(document.Blocks) == 0 || len(document.Blocks) > MaxCreatorDocumentBlocks {
 		return ErrInvalidCommand
@@ -618,14 +530,6 @@ func validatePublicDocument(document PublicDocument, version string) error {
 		}
 	}
 	return nil
-}
-
-// ValidatePublicDocument validates the bounded public projection shared by an
-// application privacy notice and edition participation requirements. Production
-// configuration adapters use it at construction time so malformed configured
-// copy cannot leave a route mounted only to fail when a creator first reads it.
-func ValidatePublicDocument(document PublicDocument, version string) error {
-	return validatePublicDocument(document, version)
 }
 func (s *Service) Confirm(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
 	if e := s.creatorCaller(caller, c); e != nil {
@@ -641,85 +545,65 @@ func (s *Service) Confirm(ctx context.Context, caller CallerContext, id SpaceID,
 	if e != nil {
 		return Outcome{}, e
 	}
-	return s.creator(ctx, caller, id, "confirm-commitment", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "confirm-commitment", c, onApplication(c, func(v *Series, a *CreatorApplication) error {
 		x := a.commitment(c.EditionID)
 		if a.State != ApplicationApproved || x.State != CommitmentAccepted {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		if cap < 1 {
-			return Outcome{}, ErrInvalidCommand
+			return ErrInvalidCommand
 		}
 		if v.confirmedCountForEdition(c.EditionID) >= cap {
-			return Outcome{}, ErrCapacityReached
+			return ErrCapacityReached
 		}
-		s.commit(&a, c.EditionID, x, CommitmentConfirmed, caller, c)
-		s.audit(&a, caller, c, "confirm-commitment", a.State, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.commit(a, c.EditionID, x, CommitmentConfirmed, caller, c)
+		s.audit(a, caller, c, "confirm-commitment", a.State, a.State)
+		return nil
+	}))
 }
 func (s *Service) RevokeOrCorrect(ctx context.Context, caller CallerContext, id SpaceID, c Command, corrected bool) (Outcome, error) {
 	if c.EditionID == "" || strings.TrimSpace(c.Reason) == "" {
 		return Outcome{}, ErrInvalidCommand
 	}
-	return s.staff(ctx, caller, id, "revoke-or-correct-commitment", c, CapabilityManageSeries, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.staff(ctx, caller, id, "revoke-or-correct-commitment", c, CapabilityManageSeries, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		x := a.commitment(c.EditionID)
 		if x.State == CommitmentNone || x.State == CommitmentRevoked || x.State == CommitmentCorrected {
-			return Outcome{}, ErrInvalidTransition
+			return ErrInvalidTransition
 		}
 		to := CommitmentRevoked
 		if corrected {
 			to = CommitmentCorrected
 		}
-		s.commit(&a, c.EditionID, x, to, caller, c)
-		s.audit(&a, caller, c, "revoke-or-correct-commitment", a.State, a.State)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		s.commit(a, c.EditionID, x, to, caller, c)
+		s.audit(a, caller, c, "revoke-or-correct-commitment", a.State, a.State)
+		return nil
+	}))
 }
 
 // ReportMetric accepts only an unverified creator assertion; it derives the recorder.
 func (s *Service) ReportMetric(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.creator(ctx, caller, id, "report-creator-metric", c, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.creator(ctx, caller, id, "report-creator-metric", c, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if terminal(a.State) || !validCreatorReport(c.Observation, a.Profile.Primary) {
-			return Outcome{}, ErrInvalidCommand
+			return ErrInvalidCommand
 		}
 		o := c.Observation
 		o.Provenance = MetricProvenance{RecordedBy: caller.SubjectID}
 		a.Observations = append(a.Observations, o)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		return nil
+	}))
 }
 
 // IngestMetric requires a trusted host principal and opaque source evidence.
 func (s *Service) IngestMetric(ctx context.Context, caller CallerContext, id SpaceID, c Command) (Outcome, error) {
-	return s.staff(ctx, caller, id, "ingest-creator-metric", c, CapabilityIngestMetrics, func(v *Series) (Outcome, error) {
-		a, e := getApp(v, c.CreatorID)
-		if e != nil {
-			return Outcome{}, e
-		}
+	return s.staff(ctx, caller, id, "ingest-creator-metric", c, CapabilityIngestMetrics, onApplication(c, func(_ *Series, a *CreatorApplication) error {
 		if terminal(a.State) || !validTrusted(c.Observation, a.Profile.Primary) {
-			return Outcome{}, ErrInvalidCommand
+			return ErrInvalidCommand
 		}
 		o := c.Observation
 		o.Provenance.RecordedBy = caller.SubjectID
 		a.Observations = append(a.Observations, o)
-		v.Applications[c.CreatorID] = a
-		return outcome(a, c.EditionID), nil
-	})
+		return nil
+	}))
 }
 
 func (s *Service) creator(ctx context.Context, caller CallerContext, id SpaceID, action string, c Command, fn func(*Series) (Outcome, error)) (Outcome, error) {
@@ -729,16 +613,19 @@ func (s *Service) creator(ctx context.Context, caller CallerContext, id SpaceID,
 	return s.apply(ctx, id, action, c, fn)
 }
 func (s *Service) staff(ctx context.Context, caller CallerContext, id SpaceID, action string, c Command, cap Capability, fn func(*Series) (Outcome, error)) (Outcome, error) {
-	if e := validateCommand(c); e != nil {
-		return Outcome{}, e
-	}
-	if caller.SubjectID == "" {
-		return Outcome{}, ErrUnauthorized
-	}
-	if e := s.authority.Authorize(ctx, id, caller.SubjectID, cap); e != nil {
+	if e := s.staffCaller(ctx, caller, id, c, cap); e != nil {
 		return Outcome{}, e
 	}
 	return s.apply(ctx, id, action, c, fn)
+}
+func (s *Service) staffCaller(ctx context.Context, caller CallerContext, id SpaceID, c Command, cap Capability) error {
+	if e := validateCommand(c); e != nil {
+		return e
+	}
+	if caller.SubjectID == "" {
+		return ErrUnauthorized
+	}
+	return s.authority.Authorize(ctx, id, caller.SubjectID, cap)
 }
 func (s *Service) creatorCaller(caller CallerContext, c Command) error {
 	if e := validateCommand(c); e != nil {
@@ -749,32 +636,30 @@ func (s *Service) creatorCaller(caller CallerContext, c Command) error {
 	}
 	return nil
 }
-func (s *Service) apply(ctx context.Context, id SpaceID, action string, c Command, fn func(*Series) (Outcome, error)) (Outcome, error) {
-	f, e := commandFingerprint(action, c)
-	if e != nil {
-		return Outcome{}, e
+
+// onApplication lifts a change of the command's own application to a change of
+// the aggregate that holds it. A refused change stores nothing.
+func onApplication(c Command, change func(*Series, *CreatorApplication) error) func(*Series) (Outcome, error) {
+	return func(v *Series) (Outcome, error) {
+		a, ok := v.Applications[c.CreatorID]
+		if !ok {
+			return Outcome{}, ErrApplicationNotFound
+		}
+		if e := change(v, &a); e != nil {
+			return Outcome{}, e
+		}
+		v.Applications[c.CreatorID] = a
+		return outcome(a, c.EditionID), nil
 	}
-	var o Outcome
-	_, e = s.repository.Update(ctx, id, func(v *Series) error {
-		if r, re := replay(v, c.CommandID, action, f); re == nil {
-			o = r
-			return nil
-		} else if !errors.Is(re, ErrInvalidCommand) {
-			return re
-		}
+}
+
+func (s *Service) apply(ctx context.Context, id SpaceID, action string, c Command, fn func(*Series) (Outcome, error)) (Outcome, error) {
+	return s.applyUnversioned(ctx, id, action, c, func(v *Series) (Outcome, error) {
 		if c.ExpectedVersion != v.Version {
-			return ErrStaleVersion
+			return Outcome{}, ErrStaleVersion
 		}
-		o, e = fn(v)
-		if e != nil {
-			return e
-		}
-		v.Version++
-		o.SeriesVersion = v.Version
-		v.Commands[c.CommandID] = CommandReceipt{Action: action, Fingerprint: f, Outcome: o}
-		return nil
+		return fn(v)
 	})
-	return o, e
 }
 
 // applyUnversioned is reserved for commands whose only precondition is a
@@ -786,15 +671,11 @@ func (s *Service) applyUnversioned(ctx context.Context, id SpaceID, action strin
 		return Outcome{}, err
 	}
 	var result Outcome
-	_, err = s.repository.Update(ctx, id, func(value *Series) error {
-		if replayed, replayErr := replay(value, c.CommandID, action, fingerprint); replayErr == nil {
-			result = replayed
-			return nil
-		} else if !errors.Is(replayErr, ErrInvalidCommand) {
-			return replayErr
+	_, err = s.repository.Update(ctx, id, func(value *Series) (err error) {
+		if result, err = replay(value, c.CommandID, action, fingerprint); !errors.Is(err, ErrInvalidCommand) {
+			return err // already executed, or its ID is taken by another command
 		}
-		result, err = fn(value)
-		if err != nil {
+		if result, err = fn(value); err != nil {
 			return err
 		}
 		value.Version++
@@ -802,7 +683,10 @@ func (s *Service) applyUnversioned(ctx context.Context, id SpaceID, action strin
 		value.Commands[c.CommandID] = CommandReceipt{Action: action, Fingerprint: fingerprint, Outcome: result}
 		return nil
 	})
-	return result, err
+	if err != nil {
+		return Outcome{}, err // the change may have run and still not be stored
+	}
+	return result, nil
 }
 
 func privateDataRedactionCommandID(target PrivateDataRedactionTarget) CommandID {
@@ -842,13 +726,6 @@ func replay(v *Series, id CommandID, action, f string) (Outcome, error) {
 	o := r.Outcome
 	o.Replayed = true
 	return o, nil
-}
-func getApp(v *Series, id CreatorID) (CreatorApplication, error) {
-	a, ok := v.Applications[id]
-	if !ok {
-		return CreatorApplication{}, ErrApplicationNotFound
-	}
-	return a, nil
 }
 func outcome(a CreatorApplication, id EditionID) Outcome {
 	return Outcome{CreatorID: a.CreatorID, State: a.State, Commitment: a.commitment(id).State}
