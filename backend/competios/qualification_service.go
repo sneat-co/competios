@@ -21,7 +21,7 @@ func NewQualificationService(repository QualificationRepository, authorizer Qual
 }
 
 func (s *QualificationService) reserve(ctx context.Context, command QualificationCommand) (QualificationAuthorityReservation, error) {
-	return s.reserveAction(ctx, command, "assign-qualified-champion")
+	return s.reserveAction(ctx, command, assignQualifiedChampionAction)
 }
 
 func (s *QualificationService) reserveAction(ctx context.Context, command QualificationCommand, action string) (QualificationAuthorityReservation, error) {
@@ -54,47 +54,40 @@ func (s *QualificationService) AssignQualifiedChampion(ctx context.Context, comm
 	if err := state.Validate(); err != nil {
 		return QualificationOutcome{}, err
 	}
-	if replay, exists, receiptErr := state.checkReceipt(command); receiptErr != nil {
-		return QualificationOutcome{}, receiptErr
-	} else if exists {
-		return replay, nil
-	}
-	current := state.effectiveRelationForCreator(command.CreatorProgrammeRecordID)
 	isCorrection := command.SupersedesID != ""
-	if isCorrection && (current == nil || current.ID != command.SupersedesID) {
-		return QualificationOutcome{}, ErrInvalidQualification
+	// admit runs on the state that has been read and, because another command
+	// may have won since, again on the state of the transaction.
+	admit := func(state *QualificationState) (replay QualificationOutcome, replayed bool, err error) {
+		if replay, replayed, err = state.checkReceipt(command); err != nil || replayed {
+			return replay, replayed, err
+		}
+		current := state.effectiveRelationForCreator(command.CreatorProgrammeRecordID)
+		if isCorrection && (current == nil || current.ID != command.SupersedesID) {
+			return replay, false, ErrInvalidQualification
+		}
+		if state.duplicatesChampion(command) {
+			return replay, false, ErrDuplicateChampion
+		}
+		return replay, false, nil
+	}
+	if replay, replayed, err := admit(state); err != nil || replayed {
+		return replay, err
 	}
 	// A correction is always fenced, even when a previous projection said that
 	// no contest had started. Only the transaction which commits the correction
 	// can safely decide whether its adjudication proof is required and relevant.
-	if s.hasOtherEffectiveChampion(state, command) && command.DuplicateChampionResolutionID == "" {
-		return QualificationOutcome{}, ErrDuplicateChampion
-	}
 	var outcome QualificationOutcome
 	updateState := func(candidate *QualificationState) error {
-		if replay, exists, receiptErr := candidate.checkReceipt(command); receiptErr != nil {
-			return receiptErr
-		} else if exists {
-			outcome = replay
-			return nil
-		}
-		latest := candidate.effectiveRelationForCreator(command.CreatorProgrammeRecordID)
-		if (latest != nil) != isCorrection || (latest != nil && latest.ID != command.SupersedesID) {
-			return ErrInvalidQualification
-		}
-		if s.hasOtherEffectiveChampion(candidate, command) && command.DuplicateChampionResolutionID == "" {
-			return ErrDuplicateChampion
+		var replayed bool
+		var err error
+		if outcome, replayed, err = admit(candidate); err != nil || replayed {
+			return err
 		}
 		if isCorrection && candidate.EventRosters.ReferencesRelation(command.SupersedesID) {
 			return ErrQualifiedRosterCorrectionRequired
 		}
-		var appendErr error
-		outcome, appendErr = candidate.appendRelation(command, now)
-		if appendErr != nil {
-			return appendErr
-		}
-		candidate.Outbox = append(candidate.Outbox, QualificationOutboxItem{Relation: outcome.Relation})
-		return nil
+		outcome, err = candidate.appendRelation(command, now)
+		return err
 	}
 	if isCorrection {
 		fence, ok := s.repository.(QualificationCorrectionFence)
@@ -111,8 +104,11 @@ func (s *QualificationService) AssignQualifiedChampion(ctx context.Context, comm
 	} else {
 		_, err = s.repository.UpdateQualificationState(ctx, command.TargetCompetitionID, updateState)
 	}
-	if err != nil || outcome.Replayed {
-		return outcome, err
+	if err != nil {
+		return QualificationOutcome{}, err
+	}
+	if outcome.Replayed {
+		return outcome, nil
 	}
 	if err := s.mirror.MirrorQualification(ctx, outcome.Relation); err != nil {
 		return outcome, err
@@ -124,10 +120,10 @@ func (s *QualificationService) AssignQualifiedChampion(ctx context.Context, comm
 // qualification correction. It reserves current authority and verifies source
 // evidence before replay, then delegates to one transaction-capable port.
 func (s *QualificationService) CorrectQualifiedEventRoster(ctx context.Context, command QualifiedEventRosterCorrectionCommand, now time.Time) (QualifiedEventRosterCorrectionOutcome, error) {
-	if command.CommandID == "" || command.CommandID != command.Qualification.CommandID || command.ExpectedCompetitionVersion < 1 || command.EntryID == "" || command.SupersededRosterID == "" || command.ReplacementRoster.ID == "" || command.ReplacementRoster.EntryID != command.EntryID || command.Qualification.SupersedesID == "" || command.ReplacementRoster.TargetCompetitionID != command.Qualification.TargetCompetitionID {
+	if !command.valid() || command.Qualification.SupersedesID == "" {
 		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
 	}
-	grant, err := s.reserveAction(ctx, command.Qualification, "correct-qualified-event-roster")
+	grant, err := s.reserveAction(ctx, command.Qualification, qualifiedEventRosterCorrectionAction)
 	if err != nil {
 		return QualifiedEventRosterCorrectionOutcome{}, err
 	}
@@ -174,51 +170,31 @@ func (s *QualificationService) LockQualifiedEventRoster(ctx context.Context, com
 	return locker.LockQualifiedEventRoster(ctx, command, func(state *QualificationState) error { return validateRosterProvenance(state, command.Roster) })
 }
 
+// validateRosterProvenance requires one creator, who names a programme record,
+// and one champion, who names the relation that qualifies them for it.
 func validateRosterProvenance(state *QualificationState, roster EventRosterSnapshot) error {
-	if state == nil || roster.Validate() != nil {
+	if roster.Validate() != nil {
 		return ErrInvalidEventRoster
 	}
-	var creator, champion *EventRosterMember
-	for i := range roster.Members {
-		member := &roster.Members[i]
-		switch member.Role {
-		case EventRosterRoleCreator:
-			if creator != nil || member.CreatorProgrammeRecordID == "" || member.QualificationRelationID != "" {
-				return ErrInvalidEventRoster
-			}
-			creator = member
-		case EventRosterRoleCommunityChampion:
-			if champion != nil || member.QualificationRelationID == "" || member.CreatorProgrammeRecordID != "" {
-				return ErrInvalidEventRoster
-			}
-			champion = member
-		default:
-			if member.CreatorProgrammeRecordID != "" || member.QualificationRelationID != "" {
-				return ErrInvalidEventRoster
-			}
+	var creators, champions []EventRosterMember
+	for _, member := range roster.Members {
+		isCreator, isChampion := member.Role == EventRosterRoleCreator, member.Role == EventRosterRoleCommunityChampion
+		if isCreator != (member.CreatorProgrammeRecordID != "") || isChampion != (member.QualificationRelationID != "") {
+			return ErrInvalidEventRoster
+		}
+		if isCreator {
+			creators = append(creators, member)
+		}
+		if isChampion {
+			champions = append(champions, member)
 		}
 	}
-	if creator == nil || champion == nil || creator.CreatorProgrammeRecordID == "" || champion.QualificationRelationID == "" {
+	if len(creators) != 1 || len(champions) != 1 {
 		return ErrInvalidEventRoster
 	}
-	relation := state.effectiveRelationForCreator(creator.CreatorProgrammeRecordID)
-	if relation == nil || relation.ID != champion.QualificationRelationID || relation.CreatorUserID != creator.UserID || relation.ChampionUserID != champion.UserID {
+	relation := state.effectiveRelationForCreator(creators[0].CreatorProgrammeRecordID)
+	if relation == nil || relation.ID != champions[0].QualificationRelationID || relation.CreatorUserID != creators[0].UserID || relation.ChampionUserID != champions[0].UserID {
 		return ErrInvalidEventRoster
 	}
 	return nil
-}
-
-func (s *QualificationService) hasOtherEffectiveChampion(state *QualificationState, command QualificationCommand) bool {
-	superseded := make(map[QualificationRelationID]struct{}, len(state.Relations))
-	for _, relation := range state.Relations {
-		if relation.SupersedesID != "" {
-			superseded[relation.SupersedesID] = struct{}{}
-		}
-	}
-	for _, relation := range state.Relations {
-		if _, old := superseded[relation.ID]; !old && relation.CreatorProgrammeRecordID != command.CreatorProgrammeRecordID && relation.ChampionUserID == command.ChampionUserID {
-			return true
-		}
-	}
-	return false
 }
