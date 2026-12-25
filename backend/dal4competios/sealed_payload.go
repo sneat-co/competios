@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/competios/backend/competios"
 	"github.com/sneat-co/competios/backend/series"
@@ -176,4 +177,57 @@ func loadChunks(ctx context.Context, getter recordGetter, key func(index int) *r
 		chunks[index] = entry.Data.Data
 	}
 	return chunks, nil
+}
+
+// chunkWrite stores the chunks of a payload in a transaction.
+type chunkWrite struct {
+	key    func(index int) *record.Key
+	chunks [][]byte
+	// previous is the chunk count of the payload that is replaced.
+	previous int
+	// The hooks are test seams that name each physical write.
+	hook        func(point string) error
+	setPoint    func(index int) string
+	deletePoint func(index int) string
+}
+
+func noWriteHook(string) error { return nil }
+func noWritePoint(int) string  { return "" }
+
+func (w chunkWrite) record(index int) record.Record {
+	return record.NewDataWithID(fmt.Sprintf("%06d", index), w.key(index), &persistedChunk{Data: w.chunks[index]}).Record
+}
+
+// set overwrites the chunks and deletes those that the payload has no longer.
+func (w chunkWrite) set(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	for index := range w.chunks {
+		if err := w.hook(w.setPoint(index)); err != nil {
+			return err
+		}
+		if err := tx.Set(ctx, w.record(index)); err != nil {
+			return err
+		}
+	}
+	for index := len(w.chunks); index < w.previous; index++ {
+		if err := w.hook(w.deletePoint(index)); err != nil {
+			return err
+		}
+		if err := tx.Delete(ctx, w.key(index)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// insert stores the chunks of a new payload.
+func (w chunkWrite) insert(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	for index := range w.chunks {
+		if err := tx.Insert(ctx, w.record(index)); err != nil {
+			return err
+		}
+		if err := w.hook(w.setPoint(index)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

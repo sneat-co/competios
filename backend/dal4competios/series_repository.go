@@ -295,7 +295,7 @@ func (r *Repository) createSeries(ctx context.Context, value *series.Series) err
 	if r == nil || r.DB == nil {
 		return series.ErrPortNotConfigured
 	}
-	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	return r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		if existing, _, getErr := loadSeries(ctx, tx, value.SpaceID); getErr == nil && existing != nil {
 			return series.ErrSeriesAlreadyExists
 		} else if getErr != nil && getErr != series.ErrSeriesNotFound {
@@ -382,7 +382,7 @@ func (r *Repository) createSeries(ctx context.Context, value *series.Series) err
 			return tx.Set(ctx, manifest.Record)
 		}
 		return tx.Insert(ctx, manifest.Record)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 }
 
 // EnsureSeriesCatalogueBootstrap commits the Series genesis aggregate, its
@@ -407,7 +407,7 @@ func (r *Repository) EnsureSeriesCatalogueBootstrap(
 		return nil, false, err
 	}
 	observedAt := r.referenceBootstrapNow()
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored, created = nil, false
 		if !series.ValidSeriesCatalogueBootstrapCandidateAt(value, receipt, observedAt) ||
 			r.validateReferenceBootstrapAuthority(txCtx, tx, receipt.Authority, observedAt) != nil {
@@ -601,7 +601,7 @@ func (r *Repository) EnsureSeriesCatalogueBootstrap(
 		stored, err = series.Clone(value)
 		created = err == nil
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, false, err
 	}
@@ -613,11 +613,11 @@ func (r *Repository) GetSeries(ctx context.Context, id series.SpaceID) (*series.
 		return nil, series.ErrPortNotConfigured
 	}
 	var result *series.Series
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var err error
 		result, _, err = loadSeries(ctx, tx, id)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return result, err
 }
 
@@ -629,7 +629,7 @@ func (r *Repository) GetSeriesBySlug(ctx context.Context, slugValue string) (*se
 		return nil, series.ErrPortNotConfigured
 	}
 	var result *series.Series
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		slug := newPersistedSeriesSlugEntry(slugValue)
 		if err := getRequired(ctx, tx, slug.Record, series.ErrSeriesNotFound); err != nil {
 			return err
@@ -643,7 +643,7 @@ func (r *Repository) GetSeriesBySlug(ctx context.Context, slugValue string) (*se
 			return series.ErrInvalidSeries
 		}
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return result, err
 }
 
@@ -652,7 +652,7 @@ func (r *Repository) ListSeries(ctx context.Context) ([]*series.Series, error) {
 		return nil, series.ErrPortNotConfigured
 	}
 	values := make([]*series.Series, 0)
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		// The transaction callback may be re-run by the datastore on a
 		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
 		// per-attempt state first so a retried attempt cannot duplicate
@@ -689,7 +689,7 @@ func (r *Repository) ListSeries(ctx context.Context) ([]*series.Series, error) {
 		}
 		sort.Slice(values, func(i, j int) bool { return values[i].SpaceID < values[j].SpaceID })
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return values, err
 }
 
@@ -702,7 +702,7 @@ func (r *Repository) ListSeriesPage(ctx context.Context, pageIndex int) ([]*seri
 	}
 	values := make([]*series.Series, 0, seriesCataloguePageSize)
 	hasNext := false
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		// The transaction callback may be re-run by the datastore on a
 		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
 		// per-attempt state first so a retried attempt cannot duplicate
@@ -739,7 +739,7 @@ func (r *Repository) ListSeriesPage(ctx context.Context, pageIndex int) ([]*seri
 		sort.Slice(values, func(i, j int) bool { return values[i].SpaceID < values[j].SpaceID })
 		hasNext = pageIndex+1 < manifest.Data.PageCount
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return values, hasNext, err
 }
 
@@ -755,7 +755,7 @@ func (r *Repository) ListSeriesCataloguePage(ctx context.Context, cursor series.
 		return series.SeriesCataloguePage{}, err
 	}
 	result := series.SeriesCataloguePage{Entries: make([]series.SeriesCatalogueEntry, 0, limit)}
-	err = r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		// The transaction callback may be re-run by the datastore on a
 		// retryable conflict (e.g. Firestore retries on ABORTED). Reset
 		// per-attempt state first so a retried attempt cannot duplicate
@@ -803,7 +803,7 @@ func (r *Repository) ListSeriesCataloguePage(ctx context.Context, cursor series.
 			return err
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return series.SeriesCataloguePage{}, err
 	}
@@ -818,7 +818,7 @@ func (r *Repository) UpdateSeries(ctx context.Context, id series.SpaceID, update
 		return nil, series.ErrPortNotConfigured
 	}
 	var result *series.Series
-	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err := r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		current, previous, err := loadSeries(ctx, tx, id)
 		if err != nil {
 			return err
@@ -881,7 +881,7 @@ func (r *Repository) UpdateSeries(ctx context.Context, id series.SpaceID, update
 		}
 		result, err = series.Clone(candidate)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}

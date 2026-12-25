@@ -159,7 +159,7 @@ func (r *Repository) ClaimReferenceBootstrap(
 	}
 	provenance := claimProvenance(claim.CommandID, authority.ActorID)
 	observedAt := r.referenceBootstrapNow()
-	return r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	return r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		if !series.ValidReferenceBootstrapAuthorityReservation(authority, provenance, authority.SpaceID, observedAt) ||
 			r.validateReferenceBootstrapAuthority(txCtx, tx, authority, observedAt) != nil {
 			return series.ErrInvalidSeries
@@ -186,7 +186,7 @@ func (r *Repository) ClaimReferenceBootstrap(
 			return err
 		}
 		return r.failReferenceBootstrap(referenceBootstrapAfterClaimWritePoint)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 }
 
 func (r *Repository) validateReferenceBootstrapAuthority(ctx context.Context, tx dal.ReadwriteTransaction, authority series.ReferenceBootstrapAuthorityReservation, observedAt time.Time) error {
@@ -225,7 +225,7 @@ func (r *Repository) EnsureEdition(
 		return series.Edition{}, false, series.ErrPortNotConfigured
 	}
 	observedAt := r.referenceBootstrapNow()
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		edition = series.Edition{}
 		created = false
 		if !series.ValidEditionAtCommit(candidate, observedAt) ||
@@ -284,7 +284,7 @@ func (r *Repository) EnsureEdition(
 		edition = cloneSeriesEdition(candidate)
 		created = true
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return edition, created, err
 }
 
@@ -310,7 +310,7 @@ func (r *Repository) EnsureEditionTargetCompetition(
 		return nil, false, err
 	}
 	observedAt := r.referenceBootstrapNow()
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored = nil
 		created = false
 		now := observedAt
@@ -467,7 +467,7 @@ func (r *Repository) EnsureEditionTargetCompetition(
 		stored, err = competios.CloneCompetition(competition)
 		created = true
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return stored, created, err
 }
 
@@ -475,7 +475,7 @@ func (r *Repository) GetEdition(ctx context.Context, spaceID series.SpaceID, edi
 	if r == nil || r.DB == nil {
 		return series.Edition{}, series.ErrPortNotConfigured
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newSeriesEditionEntry(spaceID, editionID)
 		if getErr := getRequired(txCtx, tx, entry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
@@ -495,7 +495,7 @@ func (r *Repository) GetEdition(ctx context.Context, spaceID series.SpaceID, edi
 		}
 		edition = cloneSeriesEdition(entry.Data.Edition)
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return edition, err
 }
 
@@ -510,7 +510,7 @@ func (r *Repository) GetEditionBySlug(
 	if slug == "" || !series.ValidEditionSummaryPageRequest(spaceID, slug, 1) {
 		return series.EditionSummary{}, series.ErrInvalidSeries
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		slugEntry := newSeriesEditionSlugEntry(spaceID, slug)
 		if getErr := getRequired(txCtx, tx, slugEntry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
@@ -524,7 +524,7 @@ func (r *Repository) GetEditionBySlug(
 		}
 		summary, _ = series.EditionSummaryFromEdition(loaded)
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return summary, err
 }
 
@@ -542,7 +542,7 @@ func (r *Repository) ResolveEditionIDBySlug(
 	if slug == "" || !series.ValidEditionSummaryPageRequest(spaceID, slug, 1) {
 		return "", series.ErrInvalidSeries
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		slugEntry := newSeriesEditionSlugEntry(spaceID, slug)
 		if getErr := getRequired(txCtx, tx, slugEntry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
@@ -559,7 +559,7 @@ func (r *Repository) ResolveEditionIDBySlug(
 		}
 		editionID = loaded.ID
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return editionID, err
 }
 
@@ -575,7 +575,7 @@ func (r *Repository) ListEditionSummaries(
 	if !series.ValidEditionSummaryPageRequest(spaceID, pageToken, limit) {
 		return series.EditionSummaryPage{}, series.ErrInvalidSeries
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		builder := dal.From(dal.NewCollectionRef(seriesEditionSlugsCollection, "", seriesEditionSlugSpaceKey(spaceID))).NewQuery().
 			OrderBy(dal.AscendingField("slug")).Limit(limit + 1)
 		if pageToken != "" {
@@ -609,7 +609,7 @@ func (r *Repository) ListEditionSummaries(
 			page.NextPageToken = summaries[len(summaries)-1].Slug
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return page, err
 }
 
@@ -706,7 +706,7 @@ func (r *Repository) GetCompetitionSeriesReference(
 	if r == nil || r.DB == nil {
 		return series.CompetitionSeriesReference{}, series.ErrPortNotConfigured
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		target := newSeriesEditionTargetEntry(competitionID)
 		if getErr := getRequired(txCtx, tx, target.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
@@ -749,7 +749,7 @@ func (r *Repository) GetCompetitionSeriesReference(
 		}
 		reference = target.Data.Reference
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return reference, err
 }
 
@@ -827,9 +827,6 @@ func (r *Repository) EnsureCompetitionCreation(
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (stored *competios.Competition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return nil, false, competios.ErrPortNotConfigured
-	}
 	receipt = competios.CloneCompetitionCreationReceipt(receipt)
 	if competition == nil || competition.ID != receipt.Request.CompetitionID || competition.OwnerSpaceID != receipt.Request.OwnerSpaceID ||
 		competios.IsDraftCompetitionID(competition.ID) || competios.ValidateCompetitionID(competition.ID) != nil || !competios.ValidCompetitionGenesisCandidate(competition, receipt) {
@@ -839,10 +836,10 @@ func (r *Repository) EnsureCompetitionCreation(
 	if err != nil {
 		return nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored, created, err = r.ensureCompetitionCreationInTransaction(txCtx, tx, competition, persisted, chunks, receipt)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, false, err
 	}

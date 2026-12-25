@@ -459,7 +459,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 					return err
 				}
 				delete(prior.CommandReceipts, command.CommandID)
-				return writeDraft(ctx, tx, prior, persisted, true, repository.failDraft)
+				return writeDraft(ctx, tx, prior, persisted, repository.failDraft)
 			},
 		},
 		{
@@ -504,7 +504,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 				if err := prior.Validate(); err != nil {
 					return err
 				}
-				return writeDraft(ctx, tx, prior, persisted, true, repository.failDraft)
+				return writeDraft(ctx, tx, prior, persisted, repository.failDraft)
 			},
 		},
 		{
@@ -538,7 +538,7 @@ func TestPrimarySwitchReplayRequiresValidPriorPrimaryHistory(t *testing.T) {
 				if err := prior.Validate(); err != nil {
 					return err
 				}
-				return writeDraft(ctx, tx, prior, persisted, true, repository.failDraft)
+				return writeDraft(ctx, tx, prior, persisted, repository.failDraft)
 			},
 		},
 	} {
@@ -1668,14 +1668,14 @@ func TestStartResumeDoesNotApplyCreationCeilingToExistingPrimary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		ids, previous, found, err := loadDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0)
+		ids, _, found, err := loadDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0)
 		if err != nil || !found {
 			return fmt.Errorf("load primary owner page: found=%t err=%v", found, err)
 		}
 		for index := len(ids); index < maxDraftsPerOwnerPage; index++ {
 			ids = append(ids, competios.DraftID(fmt.Sprintf("ceiling-resume-history-%02d", index)))
 		}
-		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, previous, true, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, ids, repository.failDraft); err != nil {
 			return err
 		}
 		return writeDraftOwnerIndex(ctx, tx, competios.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{
@@ -1889,7 +1889,7 @@ func TestMakePrimaryFailsClosedWhenOwnerIndexOmitsAffectedDraft(t *testing.T) {
 				if err != nil || !found {
 					return fmt.Errorf("load owner page: %+v, %v", previous, err)
 				}
-				return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, test.ids, previous, true, repository.failDraft)
+				return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, test.ids, repository.failDraft)
 			}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 				t.Fatal(err)
 			}
@@ -1941,7 +1941,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 	competition := testCompetition(t)
 	if err := repository.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		ctx = context.WithValue(ctx, draftScopedCommandNamespaceSnapshotContextKey{}, namespaceSnapshot)
-		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
+		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, repository.failDraft); err != nil {
 			return err
 		}
 		if err := writeDraftSlot(ctx, tx, competios.AuthenticatedDraftOwner(principal), draft.GameID, draft.ID, repository.failDraft); err != nil {
@@ -1980,7 +1980,7 @@ func TestDraftFailureHooksNameEveryPhysicalWrite(t *testing.T) {
 		if err := writeSubmittedCompetition(ctx, tx, draft.ID, competition, repository.failDraft); err != nil {
 			return err
 		}
-		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, []competios.DraftID{draft.ID}, persistedDraftOwnerPage{persistedDraftPayload: persistedDraftPayload{ChunkCount: 2}}, true, repository.failDraft); err != nil {
+		if err := writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), 0, []competios.DraftID{draft.ID}, repository.failDraft); err != nil {
 			return err
 		}
 		return writeDraftOwnerIndex(ctx, tx, competios.AuthenticatedDraftOwner(principal), persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, Subject: principal.Subject, SpaceID: principal.SpaceID, PageCount: 1, DraftCount: 1, Revision: 1}, repository.failDraft)

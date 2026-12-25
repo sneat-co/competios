@@ -213,9 +213,6 @@ func (r *Repository) CreateEvent(
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (event competios.EventRecord, tournament competios.TournamentRecord, stored *competios.Competition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventCreation(creation); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -223,7 +220,7 @@ func (r *Repository) CreateEvent(
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournament, stored, created = competios.EventRecord{}, competios.TournamentRecord{}, nil, false
 		command := newEventCommandEntry(competios.EventCommandCreateEvent, creation.EventReceipt.CommandID)
 		switch getErr := tx.Get(txCtx, command.Record); {
@@ -270,7 +267,7 @@ func (r *Repository) CreateEvent(
 			competios.TournamentRecord{Tournament: creation.PrimaryTournament, Receipt: creation.TournamentReceipt})
 		created = commitErr == nil
 		return commitErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -283,9 +280,6 @@ func (r *Repository) AddTournament(
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (event competios.EventRecord, tournament competios.TournamentRecord, stored *competios.Competition, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateTournamentAddition(addition); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -293,7 +287,7 @@ func (r *Repository) AddTournament(
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournament, stored, created = competios.EventRecord{}, competios.TournamentRecord{}, nil, false
 		command := newEventCommandEntry(competios.EventCommandAddTournament, addition.EventReceipt.CommandID)
 		switch getErr := tx.Get(txCtx, command.Record); {
@@ -343,7 +337,7 @@ func (r *Repository) AddTournament(
 			competios.TournamentRecord{Tournament: addition.Tournament, Receipt: addition.TournamentReceipt})
 		created = commitErr == nil
 		return commitErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, false, err
 	}
@@ -357,13 +351,10 @@ func (r *Repository) PublishEvent(
 	ctx context.Context,
 	publication competios.EventPublication,
 ) (event competios.EventRecord, tournaments []competios.TournamentRecord, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, nil, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventPublication(publication); err != nil {
 		return competios.EventRecord{}, nil, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournaments, created = competios.EventRecord{}, nil, false
 		command := newEventCommandEntry(competios.EventCommandPublishEvent, publication.EventReceipt.CommandID)
 		switch getErr := tx.Get(txCtx, command.Record); {
@@ -451,7 +442,7 @@ func (r *Repository) PublishEvent(
 		}
 		event, tournaments, created = committedEvent, committedTournaments, true
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, nil, false, err
 	}
@@ -467,13 +458,10 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 	wrapper competios.LegacyCompetitionWrapper,
 ) (event competios.EventRecord, tournament competios.TournamentRecord, competition *competios.Competition,
 	stored competios.LegacyCompetitionWrapperReceipt, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateLegacyCompetitionWrapper(wrapper); err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		event, tournament, competition, stored, created = competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false
 		wrapperEntry := newLegacyCompetitionWrapperEntry(wrapper.Competition.ID)
 		switch getErr := tx.Get(txCtx, wrapperEntry.Record); {
@@ -546,7 +534,7 @@ func (r *Repository) EnsureLegacyCompetitionWrapper(
 		}
 		competition, stored, created = existing, competios.CloneLegacyCompetitionWrapperReceipt(wrapper.Receipt), true
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, competios.TournamentRecord{}, nil, competios.LegacyCompetitionWrapperReceipt{}, false, err
 	}
@@ -557,13 +545,10 @@ func (r *Repository) GetLegacyCompetitionWrapper(
 	ctx context.Context,
 	competitionID competios.CompetitionID,
 ) (result competios.LegacyCompetitionWrapperReceipt, err error) {
-	if r == nil || r.DB == nil {
-		return competios.LegacyCompetitionWrapperReceipt{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateCompetitionID(competitionID); err != nil {
 		return competios.LegacyCompetitionWrapperReceipt{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newLegacyCompetitionWrapperEntry(competitionID)
 		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrEventNotFound); getErr != nil {
 			return getErr
@@ -571,7 +556,7 @@ func (r *Repository) GetLegacyCompetitionWrapper(
 		var decodeErr error
 		result, decodeErr = decodeLegacyCompetitionWrapper(*entry.Data, competitionID)
 		return decodeErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.LegacyCompetitionWrapperReceipt{}, err
 	}
@@ -579,17 +564,14 @@ func (r *Repository) GetLegacyCompetitionWrapper(
 }
 
 func (r *Repository) GetEvent(ctx context.Context, id competios.EventID) (result competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventID(id); err != nil {
 		return competios.EventRecord{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		result, loadErr = loadEventInTransaction(txCtx, tx, id)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, err
 	}
@@ -597,10 +579,7 @@ func (r *Repository) GetEvent(ctx context.Context, id competios.EventID) (result
 }
 
 func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventRecord{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newEventSlugEntry(slug)
 		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrEventNotFound); getErr != nil {
 			return getErr
@@ -624,7 +603,7 @@ func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result co
 		}
 		result = loaded
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventRecord{}, err
 	}
@@ -632,17 +611,14 @@ func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result co
 }
 
 func (r *Repository) GetTournament(ctx context.Context, id competios.TournamentID) (result competios.TournamentRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.TournamentRecord{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateTournamentID(id); err != nil {
 		return competios.TournamentRecord{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		result, loadErr = loadTournamentInTransaction(txCtx, tx, id)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.TournamentRecord{}, err
 	}
@@ -650,13 +626,10 @@ func (r *Repository) GetTournament(ctx context.Context, id competios.TournamentI
 }
 
 func (r *Repository) GetTournamentByCompetition(ctx context.Context, id competios.CompetitionID) (result competios.TournamentRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.TournamentRecord{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateCompetitionID(id); err != nil {
 		return competios.TournamentRecord{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		mapping := newTournamentMappingEntry(id)
 		if getErr := getRequired(txCtx, tx, mapping.Record, competios.ErrTournamentNotFound); getErr != nil {
 			return getErr
@@ -673,7 +646,7 @@ func (r *Repository) GetTournamentByCompetition(ctx context.Context, id competio
 		}
 		result = loaded
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.TournamentRecord{}, err
 	}
@@ -681,17 +654,14 @@ func (r *Repository) GetTournamentByCompetition(ctx context.Context, id competio
 }
 
 func (r *Repository) ListEventTournaments(ctx context.Context, id competios.EventID) (result []competios.TournamentRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventID(id); err != nil {
 		return nil, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		_, tournaments, loadErr := loadEventClosureInTransaction(txCtx, tx, id)
 		result = tournaments
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -699,13 +669,10 @@ func (r *Repository) ListEventTournaments(ctx context.Context, id competios.Even
 }
 
 func (r *Repository) ListEventsByOwner(ctx context.Context, spaceID competios.SpaceID) (result []competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if spaceID == "" {
 		return nil, competios.ErrInvalidCommand
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		query := dal.From(dal.NewCollectionRef(eventOwnerIndexCollection, "", eventOwnerSpaceKey(spaceID))).NewQuery().
 			OrderBy(dal.AscendingField("slug")).
 			SelectIntoRecord(func() record.Record { return newEventOwnerIndexQueryRecord(spaceID) })
@@ -717,7 +684,7 @@ func (r *Repository) ListEventsByOwner(ctx context.Context, spaceID competios.Sp
 		})
 		result = loaded
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -728,10 +695,7 @@ func (r *Repository) ListEventsByOwner(ctx context.Context, spaceID competios.Sp
 // there, so it is absent rather than redacted and an anonymous caller cannot
 // distinguish it from an Event that does not exist.
 func (r *Repository) ListPublishedEvents(ctx context.Context) (result []competios.EventRecord, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		query := dal.From(dal.NewCollectionRef(publishedEventsCollection, "", extensionKey())).NewQuery().
 			OrderBy(dal.AscendingField("slug")).
 			SelectIntoRecord(newPublishedEventQueryRecord)
@@ -743,7 +707,7 @@ func (r *Repository) ListPublishedEvents(ctx context.Context) (result []competio
 		})
 		result = loaded
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}

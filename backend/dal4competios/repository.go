@@ -345,12 +345,9 @@ func (r *Repository) Create(ctx context.Context, competition *competios.Competit
 	if err := validatePersistentCompetitionID(competition.ID); err != nil {
 		return err
 	}
-	if r == nil || r.DB == nil {
-		return competios.ErrPortNotConfigured
-	}
 	entry := newPersistedCompetitionEntry(competition.ID)
 	*entry.Data = persisted
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		existing := newPersistedCompetitionEntry(competition.ID)
 		if getErr := requireAbsent(ctx, tx, existing.Record, competios.ErrCompetitionAlreadyExists); getErr != nil {
 			return getErr
@@ -372,7 +369,7 @@ func (r *Repository) Create(ctx context.Context, competition *competios.Competit
 			}
 		}
 		return r.finishDraftCommit()
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return err
 	}
@@ -386,11 +383,8 @@ func (r *Repository) Get(
 	if err := validatePersistentCompetitionID(competitionID); err != nil {
 		return nil, err
 	}
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	var competition *competios.Competition
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		var persisted persistedCompetitionRecord
 		competition, persisted, loadErr = loadCompetition(ctx, tx, competitionID)
@@ -399,7 +393,7 @@ func (r *Repository) Get(
 		}
 		_, loadErr = loadAndValidateCompetitionSource(ctx, tx, competitionID, competition, persisted)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -425,7 +419,7 @@ func (r *Repository) Update(
 		return nil, err
 	}
 	defer release()
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		competition, previous, err := loadCompetition(ctx, tx, competitionID)
 		if err != nil {
 			return err
@@ -495,7 +489,7 @@ func (r *Repository) Update(
 		}
 		result = competition
 		return r.finishDraftCommit()
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		// The callback can finish before an adapter commits its transaction.
 		// Never expose that provisional aggregate when the enclosing transaction
@@ -506,4 +500,20 @@ func (r *Repository) Update(
 		return nil, err
 	}
 	return result, nil
+}
+
+// runReadwrite runs one serializable transaction.
+func (r *Repository) runReadwrite(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
+	if r == nil || r.DB == nil {
+		return competios.ErrPortNotConfigured
+	}
+	return r.DB.RunReadwriteTransaction(ctx, worker, append(options, dal.TxWithIsolationLevel(dal.TxSerializable))...)
+}
+
+// runReadonly runs one consistent read.
+func (r *Repository) runReadonly(ctx context.Context, worker dal.ROTxWorker) error {
+	if r == nil || r.DB == nil {
+		return competios.ErrPortNotConfigured
+	}
+	return r.DB.RunReadonlyTransaction(ctx, worker, dal.TxWithIsolationLevel(dal.TxSerializable))
 }

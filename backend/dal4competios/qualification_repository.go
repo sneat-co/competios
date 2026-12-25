@@ -170,15 +170,12 @@ func loadQualificationState(ctx context.Context, getter qualificationStateGetter
 }
 
 func (r *Repository) GetQualificationState(ctx context.Context, target competios.CompetitionID) (*competios.QualificationState, error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	var result *competios.QualificationState
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var err error
 		result, _, err = loadQualificationState(ctx, tx, target)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -189,11 +186,8 @@ func (r *Repository) UpdateQualificationState(ctx context.Context, target compet
 	if update == nil {
 		return nil, competios.ErrInvalidQualification
 	}
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	var result *competios.QualificationState
-	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err := r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		state, exists, err := loadQualificationState(ctx, tx, target)
 		if err != nil {
 			return err
@@ -219,7 +213,7 @@ func (r *Repository) UpdateQualificationState(ctx context.Context, target compet
 		}
 		result, err = competios.CloneQualificationState(candidate)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -230,14 +224,11 @@ func (r *Repository) UpdateQualificationState(ctx context.Context, target compet
 // revision and qualification ledger in exactly the transaction that commits
 // the relation. This closes the organiser pre-read/write TOCTOU window.
 func (r *Repository) UpdateQualificationStateWithCompetitionVersionFence(ctx context.Context, target competios.CompetitionID, expected int64, update func(*competios.QualificationState) error) (*competios.QualificationState, error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if expected < 1 || update == nil || validatePersistentQualificationTarget(target) != nil {
 		return nil, competios.ErrInvalidQualification
 	}
 	var result *competios.QualificationState
-	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err := r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		competition, _, err := loadCompetition(ctx, tx, target)
 		if err != nil {
 			return err
@@ -270,7 +261,7 @@ func (r *Repository) UpdateQualificationStateWithCompetitionVersionFence(ctx con
 		}
 		result, err = competios.CloneQualificationState(candidate)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -283,14 +274,11 @@ func (r *Repository) UpdateQualificationStateWithCompetitionVersionFence(ctx con
 // backfill runs before this query and makes each migrated pending record
 // visible without changing this index-only read path.
 func (r *Repository) ListPendingQualificationOutboxTargets(ctx context.Context, limit int) ([]competios.QualificationOutboxTarget, error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	if limit < 1 || limit > competios.MaxQualificationOutboxRepairTargets {
 		return nil, competios.ErrInvalidQualification
 	}
 	var targets []competios.QualificationOutboxTarget
-	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
 		// ABORTED); reset so a prior attempt's partial targets never survive into
 		// this attempt's return value.
@@ -325,7 +313,7 @@ func (r *Repository) ListPendingQualificationOutboxTargets(ctx context.Context, 
 			targets = append(targets, competios.QualificationOutboxTarget{CompetitionID: persisted.TargetCompetitionID, PendingCount: *persisted.PendingOutboxCount})
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return targets, err
 }
 
@@ -362,13 +350,13 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 		return competios.ErrInvalidQualification
 	}
 	backfill := newQualificationOutboxBackfillEntry()
-	if err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	if err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		err := tx.Get(ctx, backfill.Record)
 		if record.IsNotFound(err) {
 			return nil
 		}
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
+	}); err != nil {
 		return err
 	}
 	if backfill.Data.Cursor != "" {
@@ -385,11 +373,11 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 	}
 	query := builder.SelectIntoRecord(newPersistedQualificationStateQueryRecord)
 	var records []record.Record
-	if err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	if err := r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		var err error
 		records, err = dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx, dal.WithLimit(limit+1))
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
+	}); err != nil {
 		return err
 	}
 	processed := 0
@@ -413,7 +401,7 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 }
 
 func (r *Repository) backfillQualificationOutboxIndex(ctx context.Context, target competios.CompetitionID) error {
-	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	return r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		state, exists, err := loadQualificationState(ctx, tx, target)
 		if err != nil {
 			return err
@@ -447,7 +435,7 @@ func (r *Repository) backfillQualificationOutboxIndex(ctx context.Context, targe
 			return r.qualificationOutboxBackfillFailureHook("after-cursor")
 		}
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 }
 
 func correctionFenceProvesAffectedParty(competition *competios.Competition, state *competios.QualificationState, command competios.QualificationCommand) bool {
@@ -537,11 +525,8 @@ func (r *Repository) UpdateQualificationStateWithCorrectionFence(ctx context.Con
 	if update == nil || command.TargetCompetitionID == "" || command.SupersedesID == "" {
 		return nil, competios.ErrInvalidQualification
 	}
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
 	var result *competios.QualificationState
-	err := r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err := r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		competition, _, err := loadCompetition(ctx, tx, command.TargetCompetitionID)
 		if err != nil {
 			return err
@@ -574,7 +559,7 @@ func (r *Repository) UpdateQualificationStateWithCorrectionFence(ctx context.Con
 		}
 		result, err = competios.CloneQualificationState(candidate)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -626,7 +611,7 @@ func (r *Repository) LockQualifiedEventRoster(ctx context.Context, command compe
 	}
 	defer release()
 	var outcome competios.EnrollOutcome
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
 		// ABORTED); reset so a prior attempt's outcome never survives into this
 		// attempt's return value if this attempt fails before recomputing it.
@@ -663,7 +648,7 @@ func (r *Repository) LockQualifiedEventRoster(ctx context.Context, command compe
 			return err
 		}
 		return writeCompetitionInTransaction(ctx, tx, competition, previous)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return outcome, err
 }
 
@@ -688,7 +673,7 @@ func (r *Repository) CorrectQualifiedEventRoster(ctx context.Context, command co
 	}
 	defer release()
 	var outcome competios.QualifiedEventRosterCorrectionOutcome
-	err = r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		// The SDK may retry this callback on a retryable conflict (e.g. Firestore
 		// ABORTED); reset so a prior attempt's outcome never survives into this
 		// attempt's return value if this attempt fails before recomputing it.
@@ -724,7 +709,7 @@ func (r *Repository) CorrectQualifiedEventRoster(ctx context.Context, command co
 			return err
 		}
 		return writeCompetitionInTransaction(ctx, tx, competition, previous)
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return outcome, err
 }
 

@@ -2,7 +2,6 @@ package dal4competios
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -26,197 +25,33 @@ func (r *Repository) CreateAdditionalProvisionalDraft(ctx context.Context, comma
 	return r.createAdditionalDraftForOwner(ctx, command, now)
 }
 
-func (r *Repository) createAdditionalDraftForOwner(ctx context.Context, command competios.DraftOwnerCreateAdditionalDraftCommand, now time.Time) (outcome competios.StartOrResumeDraftOutcome, err error) {
+func (r *Repository) createAdditionalDraftForOwner(ctx context.Context, command competios.DraftOwnerCreateAdditionalDraftCommand, now time.Time) (competios.StartOrResumeDraftOutcome, error) {
 	if now.IsZero() || competios.ValidateDraftOwnerCreateAdditionalDraftCommand(command) != nil {
-		return outcome, competios.ErrInvalidDraftCommand
+		return competios.StartOrResumeDraftOutcome{}, competios.ErrInvalidDraftCommand
 	}
-	if r == nil || r.DB == nil {
-		return outcome, competios.ErrPortNotConfigured
+	creation := draftCreation{
+		action: competios.DraftCreationActionAdditional, owner: command.Principal, gameID: command.GameID,
+		rulesetVersion: command.RulesetVersion, draftID: command.DraftID, now: now,
+		scope: func(string) (competios.DraftScopedCommand, error) {
+			return competios.DraftOwnerCreateAdditionalScope(command)
+		},
+		receipt: func(draft *competios.Draft) (competios.DraftCreationReceipt, error) {
+			return competios.NewDraftOwnerAdditionalCreationReceipt(command, draft, now)
+		},
 	}
-	var postCommitErr error
-	skipPostCommitResponse := false
-	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		outcome, postCommitErr = competios.StartOrResumeDraftOutcome{}, nil
-		skipPostCommitResponse = false
+	return runDraftCommand(ctx, r, func(ctx context.Context, tx dal.ReadwriteTransaction, end *draftCommandEnd) (none competios.StartOrResumeDraftOutcome, err error) {
 		receipt, _, err := loadDraftStartReceipt(ctx, tx, command.Principal, command.GameID, command.CommandID)
 		if err != nil {
-			return err
+			return none, err
 		}
 		if receipt != nil {
-			draft, previous, err := loadDraft(ctx, tx, receipt.Receipt.Outcome.DraftID)
-			if err != nil {
-				return brokenBy(err, competios.ErrCommandConflict)
-			}
-			if !ownsDraft(command.Principal, draft) || draft.GameID != command.GameID ||
-				receipt.Action != competios.DraftCreationActionAdditional ||
-				competios.ValidateStoredDraftCreationReceiptForOwner(command.Principal, command.GameID, *receipt) != nil {
-				return competios.ErrCommandConflict
-			}
-			if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, command.Principal, draft, previous); err != nil {
-				return err
-			}
-			if err := competios.ValidateDraftCreationReceiptAgainstDraftForOwner(command.Principal, command.GameID, *receipt, draft); err != nil {
-				return err
-			}
-			scope, err := competios.DraftOwnerCreateAdditionalScope(command)
-			if err != nil {
-				return err
-			}
-			scopedLedgerExists, err := hasDraftScopedCommand(ctx, tx, command.Principal, scope)
-			if err != nil {
-				return err
-			}
-			if _, err := checkDraftScopedCommand(ctx, tx, command.Principal, scope); err != nil {
-				return err
-			}
-			if draft.ExpireIfDue(now) {
-				slot, err := loadDraftSlot(ctx, tx, command.Principal, command.GameID)
-				if err != nil {
-					return err
-				}
-				if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
-					return err
-				}
-				if slot != nil && slot.DraftID == draft.ID {
-					if err := deleteDraftSlot(ctx, tx, command.Principal, command.GameID, r.failDraft); err != nil {
-						return err
-					}
-				}
-				postCommitErr = competios.ErrDraftExpired
-				return r.finishDraftCommit()
-			}
-			if draft.State == competios.DraftStateExpired {
-				postCommitErr = competios.ErrDraftExpired
-				return nil
-			}
-			outcome = receipt.Receipt.Outcome
-			outcome.Replayed = true
-			if scopedLedgerExists {
-				skipPostCommitResponse = true
-				return nil
-			}
-			namespace, err := prepareDraftScopedCommandNamespace(ctx, tx, command.Principal, scope.GameID)
-			if err != nil {
-				return err
-			}
-			if err := writeDraftScopedCommandWithNamespace(ctx, tx, command.Principal, scope, namespace, r.failDraft); err != nil {
-				return err
-			}
-			return r.finishDraftCommit()
+			return creation.replay(ctx, r, tx, *receipt, end)
 		}
-		if existing, _, getErr := loadDraft(ctx, tx, command.DraftID); getErr != nil && !errors.Is(getErr, competios.ErrDraftNotFound) {
-			return getErr
-		} else if existing != nil {
-			return competios.ErrInvalidDraft
+		if err := requireDraftAbsent(ctx, tx, command.DraftID); err != nil {
+			return none, err
 		}
-		index, hasIndex, err := loadDraftOwnerIndex(ctx, tx, command.Principal)
-		if err != nil {
-			return err
-		}
-		if hasIndex && index.DraftCount >= maxPersistedDraftsPerOwner {
-			return competios.ErrInvalidDraft
-		}
-		pageNumber := 0
-		var ids []competios.DraftID
-		var page persistedDraftOwnerPage
-		var hasPage bool
-		if hasIndex {
-			pageNumber = index.PageCount - 1
-			ids, page, hasPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
-			if err != nil {
-				return err
-			}
-			if !hasPage || len(ids) != ownerPageExpectedCount(index, pageNumber) {
-				return competios.ErrInvalidDraft
-			}
-			if len(ids) == maxDraftsPerOwnerPage {
-				pageNumber++
-				ids, page, hasPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
-				if err != nil {
-					return err
-				}
-				if hasPage {
-					return competios.ErrInvalidDraft
-				}
-			}
-		} else {
-			ids, page, hasPage, err = loadDraftOwnerPage(ctx, tx, command.Principal, pageNumber)
-			if err != nil {
-				return err
-			}
-			if hasPage {
-				return competios.ErrInvalidDraft
-			}
-		}
-		draft, err := competios.NewDraftForOwner(
-			command.DraftID,
-			command.Principal,
-			command.GameID,
-			command.RulesetVersion,
-			now.UTC(),
-		)
-		if err != nil {
-			return err
-		}
-		scope, err := competios.DraftOwnerCreateAdditionalScope(command)
-		if err != nil {
-			return err
-		}
-		if scopeKnown, err := checkDraftScopedCommand(ctx, tx, command.Principal, scope); err != nil {
-			return err
-		} else if scopeKnown {
-			return competios.ErrInvalidDraft
-		}
-		namespace, err := prepareDraftScopedCommandNamespace(ctx, tx, command.Principal, scope.GameID)
-		if err != nil {
-			return err
-		}
-		if err := writeDraft(ctx, tx, draft, persistedDraftRecord{OwnerPage: pageNumber}, false, r.failDraft); err != nil {
-			return err
-		}
-		ids = append(ids, draft.ID)
-		if err := writeDraftOwnerPage(ctx, tx, command.Principal, pageNumber, ids, page, hasPage, r.failDraft); err != nil {
-			return err
-		}
-		if !hasIndex {
-			index = persistedDraftOwnerIndex{SchemaVersion: draftOwnerSchemaVersion, OwnerKind: normalizedPersistedDraftOwnerKind(command.Principal), Subject: command.Principal.Subject, SpaceID: command.Principal.SpaceID, ContextRef: command.Principal.ContextRef, PageCount: 1, DraftCount: 1, Revision: 1}
-		} else {
-			if pageNumber == index.PageCount {
-				index.PageCount++
-			}
-			index.DraftCount++
-			index.Revision++
-		}
-		if err := writeDraftOwnerIndex(ctx, tx, command.Principal, index, r.failDraft); err != nil {
-			return err
-		}
-		newReceipt, err := competios.NewDraftOwnerAdditionalCreationReceipt(
-			command,
-			draft,
-			now,
-		)
-		if err != nil {
-			return err
-		}
-		receipt = &newReceipt
-		if err := writeDraftStartReceipt(ctx, tx, command.Principal, command.GameID, *receipt, r.failDraft); err != nil {
-			return err
-		}
-		if err := writeDraftScopedCommandWithNamespace(ctx, tx, command.Principal, scope, namespace, r.failDraft); err != nil {
-			return err
-		}
-		outcome = receipt.Receipt.Outcome
-		return r.finishDraftCommit()
+		return creation.create(ctx, r, tx, func(*competios.Draft) error { return nil })
 	})
-	if err != nil {
-		return competios.StartOrResumeDraftOutcome{}, err
-	}
-	if !skipPostCommitResponse {
-		if err := r.finishDraftResponse(postCommitErr); err != nil {
-			return competios.StartOrResumeDraftOutcome{}, err
-		}
-	}
-	return competios.CloneStartOrResumeDraftOutcome(outcome), nil
 }
 
 func (r *Repository) GetPrimaryDraft(ctx context.Context, principal competios.DraftPrincipal, gameID string, now time.Time) (*competios.Draft, error) {
@@ -230,59 +65,31 @@ func (r *Repository) GetProvisionalPrimaryDraft(ctx context.Context, principal c
 	return r.getPrimaryDraftForOwner(ctx, principal, gameID, now)
 }
 
-func (r *Repository) getPrimaryDraftForOwner(ctx context.Context, principal competios.DraftOwner, gameID string, now time.Time) (result *competios.Draft, err error) {
+func (r *Repository) getPrimaryDraftForOwner(ctx context.Context, principal competios.DraftOwner, gameID string, now time.Time) (*competios.Draft, error) {
 	if now.IsZero() || competios.ValidateDraftOwner(principal) != nil || gameID != "chess-raiders" {
 		return nil, competios.ErrInvalidDraftCommand
 	}
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
-	var postCommitErr error
-	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		result, postCommitErr = nil, nil
+	return runDraftCommand(ctx, r, func(ctx context.Context, tx dal.ReadwriteTransaction, end *draftCommandEnd) (*competios.Draft, error) {
 		slot, err := loadDraftSlot(ctx, tx, principal, gameID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if slot == nil {
-			return competios.ErrDraftNotFound
+			return nil, competios.ErrDraftNotFound
 		}
-		draft, previous, err := loadDraft(ctx, tx, slot.DraftID)
-		if errors.Is(err, competios.ErrDraftNotFound) {
-			return competios.ErrInvalidDraft
-		}
+		draft, previous, err := loadCurrentPrimaryDraft(ctx, tx, principal, gameID, slot)
 		if err != nil {
-			return err
-		}
-		if !ownsDraft(principal, draft) || draft.GameID != gameID || draft.State != competios.DraftStateActive {
-			return competios.ErrInvalidDraft
-		}
-		if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, principal, draft, previous); err != nil {
-			return err
+			return nil, err
 		}
 		if draft.ExpireIfDue(now) {
-			if err := writeDraft(ctx, tx, draft, previous, true, r.failDraft); err != nil {
-				return err
+			if err := r.writeExpiredDraft(ctx, tx, principal, draft, previous, slot); err != nil {
+				return nil, err
 			}
-			if err := deleteDraftSlot(ctx, tx, principal, gameID, r.failDraft); err != nil {
-				return err
-			}
-			if err := r.finishDraftCommit(); err != nil {
-				return err
-			}
-			postCommitErr = competios.ErrDraftNotFound
-			return nil
+			end.err = competios.ErrDraftNotFound
+			return nil, r.finishDraftCommit()
 		}
-		result, err = competios.CloneDraft(draft)
-		return err
+		return draft, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	if err := r.finishDraftResponse(postCommitErr); err != nil {
-		return nil, err
-	}
-	return result, nil
 }
 
 func (r *Repository) GetDraftRulesetPin(ctx context.Context, principal competios.DraftPrincipal, id competios.DraftID) (string, error) {
@@ -300,23 +107,14 @@ func (r *Repository) getDraftRulesetPinForOwner(ctx context.Context, principal c
 	if competios.ValidateDraftOwner(principal) != nil || competios.ValidateDraftID(id) != nil {
 		return "", competios.ErrInvalidDraftCommand
 	}
-	if r == nil || r.DB == nil {
-		return "", competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		draft, persisted, err := loadDraft(ctx, tx, id)
+	err = r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		draft, _, _, err := loadOwnedDraft(ctx, tx, principal, id)
 		if err != nil {
-			return err
-		}
-		if !ownsDraft(principal, draft) {
-			return competios.ErrDraftNotFound
-		}
-		if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, principal, draft, persisted); err != nil {
 			return err
 		}
 		result = draft.RulesetVersion
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return result, err
 }
 
@@ -338,10 +136,7 @@ func (r *Repository) getDraftCreationReceiptForOwner(ctx context.Context, princi
 		(action != competios.DraftCreationActionStartOrResume && action != competios.DraftCreationActionAdditional) {
 		return result, competios.ErrInvalidDraftCommand
 	}
-	if r == nil || r.DB == nil {
-		return result, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		receipt, _, err := loadDraftStartReceipt(ctx, tx, principal, gameID, commandID)
 		if err != nil {
 			return err
@@ -349,14 +144,8 @@ func (r *Repository) getDraftCreationReceiptForOwner(ctx context.Context, princi
 		if receipt == nil || receipt.Action != action {
 			return competios.ErrDraftNotFound
 		}
-		draft, persisted, err := loadDraft(ctx, tx, receipt.Receipt.Outcome.DraftID)
+		draft, _, _, err := loadOwnedDraft(ctx, tx, principal, receipt.Receipt.Outcome.DraftID)
 		if err != nil {
-			return err
-		}
-		if !ownsDraft(principal, draft) {
-			return competios.ErrDraftNotFound
-		}
-		if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, principal, draft, persisted); err != nil {
 			return err
 		}
 		snapshot, err := competios.DraftCreationSnapshotForOwner(principal, gameID, *receipt, draft)
@@ -366,7 +155,7 @@ func (r *Repository) getDraftCreationReceiptForOwner(ctx context.Context, princi
 		result = competios.CloneDraftCreationReceipt(*receipt)
 		result.Snapshot = snapshot
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return result, err
 }
 
@@ -387,18 +176,9 @@ func (r *Repository) getDraftMutationResultForOwner(ctx context.Context, princip
 	if competios.ValidateDraftOwner(principal) != nil || competios.ValidateDraftID(draftID) != nil || competios.ValidateDraftCommandID(commandID) != nil {
 		return result, competios.ErrInvalidDraftCommand
 	}
-	if r == nil || r.DB == nil {
-		return result, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
-		draft, persisted, err := loadDraft(ctx, tx, draftID)
+	err = r.runReadonly(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+		draft, _, _, err := loadOwnedDraft(ctx, tx, principal, draftID)
 		if err != nil {
-			return err
-		}
-		if !ownsDraft(principal, draft) {
-			return competios.ErrDraftNotFound
-		}
-		if _, _, err := loadAndValidateDraftOwnerMembership(ctx, tx, principal, draft, persisted); err != nil {
 			return err
 		}
 		stored, _, err := loadDraftMutationResult(ctx, tx, principal, draftID, commandID)
@@ -414,285 +194,202 @@ func (r *Repository) getDraftMutationResultForOwner(ctx context.Context, princip
 		}
 		result, err = competios.NewDraftMutationResult(draft, commandID)
 		return err
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	return result, err
 }
 
-func (r *Repository) MakePrimaryDraft(ctx context.Context, command competios.MakePrimaryDraftCommand, now time.Time) (outcome competios.DraftMutationOutcome, err error) {
+func (r *Repository) MakePrimaryDraft(ctx context.Context, command competios.MakePrimaryDraftCommand, now time.Time) (competios.DraftMutationOutcome, error) {
 	if now.IsZero() || competios.ValidateMakePrimaryDraftCommand(command) != nil {
-		return outcome, competios.ErrInvalidDraftCommand
+		return competios.DraftMutationOutcome{}, competios.ErrInvalidDraftCommand
 	}
 	owner := competios.AuthenticatedDraftOwner(command.Principal)
-	if r == nil || r.DB == nil {
-		return outcome, competios.ErrPortNotConfigured
-	}
-	var postCommitErr error
-	skipPostCommitResponse := false
-	err = r.runDraftReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		outcome, postCommitErr = competios.DraftMutationOutcome{}, nil
-		skipPostCommitResponse = false
-		target, targetPersisted, err := loadDraft(ctx, tx, command.Target)
+	return runDraftCommand(ctx, r, func(ctx context.Context, tx dal.ReadwriteTransaction, end *draftCommandEnd) (none competios.DraftMutationOutcome, err error) {
+		target, targetPersisted, _, err := loadOwnedDraft(ctx, tx, owner, command.Target)
 		if err != nil {
-			return err
-		}
-		if !ownsDraft(owner, target) {
-			return competios.ErrDraftNotFound
+			return none, err
 		}
 		receipt, _, err := loadDraftPrimarySwitchReceipt(ctx, tx, owner, target.GameID, command.CommandID)
 		if err != nil {
-			return err
+			return none, err
 		}
 		slot, err := loadDraftSlot(ctx, tx, owner, target.GameID)
 		if err != nil {
-			return err
-		}
-		ownerIndex, hasOwnerIndex, err := loadAndValidateDraftOwnerMembership(ctx, tx, owner, target, targetPersisted)
-		if err != nil {
-			return err
+			return none, err
 		}
 		storedTargetResult, _, err := loadDraftMutationResult(ctx, tx, owner, command.Target, command.CommandID)
 		if err != nil {
-			return err
+			return none, err
 		}
 		if receipt != nil {
-			if target.State == competios.DraftStateExpired {
-				return competios.ErrDraftExpired
-			}
-			current, currentPersisted, err := loadCurrentPrimaryDraft(ctx, tx, owner, target.GameID, slot, ownerIndex, hasOwnerIndex)
-			if err != nil {
-				return err
-			}
-			if current.ExpireIfDue(now) {
-				if err := writeDraft(ctx, tx, current, currentPersisted, true, r.failDraft); err != nil {
-					return err
-				}
-				if err := deleteDraftSlot(ctx, tx, owner, target.GameID, r.failDraft); err != nil {
-					return err
-				}
-				postCommitErr = competios.ErrDraftExpired
-				return r.finishDraftCommit()
-			}
-			if target.ExpireIfDue(now) {
-				if err := writeDraft(ctx, tx, target, targetPersisted, true, r.failDraft); err != nil {
-					return err
-				}
-				if slot != nil && slot.DraftID == target.ID {
-					if err := deleteDraftSlot(ctx, tx, owner, target.GameID, r.failDraft); err != nil {
-						return err
-					}
-				}
-				postCommitErr = competios.ErrDraftExpired
-				return r.finishDraftCommit()
-			}
-			if err := competios.ValidateDraftPrimarySwitchReceipt(command, *receipt); err != nil {
-				return competios.ErrCommandConflict
-			}
-			previousID, err := competios.DraftPrimarySwitchPreviousDraftID(*receipt)
-			if err != nil {
-				return competios.ErrInvalidDraft
-			}
-			var previous *competios.Draft
-			var previousPersisted persistedDraftRecord
-			if previousID != "" {
-				previous, previousPersisted, err = loadDraft(ctx, tx, previousID)
-				if errors.Is(err, competios.ErrDraftNotFound) {
-					return competios.ErrInvalidDraft
-				}
-				if err != nil {
-					return err
-				}
-				if !ownsDraft(owner, previous) || previous.GameID != target.GameID {
-					return competios.ErrInvalidDraft
-				}
-			}
-			if previous != nil {
-				if err := validateDraftOwnerMembership(ctx, tx, owner, ownerIndex, hasOwnerIndex, previous, previousPersisted); err != nil {
-					return err
-				}
-				storedPreviousResult, _, err := loadDraftMutationResult(ctx, tx, owner, previous.ID, command.CommandID)
-				if err != nil {
-					return err
-				}
-				if err := validateStoredDraftMutationResult(previous, storedPreviousResult); err != nil {
-					return err
-				}
-			}
-			if err := competios.ValidateDraftPrimarySwitchReceiptAgainstDrafts(command, *receipt, target, previous); err != nil {
-				return err
-			}
-			if err := validateStoredDraftMutationResult(target, storedTargetResult); err != nil {
-				return err
-			}
-			scope, err := competios.DraftScopeFromPrimarySwitchReceipt(target.GameID, *receipt)
-			if err != nil {
-				return err
-			}
-			scopedLedgerExists, err := hasDraftScopedCommand(ctx, tx, owner, scope)
-			if err != nil {
-				return err
-			}
-			if _, err := checkDraftScopedCommand(ctx, tx, owner, scope); err != nil {
-				return err
-			}
-			outcome = receipt.Outcome
-			outcome.Replayed = true
-			if scopedLedgerExists {
-				skipPostCommitResponse = true
-				return nil
-			}
-			namespace, err := prepareDraftScopedCommandNamespace(ctx, tx, owner, scope.GameID)
-			if err != nil {
-				return err
-			}
-			if err := writeDraftScopedCommandWithNamespace(ctx, tx, owner, scope, namespace, r.failDraft); err != nil {
-				return err
-			}
-			return r.finishDraftCommit()
+			return r.replayPrimarySwitch(ctx, tx, command, *receipt, target, targetPersisted, storedTargetResult, slot, now, end)
 		}
 
-		var previous *competios.Draft
+		// previous is the primary draft that the switch relinquishes. One that is
+		// expired, or expires now, is only stored.
+		var previous, previousToWrite *competios.Draft
 		var previousPersisted persistedDraftRecord
-		var previousToWrite *competios.Draft
 		if slot != nil && slot.DraftID != target.ID {
-			previous, previousPersisted, err = loadDraft(ctx, tx, slot.DraftID)
-			if errors.Is(err, competios.ErrDraftNotFound) {
-				return competios.ErrInvalidDraft
-			}
+			previous, previousPersisted, _, err = loadOwnedDraft(ctx, tx, owner, slot.DraftID)
 			if err != nil {
-				return err
+				return none, brokenBy(err, competios.ErrInvalidDraft)
 			}
-			if previous != nil {
-				if !ownsDraft(owner, previous) || previous.GameID != target.GameID {
-					return competios.ErrInvalidDraft
-				}
-				if err := validateDraftOwnerMembership(ctx, tx, owner, ownerIndex, hasOwnerIndex, previous, previousPersisted); err != nil {
-					return err
-				}
-				if previous.ExpireIfDue(now) {
-					previousToWrite = previous
-					previous = nil
-				} else if previous.State == competios.DraftStateExpired {
-					previous = nil
-				} else if previous.State != competios.DraftStateActive {
-					return competios.ErrInvalidDraft
-				}
+			if previous.GameID != target.GameID || previous.State != competios.DraftStateActive && previous.State != competios.DraftStateExpired {
+				return none, competios.ErrInvalidDraft
+			}
+			if previous.ExpireIfDue(now) {
+				previousToWrite = previous
+			}
+			if previous.State == competios.DraftStateExpired {
+				previous = nil
 			}
 		}
 		if target.ExpireIfDue(now) {
-			if err := writeDraft(ctx, tx, target, targetPersisted, true, r.failDraft); err != nil {
-				return err
-			}
-			if slot != nil && slot.DraftID == target.ID {
-				if err := deleteDraftSlot(ctx, tx, owner, target.GameID, r.failDraft); err != nil {
-					return err
-				}
-			}
-			postCommitErr = competios.ErrDraftExpired
-			return r.finishDraftCommit()
+			return none, r.endExpired(ctx, tx, owner, target, targetPersisted, slot, end)
 		}
 		if target.State == competios.DraftStateExpired {
-			return competios.ErrDraftExpired
+			return none, competios.ErrDraftExpired
 		}
 		if target.State != competios.DraftStateActive {
-			return competios.ErrDraftClosed
+			return none, competios.ErrDraftClosed
 		}
 		if slot != nil && slot.DraftID == target.ID {
-			return competios.ErrInvalidDraftCommand
+			return none, competios.ErrInvalidDraftCommand
 		}
 
 		previousID := competios.DraftID("")
 		if previous != nil {
 			previousID = previous.ID
 		}
-		scope, err := competios.DraftMakePrimaryScope(command, target.GameID, previousID)
+		// A failure leaves the zero scope, which claimNewScope refuses. The
+		// switch receipt is the history-pinned source of the scoped outcome, so
+		// it is not recreated from a standalone ledger entry either.
+		scope, _ := competios.DraftMakePrimaryScope(command, target.GameID, previousID)
+		namespace, err := claimNewScope(ctx, tx, owner, scope)
 		if err != nil {
-			return err
-		}
-		if scopeKnown, err := checkDraftScopedCommand(ctx, tx, owner, scope); err != nil {
-			return err
-		} else if scopeKnown {
-			// The switch receipt is the history-pinned source of the scoped
-			// outcome. Do not recreate it from a standalone ledger entry.
-			return competios.ErrInvalidDraft
+			return none, err
 		}
 		if storedTargetResult != nil {
-			return competios.ErrInvalidDraft
+			return none, competios.ErrInvalidDraft
 		}
-		var storedPreviousResult *competios.DraftMutationResult
 		if previous != nil {
-			storedPreviousResult, _, err = loadDraftMutationResult(ctx, tx, owner, previous.ID, command.CommandID)
+			stored, _, err := loadDraftMutationResult(ctx, tx, owner, previous.ID, command.CommandID)
 			if err != nil {
-				return err
+				return none, err
 			}
-			if storedPreviousResult != nil {
-				return competios.ErrInvalidDraft
+			if stored != nil {
+				return none, competios.ErrInvalidDraft
 			}
 		}
-		namespace, err := prepareDraftScopedCommandNamespace(ctx, tx, owner, scope.GameID)
+		outcome, err := target.RecordPrimarySwitchForOwner(command.CommandID, owner, command.ExpectedAggregateVersion, "draft.make-primary", previousID, now)
 		if err != nil {
-			return err
-		}
-		outcome, err = target.RecordPrimarySwitchForOwner(command.CommandID, owner, command.ExpectedAggregateVersion, "draft.make-primary", previousID, now)
-		if err != nil {
-			return err
-		}
-		if previous != nil {
-			if _, err := previous.RecordPrimarySwitchForOwner(command.CommandID, owner, previous.AggregateVersion, "draft.relinquish-primary", target.ID, now); err != nil {
-				return err
-			}
-			previousToWrite = previous
+			return none, err
 		}
 		switchReceipt, err := competios.NewDraftPrimarySwitchReceipt(command, previousID, outcome, now)
 		if err != nil {
-			return err
+			return none, err
 		}
-		targetResult, err := competios.NewDraftMutationResult(target, command.CommandID)
-		if err != nil {
-			return err
-		}
-		var previousResult competios.DraftMutationResult
-		if previous != nil {
-			previousResult, err = competios.NewDraftMutationResult(previous, command.CommandID)
-			if err != nil {
-				return err
-			}
-		}
-		if err := writeDraft(ctx, tx, target, targetPersisted, true, r.failDraft); err != nil {
-			return err
-		}
-		if err := writeDraftMutationResult(ctx, tx, owner, target.ID, targetResult, r.failDraft); err != nil {
-			return err
+		if err := r.writePrimarySwitchSide(ctx, tx, owner, target, targetPersisted, command.CommandID); err != nil {
+			return none, err
 		}
 		if previousToWrite != nil {
 			// If expiry cleared a previous primary, its record was loaded and
 			// owner-index verified before any write, just like an active switch.
-			if err := writeDraft(ctx, tx, previousToWrite, previousPersisted, true, r.failDraft); err != nil {
-				return err
+			if err := writeDraft(ctx, tx, previousToWrite, previousPersisted, r.failDraft); err != nil {
+				return none, err
 			}
-			if previous != nil {
-				if err := writeDraftMutationResult(ctx, tx, owner, previous.ID, previousResult, r.failDraft); err != nil {
-					return err
-				}
+		}
+		if previous != nil {
+			if _, err := previous.RecordPrimarySwitchForOwner(command.CommandID, owner, previous.AggregateVersion, "draft.relinquish-primary", target.ID, now); err != nil {
+				return none, err
+			}
+			if err := r.writePrimarySwitchSide(ctx, tx, owner, previous, previousPersisted, command.CommandID); err != nil {
+				return none, err
 			}
 		}
 		if err := writeDraftSlot(ctx, tx, owner, target.GameID, target.ID, r.failDraft); err != nil {
-			return err
+			return none, err
 		}
 		if err := writeDraftPrimarySwitchReceipt(ctx, tx, owner, target.GameID, switchReceipt, r.failDraft); err != nil {
-			return err
+			return none, err
 		}
 		if err := writeDraftScopedCommandWithNamespace(ctx, tx, owner, scope, namespace, r.failDraft); err != nil {
-			return err
+			return none, err
 		}
-		return r.finishDraftCommit()
+		return outcome, r.finishDraftCommit()
 	})
+}
+
+// writePrimarySwitchSide stores one of the two drafts of a primary switch with
+// its durable result.
+func (r *Repository) writePrimarySwitchSide(ctx context.Context, tx dal.ReadwriteTransaction, owner competios.DraftOwner, draft *competios.Draft, persisted persistedDraftRecord, commandID string) error {
+	result, err := competios.NewDraftMutationResult(draft, commandID)
 	if err != nil {
-		return competios.DraftMutationOutcome{}, err
+		return err
 	}
-	if !skipPostCommitResponse {
-		if err := r.finishDraftResponse(postCommitErr); err != nil {
-			return competios.DraftMutationOutcome{}, err
+	if err := writeDraft(ctx, tx, draft, persisted, r.failDraft); err != nil {
+		return err
+	}
+	return writeDraftMutationResult(ctx, tx, owner, draft.ID, result, r.failDraft)
+}
+
+// replayPrimarySwitch answers a switch whose receipt exists. The current
+// primary draft and the target may still expire first.
+func (r *Repository) replayPrimarySwitch(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	command competios.MakePrimaryDraftCommand,
+	receipt competios.DraftPrimarySwitchReceipt,
+	target *competios.Draft,
+	targetPersisted persistedDraftRecord,
+	storedTargetResult *competios.DraftMutationResult,
+	slot *persistedDraftSlot,
+	now time.Time,
+	end *draftCommandEnd,
+) (none competios.DraftMutationOutcome, err error) {
+	owner := competios.AuthenticatedDraftOwner(command.Principal)
+	if target.State == competios.DraftStateExpired {
+		return none, competios.ErrDraftExpired
+	}
+	current, currentPersisted, err := loadCurrentPrimaryDraft(ctx, tx, owner, target.GameID, slot)
+	if err != nil {
+		return none, err
+	}
+	if current.ExpireIfDue(now) {
+		return none, r.endExpired(ctx, tx, owner, current, currentPersisted, slot, end)
+	}
+	if target.ExpireIfDue(now) {
+		return none, r.endExpired(ctx, tx, owner, target, targetPersisted, slot, end)
+	}
+	previousID, err := competios.DraftPrimarySwitchPreviousDraftID(receipt)
+	if err != nil || competios.ValidateDraftPrimarySwitchReceipt(command, receipt) != nil {
+		return none, competios.ErrCommandConflict
+	}
+	var previous *competios.Draft
+	if previousID != "" {
+		previous, _, _, err = loadOwnedDraft(ctx, tx, owner, previousID)
+		if err != nil {
+			return none, brokenBy(err, competios.ErrInvalidDraft)
+		}
+		stored, _, err := loadDraftMutationResult(ctx, tx, owner, previousID, command.CommandID)
+		if err != nil {
+			return none, err
+		}
+		if err := validateStoredDraftMutationResult(previous, stored); err != nil {
+			return none, err
 		}
 	}
-	return competios.CloneDraftMutationOutcome(outcome), nil
+	if err := competios.ValidateDraftPrimarySwitchReceiptAgainstDrafts(command, receipt, target, previous); err != nil {
+		return none, err
+	}
+	if err := validateStoredDraftMutationResult(target, storedTargetResult); err != nil {
+		return none, err
+	}
+	scope, _ := competios.DraftScopeFromPrimarySwitchReceipt(target.GameID, receipt)
+	recorded, _, err := findDraftScopedCommand(ctx, tx, owner, scope)
+	if err != nil {
+		return none, err
+	}
+	outcome := receipt.Outcome
+	outcome.Replayed = true
+	return outcome, r.recordLegacyReplay(ctx, tx, owner, scope, recorded, end)
 }

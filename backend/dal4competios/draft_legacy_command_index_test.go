@@ -175,7 +175,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 	if err := db.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		txCtx = context.WithValue(txCtx, draftScopedCommandNamespaceSnapshotContextKey{}, active)
 		getter := &legacyHistoryRejectingGetter{recordGetter: tx}
-		matched, err := checkDraftScopedCommand(txCtx, getter, principal, scope)
+		_, matched, err := findDraftScopedCommand(txCtx, getter, principal, scope)
 		if err != nil {
 			return err
 		}
@@ -188,7 +188,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 		getter.reads = nil
 		conflicting := scope
 		conflicting.Fingerprint = strings.Repeat("b", 64)
-		if _, err := checkDraftScopedCommand(txCtx, getter, principal, conflicting); !errors.Is(err, competios.ErrCommandConflict) {
+		if _, _, err := findDraftScopedCommand(txCtx, getter, principal, conflicting); !errors.Is(err, competios.ErrCommandConflict) {
 			return fmt.Errorf("active conflicting lookup = %v, want ErrCommandConflict", err)
 		}
 		if len(getter.reads) > 6 {
@@ -196,7 +196,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 		}
 		getter.reads = nil
 		absent := testLegacyScopedCommand("legacy-index-active-absent", "legacy-index-absent-draft", "c")
-		matched, err = checkDraftScopedCommand(txCtx, getter, principal, absent)
+		_, matched, err = findDraftScopedCommand(txCtx, getter, principal, absent)
 		if err != nil {
 			return err
 		}

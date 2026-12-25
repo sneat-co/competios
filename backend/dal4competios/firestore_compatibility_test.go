@@ -938,11 +938,11 @@ func seedUnsealedLegacyDraftOwner(
 		}
 		if err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 			for _, draft := range drafts {
-				if err := writeDraft(ctx, tx, draft, persistedDraftRecord{OwnerPage: pageNumber}, false, func(string) error { return nil }); err != nil {
+				if err := writeDraft(ctx, tx, draft, persistedDraftRecord{OwnerPage: pageNumber}, func(string) error { return nil }); err != nil {
 					return err
 				}
 			}
-			return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), pageNumber, pageIDs, persistedDraftOwnerPage{}, false, func(string) error { return nil })
+			return writeDraftOwnerPage(ctx, tx, competios.AuthenticatedDraftOwner(principal), pageNumber, pageIDs, func(string) error { return nil })
 		}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 			t.Fatalf("seed legacy owner page %d: %v", pageNumber, err)
 		}
@@ -989,7 +989,7 @@ func seedUnsealedLegacyDraftReceipt(
 		if _, err := competios.UpdateDraft(draft, command, now); err != nil {
 			return err
 		}
-		return writeDraft(ctx, tx, draft, persisted, true, func(string) error { return nil })
+		return writeDraft(ctx, tx, draft, persisted, func(string) error { return nil })
 	}, dal.TxWithIsolationLevel(dal.TxSerializable)); err != nil {
 		t.Fatalf("seed legacy aggregate receipt: %v", err)
 	}

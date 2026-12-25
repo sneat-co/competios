@@ -412,7 +412,7 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 					bucket.Entries[start:end]...,
 				),
 			}
-			err := r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+			err := r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 				entry := newPersistedDraftScopedCommandLegacyPageEntry(
 					principal,
 					snapshot.Namespace.GameID,
@@ -434,7 +434,7 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 				}
 				*entry.Data = expected
 				return tx.Set(txCtx, entry.Record)
-			}, dal.TxWithIsolationLevel(dal.TxSerializable), dal.TxWithAttempts(draftAdapterTransactionAttempts))
+			}, dal.TxWithAttempts(draftAdapterTransactionAttempts))
 			if err != nil {
 				return err
 			}
@@ -454,7 +454,7 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 			PageDigests:     append([]string(nil), bucket.PageDigests...),
 			BucketDigest:    bucket.BucketDigest,
 		}
-		err := r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+		err := r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 			entry := newPersistedDraftScopedCommandLegacyBucketEntry(
 				principal,
 				snapshot.Namespace.GameID,
@@ -475,7 +475,7 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 			}
 			*entry.Data = expected
 			return tx.Set(txCtx, entry.Record)
-		}, dal.TxWithIsolationLevel(dal.TxSerializable), dal.TxWithAttempts(draftAdapterTransactionAttempts))
+		}, dal.TxWithAttempts(draftAdapterTransactionAttempts))
 		if err != nil {
 			return err
 		}

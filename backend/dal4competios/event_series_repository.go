@@ -94,13 +94,10 @@ func (r *Repository) CreateSeriesFromEvent(
 	ctx context.Context,
 	creation competios.SeriesCreationFromEvent,
 ) (series competios.EventSeriesRecord, event competios.EventRecord, attachment competios.SeriesEditionAttachment, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateSeriesCreationFromEvent(creation); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		series, event, attachment, created = competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false
 		replayedSeries, replayedEvent, replayedAttachment, replayed, replayErr := replaySeriesAttachment(txCtx, tx, creation.Attachment)
 		if replayed || replayErr != nil {
@@ -120,7 +117,7 @@ func (r *Repository) CreateSeriesFromEvent(
 			creation.SeriesReceipt, creation.Event, creation.EventReceipt, creation.Attachment, creation.ExpectedEventVersion, true)
 		created = commitErr == nil
 		return commitErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
@@ -131,13 +128,10 @@ func (r *Repository) AttachEventToSeries(
 	ctx context.Context,
 	addition competios.SeriesEditionAddition,
 ) (series competios.EventSeriesRecord, event competios.EventRecord, attachment competios.SeriesEditionAttachment, created bool, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateSeriesEditionAddition(addition); err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
-	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
+	err = r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		series, event, attachment, created = competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false
 		replayedSeries, replayedEvent, replayedAttachment, replayed, replayErr := replaySeriesAttachment(txCtx, tx, addition.Attachment)
 		if replayed || replayErr != nil {
@@ -162,7 +156,7 @@ func (r *Repository) AttachEventToSeries(
 			addition.SeriesReceipt, addition.Event, addition.EventReceipt, addition.Attachment, addition.ExpectedEventVersion, false)
 		created = commitErr == nil
 		return commitErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventSeriesRecord{}, competios.EventRecord{}, competios.SeriesEditionAttachment{}, false, err
 	}
@@ -170,14 +164,11 @@ func (r *Repository) AttachEventToSeries(
 }
 
 func (r *Repository) GetEventSeries(ctx context.Context, id competios.SeriesSpaceID) (result competios.EventSeriesRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventSeriesRecord{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		result, loadErr = loadEventSeriesInTransaction(txCtx, tx, id)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventSeriesRecord{}, err
 	}
@@ -185,10 +176,7 @@ func (r *Repository) GetEventSeries(ctx context.Context, id competios.SeriesSpac
 }
 
 func (r *Repository) GetEventSeriesBySlug(ctx context.Context, slug string) (result competios.EventSeriesRecord, err error) {
-	if r == nil || r.DB == nil {
-		return competios.EventSeriesRecord{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newEventSlugEntry(slug)
 		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrSeriesNotFound); getErr != nil {
 			return getErr
@@ -207,7 +195,7 @@ func (r *Repository) GetEventSeriesBySlug(ctx context.Context, slug string) (res
 		}
 		result = loaded
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.EventSeriesRecord{}, err
 	}
@@ -215,17 +203,14 @@ func (r *Repository) GetEventSeriesBySlug(ctx context.Context, slug string) (res
 }
 
 func (r *Repository) GetEventSeriesAttachment(ctx context.Context, id competios.EventID) (result competios.SeriesEditionAttachment, err error) {
-	if r == nil || r.DB == nil {
-		return competios.SeriesEditionAttachment{}, competios.ErrPortNotConfigured
-	}
 	if err = competios.ValidateEventID(id); err != nil {
 		return competios.SeriesEditionAttachment{}, err
 	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		var loadErr error
 		result, loadErr = loadSeriesAttachmentInTransaction(txCtx, tx, id)
 		return loadErr
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.SeriesEditionAttachment{}, err
 	}
@@ -233,10 +218,7 @@ func (r *Repository) GetEventSeriesAttachment(ctx context.Context, id competios.
 }
 
 func (r *Repository) GetEventSeriesEditionByPath(ctx context.Context, path string) (result competios.SeriesEditionAttachment, err error) {
-	if r == nil || r.DB == nil {
-		return competios.SeriesEditionAttachment{}, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newSeriesReservationEntry(eventSeriesEditionPathKey(path))
 		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrSeriesNotFound); getErr != nil {
 			return getErr
@@ -253,7 +235,7 @@ func (r *Repository) GetEventSeriesEditionByPath(ctx context.Context, path strin
 		}
 		result = loaded
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return competios.SeriesEditionAttachment{}, err
 	}
@@ -261,10 +243,7 @@ func (r *Repository) GetEventSeriesEditionByPath(ctx context.Context, path strin
 }
 
 func (r *Repository) ListEventSeriesEditions(ctx context.Context, id competios.SeriesSpaceID) (result []competios.SeriesEditionAttachment, err error) {
-	if r == nil || r.DB == nil {
-		return nil, competios.ErrPortNotConfigured
-	}
-	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
+	err = r.runReadonly(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		series, loadErr := loadEventSeriesInTransaction(txCtx, tx, id)
 		if loadErr != nil {
 			return loadErr
@@ -285,7 +264,7 @@ func (r *Repository) ListEventSeriesEditions(ctx context.Context, id competios.S
 		sort.Slice(editions, func(i, j int) bool { return editions[i].CanonicalPath < editions[j].CanonicalPath })
 		result = editions
 		return nil
-	}, dal.TxWithIsolationLevel(dal.TxSerializable))
+	})
 	if err != nil {
 		return nil, err
 	}
