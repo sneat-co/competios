@@ -502,7 +502,7 @@ func TestSynchronousLegacyNamespaceMigrationLimitMemory(t *testing.T) {
 		}
 		state.drafts[draft.ID] = draft
 	}
-	if _, err := prepareScopedCommandNamespace(state, competios.AuthenticatedDraftOwner(principal), "chess-raiders"); !errors.Is(err, competios.ErrDraftMigrationRequired) {
+	if _, _, err := prepareScopedCommandNamespace(state, competios.AuthenticatedDraftOwner(principal), competios.DraftScopedCommand{GameID: "chess-raiders"}); !errors.Is(err, competios.ErrDraftMigrationRequired) {
 		t.Fatalf("oversized synchronous memory migration = %v, want ErrDraftMigrationRequired", err)
 	}
 }
