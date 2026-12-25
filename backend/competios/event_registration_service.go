@@ -127,7 +127,7 @@ func (s *EventRegistrationService) PrepareEventRegistrationAtPath(ctx context.Co
 		return EventRegistrationDraft{}, ErrRegistrationSelectionInvalid
 	}
 	record, err := s.events.GetEventBySlug(ctx, strings.TrimPrefix(eventPath, "/events/"))
-	if err != nil || record.Event == nil {
+	if err != nil {
 		return EventRegistrationDraft{}, ErrEventNotFound
 	}
 	workspace, err := s.registrationWorkspace(ctx, record.Event.ID)
@@ -448,32 +448,10 @@ func (s *EventRegistrationService) registrationWorkspace(ctx context.Context, ev
 		return EventWorkspace{}, ErrEventNotFound
 	}
 	record, err := s.events.GetEvent(ctx, eventID)
-	if err != nil || record.Event == nil || record.Event.Lifecycle != EventLifecyclePublished ||
-		record.Event.Visibility != VisibilityPublic {
+	if err != nil || !publiclyAddressable(record.Event) {
 		return EventWorkspace{}, ErrEventNotFound
 	}
-	tournaments, err := s.events.ListEventTournaments(ctx, record.Event.ID)
-	if err != nil {
-		return EventWorkspace{}, err
-	}
-	if len(tournaments) != len(record.Event.TournamentIDs) {
-		return EventWorkspace{}, ErrEventMappingConflict
-	}
-	workspace := EventWorkspace{Event: *record.Event, Tournaments: make([]TournamentWorkspace, 0, len(tournaments))}
-	for _, tournament := range tournaments {
-		if tournament.Tournament == nil || tournament.Tournament.EventID != record.Event.ID ||
-			!record.Event.HasTournament(tournament.Tournament.ID) {
-			return EventWorkspace{}, ErrEventMappingConflict
-		}
-		competition, getErr := s.competitions.GetCompetition(ctx, tournament.Tournament.CompetitionID)
-		if getErr != nil || competition == nil || competition.ID != tournament.Tournament.CompetitionID ||
-			competition.OwnerSpaceID != record.Event.OwnerSpaceID {
-			return EventWorkspace{}, ErrEventMappingConflict
-		}
-		workspace.Tournaments = append(workspace.Tournaments, TournamentWorkspace{Tournament: *tournament.Tournament,
-			EventCanonicalPath: record.Event.CanonicalPath(), Competition: competition})
-	}
-	return workspace, nil
+	return loadEventWorkspace(ctx, s.events, s.competitions, record.Event)
 }
 
 // selectedRegistrationTournaments is the whole selection prevalidation rule in

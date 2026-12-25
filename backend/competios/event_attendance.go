@@ -216,8 +216,7 @@ func (s *EventAttendanceService) OrganiserEventAttendance(ctx context.Context, c
 // participants replied each way, with no Entry identity attached.
 func (s *EventAttendanceService) PublicEventAttendanceCounts(ctx context.Context, eventID EventID) (map[string]int, error) {
 	record, err := s.events.GetEvent(ctx, eventID)
-	if err != nil || record.Event == nil || record.Event.Lifecycle != EventLifecyclePublished ||
-		record.Event.Visibility != VisibilityPublic {
+	if err != nil || !publiclyAddressable(record.Event) {
 		return nil, ErrEventNotFound
 	}
 	records, err := s.registrations.ListEventAttendanceProjections(ctx, eventID)
