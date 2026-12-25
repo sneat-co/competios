@@ -450,20 +450,6 @@ func (r *Repository) backfillQualificationOutboxIndex(ctx context.Context, targe
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
 }
 
-func competitionHasStartedContest(competition *competios.Competition) bool {
-	if competition == nil {
-		return false
-	}
-	for _, stage := range competition.Stages {
-		for _, contest := range stage.Contests {
-			if !contest.StartedAt.IsZero() || contest.Status == competios.ContestStatusStarted {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func correctionFenceProvesAffectedParty(competition *competios.Competition, state *competios.QualificationState, command competios.QualificationCommand) bool {
 	if competition == nil || state == nil || command.SupersedesID == "" {
 		return false
@@ -544,7 +530,7 @@ func (r *Repository) HasStartedContest(ctx context.Context, target competios.Com
 	if err != nil {
 		return false, err
 	}
-	return competitionHasStartedContest(competition), nil
+	return competition.HasStartedContest(), nil
 }
 
 func (r *Repository) UpdateQualificationStateWithCorrectionFence(ctx context.Context, command competios.QualificationCommand, update func(*competios.QualificationState) error) (*competios.QualificationState, error) {

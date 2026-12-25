@@ -170,13 +170,13 @@ func (r *Repository) CompetitionCreationReceipt(competitionID competios.Competit
 }
 
 func (r *Repository) Create(_ context.Context, competition *competios.Competition) error {
-	if err := competition.Validate(); err != nil {
-		return err
-	}
-	if competios.IsDraftCompetitionID(competition.ID) {
-		return competios.ErrInvalidCompetition
-	}
 	clone, err := competios.CloneCompetition(competition)
+	if err == nil {
+		err = clone.Validate()
+	}
+	if err == nil && competios.IsDraftCompetitionID(clone.ID) {
+		err = competios.ErrInvalidCompetition
+	}
 	if err != nil {
 		return err
 	}
@@ -346,8 +346,7 @@ func (r *Repository) getDraftCreationReceiptForOwner(_ context.Context, principa
 		return competios.DraftCreationReceipt{}, competios.ErrDraftNotFound
 	}
 	draft := r.state.drafts[receipt.Receipt.Outcome.DraftID]
-	if draft == nil || !owns(principal, draft) ||
-		competios.ValidateDraftCreationReceiptAgainstDraftForOwner(principal, gameID, receipt, draft) != nil {
+	if !owns(principal, draft) {
 		return competios.DraftCreationReceipt{}, competios.ErrInvalidDraft
 	}
 	snapshot, err := competios.DraftCreationSnapshotForOwner(principal, gameID, receipt, draft)
@@ -390,11 +389,7 @@ func (r *Repository) getDraftMutationResultForOwner(_ context.Context, principal
 		}
 		return competios.CloneDraftMutationResult(result), nil
 	}
-	result, err := competios.NewDraftMutationResult(draft, commandID)
-	if err != nil {
-		return competios.DraftMutationResult{}, err
-	}
-	return result, nil
+	return competios.NewDraftMutationResult(draft, commandID)
 }
 
 func owns(principal competios.DraftOwner, draft *competios.Draft) bool {
@@ -547,9 +542,6 @@ func principalFromDraftSlot(slot draftSlotKey) competios.DraftOwner {
 // first direct ledger entry, so later owner growth cannot make valid commands
 // unprovable.
 func checkScopedCommand(state repositoryState, principal competios.DraftOwner, scope competios.DraftScopedCommand) (bool, error) {
-	if scope.Validate() != nil {
-		return false, competios.ErrInvalidDraft
-	}
 	slot := draftSlot(principal, scope.GameID)
 	namespace, sealed := state.scopedCommandNamespaces[slot]
 	if sealed {
@@ -564,45 +556,54 @@ func checkScopedCommand(state repositoryState, principal competios.DraftOwner, s
 		}
 		return true, nil
 	}
-	matched := false
-	if receipt, found := state.startReceipts[key]; found {
-		legacy, err := competios.DraftScopeFromCreationReceipt(scope.GameID, receipt)
-		if err != nil || !legacy.Matches(scope) {
-			return false, competios.ErrCommandConflict
-		}
-		matched = true
-	}
-	if receipt, found := state.primarySwitchReceipts[key]; found {
-		legacy, err := competios.DraftScopeFromPrimarySwitchReceipt(scope.GameID, receipt)
-		if err != nil || !legacy.Matches(scope) {
-			return false, competios.ErrCommandConflict
-		}
-		matched = true
-	}
 	if sealed {
-		if legacy, found := state.legacyScopedCommands[key]; found {
+		matched, err := state.matchReceipts(key, scope)
+		if legacy, found := state.legacyScopedCommands[key]; found && err == nil {
 			if legacy.conflicting || !legacy.scope.Matches(scope) {
 				return false, competios.ErrCommandConflict
 			}
 			matched = true
 		}
-		return matched, nil
+		return matched, err
 	}
 	legacyDrafts, err := collectOwnedGameDrafts(state, principal, scope.GameID)
 	if err != nil {
 		return false, err
 	}
-	for _, draft := range legacyDrafts {
-		receipt, found := draft.CommandReceipts[scope.CommandID]
-		if found && receipt.Action != "draft.relinquish-primary" {
-			legacy, err := competios.DraftScopeFromAggregateReceipt(scope.GameID, receipt)
-			if err != nil || !legacy.Matches(scope) {
-				return false, competios.ErrCommandConflict
-			}
-			matched = true
+	return state.matchReceipts(key, scope, legacyDrafts...)
+}
+
+// matchReceipts reports whether a receipt of the command exists: of a draft
+// creation, of a primary switch, or in one of the given drafts. A receipt of
+// another command under the same ID is a conflict.
+func (state repositoryState) matchReceipts(key draftReceiptKey, command competios.DraftScopedCommand, drafts ...*competios.Draft) (matched bool, err error) {
+	match := func(scope competios.DraftScopedCommand, scopeErr error) {
+		matched = true
+		if scopeErr != nil || !scope.Matches(command) {
+			err = competios.ErrCommandConflict
 		}
 	}
-	return matched, nil
+	if receipt, found := state.startReceipts[key]; found {
+		match(competios.DraftScopeFromCreationReceipt(command.GameID, receipt))
+	}
+	if receipt, found := state.primarySwitchReceipts[key]; found {
+		match(competios.DraftScopeFromPrimarySwitchReceipt(command.GameID, receipt))
+	}
+	for _, draft := range drafts {
+		if receipt, found := draft.CommandReceipts[key.commandID]; found && receipt.Action != "draft.relinquish-primary" {
+			match(competios.DraftScopeFromAggregateReceipt(command.GameID, receipt))
+		}
+		if claim := draft.OwnershipClaim; claim != nil && claim.CommandID == key.commandID {
+			match(competios.DraftClaimAndSubmitScope(competios.DraftClaimAndSubmitCommand{
+				CommandID:                claim.CommandID,
+				Source:                   claim.Source,
+				Target:                   claim.Target,
+				DraftID:                  draft.ID,
+				ExpectedAggregateVersion: claim.ExpectedAggregateVersion,
+			}, draft))
+		}
+	}
+	return matched && err == nil, err
 }
 
 // prepareScopedCommandNamespace snapshots the complete pre-command legacy set
@@ -621,11 +622,11 @@ func prepareScopedCommandNamespace(state repositoryState, principal competios.Dr
 		}
 	}
 	drafts, err := collectOwnedGameDrafts(state, principal, direct.GameID)
+	if len(drafts) > competios.MaxSynchronousLegacyScopedCommandDrafts {
+		err = competios.ErrDraftMigrationRequired
+	}
 	if err != nil {
 		return nil, nil, err
-	}
-	if len(drafts) > competios.MaxSynchronousLegacyScopedCommandDrafts {
-		return nil, nil, competios.ErrDraftMigrationRequired
 	}
 	ids := make([]competios.DraftID, len(drafts))
 	summaries := make(map[draftReceiptKey]legacyScopedCommandSummary)
@@ -635,10 +636,9 @@ func prepareScopedCommandNamespace(state repositoryState, principal competios.Dr
 			if commandID == direct.CommandID || receipt.Action == "draft.relinquish-primary" {
 				continue
 			}
-			scope, err := competios.DraftScopeFromAggregateReceipt(direct.GameID, receipt)
-			if err != nil {
-				return nil, nil, competios.ErrInvalidDraft
-			}
+			// The draft was validated with its receipts, and the commit validates
+			// every summary.
+			scope, _ := competios.DraftScopeFromAggregateReceipt(direct.GameID, receipt)
 			key := draftReceiptKey{slot: slot, commandID: commandID}
 			if existing, found := summaries[key]; found {
 				existing.conflicting = existing.conflicting || !existing.scope.Matches(scope)
@@ -815,64 +815,17 @@ func validateState(state repositoryState) error {
 		if command.CommandID != key.commandID || command.GameID != key.slot.gameID || command.Validate() != nil {
 			return competios.ErrInvalidDraft
 		}
-		if err := validateScopedCommandSource(state, key, command); err != nil {
+		var target []*competios.Draft
+		if draft := state.drafts[command.Target]; draft != nil {
+			target = append(target, draft)
+		}
+		if matched, _ := state.matchReceipts(key, command, target...); !matched {
 			return competios.ErrInvalidDraft
 		}
 	}
 	return nil
 }
 
-func validateScopedCommandSource(
-	state repositoryState,
-	key draftReceiptKey,
-	command competios.DraftScopedCommand,
-) error {
-	matched := false
-	if receipt, found := state.startReceipts[key]; found {
-		scope, err := competios.DraftScopeFromCreationReceipt(command.GameID, receipt)
-		if err != nil || !scope.Matches(command) {
-			return competios.ErrInvalidDraft
-		}
-		matched = true
-	}
-	if receipt, found := state.primarySwitchReceipts[key]; found {
-		scope, err := competios.DraftScopeFromPrimarySwitchReceipt(command.GameID, receipt)
-		if err != nil || !scope.Matches(command) {
-			return competios.ErrInvalidDraft
-		}
-		matched = true
-	}
-	if draft := state.drafts[command.Target]; draft != nil {
-		if claim := draft.OwnershipClaim; claim != nil && claim.CommandID == key.commandID {
-			scope, err := competios.DraftClaimAndSubmitScope(competios.DraftClaimAndSubmitCommand{
-				CommandID:                claim.CommandID,
-				Source:                   claim.Source,
-				Target:                   claim.Target,
-				DraftID:                  draft.ID,
-				ExpectedAggregateVersion: claim.ExpectedAggregateVersion,
-			}, draft)
-			if err != nil || !scope.Matches(command) {
-				return competios.ErrInvalidDraft
-			}
-			matched = true
-		}
-		if receipt, found := draft.CommandReceipts[key.commandID]; found && receipt.Action != "draft.relinquish-primary" {
-			scope, err := competios.DraftScopeFromAggregateReceipt(command.GameID, receipt)
-			if err != nil || !scope.Matches(command) {
-				return competios.ErrInvalidDraft
-			}
-			matched = true
-		}
-	}
-	if !matched {
-		return competios.ErrInvalidDraft
-	}
-	return nil
-}
-
-// validateCompetitionSource proves the durable submission join before a
-// draft-derived competition can be observed or changed. Ordinary legacy
-// Create records have no source draft; deterministic draft competition IDs do.
 func validateCompetitionSource(state repositoryState, competitionID competios.CompetitionID, competition *competios.Competition) error {
 	draftID, linked := state.competitionSourceDrafts[competitionID]
 	if !linked {

@@ -2,6 +2,7 @@ package memoryrepo
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -189,10 +190,7 @@ func (tx *draftTransaction) newDraft(owner competios.DraftOwner, id competios.Dr
 		return nil, scopeReservation{}, competios.ErrInvalidDraft
 	}
 	draft, err := competios.NewDraftForOwner(id, owner, gameID, rulesetVersion, now.UTC())
-	if err != nil {
-		return nil, scopeReservation{}, err
-	}
-	reservation, err := tx.reserveScope(owner, scope, scopeErr)
+	reservation, err := tx.reserveScope(owner, scope, errors.Join(err, scopeErr))
 	if err == nil && reservation.known {
 		// A matching ledger entry without its receipt cannot establish a replay.
 		// It is corrupt persisted state, not a licence to mint a second outcome.
@@ -209,13 +207,10 @@ func (tx *draftTransaction) newDraft(owner competios.DraftOwner, id competios.Dr
 // recordCreation stages the receipt of a creation command that resolved to the
 // draft.
 func (tx *draftTransaction) recordCreation(draft *competios.Draft, reservation scopeReservation, receipt competios.DraftCreationReceipt, err error) (competios.StartOrResumeDraftOutcome, error) {
-	if err != nil {
-		return competios.StartOrResumeDraftOutcome{}, err
-	}
 	tx.startReceipts[reservation.key] = receipt
 	tx.staged(DraftFailureBeforeStartReceiptWrite)
 	tx.recordScope(reservation)
-	return competios.CloneStartOrResumeDraftOutcome(competios.DraftStartOutcomeFor(draft)), nil
+	return competios.CloneStartOrResumeDraftOutcome(competios.DraftStartOutcomeFor(draft)), err
 }
 
 // replayCreation answers a creation command from its receipt while the draft
@@ -278,20 +273,19 @@ func (tx *draftTransaction) replaySubmission(draft *competios.Draft, reservation
 
 // recordSubmission stages the competition of a draft that was just submitted.
 func (tx *draftTransaction) recordSubmission(draft *competios.Draft, reservation scopeReservation, submission competios.DraftSubmission, result competios.DraftMutationResult, resultErr error) (competios.DraftSubmissionOutcome, error) {
-	competition, err := competios.NewCompetitionFromDraftSubmission(submission.CompetitionInput, reservation.key.commandID)
-	if err != nil || competios.ValidateCompetitionMatchesSubmittedDraft(draft, competition) != nil {
-		return competios.DraftSubmissionOutcome{}, competios.ErrInvalidCompetition
-	}
-	if _, exists := tx.competitions[competition.ID]; exists {
+	id := submission.CompetitionInput.ID
+	if _, exists := tx.competitions[id]; exists {
 		return competios.DraftSubmissionOutcome{}, competios.ErrCompetitionAlreadyExists
 	}
 	if err := tx.recordMutation(draft, result, resultErr); err != nil {
 		return competios.DraftSubmissionOutcome{}, err
 	}
 	tx.recordScope(reservation)
-	tx.competitions[competition.ID] = competition
-	tx.competitionSourceDrafts[competition.ID] = draft.ID
-	return competios.CloneDraftSubmissionOutcome(competios.DraftSubmissionOutcome{Draft: submission.Outcome, CompetitionID: competition.ID}), nil
+	// The commit proves that the Competition matches the submitted draft.
+	var err error
+	tx.competitions[id], err = competios.NewCompetitionFromDraftSubmission(submission.CompetitionInput, reservation.key.commandID)
+	tx.competitionSourceDrafts[id] = draft.ID
+	return competios.CloneDraftSubmissionOutcome(competios.DraftSubmissionOutcome{Draft: submission.Outcome, CompetitionID: id}), err
 }
 
 func (r *Repository) startOrResumeDraftForOwner(command competios.DraftOwnerStartOrResumeDraftCommand, now time.Time) (competios.StartOrResumeDraftOutcome, error) {

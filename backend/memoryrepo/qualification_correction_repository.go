@@ -30,14 +30,7 @@ func (r *AtomicQualificationRepository) HasStartedContest(ctx context.Context, t
 	if err != nil {
 		return false, err
 	}
-	for _, stage := range competition.Stages {
-		for _, contest := range stage.Contests {
-			if !contest.StartedAt.IsZero() || contest.Status == competios.ContestStatusStarted {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+	return competition.HasStartedContest(), nil
 }
 
 // UpdateQualificationStateWithCompetitionVersionFence keeps the qualification

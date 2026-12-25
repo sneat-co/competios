@@ -436,3 +436,19 @@ func lineupMembersAreEligible(entry Entry, members []RosterMember) bool {
 	}
 	return true
 }
+
+// HasStartedContest reports whether play has begun anywhere in the Competition,
+// which closes the corrections that rewrite who may play.
+func (c *Competition) HasStartedContest() bool {
+	if c == nil {
+		return false
+	}
+	for _, stage := range c.Stages {
+		for _, contest := range stage.Contests {
+			if !contest.StartedAt.IsZero() || contest.Status == ContestStatusStarted {
+				return true
+			}
+		}
+	}
+	return false
+}
