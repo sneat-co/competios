@@ -43,16 +43,12 @@ func (i *Issuer) IssueOperationGrant(_ context.Context, request contract4competi
 		return contract4competios.IssuedOperationAccessToken{}, err
 	}
 
-	tokenID, err := newTokenID()
-	if err != nil {
-		return contract4competios.IssuedOperationAccessToken{}, err
-	}
 	now := i.direction.now()
 	grant := contract4competios.OperationGrant{
 		Issuer: i.direction.Issuer, Subject: i.direction.Subject, Audience: i.direction.Audience,
 		TokenType: contract4competios.GrantTokenTypeAccessJWT,
 		Scope:     contract4competios.GrantScopeForPurpose(request.Purpose), Purpose: request.Purpose,
-		KeyID: i.direction.Key.KeyID(), TokenID: tokenID,
+		KeyID: i.direction.Key.KeyID(), TokenID: newTokenID(),
 		IssuedAt: now, NotBefore: now, ExpiresAt: now.Add(TokenLifetime),
 		ProviderID: request.ProviderID, AdapterID: request.AdapterID,
 		CompetitionID: request.CompetitionID, ContestID: request.ContestID, RequestID: request.RequestID,
@@ -93,11 +89,10 @@ var _ contract4competios.OperationGrantIssuer = (*Issuer)(nil)
 
 // newTokenID returns a fresh random jti: 16 bytes (128 bits) of CSPRNG
 // output, hex-encoded. Freshness -- not structure -- is what a jti needs:
-// ReplayStore rejects any second presentation of the same value.
-func newTokenID() (string, error) {
+// ReplayStore rejects any second presentation of the same value. crypto/rand
+// never reports an error: it crashes the process if the platform source fails.
+func newTokenID() string {
 	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", fmt.Errorf("grants: generating token ID: %w", err)
-	}
-	return hex.EncodeToString(raw[:]), nil
+	_, _ = rand.Read(raw[:])
+	return hex.EncodeToString(raw[:])
 }

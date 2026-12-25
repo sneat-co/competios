@@ -59,14 +59,11 @@ func (v *EvidenceVerifier) VerifyQualificationEvidence(ctx context.Context, rese
 	if err := command.Evidence.Validate(); err != nil {
 		return err
 	}
-	switch command.Evidence.Kind {
-	case competios.QualificationSourceExternalManual:
+	// Validate admits only the created, linked and external-manual kinds.
+	if command.Evidence.Kind == competios.QualificationSourceExternalManual {
 		return ErrExternalManualEvidenceUnsupported
-	case competios.QualificationSourceCreated, competios.QualificationSourceLinked:
-		return v.verifyInternalEvidence(ctx, command)
-	default:
-		return competios.ErrInvalidQualification
 	}
+	return v.verifyInternalEvidence(ctx, command)
 }
 
 func (v *EvidenceVerifier) verifyInternalEvidence(ctx context.Context, command competios.QualificationCommand) error {

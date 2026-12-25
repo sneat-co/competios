@@ -101,15 +101,12 @@ func (v *Verifier) VerifyOperationGrant(ctx context.Context, token contract4comp
 	// trusted. Steps 5-6 (iss/aud, time window) run as part of the library's
 	// registered-claim validation, which only executes once the signature
 	// has already checked out.
-	parsedToken, err := parser.ParseWithClaims(string(token), &claims, keyFunc)
-	if err != nil {
+	// A nil error therefore guarantees a valid token and a resolved key.
+	if _, err := parser.ParseWithClaims(string(token), &claims, keyFunc); err != nil {
 		if keyFuncErr != nil {
 			return contract4competios.VerifiedOperationGrant{}, fmt.Errorf("%w: %w", contract4competios.ErrInvalidGrant, keyFuncErr)
 		}
 		return contract4competios.VerifiedOperationGrant{}, classifyParseError(err)
-	}
-	if !parsedToken.Valid || resolvedKey == nil {
-		return contract4competios.VerifiedOperationGrant{}, contract4competios.ErrInvalidGrant
 	}
 
 	// Step 7: decode claims into OperationGrant.
