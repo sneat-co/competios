@@ -23,7 +23,9 @@ import (
 var toleratedStoreFaults = []string{
 	// Absence means that the command has to create the record.
 	"get attendanceProjections missing", "get competitions missing", "get draftOwners missing", "get draftScopedCommands missing",
-	"get draftSlots missing", "get eventCommands missing", "get eventRegistrations missing", "get eventSeriesSeasonKeys missing",
+	"get draftSlots missing", "get draftPrimarySwitchReceipts missing", "get draftStartReceipts missing",
+	"get draftScopedCommandNamespaces/legacyCommandBuckets missing", "get draftScopedCommandNamespaces/legacyCommandBuckets/pages missing",
+	"get draftScopedCommandNamespaces/legacyDraftPages missing", "get eventCommands missing", "get eventRegistrations missing", "get eventSeriesSeasonKeys missing",
 	"get eventSlugs missing", "get eventTournaments missing", "get events missing", "get organiserOperationPlans missing",
 	"get organiserOperations missing", "get paidParticipationAttempts missing", "get participationBookings missing",
 	"get referenceBootstrapClaims missing", "get seriesCatalogue missing", "get seriesEditionSlugSpaces/seriesEditionSlugs missing",
