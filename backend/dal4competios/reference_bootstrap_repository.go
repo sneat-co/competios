@@ -238,11 +238,10 @@ func (r *Repository) EnsureEdition(
 				return series.ErrInvalidSeries
 			}
 			slug := newSeriesEditionSlugEntry(candidate.SpaceID, existing.Data.Edition.Slug)
-			if getErr := tx.Get(txCtx, slug.Record); getErr != nil ||
-				!seriesEditionSlugMatchesEdition(*slug.Data, existing.Data.Edition) {
-				if getErr != nil && !record.IsNotFound(getErr) {
-					return getErr
-				}
+			if getErr := getRequired(txCtx, tx, slug.Record, series.ErrInvalidSeries); getErr != nil {
+				return getErr
+			}
+			if !seriesEditionSlugMatchesEdition(*slug.Data, existing.Data.Edition) {
 				return series.ErrInvalidSeries
 			}
 			if closureErr := validateEditionTargetClosure(txCtx, tx, existing.Data.Edition); closureErr != nil {
@@ -322,10 +321,7 @@ func (r *Repository) EnsureEditionTargetCompetition(
 			return series.ErrInvalidSeries
 		}
 		editionEntry := newSeriesEditionEntry(spaceID, editionID)
-		if getErr := tx.Get(txCtx, editionEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
+		if getErr := getRequired(txCtx, tx, editionEntry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
 		}
 		if !validPersistedSeriesEdition(*editionEntry.Data, spaceID, editionID) {
@@ -333,10 +329,10 @@ func (r *Repository) EnsureEditionTargetCompetition(
 		}
 		edition := cloneSeriesEdition(editionEntry.Data.Edition)
 		slugEntry := newSeriesEditionSlugEntry(spaceID, edition.Slug)
-		if getErr := tx.Get(txCtx, slugEntry.Record); getErr != nil || !seriesEditionSlugMatchesEdition(*slugEntry.Data, edition) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
+		if getErr := getRequired(txCtx, tx, slugEntry.Record, series.ErrInvalidSeries); getErr != nil {
+			return getErr
+		}
+		if !seriesEditionSlugMatchesEdition(*slugEntry.Data, edition) {
 			return series.ErrInvalidSeries
 		}
 
@@ -481,20 +477,17 @@ func (r *Repository) GetEdition(ctx context.Context, spaceID series.SpaceID, edi
 	}
 	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newSeriesEditionEntry(spaceID, editionID)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
 		}
 		if !validPersistedSeriesEdition(*entry.Data, spaceID, editionID) {
 			return series.ErrInvalidSeries
 		}
 		slug := newSeriesEditionSlugEntry(spaceID, entry.Data.Edition.Slug)
-		if getErr := tx.Get(txCtx, slug.Record); getErr != nil || !seriesEditionSlugMatchesEdition(*slug.Data, entry.Data.Edition) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
+		if getErr := getRequired(txCtx, tx, slug.Record, series.ErrInvalidSeries); getErr != nil {
+			return getErr
+		}
+		if !seriesEditionSlugMatchesEdition(*slug.Data, entry.Data.Edition) {
 			return series.ErrInvalidSeries
 		}
 		if closureErr := validateEditionTargetClosure(txCtx, tx, entry.Data.Edition); closureErr != nil {
@@ -519,10 +512,7 @@ func (r *Repository) GetEditionBySlug(
 	}
 	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		slugEntry := newSeriesEditionSlugEntry(spaceID, slug)
-		if getErr := tx.Get(txCtx, slugEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
+		if getErr := getRequired(txCtx, tx, slugEntry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
 		}
 		if validationErr := validateSeriesEditionSlugNamespace(txCtx, tx, spaceID); validationErr != nil {
@@ -554,10 +544,7 @@ func (r *Repository) ResolveEditionIDBySlug(
 	}
 	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		slugEntry := newSeriesEditionSlugEntry(spaceID, slug)
-		if getErr := tx.Get(txCtx, slugEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
+		if getErr := getRequired(txCtx, tx, slugEntry.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
 		}
 		if validationErr := validateSeriesEditionSlugNamespace(txCtx, tx, spaceID); validationErr != nil {
@@ -662,10 +649,7 @@ func loadEditionForSlug(
 		return series.Edition{}, series.ErrInvalidSeries
 	}
 	editionEntry := newSeriesEditionEntry(slug.SeriesSpaceID, slug.EditionID)
-	if err := tx.Get(ctx, editionEntry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return series.Edition{}, series.ErrInvalidSeries
-		}
+	if err := getRequired(ctx, tx, editionEntry.Record, series.ErrInvalidSeries); err != nil {
 		return series.Edition{}, err
 	}
 	if !validPersistedSeriesEdition(*editionEntry.Data, slug.SeriesSpaceID, slug.EditionID) ||
@@ -684,10 +668,7 @@ func validateEditionTargetClosure(ctx context.Context, tx dal.ReadSession, editi
 	}
 	competitionID := edition.Target.CompetitionID
 	target := newSeriesEditionTargetEntry(competitionID)
-	if err := tx.Get(ctx, target.Record); err != nil {
-		if record.IsNotFound(err) {
-			return series.ErrInvalidSeries
-		}
+	if err := getRequired(ctx, tx, target.Record, series.ErrInvalidSeries); err != nil {
 		return err
 	}
 	if !validPersistedSeriesEditionTarget(*target.Data, competitionID) ||
@@ -727,20 +708,14 @@ func (r *Repository) GetCompetitionSeriesReference(
 	}
 	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		target := newSeriesEditionTargetEntry(competitionID)
-		if getErr := tx.Get(txCtx, target.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrEditionNotFound
-			}
+		if getErr := getRequired(txCtx, tx, target.Record, series.ErrEditionNotFound); getErr != nil {
 			return getErr
 		}
 		if !validPersistedSeriesEditionTarget(*target.Data, competitionID) {
 			return series.ErrInvalidSeries
 		}
 		editionEntry := newSeriesEditionEntry(target.Data.Reference.SeriesSpaceID, target.Data.Reference.EditionID)
-		if getErr := tx.Get(txCtx, editionEntry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return series.ErrInvalidSeries
-			}
+		if getErr := getRequired(txCtx, tx, editionEntry.Record, series.ErrInvalidSeries); getErr != nil {
 			return getErr
 		}
 		if !validPersistedSeriesEdition(*editionEntry.Data, target.Data.Reference.SeriesSpaceID, target.Data.Reference.EditionID) ||
@@ -748,10 +723,10 @@ func (r *Repository) GetCompetitionSeriesReference(
 			return series.ErrInvalidSeries
 		}
 		slug := newSeriesEditionSlugEntry(target.Data.Reference.SeriesSpaceID, editionEntry.Data.Edition.Slug)
-		if getErr := tx.Get(txCtx, slug.Record); getErr != nil || !seriesEditionSlugMatchesEdition(*slug.Data, editionEntry.Data.Edition) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
+		if getErr := getRequired(txCtx, tx, slug.Record, series.ErrInvalidSeries); getErr != nil {
+			return getErr
+		}
+		if !seriesEditionSlugMatchesEdition(*slug.Data, editionEntry.Data.Edition) {
 			return series.ErrInvalidSeries
 		}
 		competition, persisted, loadErr := loadCompetition(txCtx, tx, competitionID)
@@ -765,12 +740,11 @@ func (r *Repository) GetCompetitionSeriesReference(
 			return loadErr
 		}
 		receipt := newCompetitionCreationReceiptEntry(competitionID)
-		if getErr := tx.Get(txCtx, receipt.Record); getErr != nil ||
-			!validPersistedCompetitionCreationReceipt(*receipt.Data, competitionID, competition.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(competition, receipt.Data.Receipt) ||
+		if getErr := getRequired(txCtx, tx, receipt.Record, series.ErrInvalidSeries); getErr != nil {
+			return getErr
+		}
+		if !validPersistedCompetitionCreationReceipt(*receipt.Data, competitionID, competition.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(competition, receipt.Data.Receipt) ||
 			!series.ValidEditionCompetitionCreationReceipt(receipt.Data.Receipt, *editionEntry.Data.Edition.Target, target.Data.Reference.SeriesSpaceID) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return getErr
-			}
 			return series.ErrInvalidSeries
 		}
 		reference = target.Data.Reference
@@ -929,11 +903,10 @@ func (r *Repository) readCompetitionCreationInTransaction(
 			return competitionCreationClaim{}, loadErr
 		}
 		receiptEntry := newCompetitionCreationReceiptEntry(competition.ID)
-		if getErr := tx.Get(txCtx, receiptEntry.Record); getErr != nil ||
-			!validPersistedCompetitionCreationReceipt(*receiptEntry.Data, loaded.ID, loaded.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(loaded, receiptEntry.Data.Receipt) {
-			if getErr != nil && !record.IsNotFound(getErr) {
-				return competitionCreationClaim{}, getErr
-			}
+		if getErr := getRequired(txCtx, tx, receiptEntry.Record, competios.ErrInvalidCompetition); getErr != nil {
+			return competitionCreationClaim{}, getErr
+		}
+		if !validPersistedCompetitionCreationReceipt(*receiptEntry.Data, loaded.ID, loaded.OwnerSpaceID) || !competios.ValidLoadedCompetitionCreation(loaded, receiptEntry.Data.Receipt) {
 			return competitionCreationClaim{}, competios.ErrInvalidCompetition
 		}
 		return competitionCreationClaim{existing: loaded}, nil

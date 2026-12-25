@@ -1,15 +1,11 @@
 package dal4competios
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"reflect"
 	"sort"
 	"time"
@@ -38,7 +34,6 @@ const (
 	draftOwnerPagesCollection              = "pages"
 	draftPayloadSchemaVersion              = 1
 	draftOwnerSchemaVersion                = 1
-	draftPayloadEncoding                   = "json+gzip"
 	persistedDraftChunkSize                = 192 * 1024
 	maxPersistedDraftChunks                = 8
 	maxDraftJSONBytes                      = 2 * 1024 * 1024
@@ -113,17 +108,9 @@ func competitionChunkInsertPoint(index int) string {
 	return beforeIndexedWrite("competition-chunk", "insert", index)
 }
 
-type persistedDraftPayload struct {
-	SchemaVersion int    `json:"schemaVersion" firestore:"schemaVersion"`
-	Encoding      string `json:"encoding" firestore:"encoding"`
-	ChunkCount    int    `json:"chunkCount" firestore:"chunkCount"`
-	PayloadSize   int    `json:"payloadSize" firestore:"payloadSize"`
-	PayloadSHA256 string `json:"payloadSHA256" firestore:"payloadSHA256"`
-}
+type persistedDraftPayload = chunkedPayload
 
-type persistedDraftChunk struct {
-	Data []byte `json:"data" firestore:"data"`
-}
+type persistedDraftChunk = persistedChunk
 
 // Every hashed storage key repeats its natural-key fields. This makes a hash
 // collision or a copied/corrupt document fail closed before it is acted on.
@@ -463,99 +450,45 @@ func newPersistedDraftOwnerPageEntry(principal competios.DraftOwner, pageNumber 
 	)
 }
 
+func draftFormat(maxJSONBytes int) chunkedFormat {
+	return chunkedFormat{
+		schemaVersion: draftPayloadSchemaVersion, chunkSize: persistedDraftChunkSize,
+		maxChunks: maxPersistedDraftChunks, maxJSONBytes: maxJSONBytes,
+	}
+}
+
 func encodeDraftPayload(value any, maxJSONBytes int) (persistedDraftPayload, [][]byte, error) {
-	raw, err := json.Marshal(value)
+	manifest, chunks, err := draftFormat(maxJSONBytes).seal(value)
 	if err != nil {
-		return persistedDraftPayload{}, nil, err
-	}
-	if len(raw) == 0 || len(raw) > maxJSONBytes {
 		return persistedDraftPayload{}, nil, competios.ErrInvalidDraft
 	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write(raw); err != nil {
-		return persistedDraftPayload{}, nil, err
-	}
-	if err := writer.Close(); err != nil {
-		return persistedDraftPayload{}, nil, err
-	}
-	payload := compressed.Bytes()
-	count := (len(payload) + persistedDraftChunkSize - 1) / persistedDraftChunkSize
-	if count < 1 || count > maxPersistedDraftChunks {
-		return persistedDraftPayload{}, nil, competios.ErrInvalidDraft
-	}
-	chunks := make([][]byte, count)
-	for index := range chunks {
-		start := index * persistedDraftChunkSize
-		end := min(start+persistedDraftChunkSize, len(payload))
-		chunks[index] = append([]byte(nil), payload[start:end]...)
-	}
-	sum := sha256.Sum256(payload)
-	return persistedDraftPayload{SchemaVersion: draftPayloadSchemaVersion, Encoding: draftPayloadEncoding, ChunkCount: count, PayloadSize: len(payload), PayloadSHA256: hex.EncodeToString(sum[:])}, chunks, nil
+	return manifest, chunks, nil
 }
 
 func decodeDraftPayload(manifest persistedDraftPayload, chunks [][]byte, maxJSONBytes int, target any) error {
-	if manifest.SchemaVersion != draftPayloadSchemaVersion || manifest.Encoding != draftPayloadEncoding ||
-		manifest.ChunkCount < 1 || manifest.ChunkCount > maxPersistedDraftChunks ||
-		manifest.ChunkCount != len(chunks) || manifest.PayloadSize < 1 ||
-		manifest.PayloadSize > manifest.ChunkCount*persistedDraftChunkSize ||
-		manifest.PayloadSize <= (manifest.ChunkCount-1)*persistedDraftChunkSize ||
-		len(manifest.PayloadSHA256) != sha256.Size*2 {
-		return competios.ErrInvalidDraft
-	}
-	payload := make([]byte, 0, manifest.PayloadSize)
-	for index, chunk := range chunks {
-		if len(chunk) == 0 || len(chunk) > persistedDraftChunkSize || (index < len(chunks)-1 && len(chunk) != persistedDraftChunkSize) {
-			return competios.ErrInvalidDraft
-		}
-		payload = append(payload, chunk...)
-	}
-	if len(payload) != manifest.PayloadSize {
-		return competios.ErrInvalidDraft
-	}
-	sum := sha256.Sum256(payload)
-	if hex.EncodeToString(sum[:]) != manifest.PayloadSHA256 {
-		return competios.ErrInvalidDraft
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(payload))
-	if err != nil {
-		return competios.ErrInvalidDraft
-	}
-	raw, readErr := io.ReadAll(io.LimitReader(reader, int64(maxJSONBytes)+1))
-	closeErr := reader.Close()
-	if readErr != nil || closeErr != nil || len(raw) == 0 || len(raw) > maxJSONBytes || json.Unmarshal(raw, target) != nil {
+	if draftFormat(maxJSONBytes).open(manifest, chunks, target) != nil {
 		return competios.ErrInvalidDraft
 	}
 	return nil
 }
 
-func getDraftChunks(ctx context.Context, getter competitionGetter, parent func(int) *record.Key, count int) ([][]byte, error) {
+func getDraftChunks(ctx context.Context, getter recordGetter, parent func(int) *record.Key, count int) ([][]byte, error) {
 	if count < 1 || count > maxPersistedDraftChunks {
 		return nil, competios.ErrInvalidDraft
 	}
-	chunks := make([][]byte, count)
-	for index := range chunks {
-		entry := record.NewDataWithID(fmt.Sprintf("%06d", index), parent(index), new(persistedDraftChunk))
-		if err := getter.Get(ctx, entry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return nil, competios.ErrInvalidDraft
-			}
-			return nil, err
-		}
-		chunks[index] = append([]byte(nil), entry.Data.Data...)
+	chunks, err := loadChunks(ctx, getter, parent, count)
+	if record.IsNotFound(err) {
+		return nil, competios.ErrInvalidDraft
 	}
-	return chunks, nil
+	return chunks, err
 }
 
-func loadDraft(ctx context.Context, getter competitionGetter, id competios.DraftID) (*competios.Draft, persistedDraftRecord, error) {
+func loadDraft(ctx context.Context, getter recordGetter, id competios.DraftID) (*competios.Draft, persistedDraftRecord, error) {
 	if err := competios.ValidateDraftID(id); err != nil {
 		return nil, persistedDraftRecord{}, err
 	}
 	entry := newPersistedDraftEntry(id)
-	if err := getter.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return nil, persistedDraftRecord{}, competios.ErrDraftNotFound
-		}
+	if err := getRequired(ctx, getter, entry.Record, competios.ErrDraftNotFound); err != nil {
 		return nil, persistedDraftRecord{}, err
 	}
 	persisted := *entry.Data
@@ -583,7 +516,7 @@ func loadDraft(ctx context.Context, getter competitionGetter, id competios.Draft
 	return &draft, persisted, nil
 }
 
-func loadDraftSlot(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, gameID string) (*persistedDraftSlot, error) {
+func loadDraftSlot(ctx context.Context, getter recordGetter, principal competios.DraftOwner, gameID string) (*persistedDraftSlot, error) {
 	entry := newPersistedDraftSlotEntry(principal, gameID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -598,7 +531,7 @@ func loadDraftSlot(ctx context.Context, getter competitionGetter, principal comp
 	return entry.Data, nil
 }
 
-func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, gameID, commandID string) (*competios.DraftCreationReceipt, persistedDraftStartReceipt, error) {
+func loadDraftStartReceipt(ctx context.Context, getter recordGetter, principal competios.DraftOwner, gameID, commandID string) (*competios.DraftCreationReceipt, persistedDraftStartReceipt, error) {
 	entry := newPersistedDraftStartReceiptEntry(principal, gameID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -644,7 +577,7 @@ func loadDraftStartReceipt(ctx context.Context, getter competitionGetter, princi
 	return &receipt, persisted, nil
 }
 
-func loadDraftMutationResult(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, draftID competios.DraftID, commandID string) (*competios.DraftMutationResult, persistedDraftMutationResult, error) {
+func loadDraftMutationResult(ctx context.Context, getter recordGetter, principal competios.DraftOwner, draftID competios.DraftID, commandID string) (*competios.DraftMutationResult, persistedDraftMutationResult, error) {
 	entry := newPersistedDraftMutationResultEntry(principal, draftID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -680,7 +613,7 @@ func validateStoredDraftMutationResult(draft *competios.Draft, result *competios
 	return nil
 }
 
-func loadDraftPrimarySwitchReceipt(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, gameID, commandID string) (*competios.DraftPrimarySwitchReceipt, persistedDraftPrimarySwitchReceipt, error) {
+func loadDraftPrimarySwitchReceipt(ctx context.Context, getter recordGetter, principal competios.DraftOwner, gameID, commandID string) (*competios.DraftPrimarySwitchReceipt, persistedDraftPrimarySwitchReceipt, error) {
 	entry := newPersistedDraftPrimarySwitchReceiptEntry(principal, gameID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -711,7 +644,7 @@ func loadDraftPrimarySwitchReceipt(ctx context.Context, getter competitionGetter
 	return &receipt, persisted, nil
 }
 
-func loadDraftScopedCommand(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, gameID, commandID string) (*competios.DraftScopedCommand, error) {
+func loadDraftScopedCommand(ctx context.Context, getter recordGetter, principal competios.DraftOwner, gameID, commandID string) (*competios.DraftScopedCommand, error) {
 	entry := newPersistedDraftScopedCommandEntry(principal, gameID, commandID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -732,7 +665,7 @@ func loadDraftScopedCommand(ctx context.Context, getter competitionGetter, princ
 
 func loadDraftScopedCommandNamespace(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	gameID string,
 ) (*competios.DraftScopedCommandNamespace, error) {
@@ -743,10 +676,7 @@ func loadDraftScopedCommandNamespace(
 	legacyDraftIDs := make([]competios.DraftID, 0, persisted.LegacyDraftCount)
 	for pageNumber := 0; pageNumber < persisted.PageCount; pageNumber++ {
 		pageEntry := newPersistedDraftScopedCommandNamespacePageEntry(principal, gameID, persisted.LegacyDigest, pageNumber)
-		if err := getter.Get(ctx, pageEntry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return nil, competios.ErrInvalidDraft
-			}
+		if err := getRequired(ctx, getter, pageEntry.Record, competios.ErrInvalidDraft); err != nil {
 			return nil, err
 		}
 		page := pageEntry.Data
@@ -777,7 +707,7 @@ func loadDraftScopedCommandNamespace(
 
 func loadDraftScopedCommandNamespaceManifest(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	gameID string,
 ) (*persistedDraftScopedCommandNamespace, error) {
@@ -849,7 +779,7 @@ func draftScopedCommandNamespacePageEntryCount(legacyDraftCount, pageNumber int)
 // hasDraftScopedCommand distinguishes the authoritative new ledger from a
 // matching legacy receipt found by checkDraftScopedCommand. Only the latter
 // needs the one-time lazy ledger reservation on replay.
-func hasDraftScopedCommand(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, scope competios.DraftScopedCommand) (bool, error) {
+func hasDraftScopedCommand(ctx context.Context, getter recordGetter, principal competios.DraftOwner, scope competios.DraftScopedCommand) (bool, error) {
 	if scope.Validate() != nil {
 		return false, competios.ErrInvalidDraft
 	}
@@ -863,7 +793,7 @@ func hasDraftScopedCommand(ctx context.Context, getter competitionGetter, princi
 // transaction. Once active, its exact bucket directory loads at most one
 // bounded legacy-command page, keeping the authoritative transaction size
 // independent of owner history.
-func checkDraftScopedCommand(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, scope competios.DraftScopedCommand) (bool, error) {
+func checkDraftScopedCommand(ctx context.Context, getter recordGetter, principal competios.DraftOwner, scope competios.DraftScopedCommand) (bool, error) {
 	if scope.Validate() != nil {
 		return false, competios.ErrInvalidDraft
 	}
@@ -945,7 +875,7 @@ func checkDraftScopedCommand(ctx context.Context, getter competitionGetter, prin
 // successful command atomically activates just the constant-size manifest.
 func prepareDraftScopedCommandNamespace(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	gameID string,
 ) (*competios.DraftScopedCommandNamespace, error) {
@@ -995,7 +925,7 @@ func draftScopedCommandNamespaceSnapshotFromContext(
 
 func validateDraftScopedCommandNamespaceOwnerSnapshot(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	snapshot *draftScopedCommandNamespaceSnapshot,
 ) error {
 	index, found, err := loadDraftOwnerIndex(ctx, getter, competios.DraftOwner{
@@ -1094,7 +1024,7 @@ func (r *Repository) loadDraftScopedCommandLegacySnapshot(
 	return index, true, legacyDraftIDs, legacyCommands, nil
 }
 
-func loadDraftOwnerIndex(ctx context.Context, getter competitionGetter, principal competios.DraftOwner) (persistedDraftOwnerIndex, bool, error) {
+func loadDraftOwnerIndex(ctx context.Context, getter recordGetter, principal competios.DraftOwner) (persistedDraftOwnerIndex, bool, error) {
 	entry := newPersistedDraftOwnerIndexEntry(principal)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		if record.IsNotFound(err) {
@@ -1124,7 +1054,7 @@ func ownerPageCount(draftCount int64) int {
 
 func loadDraftOwnerPage(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	pageNumber int,
 ) ([]competios.DraftID, persistedDraftOwnerPage, bool, error) {
@@ -1756,7 +1686,7 @@ func draftIDInPage(ids []competios.DraftID, id competios.DraftID) bool {
 // every direct draft load. A draft record that is absent from its declared
 // owner page is corruption, not an invitation to project, replay, expire,
 // mutate or rebuild it through another access path.
-func validateDraftOwnerMembership(ctx context.Context, getter competitionGetter, principal competios.DraftOwner, index persistedDraftOwnerIndex, hasIndex bool, draft *competios.Draft, persisted persistedDraftRecord) error {
+func validateDraftOwnerMembership(ctx context.Context, getter recordGetter, principal competios.DraftOwner, index persistedDraftOwnerIndex, hasIndex bool, draft *competios.Draft, persisted persistedDraftRecord) error {
 	if !hasIndex || draft == nil || persisted.OwnerPage < 0 || persisted.OwnerPage >= index.PageCount {
 		return competios.ErrInvalidDraft
 	}
@@ -1775,7 +1705,7 @@ func validateDraftOwnerMembership(ctx context.Context, getter competitionGetter,
 // required read-before-write ordering even on expiry and replay paths.
 func loadAndValidateDraftOwnerMembership(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	draft *competios.Draft,
 	persisted persistedDraftRecord,
@@ -1796,7 +1726,7 @@ func loadAndValidateDraftOwnerMembership(
 // transition and must not be recreated from history.
 func loadCurrentPrimaryDraft(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	gameID string,
 	slot *persistedDraftSlot,

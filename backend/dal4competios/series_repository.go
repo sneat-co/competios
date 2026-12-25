@@ -1,13 +1,9 @@
 package dal4competios
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"io"
 	"sort"
 	"time"
 
@@ -49,6 +45,11 @@ const (
 	referenceBootstrapAfterSeriesReceiptWritePoint   = "reference-bootstrap:after-series-receipt-write"
 )
 
+var seriesFormat = chunkedFormat{
+	schemaVersion: persistedSeriesSchemaVersion, chunkSize: persistedSeriesChunkSize,
+	maxChunks: maxPersistedSeriesChunks, maxJSONBytes: maxSeriesJSONBytes,
+}
+
 func referenceBootstrapAfterSeriesChunkWritePoint(index int) string {
 	return fmt.Sprintf("reference-bootstrap:after-series-chunk-write:%d", index)
 }
@@ -63,9 +64,7 @@ type persistedSeriesRecord struct {
 	CatalogueOrdinal int    `json:"catalogueOrdinal" firestore:"catalogueOrdinal"`
 }
 
-type persistedSeriesChunk struct {
-	Data []byte `json:"data" firestore:"data"`
-}
+type persistedSeriesChunk = persistedChunk
 
 // persistedSeriesSlug is a separate, transactionally claimed natural key.
 // It prevents two independently bootstrapped series from sharing a public URL.
@@ -193,7 +192,7 @@ func validSeriesCataloguePage(page *persistedSeriesCataloguePage, pageIndex, ent
 	return true
 }
 
-func validateSeriesCatalogueBinding(ctx context.Context, getter seriesGetter, entry series.SeriesCatalogueEntry, ordinal int) error {
+func validateSeriesCatalogueBinding(ctx context.Context, getter recordGetter, entry series.SeriesCatalogueEntry, ordinal int) error {
 	value, persisted, err := loadSeries(ctx, getter, entry.SpaceID)
 	if err != nil || persisted.CatalogueOrdinal != ordinal {
 		return series.ErrInvalidSeries
@@ -234,97 +233,42 @@ func encodeSeries(value *series.Series) (persistedSeriesRecord, [][]byte, error)
 	if err := validatePersistentSeries(value); err != nil {
 		return persistedSeriesRecord{}, nil, err
 	}
-	raw, err := json.Marshal(value)
-	if err != nil || len(raw) > maxSeriesJSONBytes {
+	manifest, chunks, err := seriesFormat.seal(value)
+	if err != nil {
 		return persistedSeriesRecord{}, nil, series.ErrInvalidSeries
 	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write(raw); err != nil {
-		return persistedSeriesRecord{}, nil, err
-	}
-	if err := writer.Close(); err != nil {
-		return persistedSeriesRecord{}, nil, err
-	}
-	payload := compressed.Bytes()
-	count := (len(payload) + persistedSeriesChunkSize - 1) / persistedSeriesChunkSize
-	if count < 1 || count > maxPersistedSeriesChunks {
-		return persistedSeriesRecord{}, nil, series.ErrInvalidSeries
-	}
-	chunks := make([][]byte, count)
-	for i := range chunks {
-		start := i * persistedSeriesChunkSize
-		end := min(start+persistedSeriesChunkSize, len(payload))
-		chunks[i] = append([]byte(nil), payload[start:end]...)
-	}
-	digest := sha256.Sum256(payload)
-	return persistedSeriesRecord{SchemaVersion: persistedSeriesSchemaVersion, Encoding: persistedCompetitionEncoding, ChunkCount: count, PayloadSize: len(payload), PayloadSHA256: fmt.Sprintf("%x", digest), Slug: value.Slug}, chunks, nil
+	return persistedSeriesRecord{
+		SchemaVersion: manifest.SchemaVersion, Encoding: manifest.Encoding, ChunkCount: manifest.ChunkCount,
+		PayloadSize: manifest.PayloadSize, PayloadSHA256: manifest.PayloadSHA256, Slug: value.Slug,
+	}, chunks, nil
 }
 
 func decodeSeries(id series.SpaceID, persisted persistedSeriesRecord, chunks [][]byte) (*series.Series, error) {
-	if persisted.SchemaVersion != persistedSeriesSchemaVersion || persisted.Encoding != persistedCompetitionEncoding || persisted.ChunkCount < 1 || persisted.ChunkCount > maxPersistedSeriesChunks || len(chunks) != persisted.ChunkCount || persisted.PayloadSize < 1 || len(persisted.PayloadSHA256) != sha256.Size*2 || persisted.Slug == "" {
-		return nil, series.ErrInvalidSeries
-	}
-	payload := make([]byte, 0, persisted.PayloadSize)
-	for i, chunk := range chunks {
-		if len(chunk) == 0 || len(chunk) > persistedSeriesChunkSize || (i < len(chunks)-1 && len(chunk) != persistedSeriesChunkSize) {
-			return nil, series.ErrInvalidSeries
-		}
-		payload = append(payload, chunk...)
-	}
-	if len(payload) != persisted.PayloadSize {
-		return nil, series.ErrInvalidSeries
-	}
-	digest := sha256.Sum256(payload)
-	if fmt.Sprintf("%x", digest) != persisted.PayloadSHA256 {
-		return nil, series.ErrInvalidSeries
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(payload))
-	if err != nil {
-		return nil, series.ErrInvalidSeries
-	}
-	raw, readErr := io.ReadAll(io.LimitReader(reader, maxSeriesJSONBytes+1))
-	closeErr := reader.Close()
-	if readErr != nil || closeErr != nil || len(raw) > maxSeriesJSONBytes {
-		return nil, series.ErrInvalidSeries
-	}
 	var value series.Series
-	if err := json.Unmarshal(raw, &value); err != nil || value.SpaceID != id || value.Slug != persisted.Slug || validatePersistentSeries(&value) != nil {
+	if err := seriesFormat.open(chunkedPayload{
+		SchemaVersion: persisted.SchemaVersion, Encoding: persisted.Encoding, ChunkCount: persisted.ChunkCount,
+		PayloadSize: persisted.PayloadSize, PayloadSHA256: persisted.PayloadSHA256,
+	}, chunks, &value); err != nil || value.SpaceID != id || value.Slug != persisted.Slug || validatePersistentSeries(&value) != nil {
 		return nil, series.ErrInvalidSeries
 	}
 	return &value, nil
 }
 
-type seriesGetter interface {
-	Get(context.Context, record.Record) error
-}
-
-func loadSeries(ctx context.Context, getter seriesGetter, id series.SpaceID) (*series.Series, persistedSeriesRecord, error) {
+func loadSeries(ctx context.Context, getter recordGetter, id series.SpaceID) (*series.Series, persistedSeriesRecord, error) {
 	if id == "" || record.ValidateStringID(string(id)) != nil {
 		return nil, persistedSeriesRecord{}, series.ErrInvalidSeries
 	}
 	entry := newPersistedSeriesEntry(id)
-	if err := getter.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return nil, persistedSeriesRecord{}, series.ErrSeriesNotFound
-		}
+	if err := getRequired(ctx, getter, entry.Record, series.ErrSeriesNotFound); err != nil {
 		return nil, persistedSeriesRecord{}, err
 	}
 	persisted := *entry.Data
-	if persisted.SchemaVersion != persistedSeriesSchemaVersion || persisted.Encoding != persistedCompetitionEncoding ||
-		persisted.ChunkCount < 1 || persisted.ChunkCount > maxPersistedSeriesChunks ||
-		persisted.PayloadSize < 1 || persisted.PayloadSize > persisted.ChunkCount*persistedSeriesChunkSize ||
-		persisted.PayloadSize <= (persisted.ChunkCount-1)*persistedSeriesChunkSize ||
-		len(persisted.PayloadSHA256) != sha256.Size*2 || persisted.Slug == "" {
+	if persisted.ChunkCount < 1 || persisted.ChunkCount > maxPersistedSeriesChunks {
 		return nil, persistedSeriesRecord{}, series.ErrInvalidSeries
 	}
-	chunks := make([][]byte, persisted.ChunkCount)
-	for i := range chunks {
-		chunk := newPersistedSeriesChunkEntry(id, i)
-		if err := getter.Get(ctx, chunk.Record); err != nil {
-			return nil, persistedSeriesRecord{}, err
-		}
-		chunks[i] = append([]byte(nil), chunk.Data.Data...)
+	chunks, err := loadChunks(ctx, getter, func(index int) *record.Key { return seriesChunkKey(id, index) }, persisted.ChunkCount)
+	if err != nil {
+		return nil, persistedSeriesRecord{}, err
 	}
 	value, err := decodeSeries(id, persisted, chunks)
 	return value, persisted, err
@@ -523,12 +467,11 @@ func (r *Repository) EnsureSeriesCatalogueBootstrap(
 			pageIndex := existingPersisted.CatalogueOrdinal / seriesCataloguePageSize
 			pageOffset := existingPersisted.CatalogueOrdinal % seriesCataloguePageSize
 			page := newPersistedSeriesCataloguePageEntry(pageIndex)
-			if getErr := tx.Get(txCtx, page.Record); getErr != nil ||
-				!validSeriesCataloguePage(page.Data, pageIndex, manifest.Data.EntryCount) ||
+			if getErr := getRequired(txCtx, tx, page.Record, series.ErrInvalidSeries); getErr != nil {
+				return getErr
+			}
+			if !validSeriesCataloguePage(page.Data, pageIndex, manifest.Data.EntryCount) ||
 				page.Data.SpaceIDs[pageOffset] != value.SpaceID {
-				if getErr != nil && !record.IsNotFound(getErr) {
-					return getErr
-				}
 				return series.ErrInvalidSeries
 			}
 			existingEntry, entryErr := series.CatalogueEntry(existing)
@@ -563,10 +506,7 @@ func (r *Repository) EnsureSeriesCatalogueBootstrap(
 		var page persistedSeriesCataloguePageEntry
 		if pageExists {
 			page = newPersistedSeriesCataloguePageEntry(pageIndex)
-			if getErr := tx.Get(txCtx, page.Record); getErr != nil {
-				if record.IsNotFound(getErr) {
-					return series.ErrInvalidSeries
-				}
+			if getErr := getRequired(txCtx, tx, page.Record, series.ErrInvalidSeries); getErr != nil {
 				return getErr
 			}
 			if !validSeriesCataloguePage(page.Data, pageIndex, manifest.Data.EntryCount) {
@@ -685,10 +625,7 @@ func (r *Repository) GetSeriesBySlug(ctx context.Context, slugValue string) (*se
 	var result *series.Series
 	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		slug := newPersistedSeriesSlugEntry(slugValue)
-		if err := tx.Get(ctx, slug.Record); err != nil {
-			if record.IsNotFound(err) {
-				return series.ErrSeriesNotFound
-			}
+		if err := getRequired(ctx, tx, slug.Record, series.ErrSeriesNotFound); err != nil {
 			return err
 		}
 		if slug.Data.SpaceID == "" {

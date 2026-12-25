@@ -2225,6 +2225,14 @@ func TestManagedAggregateJSONBudgetFitsEffectiveChunkCapacity(t *testing.T) {
 	)
 }
 
+func encodeCompetitionJSON(id competios.CompetitionID, raw []byte) (persistedCompetitionRecord, [][]byte, error) {
+	manifest, chunks, err := competitionFormat.seal(json.RawMessage(raw))
+	return persistedCompetitionRecord{
+		SchemaVersion: manifest.SchemaVersion, Encoding: manifest.Encoding, ChunkCount: manifest.ChunkCount,
+		PayloadSize: manifest.PayloadSize, PayloadSHA256: manifest.PayloadSHA256,
+	}, chunks, err
+}
+
 func deterministicText(seed, length int) string {
 	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	value := uint64(seed + 1)

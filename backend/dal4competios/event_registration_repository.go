@@ -2,9 +2,6 @@ package dal4competios
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"time"
@@ -320,10 +317,7 @@ func (r *Repository) RecordRegistrationChildOutcome(
 	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored = competios.EventRegistrationReceipt{}
 		entry := newEventRegistrationEntry(commandID)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrRegistrationNotFound
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrRegistrationNotFound); getErr != nil {
 			return getErr
 		}
 		current, decodeErr := decodeRegistrationReceipt(*entry.Data, commandID)
@@ -454,10 +448,7 @@ func (r *Repository) GetPaidParticipationAttemptByBooking(
 	}
 	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		booking := newParticipationBookingEntry(reference)
-		if getErr := tx.Get(txCtx, booking.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrRegistrationAttemptNotFound
-			}
+		if getErr := getRequired(txCtx, tx, booking.Record, competios.ErrRegistrationAttemptNotFound); getErr != nil {
 			return getErr
 		}
 		if booking.Data.SchemaVersion != registrationSchemaVersion || booking.Data.BookingReference != reference {
@@ -597,10 +588,7 @@ func (r *Repository) SettleAttendanceProjection(
 	err = r.DB.RunReadwriteTransaction(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
 		stored = competios.AttendanceProjectionRecord{}
 		entry := newAttendanceProjectionEntry(entryID)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrAttendanceProjectionMissing
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrAttendanceProjectionMissing); getErr != nil {
 			return getErr
 		}
 		current, decodeErr := decodeAttendanceProjection(*entry.Data, entryID)
@@ -697,10 +685,7 @@ func (r *Repository) ListEventAttendanceProjections(ctx context.Context, eventID
 
 func loadRegistrationReceiptInTransaction(ctx context.Context, tx dal.ReadSession, commandID string) (competios.EventRegistrationReceipt, error) {
 	entry := newEventRegistrationEntry(commandID)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.EventRegistrationReceipt{}, competios.ErrRegistrationNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrRegistrationNotFound); err != nil {
 		return competios.EventRegistrationReceipt{}, err
 	}
 	return decodeRegistrationReceipt(*entry.Data, commandID)
@@ -708,10 +693,7 @@ func loadRegistrationReceiptInTransaction(ctx context.Context, tx dal.ReadSessio
 
 func loadPaidAttemptInTransaction(ctx context.Context, tx dal.ReadSession, id competios.ParticipationPaymentAttemptID) (competios.PaidParticipationAttempt, error) {
 	entry := newPaidParticipationEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.PaidParticipationAttempt{}, competios.ErrRegistrationAttemptNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrRegistrationAttemptNotFound); err != nil {
 		return competios.PaidParticipationAttempt{}, err
 	}
 	return decodePaidAttempt(*entry.Data, id)
@@ -719,10 +701,7 @@ func loadPaidAttemptInTransaction(ctx context.Context, tx dal.ReadSession, id co
 
 func loadAttendanceProjectionInTransaction(ctx context.Context, tx dal.ReadSession, id competios.EntryID) (competios.AttendanceProjectionRecord, error) {
 	entry := newAttendanceProjectionEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.AttendanceProjectionRecord{}, competios.ErrAttendanceProjectionMissing
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrAttendanceProjectionMissing); err != nil {
 		return competios.AttendanceProjectionRecord{}, err
 	}
 	return decodeAttendanceProjection(*entry.Data, id)
@@ -732,27 +711,21 @@ func encodeRegistrationReceipt(value competios.EventRegistrationReceipt) (persis
 	if competios.ValidateEventRegistrationReceipt(value) != nil {
 		return persistedRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
 	}
-	payload, err := json.Marshal(competios.CloneEventRegistrationReceipt(value))
-	if err != nil || len(payload) == 0 || len(payload) > maxRegistrationJSONBytes {
-		return persistedRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
+	payload, digest, err := sealJSON(competios.CloneEventRegistrationReceipt(value), maxRegistrationJSONBytes, competios.ErrInvalidRegistrationCommand)
+	if err != nil {
+		return persistedRegistrationReceipt{}, err
 	}
-	digest := sha256.Sum256(payload)
 	return persistedRegistrationReceipt{SchemaVersion: registrationSchemaVersion, CommandID: value.CommandID,
 		EventID: value.EventID, AccountID: value.ApplicantAccountID, PayloadHash: value.PayloadHash,
-		Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+		Payload: payload, SHA256: digest}, nil
 }
 
 func decodeRegistrationReceipt(value persistedRegistrationReceipt, commandID string) (competios.EventRegistrationReceipt, error) {
-	if value.SchemaVersion != registrationSchemaVersion || value.CommandID != commandID ||
-		len(value.Payload) == 0 || len(value.Payload) > maxRegistrationJSONBytes {
-		return competios.EventRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
-	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
+	if value.SchemaVersion != registrationSchemaVersion || value.CommandID != commandID {
 		return competios.EventRegistrationReceipt{}, competios.ErrInvalidRegistrationCommand
 	}
 	var decoded competios.EventRegistrationReceipt
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.CommandID != commandID ||
+	if !openJSON(value.Payload, value.SHA256, maxRegistrationJSONBytes, &decoded) || decoded.CommandID != commandID ||
 		decoded.EventID != value.EventID || decoded.ApplicantAccountID != value.AccountID ||
 		decoded.PayloadHash != value.PayloadHash ||
 		competios.ValidateEventRegistrationReceipt(decoded) != nil {
@@ -765,27 +738,21 @@ func encodePaidAttempt(value competios.PaidParticipationAttempt) (persistedPaidA
 	if competios.ValidatePaidParticipationAttemptProjection(value) != nil {
 		return persistedPaidAttempt{}, competios.ErrInvalidRegistrationCommand
 	}
-	payload, err := json.Marshal(value)
-	if err != nil || len(payload) == 0 || len(payload) > maxRegistrationJSONBytes {
-		return persistedPaidAttempt{}, competios.ErrInvalidRegistrationCommand
+	payload, digest, err := sealJSON(value, maxRegistrationJSONBytes, competios.ErrInvalidRegistrationCommand)
+	if err != nil {
+		return persistedPaidAttempt{}, err
 	}
-	digest := sha256.Sum256(payload)
 	return persistedPaidAttempt{SchemaVersion: registrationSchemaVersion, AttemptID: value.AttemptID,
 		BookingReference: value.BookingReference, State: string(value.State), Payload: payload,
-		SHA256: hex.EncodeToString(digest[:])}, nil
+		SHA256: digest}, nil
 }
 
 func decodePaidAttempt(value persistedPaidAttempt, id competios.ParticipationPaymentAttemptID) (competios.PaidParticipationAttempt, error) {
-	if value.SchemaVersion != registrationSchemaVersion || value.AttemptID != id ||
-		len(value.Payload) == 0 || len(value.Payload) > maxRegistrationJSONBytes {
+	if value.SchemaVersion != registrationSchemaVersion || value.AttemptID != id {
 		return competios.PaidParticipationAttempt{}, competios.ErrRegistrationAttemptNotFound
 	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
-		return competios.PaidParticipationAttempt{}, competios.ErrInvalidRegistrationCommand
-	}
 	var decoded competios.PaidParticipationAttempt
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.AttemptID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxRegistrationJSONBytes, &decoded) || decoded.AttemptID != id ||
 		decoded.BookingReference != value.BookingReference || string(decoded.State) != value.State ||
 		competios.ValidatePaidParticipationAttemptProjection(decoded) != nil {
 		return competios.PaidParticipationAttempt{}, competios.ErrInvalidRegistrationCommand
@@ -797,27 +764,21 @@ func encodeAttendanceProjection(value competios.AttendanceProjectionRecord) (per
 	if competios.ValidateAttendanceProjectionRecord(value) != nil {
 		return persistedAttendanceProjection{}, competios.ErrInvalidAttendanceProjection
 	}
-	payload, err := json.Marshal(value)
-	if err != nil || len(payload) == 0 || len(payload) > maxRegistrationJSONBytes {
-		return persistedAttendanceProjection{}, competios.ErrInvalidAttendanceProjection
+	payload, digest, err := sealJSON(value, maxRegistrationJSONBytes, competios.ErrInvalidAttendanceProjection)
+	if err != nil {
+		return persistedAttendanceProjection{}, err
 	}
-	digest := sha256.Sum256(payload)
 	return persistedAttendanceProjection{SchemaVersion: registrationSchemaVersion, EntryID: value.EntryID,
 		EventID: value.EventID, State: string(value.State), EnqueuedAt: value.EnqueuedAt.UTC(),
-		Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+		Payload: payload, SHA256: digest}, nil
 }
 
 func decodeAttendanceProjection(value persistedAttendanceProjection, id competios.EntryID) (competios.AttendanceProjectionRecord, error) {
-	if value.SchemaVersion != registrationSchemaVersion || value.EntryID != id ||
-		len(value.Payload) == 0 || len(value.Payload) > maxRegistrationJSONBytes {
+	if value.SchemaVersion != registrationSchemaVersion || value.EntryID != id {
 		return competios.AttendanceProjectionRecord{}, competios.ErrAttendanceProjectionMissing
 	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
-		return competios.AttendanceProjectionRecord{}, competios.ErrInvalidAttendanceProjection
-	}
 	var decoded competios.AttendanceProjectionRecord
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.EntryID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxRegistrationJSONBytes, &decoded) || decoded.EntryID != id ||
 		decoded.EventID != value.EventID || string(decoded.State) != value.State ||
 		competios.ValidateAttendanceProjectionRecord(decoded) != nil {
 		return competios.AttendanceProjectionRecord{}, competios.ErrInvalidAttendanceProjection

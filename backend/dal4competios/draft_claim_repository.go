@@ -83,7 +83,7 @@ type draftClaimOwnerAppendPlan struct {
 
 func loadDraftClaimOwnerRemovalPlan(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	draft *competios.Draft,
 	persisted persistedDraftRecord,
@@ -158,7 +158,7 @@ func loadDraftClaimOwnerRemovalPlan(
 
 func loadDraftClaimOwnerAppendPlan(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 ) (draftClaimOwnerAppendPlan, error) {
 	index, hasIndex, err := loadDraftOwnerIndex(ctx, getter, principal)

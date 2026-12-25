@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"time"
@@ -79,10 +78,7 @@ func (r *OrganiserOperationsRepository) GetOrganiserOperation(ctx context.Contex
 	var result api4competiosapp.OrganiserOperationRecord
 	err := r.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
 		entry := newOrganiserOperationEntry(hash)
-		if err := tx.Get(ctx, entry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return api4competios.ErrNotFound
-			}
+		if err := getRequired(ctx, tx, entry.Record, api4competios.ErrNotFound); err != nil {
 			return err
 		}
 		value, err := decodeOrganiserOperation(*entry.Data, hash)
@@ -111,10 +107,7 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 		// into an attempt that takes a different, non-executing path.
 		execute = false
 		entry := newOrganiserOperationEntry(hash)
-		if err := tx.Get(ctx, entry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return api4competios.ErrNotFound
-			}
+		if err := getRequired(ctx, tx, entry.Record, api4competios.ErrNotFound); err != nil {
 			return err
 		}
 		value, err := decodeOrganiserOperation(*entry.Data, hash)
@@ -170,10 +163,7 @@ func (r *OrganiserOperationsRepository) CompleteOrganiserOperation(ctx context.C
 	}
 	return r.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		entry := newOrganiserOperationEntry(hash)
-		if err := tx.Get(ctx, entry.Record); err != nil {
-			if record.IsNotFound(err) {
-				return api4competios.ErrNotFound
-			}
+		if err := getRequired(ctx, tx, entry.Record, api4competios.ErrNotFound); err != nil {
 			return err
 		}
 		value, err := decodeOrganiserOperation(*entry.Data, hash)
@@ -275,20 +265,16 @@ func encodeOrganiserOperation(value api4competiosapp.OrganiserOperationRecord) (
 	if !validOrganiserOperationRecord(value) {
 		return persistedOrganiserOperation{}, api4competios.ErrInvalid
 	}
-	payload, err := json.Marshal(value)
-	if err != nil || len(payload) == 0 || len(payload) > maxOrganiserOperationBytes {
-		return persistedOrganiserOperation{}, api4competios.ErrInvalid
+	payload, digest, err := sealJSON(value, maxOrganiserOperationBytes, api4competios.ErrInvalid)
+	if err != nil {
+		return persistedOrganiserOperation{}, err
 	}
-	sum := sha256.Sum256(payload)
-	return persistedOrganiserOperation{Schema: organiserOperationSchema, Payload: append([]byte(nil), payload...), SHA256: hex.EncodeToString(sum[:]), ExpiresAt: value.ExpiresAt.UTC(), RetireAt: organiserOperationRetireAt(value)}, nil
+	return persistedOrganiserOperation{Schema: organiserOperationSchema, Payload: payload, SHA256: digest, ExpiresAt: value.ExpiresAt.UTC(), RetireAt: organiserOperationRetireAt(value)}, nil
 }
 func decodeOrganiserOperation(value persistedOrganiserOperation, expected string) (api4competiosapp.OrganiserOperationRecord, error) {
 	var result api4competiosapp.OrganiserOperationRecord
-	if value.Schema != organiserOperationSchema || len(value.Payload) == 0 || len(value.Payload) > maxOrganiserOperationBytes || !validHash(value.SHA256) {
-		return result, api4competios.ErrInvalid
-	}
-	sum := sha256.Sum256(value.Payload)
-	if json.Unmarshal(value.Payload, &result) != nil || hex.EncodeToString(sum[:]) != value.SHA256 || result.Hash != expected || !validOrganiserOperationRecord(result) || !value.ExpiresAt.Equal(result.ExpiresAt) || !value.RetireAt.Equal(organiserOperationRetireAt(result)) {
+	if value.Schema != organiserOperationSchema || !openJSON(value.Payload, value.SHA256, maxOrganiserOperationBytes, &result) ||
+		result.Hash != expected || !validOrganiserOperationRecord(result) || !value.ExpiresAt.Equal(result.ExpiresAt) || !value.RetireAt.Equal(organiserOperationRetireAt(result)) {
 		return api4competiosapp.OrganiserOperationRecord{}, api4competios.ErrInvalid
 	}
 	return result, nil

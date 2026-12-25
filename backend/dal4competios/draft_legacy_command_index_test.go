@@ -145,7 +145,7 @@ func TestDraftScopedCommandLegacyIndexConflictSummary(t *testing.T) {
 }
 
 type legacyHistoryRejectingGetter struct {
-	competitionGetter
+	recordGetter
 	reads []string
 }
 
@@ -161,7 +161,7 @@ func (g *legacyHistoryRejectingGetter) Get(ctx context.Context, target record.Re
 			return fmt.Errorf("active command lookup read legacy history: %s", path)
 		}
 	}
-	return g.competitionGetter.Get(ctx, target)
+	return g.recordGetter.Get(ctx, target)
 }
 
 func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
@@ -174,7 +174,7 @@ func TestActiveDraftScopedCommandLookupDoesNotReadLegacyHistory(t *testing.T) {
 	}
 	if err := db.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		txCtx = context.WithValue(txCtx, draftScopedCommandNamespaceSnapshotContextKey{}, active)
-		getter := &legacyHistoryRejectingGetter{competitionGetter: tx}
+		getter := &legacyHistoryRejectingGetter{recordGetter: tx}
 		matched, err := checkDraftScopedCommand(txCtx, getter, principal, scope)
 		if err != nil {
 			return err

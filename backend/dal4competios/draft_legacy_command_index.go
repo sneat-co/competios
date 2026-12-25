@@ -485,7 +485,7 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 
 func loadDraftScopedCommandLegacySummary(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	principal competios.DraftOwner,
 	manifest *persistedDraftScopedCommandNamespace,
 	commandID string,
@@ -512,10 +512,7 @@ func loadDraftScopedCommandLegacySummary(
 		bucketNumber,
 		bucketDigest,
 	)
-	if err := getter.Get(ctx, bucketEntry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return nil, competios.ErrInvalidDraft
-		}
+	if err := getRequired(ctx, getter, bucketEntry.Record, competios.ErrInvalidDraft); err != nil {
 		return nil, err
 	}
 	bucket := bucketEntry.Data
@@ -561,10 +558,7 @@ func loadDraftScopedCommandLegacySummary(
 		bucketDigest,
 		pageNumber,
 	)
-	if err := getter.Get(ctx, pageEntry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return nil, competios.ErrInvalidDraft
-		}
+	if err := getRequired(ctx, getter, pageEntry.Record, competios.ErrInvalidDraft); err != nil {
 		return nil, err
 	}
 	page := pageEntry.Data

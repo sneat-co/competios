@@ -2,13 +2,8 @@
 package dal4competios
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"io"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -23,11 +18,16 @@ const (
 	chunksCollection       = "chunks"
 
 	persistedCompetitionSchemaVersion = 2
-	persistedCompetitionEncoding      = "json+gzip"
+	persistedCompetitionEncoding      = chunkedPayloadEncoding
 	persistedCompetitionChunkSize     = 256 * 1024
 	maxPersistedCompetitionChunks     = 32
 	maxCompetitionJSONBytes           = 32 * 1024 * 1024
 )
+
+var competitionFormat = chunkedFormat{
+	schemaVersion: persistedCompetitionSchemaVersion, chunkSize: persistedCompetitionChunkSize,
+	maxChunks: maxPersistedCompetitionChunks, maxJSONBytes: maxCompetitionJSONBytes,
+}
 
 // extensionKey is the canonical root for every Competios-owned Firestore key.
 // It mirrors the extension-key construction used by other extensions (for
@@ -183,9 +183,7 @@ type persistedCompetitionRecord struct {
 	SourceDraftID competios.DraftID `json:"sourceDraftID,omitempty" firestore:"sourceDraftID,omitempty"`
 }
 
-type persistedCompetitionChunk struct {
-	Data []byte `json:"data" firestore:"data"`
-}
+type persistedCompetitionChunk = persistedChunk
 
 type persistedCompetitionEntry = record.DataWithID[string, *persistedCompetitionRecord]
 type persistedCompetitionChunkEntry = record.DataWithID[string, *persistedCompetitionChunk]
@@ -224,57 +222,13 @@ func encodeCompetition(
 	if err := competition.Validate(); err != nil {
 		return persistedCompetitionRecord{}, nil, err
 	}
-	competitionJSON, err := json.Marshal(competition)
+	manifest, chunks, err := competitionFormat.seal(competition)
 	if err != nil {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf("encode competition %q: %w", competition.ID, err)
+		return persistedCompetitionRecord{}, nil, fmt.Errorf("%w: encode competition %q: %w", competios.ErrInvalidCompetition, competition.ID, err)
 	}
-	return encodeCompetitionJSON(competition.ID, competitionJSON)
-}
-
-func encodeCompetitionJSON(
-	competitionID competios.CompetitionID,
-	competitionJSON []byte,
-) (persistedCompetitionRecord, [][]byte, error) {
-	if len(competitionJSON) > maxCompetitionJSONBytes {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf(
-			"%w: competition %q JSON is %d bytes",
-			competios.ErrInvalidCompetition,
-			competitionID,
-			len(competitionJSON),
-		)
-	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write(competitionJSON); err != nil {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf("compress competition %q: %w", competitionID, err)
-	}
-	if err := writer.Close(); err != nil {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf("compress competition %q: %w", competitionID, err)
-	}
-	payload := compressed.Bytes()
-	chunkCount := (len(payload) + persistedCompetitionChunkSize - 1) /
-		persistedCompetitionChunkSize
-	if chunkCount < 1 || chunkCount > maxPersistedCompetitionChunks {
-		return persistedCompetitionRecord{}, nil, fmt.Errorf(
-			"%w: competition %q requires %d persistence chunks",
-			competios.ErrInvalidCompetition,
-			competitionID,
-			chunkCount,
-		)
-	}
-	chunks := make([][]byte, chunkCount)
-	for index := range chunks {
-		start := index * persistedCompetitionChunkSize
-		end := min(start+persistedCompetitionChunkSize, len(payload))
-		chunks[index] = append([]byte(nil), payload[start:end]...)
-	}
-	checksum := sha256.Sum256(payload)
 	return persistedCompetitionRecord{
-		SchemaVersion: persistedCompetitionSchemaVersion,
-		Encoding:      persistedCompetitionEncoding,
-		ChunkCount:    chunkCount,
-		PayloadSize:   len(payload),
-		PayloadSHA256: fmt.Sprintf("%x", checksum),
+		SchemaVersion: manifest.SchemaVersion, Encoding: manifest.Encoding, ChunkCount: manifest.ChunkCount,
+		PayloadSize: manifest.PayloadSize, PayloadSHA256: manifest.PayloadSHA256,
 	}, chunks, nil
 }
 
@@ -283,56 +237,11 @@ func decodeCompetition(
 	persisted persistedCompetitionRecord,
 	chunks [][]byte,
 ) (*competios.Competition, error) {
-	if persisted.SchemaVersion != persistedCompetitionSchemaVersion ||
-		persisted.Encoding != persistedCompetitionEncoding ||
-		persisted.ChunkCount < 1 ||
-		persisted.ChunkCount > maxPersistedCompetitionChunks ||
-		persisted.ChunkCount != len(chunks) ||
-		persisted.PayloadSize < 1 ||
-		persisted.PayloadSize > persisted.ChunkCount*persistedCompetitionChunkSize ||
-		persisted.PayloadSize <=
-			(persisted.ChunkCount-1)*persistedCompetitionChunkSize ||
-		len(persisted.PayloadSHA256) != sha256.Size*2 {
-		return nil, fmt.Errorf(
-			"decode competition %q: invalid persistence manifest",
-			competitionID,
-		)
-	}
-	payload := make([]byte, 0, persisted.PayloadSize)
-	for index, chunk := range chunks {
-		if len(chunk) == 0 || len(chunk) > persistedCompetitionChunkSize {
-			return nil, fmt.Errorf("decode competition %q: invalid chunk", competitionID)
-		}
-		if index < len(chunks)-1 &&
-			len(chunk) != persistedCompetitionChunkSize {
-			return nil, fmt.Errorf("decode competition %q: short non-final chunk", competitionID)
-		}
-		payload = append(payload, chunk...)
-	}
-	if len(payload) != persisted.PayloadSize {
-		return nil, fmt.Errorf("decode competition %q: payload size mismatch", competitionID)
-	}
-	checksum := sha256.Sum256(payload)
-	if fmt.Sprintf("%x", checksum) != persisted.PayloadSHA256 {
-		return nil, fmt.Errorf("decode competition %q: payload checksum mismatch", competitionID)
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("decode competition %q: open compressed payload: %w", competitionID, err)
-	}
-	competitionJSON, err := io.ReadAll(io.LimitReader(reader, maxCompetitionJSONBytes+1))
-	closeErr := reader.Close()
-	if err != nil {
-		return nil, fmt.Errorf("decode competition %q: decompress payload: %w", competitionID, err)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("decode competition %q: close compressed payload: %w", competitionID, closeErr)
-	}
-	if len(competitionJSON) > maxCompetitionJSONBytes {
-		return nil, fmt.Errorf("decode competition %q: decompressed payload is too large", competitionID)
-	}
 	var competition competios.Competition
-	if err := json.Unmarshal(competitionJSON, &competition); err != nil {
+	if err := competitionFormat.open(chunkedPayload{
+		SchemaVersion: persisted.SchemaVersion, Encoding: persisted.Encoding, ChunkCount: persisted.ChunkCount,
+		PayloadSize: persisted.PayloadSize, PayloadSHA256: persisted.PayloadSHA256,
+	}, chunks, &competition); err != nil {
 		return nil, fmt.Errorf("decode competition %q: %w", competitionID, err)
 	}
 	if competition.ID != competitionID {
@@ -358,23 +267,16 @@ func validatePersistentCompetitionID(competitionID competios.CompetitionID) erro
 	return nil
 }
 
-type competitionGetter interface {
-	Get(ctx context.Context, record record.Record) error
-}
-
 func loadCompetition(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	competitionID competios.CompetitionID,
 ) (*competios.Competition, persistedCompetitionRecord, error) {
 	if err := validatePersistentCompetitionID(competitionID); err != nil {
 		return nil, persistedCompetitionRecord{}, err
 	}
 	entry := newPersistedCompetitionEntry(competitionID)
-	if err := getter.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return nil, persistedCompetitionRecord{}, competios.ErrCompetitionNotFound
-		}
+	if err := getRequired(ctx, getter, entry.Record, competios.ErrCompetitionNotFound); err != nil {
 		return nil, persistedCompetitionRecord{}, err
 	}
 	persisted := *entry.Data
@@ -390,13 +292,9 @@ func loadCompetition(
 	if competios.IsDraftCompetitionID(competitionID) && persisted.SourceDraftID == "" {
 		return nil, persistedCompetitionRecord{}, competios.ErrInvalidCompetition
 	}
-	chunks := make([][]byte, persisted.ChunkCount)
-	for index := range chunks {
-		chunkEntry := newPersistedCompetitionChunkEntry(competitionID, index)
-		if err := getter.Get(ctx, chunkEntry.Record); err != nil {
-			return nil, persistedCompetitionRecord{}, err
-		}
-		chunks[index] = append([]byte(nil), chunkEntry.Data.Data...)
+	chunks, err := loadChunks(ctx, getter, func(index int) *record.Key { return competitionChunkKey(competitionID, index) }, persisted.ChunkCount)
+	if err != nil {
+		return nil, persistedCompetitionRecord{}, err
 	}
 	competition, err := decodeCompetition(competitionID, persisted, chunks)
 	return competition, persisted, err
@@ -408,7 +306,7 @@ func loadCompetition(
 // competition.
 func loadAndValidateCompetitionSource(
 	ctx context.Context,
-	getter competitionGetter,
+	getter recordGetter,
 	competitionID competios.CompetitionID,
 	competition *competios.Competition,
 	persisted persistedCompetitionRecord,

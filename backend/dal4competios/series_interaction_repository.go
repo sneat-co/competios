@@ -2,8 +2,6 @@ package dal4competios
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -366,33 +364,30 @@ func (r *SeriesInteractionRepository) validateInteraction(value seriesinteractio
 }
 
 func newInteractionPersistence(value seriesinteraction.StoredInteraction) (persistedSeriesInteraction, error) {
-	payload, err := json.Marshal(cloneStoredInteraction(value))
-	if err != nil || len(payload) == 0 || len(payload) > maxSeriesInteractionPayloadBytes {
-		return persistedSeriesInteraction{}, seriesinteraction.ErrInvalidInteraction
+	payload, digest, err := sealJSON(cloneStoredInteraction(value), maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
+	if err != nil {
+		return persistedSeriesInteraction{}, err
 	}
-	sum := sha256.Sum256(payload)
-	return persistedSeriesInteraction{SchemaVersion: seriesInteractionSchemaVersion, Payload: append([]byte(nil), payload...), PayloadSHA256: hex.EncodeToString(sum[:]), ExpiresAt: value.ExpiresAt.UTC()}, nil
+	return persistedSeriesInteraction{SchemaVersion: seriesInteractionSchemaVersion, Payload: payload, PayloadSHA256: digest, ExpiresAt: value.ExpiresAt.UTC()}, nil
 }
 
 func newCommandPersistence(value seriesinteraction.StoredCommand) (persistedSeriesInteraction, error) {
-	payload, err := json.Marshal(cloneStoredCommand(value))
-	if err != nil || len(payload) == 0 || len(payload) > maxSeriesInteractionPayloadBytes || !seriesinteraction.ValidateStoredCommand(value) {
+	payload, digest, err := sealJSON(cloneStoredCommand(value), maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
+	if err != nil || !seriesinteraction.ValidateStoredCommand(value) {
 		return persistedSeriesInteraction{}, seriesinteraction.ErrInvalidInteraction
 	}
-	sum := sha256.Sum256(payload)
-	return persistedSeriesInteraction{SchemaVersion: seriesInteractionSchemaVersion, Payload: append([]byte(nil), payload...), PayloadSHA256: hex.EncodeToString(sum[:])}, nil
+	return persistedSeriesInteraction{SchemaVersion: seriesInteractionSchemaVersion, Payload: payload, PayloadSHA256: digest}, nil
 }
 
 func newOperationClaimPersistence(value persistedOperationClaim) (persistedSeriesInteraction, error) {
 	if !seriesinteraction.ValidStorageHash(value.OperationKey) || !seriesinteraction.ValidStorageHash(value.CommandHash) {
 		return persistedSeriesInteraction{}, seriesinteraction.ErrInvalidInteraction
 	}
-	payload, err := json.Marshal(value)
-	if err != nil || len(payload) == 0 || len(payload) > maxSeriesInteractionPayloadBytes {
-		return persistedSeriesInteraction{}, seriesinteraction.ErrInvalidInteraction
+	payload, digest, err := sealJSON(value, maxSeriesInteractionPayloadBytes, seriesinteraction.ErrInvalidInteraction)
+	if err != nil {
+		return persistedSeriesInteraction{}, err
 	}
-	sum := sha256.Sum256(payload)
-	return persistedSeriesInteraction{SchemaVersion: seriesInteractionSchemaVersion, Payload: append([]byte(nil), payload...), PayloadSHA256: hex.EncodeToString(sum[:])}, nil
+	return persistedSeriesInteraction{SchemaVersion: seriesInteractionSchemaVersion, Payload: payload, PayloadSHA256: digest}, nil
 }
 
 func decodeInteractionPersistence(value persistedSeriesInteraction, expectedHash string) (seriesinteraction.StoredInteraction, error) {
@@ -429,19 +424,14 @@ func decodeOperationClaimPersistence(value persistedSeriesInteraction, expectedK
 }
 
 func validateInteractionPersistence(value persistedSeriesInteraction, target any) error {
-	if value.SchemaVersion != seriesInteractionSchemaVersion || len(value.Payload) == 0 || len(value.Payload) > maxSeriesInteractionPayloadBytes || len(value.PayloadSHA256) != sha256.Size*2 {
-		return seriesinteraction.ErrInvalidInteraction
-	}
-	sum := sha256.Sum256(value.Payload)
-	if hex.EncodeToString(sum[:]) != value.PayloadSHA256 || json.Unmarshal(value.Payload, target) != nil {
+	if value.SchemaVersion != seriesInteractionSchemaVersion || !openJSON(value.Payload, value.PayloadSHA256, maxSeriesInteractionPayloadBytes, target) {
 		return seriesinteraction.ErrInvalidInteraction
 	}
 	return nil
 }
 
 func storageCommandHash(commandID string) string {
-	sum := sha256.Sum256([]byte(commandID))
-	return hex.EncodeToString(sum[:])
+	return sha256Hex([]byte(commandID))
 }
 
 func mapInteractionReadError(err error) error {

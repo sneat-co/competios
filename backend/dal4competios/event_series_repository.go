@@ -2,9 +2,6 @@ package dal4competios
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"sort"
 
@@ -196,10 +193,7 @@ func (r *Repository) GetEventSeriesBySlug(ctx context.Context, slug string) (res
 	}
 	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newEventSlugEntry(slug)
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrSeriesNotFound
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrSeriesNotFound); getErr != nil {
 			return getErr
 		}
 		if entry.Data.SchemaVersion != eventSchemaVersion || entry.Data.Slug != slug || entry.Data.SeriesSpaceID == "" {
@@ -247,10 +241,7 @@ func (r *Repository) GetEventSeriesEditionByPath(ctx context.Context, path strin
 	}
 	err = r.DB.RunReadonlyTransaction(ctx, func(txCtx context.Context, tx dal.ReadTransaction) error {
 		entry := newSeriesReservationEntry(eventSeriesEditionPathKey(path))
-		if getErr := tx.Get(txCtx, entry.Record); getErr != nil {
-			if record.IsNotFound(getErr) {
-				return competios.ErrSeriesNotFound
-			}
+		if getErr := getRequired(txCtx, tx, entry.Record, competios.ErrSeriesNotFound); getErr != nil {
 			return getErr
 		}
 		if entry.Data.SchemaVersion != eventSchemaVersion || entry.Data.Value != path {
@@ -475,10 +466,7 @@ func readEditionRouteClaimsInTransaction(ctx context.Context, tx dal.ReadwriteTr
 
 func loadEventSeriesInTransaction(ctx context.Context, tx dal.ReadSession, id competios.SeriesSpaceID) (competios.EventSeriesRecord, error) {
 	entry := newEventSeriesEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.EventSeriesRecord{}, competios.ErrSeriesNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrSeriesNotFound); err != nil {
 		return competios.EventSeriesRecord{}, err
 	}
 	return decodeEventSeriesRecord(*entry.Data, id)
@@ -486,10 +474,7 @@ func loadEventSeriesInTransaction(ctx context.Context, tx dal.ReadSession, id co
 
 func loadSeriesAttachmentInTransaction(ctx context.Context, tx dal.ReadSession, id competios.EventID) (competios.SeriesEditionAttachment, error) {
 	entry := newEventSeriesAttachmentEntry(id)
-	if err := tx.Get(ctx, entry.Record); err != nil {
-		if record.IsNotFound(err) {
-			return competios.SeriesEditionAttachment{}, competios.ErrSeriesNotFound
-		}
+	if err := getRequired(ctx, tx, entry.Record, competios.ErrSeriesNotFound); err != nil {
 		return competios.SeriesEditionAttachment{}, err
 	}
 	return decodeSeriesEditionAttachment(*entry.Data, id)
@@ -499,33 +484,23 @@ func encodeEventSeriesRecord(value competios.EventSeriesRecord) (persistedEventS
 	if competios.ValidateEventSeriesReceipt(value.Receipt, value.Series) != nil {
 		return persistedEventSeriesRecord{}, competios.ErrInvalidSeriesRecord
 	}
-	clone, err := competios.CloneEventSeriesRecord(value)
+	payload, digest, err := sealJSON(value, maxEventJSONBytes, competios.ErrInvalidSeriesRecord)
 	if err != nil {
 		return persistedEventSeriesRecord{}, err
 	}
-	payload, err := json.Marshal(clone)
-	if err != nil || len(payload) == 0 || len(payload) > maxEventJSONBytes {
-		return persistedEventSeriesRecord{}, competios.ErrInvalidSeriesRecord
-	}
-	digest := sha256.Sum256(payload)
-	return persistedEventSeriesRecord{SchemaVersion: eventSchemaVersion, SeriesSpaceID: clone.Series.SeriesSpaceID,
-		OwnerSpaceID: clone.Series.OwnerSpaceID, Slug: clone.Series.Slug, Version: clone.Series.Version,
-		Payload: payload, SHA256: hex.EncodeToString(digest[:])}, nil
+	return persistedEventSeriesRecord{SchemaVersion: eventSchemaVersion, SeriesSpaceID: value.Series.SeriesSpaceID,
+		OwnerSpaceID: value.Series.OwnerSpaceID, Slug: value.Series.Slug, Version: value.Series.Version,
+		Payload: payload, SHA256: digest}, nil
 }
 
 // decodeEventSeriesRecord re-derives every indexed field from the payload, so
 // an out-of-band edit to an index field cannot change what a read returns.
 func decodeEventSeriesRecord(value persistedEventSeriesRecord, id competios.SeriesSpaceID) (competios.EventSeriesRecord, error) {
-	if value.SchemaVersion != eventSchemaVersion || value.SeriesSpaceID != id || len(value.Payload) == 0 ||
-		len(value.Payload) > maxEventJSONBytes {
-		return competios.EventSeriesRecord{}, competios.ErrInvalidSeriesRecord
-	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
+	if value.SchemaVersion != eventSchemaVersion || value.SeriesSpaceID != id {
 		return competios.EventSeriesRecord{}, competios.ErrInvalidSeriesRecord
 	}
 	var decoded competios.EventSeriesRecord
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.Series == nil || decoded.Series.SeriesSpaceID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxEventJSONBytes, &decoded) || decoded.Series == nil || decoded.Series.SeriesSpaceID != id ||
 		decoded.Series.OwnerSpaceID != value.OwnerSpaceID || decoded.Series.Slug != value.Slug ||
 		decoded.Series.Version != value.Version ||
 		competios.ValidateEventSeriesReceipt(decoded.Receipt, decoded.Series) != nil {
@@ -535,27 +510,21 @@ func decodeEventSeriesRecord(value persistedEventSeriesRecord, id competios.Seri
 }
 
 func encodeSeriesEditionAttachment(value competios.SeriesEditionAttachment) (persistedSeriesEditionAttachment, error) {
-	payload, err := json.Marshal(competios.CloneSeriesEditionAttachment(value))
-	if err != nil || len(payload) == 0 || len(payload) > maxEventJSONBytes {
-		return persistedSeriesEditionAttachment{}, competios.ErrInvalidSeriesRecord
+	payload, digest, err := sealJSON(competios.CloneSeriesEditionAttachment(value), maxEventJSONBytes, competios.ErrInvalidSeriesRecord)
+	if err != nil {
+		return persistedSeriesEditionAttachment{}, err
 	}
-	digest := sha256.Sum256(payload)
 	return persistedSeriesEditionAttachment{SchemaVersion: eventSchemaVersion, EventID: value.EventID,
 		SeriesSpaceID: value.SeriesSpaceID, CanonicalPath: value.CanonicalPath, Payload: payload,
-		SHA256: hex.EncodeToString(digest[:])}, nil
+		SHA256: digest}, nil
 }
 
 func decodeSeriesEditionAttachment(value persistedSeriesEditionAttachment, id competios.EventID) (competios.SeriesEditionAttachment, error) {
-	if value.SchemaVersion != eventSchemaVersion || value.EventID != id || len(value.Payload) == 0 ||
-		len(value.Payload) > maxEventJSONBytes {
-		return competios.SeriesEditionAttachment{}, competios.ErrInvalidSeriesRecord
-	}
-	digest := sha256.Sum256(value.Payload)
-	if value.SHA256 != hex.EncodeToString(digest[:]) {
+	if value.SchemaVersion != eventSchemaVersion || value.EventID != id {
 		return competios.SeriesEditionAttachment{}, competios.ErrInvalidSeriesRecord
 	}
 	var decoded competios.SeriesEditionAttachment
-	if json.Unmarshal(value.Payload, &decoded) != nil || decoded.EventID != id ||
+	if !openJSON(value.Payload, value.SHA256, maxEventJSONBytes, &decoded) || decoded.EventID != id ||
 		decoded.SeriesSpaceID != value.SeriesSpaceID || decoded.CanonicalPath != value.CanonicalPath ||
 		competios.ValidateSeriesContribution(decoded.Contribution) != nil {
 		return competios.SeriesEditionAttachment{}, competios.ErrInvalidSeriesRecord
