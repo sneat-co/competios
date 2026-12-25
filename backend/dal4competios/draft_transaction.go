@@ -187,7 +187,6 @@ func (p draftOwnerAppendPlan) write(ctx context.Context, tx dal.ReadwriteTransac
 // draftCreation is what the two commands that create a draft have in common.
 type draftCreation struct {
 	action         competios.DraftCreationAction
-	commandID      string
 	owner          competios.DraftOwner
 	gameID         string
 	rulesetVersion string

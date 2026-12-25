@@ -110,8 +110,6 @@ func competitionChunkInsertPoint(index int) string {
 
 type persistedDraftPayload = chunkedPayload
 
-type persistedDraftChunk = persistedChunk
-
 // Every hashed storage key repeats its natural-key fields. This makes a hash
 // collision or a copied/corrupt document fail closed before it is acted on.
 type persistedDraftRecord struct {

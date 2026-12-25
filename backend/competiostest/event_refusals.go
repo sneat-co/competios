@@ -126,7 +126,7 @@ func checkEventRefusals(repository EventRepositoryHarness) []error {
 	})
 	stored, err := repository.GetEvent(ctx, eventID)
 	if err != nil || !reflect.DeepEqual(stored, current) {
-		violations = append(violations, fmt.Errorf("Event after refused commands = (%+v, %v)", stored.Event, err))
+		violations = append(violations, fmt.Errorf("event after refused commands = (%+v, %v)", stored.Event, err))
 	}
 	violations = append(violations, checkRefusals([]refusal{
 		{"publication reusing a command for another payload", competios.ErrCommandConflict, func() error {

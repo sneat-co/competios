@@ -250,13 +250,11 @@ func TestConformanceSuitesNoticeEveryWrongAnswer(t *testing.T) {
 
 type faultyProduction struct {
 	series.Repository
-	editions       series.EditionSlugIdentityRepository
-	competitions   competios.Repository
-	qualifications competios.QualificationRepository
-	authority      TournamentInteractionAuthority
-	creators       TournamentCreatorResolver
-	personal       TournamentPersonalStatePort
-	script         *faulttest.Script
+	editions  series.EditionSlugIdentityRepository
+	authority TournamentInteractionAuthority
+	creators  TournamentCreatorResolver
+	personal  TournamentPersonalStatePort
+	script    *faulttest.Script
 }
 
 func (p faultyProduction) Get(ctx context.Context, id series.SpaceID) (*series.Series, error) {
