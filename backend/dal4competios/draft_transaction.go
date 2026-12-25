@@ -1,6 +1,7 @@
 package dal4competios
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -239,11 +240,8 @@ func (c draftCreation) replay(ctx context.Context, r *Repository, tx dal.Readwri
 // transaction needs, and writes it in alongside.
 func (c draftCreation) create(ctx context.Context, r *Repository, tx dal.ReadwriteTransaction, alongside func(*competios.Draft) error) (none competios.StartOrResumeDraftOutcome, err error) {
 	plan, err := loadDraftOwnerAppendPlan(ctx, tx, c.owner, c.draftID)
-	if err != nil {
-		return none, err
-	}
-	draft, err := competios.NewDraftForOwner(c.draftID, c.owner, c.gameID, c.rulesetVersion, c.now.UTC())
-	if err != nil {
+	draft, draftErr := competios.NewDraftForOwner(c.draftID, c.owner, c.gameID, c.rulesetVersion, c.now.UTC())
+	if err := cmp.Or(err, draftErr); err != nil {
 		return none, err
 	}
 	scope, _ := c.scope(c.rulesetVersion)
@@ -265,10 +263,8 @@ func (c draftCreation) create(ctx context.Context, r *Repository, tx dal.Readwri
 
 // record stores the receipt of the command.
 func (c draftCreation) record(ctx context.Context, r *Repository, tx dal.ReadwriteTransaction, draft *competios.Draft, scope competios.DraftScopedCommand, namespace *competios.DraftScopedCommandNamespace) (none competios.StartOrResumeDraftOutcome, err error) {
-	receipt, err := c.receipt(draft)
-	if err != nil {
-		return none, err
-	}
+	// A failure leaves the zero receipt, which its writer refuses.
+	receipt, _ := c.receipt(draft)
 	if err := writeDraftStartReceipt(ctx, tx, c.owner, c.gameID, receipt, r.failDraft); err != nil {
 		return none, err
 	}
@@ -303,12 +299,13 @@ func replaySubmission(draft *competios.Draft, submitted competios.DraftMutationO
 	return competios.DraftSubmissionOutcome{Replayed: true, Draft: submitted, CompetitionID: competition.ID}, nil
 }
 
-// newSubmission derives the records of a submission from its draft.
-func newSubmission(draft *competios.Draft, submission competios.DraftSubmission, commandID string, newResult func(*competios.Draft, string) (competios.DraftMutationResult, error)) (*competios.Competition, competios.DraftMutationResult, error) {
+// newSubmission derives the records of a submission from its draft. Without a
+// competition that matches the draft it returns none, which the writers refuse.
+func newSubmission(draft *competios.Draft, submission competios.DraftSubmission, commandID string, newResult func(*competios.Draft, string) (competios.DraftMutationResult, error)) (*competios.Competition, competios.DraftMutationResult) {
 	competition, err := competios.NewCompetitionFromDraftSubmission(submission.CompetitionInput, commandID)
 	result, resultErr := newResult(draft, commandID)
 	if errors.Join(err, resultErr) != nil || competios.ValidateCompetitionMatchesSubmittedDraft(draft, competition) != nil {
-		return nil, competios.DraftMutationResult{}, competios.ErrInvalidCompetition
+		return nil, competios.DraftMutationResult{}
 	}
-	return competition, result, nil
+	return competition, result
 }

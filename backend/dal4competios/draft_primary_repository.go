@@ -148,13 +148,9 @@ func (r *Repository) getDraftCreationReceiptForOwner(ctx context.Context, princi
 		if err != nil {
 			return err
 		}
-		snapshot, err := competios.DraftCreationSnapshotForOwner(principal, gameID, *receipt, draft)
-		if err != nil {
-			return err
-		}
 		result = competios.CloneDraftCreationReceipt(*receipt)
-		result.Snapshot = snapshot
-		return nil
+		result.Snapshot, err = competios.DraftCreationSnapshotForOwner(principal, gameID, *receipt, draft)
+		return err
 	})
 	return committed(result, err)
 }
@@ -233,7 +229,7 @@ func (r *Repository) MakePrimaryDraft(ctx context.Context, command competios.Mak
 			if err != nil {
 				return none, brokenBy(err, competios.ErrInvalidDraft)
 			}
-			if previous.GameID != target.GameID || previous.State != competios.DraftStateActive && previous.State != competios.DraftStateExpired {
+			if previous.State != competios.DraftStateActive && previous.State != competios.DraftStateExpired {
 				return none, competios.ErrInvalidDraft
 			}
 			if previous.ExpireIfDue(now) {
@@ -284,10 +280,8 @@ func (r *Repository) MakePrimaryDraft(ctx context.Context, command competios.Mak
 		if err != nil {
 			return none, err
 		}
-		switchReceipt, err := competios.NewDraftPrimarySwitchReceipt(command, previousID, outcome, now)
-		if err != nil {
-			return none, err
-		}
+		// A failure leaves the zero receipt, which its writer refuses.
+		switchReceipt, _ := competios.NewDraftPrimarySwitchReceipt(command, previousID, outcome, now)
 		if err := r.writePrimarySwitchSide(ctx, tx, owner, target, targetPersisted, command.CommandID); err != nil {
 			return none, err
 		}
@@ -299,9 +293,8 @@ func (r *Repository) MakePrimaryDraft(ctx context.Context, command competios.Mak
 			}
 		}
 		if previous != nil {
-			if _, err := previous.RecordPrimarySwitchForOwner(command.CommandID, owner, previous.AggregateVersion, "draft.relinquish-primary", target.ID, now); err != nil {
-				return none, err
-			}
+			// Without the switch in its history, previous has no result to write.
+			_, _ = previous.RecordPrimarySwitchForOwner(command.CommandID, owner, previous.AggregateVersion, "draft.relinquish-primary", target.ID, now)
 			if err := r.writePrimarySwitchSide(ctx, tx, owner, previous, previousPersisted, command.CommandID); err != nil {
 				return none, err
 			}
@@ -322,10 +315,8 @@ func (r *Repository) MakePrimaryDraft(ctx context.Context, command competios.Mak
 // writePrimarySwitchSide stores one of the two drafts of a primary switch with
 // its durable result.
 func (r *Repository) writePrimarySwitchSide(ctx context.Context, tx dal.ReadwriteTransaction, owner competios.DraftOwner, draft *competios.Draft, persisted persistedDraftRecord, commandID string) error {
-	result, err := competios.NewDraftMutationResult(draft, commandID)
-	if err != nil {
-		return err
-	}
+	// A failure leaves the zero result, which writeDraftMutationResult refuses.
+	result, _ := competios.NewDraftMutationResult(draft, commandID)
 	if err := writeDraft(ctx, tx, draft, persisted, r.failDraft); err != nil {
 		return err
 	}

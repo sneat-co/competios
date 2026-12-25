@@ -897,10 +897,7 @@ func eventCompetitionGenesis(
 		return nil, persistedCompetitionRecord{}, nil, competios.ErrInvalidCompetition
 	}
 	persisted, chunks, err := encodeCompetition(candidate)
-	if err != nil {
-		return nil, persistedCompetitionRecord{}, nil, err
-	}
-	return candidate, persisted, chunks, nil
+	return candidate, persisted, chunks, err
 }
 
 func encodeEventRecord(value competios.EventRecord) (persistedEventRecord, error) {

@@ -282,14 +282,12 @@ func (r *Repository) EnsureEditionTargetCompetition(
 	receipt competios.CompetitionCreationReceipt,
 ) (stored *competios.Competition, created bool, err error) {
 	receipt = competios.CloneCompetitionCreationReceipt(receipt)
-	if competition == nil || competition.ID != binding.CompetitionID || competition.ID != receipt.Request.CompetitionID ||
-		competition.OwnerSpaceID != receipt.Request.OwnerSpaceID || competios.SpaceID(spaceID) != competition.OwnerSpaceID ||
-		competios.IsDraftCompetitionID(competition.ID) || !competios.ValidCompetitionGenesisCandidate(competition, receipt) || !series.ValidEditionCompetitionCreationReceipt(receipt, binding, spaceID) {
-		return nil, false, competios.ErrInvalidCompetition
-	}
-	persistedCompetition, chunks, err := encodeCompetition(competition)
+	persistedCompetition, chunks, err := encodeCompetitionGenesis(competition, receipt)
 	if err != nil {
 		return nil, false, err
+	}
+	if competition.ID != binding.CompetitionID || competios.SpaceID(spaceID) != competition.OwnerSpaceID || !series.ValidEditionCompetitionCreationReceipt(receipt, binding, spaceID) {
+		return nil, false, competios.ErrInvalidCompetition
 	}
 	observedAt := r.referenceBootstrapNow()
 	err = r.runSeriesReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
@@ -360,9 +358,6 @@ func (r *Repository) EnsureEditionTargetCompetition(
 		}
 
 		edition.Target = cloneEditionCompetitionBinding(&binding)
-		if series.ValidatePersistedEdition(edition) != nil {
-			return series.ErrInvalidSeries
-		}
 		editionEntry := newSeriesEditionEntry(spaceID, editionID)
 		*editionEntry.Data = persistedSeriesEdition{SchemaVersion: referenceBootstrapSchemaVersion, Edition: edition}
 		*slugEntry.Data = persistedSeriesEditionSlugFromEdition(edition)
@@ -705,17 +700,23 @@ func cloneEditionCompetitionBinding(value *series.EditionCompetitionBinding) *se
 	return &clone
 }
 
+// encodeCompetitionGenesis encodes a new Competition that a creation receipt
+// covers.
+func encodeCompetitionGenesis(competition *competios.Competition, receipt competios.CompetitionCreationReceipt) (persistedCompetitionRecord, [][]byte, error) {
+	if competition == nil || competition.ID != receipt.Request.CompetitionID || competition.OwnerSpaceID != receipt.Request.OwnerSpaceID ||
+		competios.IsDraftCompetitionID(competition.ID) || !competios.ValidCompetitionGenesisCandidate(competition, receipt) {
+		return persistedCompetitionRecord{}, nil, competios.ErrInvalidCompetition
+	}
+	return encodeCompetition(competition)
+}
+
 func (r *Repository) EnsureCompetitionCreation(
 	ctx context.Context,
 	competition *competios.Competition,
 	receipt competios.CompetitionCreationReceipt,
 ) (stored *competios.Competition, created bool, err error) {
 	receipt = competios.CloneCompetitionCreationReceipt(receipt)
-	if competition == nil || competition.ID != receipt.Request.CompetitionID || competition.OwnerSpaceID != receipt.Request.OwnerSpaceID ||
-		competios.IsDraftCompetitionID(competition.ID) || !competios.ValidCompetitionGenesisCandidate(competition, receipt) {
-		return nil, false, competios.ErrInvalidCompetition
-	}
-	persisted, chunks, err := encodeCompetition(competition)
+	persisted, chunks, err := encodeCompetitionGenesis(competition, receipt)
 	if err != nil {
 		return nil, false, err
 	}

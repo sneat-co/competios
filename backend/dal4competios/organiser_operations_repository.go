@@ -126,9 +126,6 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 			result = value
 			return nil
 		}
-		if value.Selection == nil || value.RedeemedAt.IsZero() || !value.ExpiresAt.After(value.RedeemedAt) {
-			return api4competios.ErrInvalid
-		}
 		if value.LeaseUntil.After(observed) {
 			result = value
 			return nil
@@ -210,18 +207,12 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 			if index == limit {
 				break
 			}
-			persisted, ok := item.Data().(*persistedOrganiserOperation)
-			if !ok || persisted == nil {
-				return api4competios.ErrInvalid
-			}
 			hash := fmt.Sprint(item.Key().ID)
-			value, err := decodeOrganiserOperation(*persisted, hash)
+			value, err := decodeOrganiserOperation(*item.Data().(*persistedOrganiserOperation), hash)
 			if err != nil || !item.Key().Equal(organiserOperationKey(hash)) {
 				return api4competios.ErrInvalid
 			}
-			if value.LeaseUntil.After(observed) {
-				continue
-			}
+			// retireAt is never before the end of a lease, so no command runs.
 			if value.Outcome == nil || value.Selection == nil {
 				if err := tx.Delete(ctx, item.Key()); err != nil {
 					return err

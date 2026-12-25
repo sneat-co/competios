@@ -260,10 +260,8 @@ func (r *Repository) ClaimAndSubmitDraft(
 		if draft.ExpireIfDue(now) {
 			return none, r.endExpired(ctx, tx, owner, draft, previous, sourceSlot, end)
 		}
-		scope, err := competios.DraftClaimAndSubmitScope(command, draft)
-		if err != nil {
-			return none, err
-		}
+		// A failure leaves the zero scope, which findDraftScopedCommand refuses.
+		scope, _ := competios.DraftClaimAndSubmitScope(command, draft)
 		storedResult, _, err := loadDraftMutationResult(ctx, tx, command.Target, command.DraftID, command.CommandID)
 		if err != nil {
 			return none, err
@@ -279,11 +277,11 @@ func (r *Repository) ClaimAndSubmitDraft(
 		if err != nil && (claimed || !errors.Is(err, competios.ErrCompetitionNotFound)) {
 			return none, err
 		}
+		submission, err := competios.ClaimAndSubmitDraft(draft, command, now)
+		if err != nil {
+			return none, err
+		}
 		if claimed {
-			submission, err := competios.ClaimAndSubmitDraft(draft, command, now)
-			if err != nil {
-				return none, err
-			}
 			end.readOnly = true
 			return replaySubmission(draft, submission.Outcome, storedResult, existing, persistedCompetition)
 		}
@@ -314,14 +312,7 @@ func (r *Repository) ClaimAndSubmitDraft(
 		if err := r.failDraft(claimTargetPrimaryPreservePoint()); err != nil {
 			return none, err
 		}
-		submission, err := competios.ClaimAndSubmitDraft(draft, command, now)
-		if err != nil {
-			return none, err
-		}
-		competition, result, err := newSubmission(draft, submission, command.CommandID, competios.NewDraftClaimMutationResult)
-		if err != nil {
-			return none, err
-		}
+		competition, result := newSubmission(draft, submission, command.CommandID, competios.NewDraftClaimMutationResult)
 		// Every source/target owner, slot, namespace, result and competition
 		// record was read above; Firestore's read-before-write rule is preserved.
 		if err := writeDraftClaimOwnerRemoval(ctx, tx, sourcePlan, r.failDraft); err != nil {

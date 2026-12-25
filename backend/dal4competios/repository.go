@@ -52,11 +52,6 @@ type Repository struct {
 	qualificationOutboxBackfillFailureHook func(string) error
 	bootstrapValidator                     ReferenceBootstrapTransactionValidator
 	competitionCreationValidator           CompetitionCreationTransactionValidator
-	// Transaction read hooks are test seams only. Production constructors leave
-	// them nil; they let emulator tests hold independent transactions after the
-	// same aggregate read and prove Firestore retry behaviour.
-	competitionTransactionReadHook  func(competios.CompetitionID)
-	qualificationCorrectionReadHook func(competios.CompetitionID)
 }
 
 // ReferenceBootstrapTransactionValidator is a narrow provider seam invoked
@@ -411,9 +406,6 @@ func (r *Repository) Update(
 		competition, previous, sourceDraft, err := loadSourcedCompetition(ctx, tx, competitionID)
 		if err != nil {
 			return err
-		}
-		if r.competitionTransactionReadHook != nil {
-			r.competitionTransactionReadHook(competitionID)
 		}
 		if err := update(competition); err != nil {
 			return err

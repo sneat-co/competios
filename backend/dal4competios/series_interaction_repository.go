@@ -208,9 +208,6 @@ func (r *SeriesInteractionRepository) ReserveAndLinkCommand(ctx context.Context,
 			result = command
 			return nil
 		}
-		if candidate.Hash != storageCommandHash(candidate.CommandID) {
-			return seriesinteraction.ErrInvalidInteraction
-		}
 		command, known, claimed := candidate, false, false
 		claim := persistedOperationClaim{OperationKey: candidate.OperationKey, CommandHash: candidate.Hash}
 		operationEntry := newSeriesInteractionOperationEntry(candidate.OperationKey)

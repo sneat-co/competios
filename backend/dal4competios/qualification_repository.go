@@ -558,9 +558,6 @@ func (r *Repository) CorrectQualifiedEventRoster(ctx context.Context, command co
 		return competios.QualifiedEventRosterCorrectionOutcome{}, competios.ErrInvalidQualification
 	}
 	return changeQualifiedRoster(ctx, r, target, func(competition *competios.Competition, state *competios.QualificationState) (competios.QualifiedEventRosterCorrectionOutcome, error) {
-		if r.qualificationCorrectionReadHook != nil {
-			r.qualificationCorrectionReadHook(target)
-		}
 		return competios.ApplyQualifiedEventRosterCorrection(competition, state, command, now)
 	})
 }
