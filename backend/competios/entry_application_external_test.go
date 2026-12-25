@@ -189,6 +189,7 @@ func requestIndividualEntry(
 }
 
 func TestIndividualEnrollmentApplicationRedactsPublicAndSelfProjections(t *testing.T) {
+	t.Parallel()
 	service, repository, authority, competition := newIndividualEnrollmentApplication(
 		t,
 		competios.VisibilityPublic,
@@ -306,6 +307,7 @@ func TestIndividualEnrollmentApplicationRedactsPublicAndSelfProjections(t *testi
 }
 
 func TestIndividualEnrollmentApplicationWithdrawsPromotesAndReplays(t *testing.T) {
+	t.Parallel()
 	service, repository, _, competition := newIndividualEnrollmentApplication(
 		t,
 		competios.VisibilityPublic,
@@ -422,6 +424,7 @@ func TestIndividualEnrollmentApplicationWithdrawsPromotesAndReplays(t *testing.T
 }
 
 func TestIndividualEnrollmentApplicationHidesUnlistedAndUnsupportedPurposes(t *testing.T) {
+	t.Parallel()
 	service, repository, authority, competition := newIndividualEnrollmentApplication(
 		t,
 		competios.VisibilityUnlisted,
@@ -475,6 +478,7 @@ func TestIndividualEnrollmentApplicationHidesUnlistedAndUnsupportedPurposes(t *t
 }
 
 func TestIndividualEnrollmentApplicationReplayUsesReadOnlyPreflight(t *testing.T) {
+	t.Parallel()
 	_, repository, authority, competition := newIndividualEnrollmentApplication(
 		t,
 		competios.VisibilityPublic,

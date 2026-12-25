@@ -64,6 +64,7 @@ func createEventCommand(commandID, slug string) competios.CreateEventCommand {
 // but Competios wired, and a retry of that command converges rather than
 // creating a second Event.
 func TestCreateEventNeedsNoCalendarCapability(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	service, repository, authorizer := newEventDesk(t, now)
 	command := createEventCommand("create-summer", "summer-games")
@@ -112,6 +113,7 @@ func TestCreateEventNeedsNoCalendarCapability(t *testing.T) {
 // TestAddTournamentThenPublishMakesTheEventPubliclyAddressable walks the whole
 // organiser flow and then reads it back the way a cold browser would.
 func TestAddTournamentThenPublishMakesTheEventPubliclyAddressable(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	service, _, _ := newEventDesk(t, now)
 	created, err := service.CreateEvent(t.Context(), eventDeskCaller(), createEventCommand("create-summer", "summer-games"))
@@ -196,6 +198,7 @@ func TestAddTournamentThenPublishMakesTheEventPubliclyAddressable(t *testing.T) 
 // Event. The prices belong to the Tournaments, so there is nothing to aggregate
 // at the Event and each draw carries its own offer identity.
 func TestOneEventMixesAFreeAndAPaidTournamentOffer(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	service, _, _ := newEventDesk(t, now)
 	free := createEventCommand("create-mixed", "club-open")
@@ -252,6 +255,7 @@ func TestOneEventMixesAFreeAndAPaidTournamentOffer(t *testing.T) {
 // TestCreateEventRefusesUnauthorisedOrIncoherentCommands keeps the refusals at
 // the service boundary rather than leaving them to a repository to notice.
 func TestCreateEventRefusesUnauthorisedOrIncoherentCommands(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	for _, test := range []struct {
 		name    string
@@ -307,6 +311,7 @@ func TestCreateEventRefusesUnauthorisedOrIncoherentCommands(t *testing.T) {
 // the desk's evidence prefix being recognised by the replay rule, a second
 // click on a slow network would fail the command hash instead of converging.
 func TestRetriedDeskEnrolmentConvergesUnderAMovingClock(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
 	creation := newProtectedCompetitionCreationService(t, repository, &competitionCreationAuthority{now: now}, now)
@@ -357,6 +362,7 @@ func TestRetriedDeskEnrolmentConvergesUnderAMovingClock(t *testing.T) {
 // nothing is copied, re-keyed or replayed, and the legacy public path becomes an
 // alias that preserves the visibility it already had.
 func TestMigrateLegacyCompetitionWrapsWithoutTouchingHistory(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
 	creation := newProtectedCompetitionCreationService(t, repository, &competitionCreationAuthority{now: now}, now)
@@ -454,6 +460,7 @@ func TestMigrateLegacyCompetitionWrapsWithoutTouchingHistory(t *testing.T) {
 // TestOtherSportCarriesFreeTextAndNonSportCarriesTags proves the two
 // classification shapes are both reachable and stay mutually exclusive.
 func TestOtherSportCarriesFreeTextAndNonSportCarriesTags(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	service, _, _ := newEventDesk(t, now)
 	other := createEventCommand("create-other-sport", "underwater-hockey")

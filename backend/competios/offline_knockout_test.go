@@ -57,6 +57,7 @@ func enrollOrganiserEntries(t *testing.T, competition *Competition, count int, o
 // TestOfflineKnockout8EntrantFixedBracket verifies that an organiser can lock
 // an exact 8-entrant fixed-knockout bracket using admin-order seeding.
 func TestOfflineKnockout8EntrantFixedBracket(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 3,
@@ -111,6 +112,7 @@ func TestOfflineKnockout8EntrantFixedBracket(t *testing.T) {
 // TestOfflineKnockout8EntrantRandomDraw verifies that random-draw seeding
 // produces a valid 8-entrant fixed bracket.
 func TestOfflineKnockout8EntrantRandomDraw(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 3,
@@ -134,6 +136,7 @@ func TestOfflineKnockout8EntrantRandomDraw(t *testing.T) {
 // TestOfflineKnockoutNonPowerOfTwoWithByes verifies that 6 organiser-entered
 // players produce a valid bye-capable 8-slot bracket with 2 recorded byes.
 func TestOfflineKnockoutNonPowerOfTwoWithByes(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindByeCapableKnockoutV1,
 		KnockoutRounds: 3, // capacity 8
@@ -186,6 +189,7 @@ func TestOfflineKnockoutNonPowerOfTwoWithByes(t *testing.T) {
 // TestOfflineKnockout5of8EntrantsBracket checks a 5-of-8 non-power-of-two case
 // with a random draw for seeding.
 func TestOfflineKnockout5of8EntrantsBracket(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindByeCapableKnockoutV1,
 		KnockoutRounds: 3,
@@ -211,6 +215,7 @@ func TestOfflineKnockout5of8EntrantsBracket(t *testing.T) {
 // TestOfflineKnockoutOrganiserEntryHasNoRoster confirms person entries
 // entered by an organiser carry no roster (person kind has no roster members).
 func TestOfflineKnockoutOrganiserEntryHasNoRoster(t *testing.T) {
+	t.Parallel()
 	entry := organiserEntry(1, "organiser-1")
 	if len(entry.Roster) != 0 {
 		t.Fatalf("person entry roster = %d members, want 0", len(entry.Roster))

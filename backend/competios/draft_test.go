@@ -38,6 +38,7 @@ func updateTitleCommand(principal DraftPrincipal, draft *Draft, id, title string
 }
 
 func TestNewChessRaidersDraftHasEditableFreeDefaults(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	if draft.State != DraftStateActive || draft.GameID != chessRaidersGameID ||
 		draft.OwnerSubject != principal.Subject || draft.OwnerSpaceID != principal.SpaceID {
@@ -60,6 +61,7 @@ func TestNewChessRaidersDraftHasEditableFreeDefaults(t *testing.T) {
 }
 
 func TestDraftCreationAndIDsFailClosed(t *testing.T) {
+	t.Parallel()
 	_, principal, now := draftTestFixture(t)
 	for _, gameID := range []string{"", "preferans", "chess_raiders"} {
 		t.Run("game-"+gameID, func(t *testing.T) {
@@ -114,6 +116,7 @@ func TestDraftCreationAndIDsFailClosed(t *testing.T) {
 }
 
 func TestDraftGenesisRejectsIndependentImmutableFieldRewrites(t *testing.T) {
+	t.Parallel()
 	draft, _, _ := draftTestFixture(t)
 	tests := []struct {
 		name   string
@@ -144,6 +147,7 @@ func TestDraftGenesisRejectsIndependentImmutableFieldRewrites(t *testing.T) {
 }
 
 func TestDraftCommandsRejectClockBeforeCreationOrLastMutation(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	beforeCreation := updateTitleCommand(principal, draft, "before-creation", "blocked")
 	if _, err := draft.Update(beforeCreation, now.Add(-time.Nanosecond)); !errors.Is(err, ErrInvalidDraftCommand) {
@@ -167,6 +171,7 @@ func TestDraftCommandsRejectClockBeforeCreationOrLastMutation(t *testing.T) {
 }
 
 func TestDraftUpdateReplayAndExpiryVersions(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	oldExpiry := draft.ExpiresAt
 	title := "Raiders Friday"
@@ -202,6 +207,7 @@ func TestDraftUpdateReplayAndExpiryVersions(t *testing.T) {
 }
 
 func TestDraftReadDoesNotExtendExpiryAcrossEquivalentTimezones(t *testing.T) {
+	t.Parallel()
 	draft, _, createdAt := draftTestFixture(t)
 	deadline := draft.ExpiresAt
 	deadlineInOtherZone := deadline.In(time.FixedZone("UTC-5", -5*3600))
@@ -217,6 +223,7 @@ func TestDraftReadDoesNotExtendExpiryAcrossEquivalentTimezones(t *testing.T) {
 }
 
 func TestDraftFingerprintBindsEveryCommandDimension(t *testing.T) {
+	t.Parallel()
 	principal := DraftPrincipal{Subject: "actor", SpaceID: "space"}
 	base, err := DraftCommandFingerprint(principal, draftActionUpdate, DraftID("draft"), 3, DraftPatch{})
 	if err != nil {
@@ -252,6 +259,7 @@ func mustDraftFingerprint(t *testing.T, principal DraftPrincipal, action, target
 func stringPointer(value string) *string { return &value }
 
 func TestDraftValidateReconstructsReceiptsAndRejectsTampering(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	if _, err := draft.Update(updateTitleCommand(principal, draft, "receipt-a", "First"), now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
@@ -358,6 +366,7 @@ func TestDraftValidateReconstructsReceiptsAndRejectsTampering(t *testing.T) {
 }
 
 func TestDraftValidateComparesTimestampInstantsAcrossTimezones(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	if _, err := draft.Update(updateTitleCommand(principal, draft, "timezone", "Timezone Cup"), now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
@@ -382,6 +391,7 @@ func mutateDraftReceipt(draft *Draft, commandID string, mutate func(*DraftComman
 }
 
 func TestDraftCommandConflictStaleAndAuthorityAreFailClosed(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	command := updateTitleCommand(principal, draft, "same-id", "first")
 	if _, err := draft.Update(command, now.Add(time.Hour)); err != nil {
@@ -412,6 +422,7 @@ func TestDraftCommandConflictStaleAndAuthorityAreFailClosed(t *testing.T) {
 }
 
 func TestDraftExpiryIsAtomicBoundaryMutationAndCannotRevive(t *testing.T) {
+	t.Parallel()
 	draft, principal, _ := draftTestFixture(t)
 	deadline := draft.ExpiresAt
 	if draft.ExpireIfDue(deadline.Add(-time.Nanosecond)) {
@@ -462,6 +473,7 @@ func TestDraftExpiryIsAtomicBoundaryMutationAndCannotRevive(t *testing.T) {
 }
 
 func TestDraftExpiredAtAuditValidation(t *testing.T) {
+	t.Parallel()
 	t.Run("exact boundary in equivalent timezone", func(t *testing.T) {
 		draft, _, _ := draftTestFixture(t)
 		deadline := draft.ExpiresAt
@@ -521,6 +533,7 @@ func TestDraftExpiredAtAuditValidation(t *testing.T) {
 }
 
 func TestDraftAbandonAndSubmittedDraftsAreImmutable(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	abandon := DraftAbandonCommand{CommandID: "abandon", Principal: principal, Target: draft.ID, ExpectedAggregateVersion: draft.AggregateVersion}
 	outcome, err := draft.Abandon(abandon, now.Add(time.Hour))
@@ -563,6 +576,7 @@ func TestDraftAbandonAndSubmittedDraftsAreImmutable(t *testing.T) {
 }
 
 func TestDraftPreparationMapsTermsAndStableID(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	visibility := VisibilityUnlisted
 	title := "Private Raiders"
@@ -595,6 +609,7 @@ func TestDraftPreparationMapsTermsAndStableID(t *testing.T) {
 }
 
 func TestValidateCompetitionMatchesSubmittedDraftRejectsIndependentTampering(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	submission, err := draft.Submit(DraftSubmitCommand{
 		CommandID:                "submit-for-competition-link",
@@ -691,6 +706,7 @@ func TestValidateCompetitionMatchesSubmittedDraftRejectsIndependentTampering(t *
 }
 
 func TestCoreDraftPatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	participantKind := ParticipantKindPerson
 	format := Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 3}
@@ -766,6 +782,7 @@ func TestCoreDraftPatchAllowsOnlyTitleVisibilityAndEnrollment(t *testing.T) {
 }
 
 func TestByeCapableKnockoutProjectsItsPublishedFormatTemplate(t *testing.T) {
+	t.Parallel()
 	got := formatToContract(Format{
 		Kind:           FormatKindByeCapableKnockoutV1,
 		KnockoutRounds: 4,

@@ -11,6 +11,7 @@ import (
 // returns ErrResultAlreadyFinal (not the same-commandID idempotency replay
 // path, which is handled separately).
 func TestRecordOrganiserResult_Immutability(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -52,6 +53,7 @@ func TestRecordOrganiserResult_Immutability(t *testing.T) {
 // TestRecordOrganiserResult_Idempotency verifies that replaying the same
 // commandID + payload returns a Replayed outcome without mutating the aggregate.
 func TestRecordOrganiserResult_Idempotency(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -89,6 +91,7 @@ func TestRecordOrganiserResult_Idempotency(t *testing.T) {
 // TestRecordOrganiserResult_InvalidInputs verifies that malformed inputs are
 // rejected before touching the aggregate.
 func TestRecordOrganiserResult_InvalidInputs(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -178,6 +181,7 @@ func TestRecordOrganiserResult_InvalidInputs(t *testing.T) {
 // TestRecordOrganiserResult_WrongPolicy verifies that a provider-executed
 // competition rejects the organiser result path.
 func TestRecordOrganiserResult_WrongPolicy(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetitionWithPolicy(t, ParticipantKindPerson,
 		Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1},
 		defaultTestProviderExecutedPolicy())
@@ -208,6 +212,7 @@ func TestRecordOrganiserResult_WrongPolicy(t *testing.T) {
 // TestKnockoutProgression_PowerOfTwo_2Players verifies champion emerges from a
 // 2-player (1-round) knockout.
 func TestKnockoutProgression_PowerOfTwo_2Players(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -244,6 +249,7 @@ func TestKnockoutProgression_PowerOfTwo_2Players(t *testing.T) {
 // TestKnockoutProgression_PowerOfTwo_4Players verifies a 4-player bracket
 // with 2 rounds advances winners and ends with a champion.
 func TestKnockoutProgression_PowerOfTwo_4Players(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
@@ -317,6 +323,7 @@ func TestKnockoutProgression_PowerOfTwo_4Players(t *testing.T) {
 // TestKnockoutProgression_ByeCapable verifies the bye-capable format with 3
 // players (2-round bracket, one bye in round 1).
 func TestKnockoutProgression_ByeCapable(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson,
 		Format{Kind: FormatKindByeCapableKnockoutV1, KnockoutRounds: 2})
 	enrollEntries(t, competition, 3)
@@ -440,6 +447,7 @@ func recordRRResult(t *testing.T, competition *Competition, contestID ContestID,
 // TestRoundRobin_StandingsEmpty verifies a newly locked competition with no
 // results returns an empty table.
 func TestRoundRobin_StandingsEmpty(t *testing.T) {
+	t.Parallel()
 	competition := buildRoundRobinCompetition(t, 3)
 	standings, err := competition.ComputeRoundRobinStandings()
 	if err != nil {
@@ -474,6 +482,7 @@ func TestRoundRobin_StandingsEmpty(t *testing.T) {
 //	B:  2 pts (0W 2D 2L, played 4), rank 2 (shared with C — equal pts, h2h draw, equal wins)
 //	C:  2 pts (0W 2D 2L, played 4), rank 2 (shared)
 func TestRoundRobin_StandingsBasic(t *testing.T) {
+	t.Parallel()
 	competition := buildRoundRobinCompetition(t, 3)
 	entries := competition.Entries
 	a, b, c := entries[0].ID, entries[1].ID, entries[2].ID
@@ -554,6 +563,7 @@ func TestRoundRobin_StandingsBasic(t *testing.T) {
 // TestRoundRobin_HeadToHeadTieBreak verifies that when two entries are equal
 // on points, the head-to-head winner is placed higher.
 func TestRoundRobin_HeadToHeadTieBreak(t *testing.T) {
+	t.Parallel()
 	competition := buildRoundRobinCompetition(t, 2)
 	entries := competition.Entries
 	a, b := entries[0].ID, entries[1].ID
@@ -613,6 +623,7 @@ func TestRoundRobin_HeadToHeadTieBreak(t *testing.T) {
 //
 // Expected: A=6, B=6, C=6, all rank 1 (h2h equal within the trio, wins equal).
 func TestRoundRobin_CircularTie(t *testing.T) {
+	t.Parallel()
 	competition := buildRoundRobinCompetition(t, 3)
 	entries := competition.Entries
 	a, b, c := entries[0].ID, entries[1].ID, entries[2].ID
@@ -670,6 +681,7 @@ func TestRoundRobin_CircularTie(t *testing.T) {
 // TestRoundRobin_DeterministicRecompute verifies that calling
 // ComputeRoundRobinStandings twice on the same state produces identical output.
 func TestRoundRobin_DeterministicRecompute(t *testing.T) {
+	t.Parallel()
 	competition := buildRoundRobinCompetition(t, 3)
 	entries := competition.Entries
 	a, b, c := entries[0].ID, entries[1].ID, entries[2].ID
@@ -714,6 +726,7 @@ func TestRoundRobin_DeterministicRecompute(t *testing.T) {
 // TestRoundRobin_TieBreakByWins verifies that when head-to-head is equal but
 // one entry has more total wins, it ranks higher.
 func TestRoundRobin_TieBreakByWins(t *testing.T) {
+	t.Parallel()
 	// A beats B & C. D beats B & C. A and D drew each other.
 	// A pts: 3+3+1+1=8? Let's use 4 entries.
 	competition := buildRoundRobinCompetition(t, 4)
@@ -783,6 +796,7 @@ func TestRoundRobin_TieBreakByWins(t *testing.T) {
 // TestKnockoutChampion_EmptyCompetition verifies that an unstarted competition
 // returns an empty champion.
 func TestKnockoutChampion_EmptyCompetition(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	if champion := competition.KnockoutChampion(); champion != "" {
 		t.Errorf("KnockoutChampion() = %v, want empty", champion)
@@ -792,6 +806,7 @@ func TestKnockoutChampion_EmptyCompetition(t *testing.T) {
 // TestKnockoutChampion_WrongFormat verifies that round-robin returns empty
 // from KnockoutChampion (not an error, just not applicable).
 func TestKnockoutChampion_WrongFormat(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindRoundRobin})
 	if champion := competition.KnockoutChampion(); champion != "" {
 		t.Errorf("KnockoutChampion() on round-robin = %v, want empty", champion)
@@ -801,6 +816,7 @@ func TestKnockoutChampion_WrongFormat(t *testing.T) {
 // TestComputeRoundRobinStandings_WrongFormat verifies that calling
 // ComputeRoundRobinStandings on a knockout competition returns an error.
 func TestComputeRoundRobinStandings_WrongFormat(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	if _, err := competition.ComputeRoundRobinStandings(); err != ErrInvalidFormat {
 		t.Errorf("error = %v, want ErrInvalidFormat", err)

@@ -44,6 +44,7 @@ func organiserOperationPlanFixture() *OrganiserOperationPlan {
 }
 
 func TestOrganiserOperationPlanValidationAndCloneProtectStagedDecision(t *testing.T) {
+	t.Parallel()
 	plan := organiserOperationPlanFixture()
 	if err := plan.Validate(); err != nil {
 		t.Fatalf("valid staged organiser plan rejected: %v", err)
@@ -75,6 +76,7 @@ func TestOrganiserOperationPlanValidationAndCloneProtectStagedDecision(t *testin
 }
 
 func TestOrganiserOperationPlanRejectsAmbiguousOrUntrustedStagedOperations(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*OrganiserOperationPlan)
@@ -156,6 +158,7 @@ func TestOrganiserOperationPlanRejectsAmbiguousOrUntrustedStagedOperations(t *te
 }
 
 func TestOrganiserOperationPlanRejectsUnsafeTextAndReferences(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{"", "contains space", "contains\x7fcontrol", string([]byte{0xff})} {
 		if validOrganiserPlanRef(value, 128) {
 			t.Fatalf("unsafe identifier %q accepted", value)

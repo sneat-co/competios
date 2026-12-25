@@ -10,6 +10,7 @@ import (
 )
 
 func TestDraftApplicationRejectsTamperedCommandsBeforeMutation(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, _, _ := newDraftApplication(t)
 	caller := authenticatedCaller()
 	started := startDraft(t, service, "start-error")
@@ -30,6 +31,7 @@ func TestDraftApplicationRejectsTamperedCommandsBeforeMutation(t *testing.T) {
 }
 
 func TestDraftApplicationCapabilityErrorsFailClosed(t *testing.T) {
+	t.Parallel()
 	service, _, _, authority, rulesets, _ := newDraftApplication(t)
 	caller := authenticatedCaller()
 	if _, err := service.GetCapabilities(context.Background(), contract4competios.CapabilitiesRequest{Caller: caller, GameID: "preferans"}); !errors.Is(err, contract4competios.ErrNotFound) {
@@ -50,6 +52,7 @@ func TestDraftApplicationCapabilityErrorsFailClosed(t *testing.T) {
 }
 
 func TestDraftApplicationEditsAllowedFieldsAndAbandons(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, _, now := newDraftApplication(t)
 	caller := authenticatedCaller()
 	started := startDraft(t, service, "start-abandon")

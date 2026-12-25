@@ -427,6 +427,7 @@ func managedAuthorities() (
 }
 
 func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindTeam,
@@ -662,6 +663,7 @@ func TestManagedTeamEnrollmentSeparatesProposalAcceptanceAndApproval(t *testing.
 }
 
 func TestManagedEnrollmentReservesAuthorityBeforeRepositoryMutation(t *testing.T) {
+	t.Parallel()
 	t.Run("Team proposal", func(t *testing.T) {
 		repository, competition := newManagedCompetition(
 			t,
@@ -871,6 +873,7 @@ func TestManagedMutationsAuthorizeBeforeConflictOrExistenceDisclosure(
 }
 
 func TestManagedRequestAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindTeam,
@@ -936,6 +939,7 @@ func TestManagedRequestAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
 }
 
 func TestManagedInviteAuthorizesBeforeCompetitionFitDisclosure(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindTeam,
@@ -1342,6 +1346,7 @@ func TestManagedOrganiserRetryReportsStaleBeforeReservationExpiry(
 }
 
 func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindPerson,
@@ -1431,6 +1436,7 @@ func TestManagedIndividualInvitationBypassesRequestApprovalAfterAcceptance(t *te
 }
 
 func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindPerson,
@@ -1527,6 +1533,7 @@ func TestOpenIndividualReapplicationStaysOnManagedHistory(t *testing.T) {
 }
 
 func TestManagedDelayedAcceptanceReplayUsesHistoricalAttempt(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindTeam,
@@ -1630,6 +1637,7 @@ func TestManagedDelayedAcceptanceReplayUsesHistoricalAttempt(t *testing.T) {
 }
 
 func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindPerson,
@@ -1757,6 +1765,7 @@ func TestManagedIndividualRequestsCanBeRejectedReappliedAndWithdrawn(t *testing.
 }
 
 func TestManagedInvitationCanBeRevokedReissuedAndWithdrawn(t *testing.T) {
+	t.Parallel()
 	repository, competition := newManagedCompetition(
 		t,
 		competios.ParticipantKindPerson,

@@ -14,6 +14,7 @@ func byeCapableFormat(rounds int) Format {
 }
 
 func TestByeCapableKnockoutLocksDeterministicAuditableByes(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		rounds   int
 		entrants int
@@ -66,6 +67,7 @@ func TestByeCapableKnockoutLocksDeterministicAuditableByes(t *testing.T) {
 }
 
 func TestByeCapableKnockoutAdvancesWithoutFakeFirstRoundContest(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
@@ -91,6 +93,7 @@ func TestByeCapableKnockoutAdvancesWithoutFakeFirstRoundContest(t *testing.T) {
 }
 
 func TestByeAdvanceWithdrawalUsesOrdinaryDownstreamForfeitAdjudication(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
@@ -126,6 +129,7 @@ func TestByeAdvanceWithdrawalUsesOrdinaryDownstreamForfeitAdjudication(t *testin
 }
 
 func TestByeWithdrawalCannotBeResurrectedWhenUpstreamOpponentAdvances(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
@@ -157,6 +161,7 @@ func TestByeWithdrawalCannotBeResurrectedWhenUpstreamOpponentAdvances(t *testing
 }
 
 func TestByeCapableKnockoutRejectsMalformedByeEvidenceAndRetainsLegacyExactRule(t *testing.T) {
+	t.Parallel()
 	legacy := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 4})
 	enrollEntries(t, legacy, 9)
 	if outcome, err := legacy.lockEnrollment("legacy-lock", SeedInput{Policy: SeedPolicyAdmin, AdminOrder: entryIDs(legacy.Entries), ActorUserID: "organiser"}, testNow); err != nil || !outcome.Cancelled {
@@ -192,6 +197,7 @@ func TestByeCapableKnockoutRejectsMalformedByeEvidenceAndRetainsLegacyExactRule(
 }
 
 func TestByeCapableLockIsReplaySafeAndPostLockWithdrawalUsesOnlyActualContests(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(4))
 	enrollEntries(t, competition, 9)
 	input := SeedInput{Policy: SeedPolicyAdmin, AdminOrder: entryIDs(competition.Entries), ActorUserID: "organiser"}
@@ -228,6 +234,7 @@ func TestByeCapableLockIsReplaySafeAndPostLockWithdrawalUsesOnlyActualContests(t
 }
 
 func TestByeCapableAllowsHalfOfConfiguredCapacityAndWaitlistsAtCapacity(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, byeCapableFormat(3))
 	enrollEntries(t, competition, 3)
 	if outcome, err := competition.lockEnrollment("too-few", SeedInput{Policy: SeedPolicyAdmin, AdminOrder: entryIDs(competition.Entries), ActorUserID: "organiser"}, testNow); err != nil || !outcome.Cancelled {
@@ -251,6 +258,7 @@ func TestByeCapableAllowsHalfOfConfiguredCapacityAndWaitlistsAtCapacity(t *testi
 }
 
 func TestLegacyFixedKnockoutDecodesWithoutByeSnapshot(t *testing.T) {
+	t.Parallel()
 	legacy := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, legacy, 4)
 	lockWithAdminOrder(t, legacy)

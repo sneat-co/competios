@@ -44,6 +44,7 @@ func (r *lifecycleArmedDraftRepository) GetPrimaryDraft(ctx context.Context, pri
 }
 
 func TestDraftApplicationResumedStartReplaySkipsLifecyclePreflight(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	tracking := &lifecycleArmedDraftRepository{MultiDraftRepository: repository}
 	authority := &draftApplicationAuthority{principal: competios.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}

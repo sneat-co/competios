@@ -8,6 +8,7 @@ import (
 )
 
 func TestClaimAndSubmitDraftPreservesProvisionalHistory(t *testing.T) {
+	t.Parallel()
 	createdAt := time.Date(2026, time.July, 29, 10, 0, 0, 0, time.UTC)
 	source := DraftOwner{
 		Kind:       DraftOwnerProvisional,
@@ -133,6 +134,7 @@ func TestClaimAndSubmitDraftPreservesProvisionalHistory(t *testing.T) {
 }
 
 func TestClaimAndSubmitDraftFailuresDoNotPartiallyBind(t *testing.T) {
+	t.Parallel()
 	createdAt := time.Date(2026, time.July, 29, 11, 0, 0, 0, time.UTC)
 	source := DraftOwner{
 		Kind:    DraftOwnerProvisional,
@@ -209,6 +211,7 @@ func TestClaimAndSubmitDraftFailuresDoNotPartiallyBind(t *testing.T) {
 }
 
 func TestProvisionalDraftRejectsLegacyDirectSubmitBeforeExpiryMutation(t *testing.T) {
+	t.Parallel()
 	createdAt := time.Date(2026, time.July, 29, 11, 30, 0, 0, time.UTC)
 	source := DraftOwner{
 		Kind:    DraftOwnerProvisional,

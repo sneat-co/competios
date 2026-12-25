@@ -35,6 +35,7 @@ func newRoundRobinCompetition(t *testing.T, entrantCount int) *Competition {
 // TestRoundRobinFormatNeverWaitlists confirms that round-robin enrolment never
 // adds entrants to the waitlist regardless of count.
 func TestRoundRobinFormatNeverWaitlists(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, roundRobinFormat())
 	enrollEntries(t, competition, 20)
 	if len(competition.Waitlist) != 0 {
@@ -47,6 +48,7 @@ func TestRoundRobinFormatNeverWaitlists(t *testing.T) {
 
 // TestRoundRobinZeroEntrants confirms n=0 → 0 battles, no stages, valid aggregate.
 func TestRoundRobinZeroEntrants(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 0)
 	if competition.Status != CompetitionStatusLocked {
 		t.Fatalf("status = %q, want locked", competition.Status)
@@ -64,6 +66,7 @@ func TestRoundRobinZeroEntrants(t *testing.T) {
 
 // TestRoundRobinOneEntrant confirms n=1 → 0 battles, no stages, valid aggregate.
 func TestRoundRobinOneEntrant(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 1)
 	if competition.Status != CompetitionStatusLocked {
 		t.Fatalf("status = %q, want locked", competition.Status)
@@ -78,24 +81,28 @@ func TestRoundRobinOneEntrant(t *testing.T) {
 
 // TestRoundRobinTwoEntrants checks n=2 → 2 battles (A→B and B→A).
 func TestRoundRobinTwoEntrants(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 2)
 	assertRoundRobinShape(t, competition, 2)
 }
 
 // TestRoundRobinThreeEntrantsOddN checks n=3 → 6 battles (odd n).
 func TestRoundRobinThreeEntrantsOddN(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 3)
 	assertRoundRobinShape(t, competition, 3)
 }
 
 // TestRoundRobinFourEntrantsEvenN checks n=4 → 12 battles (even n).
 func TestRoundRobinFourEntrantsEvenN(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 4)
 	assertRoundRobinShape(t, competition, 4)
 }
 
 // TestRoundRobinFiveEntrants checks n=5 → 20 battles.
 func TestRoundRobinFiveEntrants(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 5)
 	assertRoundRobinShape(t, competition, 5)
 }
@@ -181,6 +188,7 @@ func assertRoundRobinShape(t *testing.T, competition *Competition, n int) {
 // TestRoundRobinGoldenScheduleN3 checks the exact deterministic schedule for
 // n=3 with admin ordering [entry-1, entry-2, entry-3].
 func TestRoundRobinGoldenScheduleN3(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 3)
 	placements := competition.Seeding.Placements
 	if len(placements) != 3 {
@@ -210,6 +218,7 @@ func TestRoundRobinGoldenScheduleN3(t *testing.T) {
 
 // TestRoundRobinGoldenScheduleN4 checks the exact deterministic schedule for n=4.
 func TestRoundRobinGoldenScheduleN4(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 4)
 	stage := competition.Stages[0]
 	if len(stage.Contests) != 12 {
@@ -230,6 +239,7 @@ func TestRoundRobinGoldenScheduleN4(t *testing.T) {
 // TestRoundRobinDeterministicRecomputation confirms the same seed produces the
 // same schedule when lockEnrollment is replayed.
 func TestRoundRobinDeterministicRecomputation(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 4)
 	seedInput := SeedInput{
 		Policy:      SeedPolicyAdmin,
@@ -252,6 +262,7 @@ func TestRoundRobinDeterministicRecomputation(t *testing.T) {
 // TestRoundRobinCancellationRecorded verifies that a battle can be voided and
 // the aggregate remains valid.
 func TestRoundRobinCancellationRecorded(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 3)
 	if len(competition.Stages) == 0 || len(competition.Stages[0].Contests) == 0 {
 		t.Fatal("expected at least one battle")
@@ -269,6 +280,7 @@ func TestRoundRobinCancellationRecorded(t *testing.T) {
 // TestRoundRobinPostFreezeConfigImmutability confirms that the execution policy
 // cannot be changed after lockEnrollment.
 func TestRoundRobinPostFreezeConfigImmutability(t *testing.T) {
+	t.Parallel()
 	competition := newRoundRobinCompetition(t, 3)
 	// Attempt to change the execution policy after lock.
 	err := competition.SetExecutionPolicy(ExecutionPolicy{
@@ -283,6 +295,7 @@ func TestRoundRobinPostFreezeConfigImmutability(t *testing.T) {
 // TestRoundRobinRandomSeedProducesDifferentOrder confirms that random seeding
 // produces a permuted schedule distinct from the admin-order schedule.
 func TestRoundRobinRandomSeedProducesDifferentOrder(t *testing.T) {
+	t.Parallel()
 	// Admin-seeded schedule.
 	adminComp := newTestCompetition(t, ParticipantKindPerson, roundRobinFormat())
 	enrollEntries(t, adminComp, 5)
@@ -311,6 +324,7 @@ func TestRoundRobinRandomSeedProducesDifferentOrder(t *testing.T) {
 // TestRoundRobinValidationRejectsManipulatedBattle ensures that post-lock
 // tampering with a battle is caught by Validate().
 func TestRoundRobinValidationRejectsManipulatedBattle(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*Competition){
 		"wrong advance count": func(c *Competition) {
 			c.Stages[0].Contests[0].AdvanceCount = 1
@@ -348,6 +362,7 @@ func TestRoundRobinValidationRejectsManipulatedBattle(t *testing.T) {
 // TestRoundRobinSlotUniquenessEnforced checks the validateRoundRobinStage
 // function directly for the slot-uniqueness invariant.
 func TestRoundRobinSlotUniquenessEnforced(t *testing.T) {
+	t.Parallel()
 	placements := []EntryID{"a", "b", "c"}
 	stage := buildRoundRobinStage("comp", placements)
 	if err := validateRoundRobinStage(stage, placements); err != nil {
@@ -362,6 +377,7 @@ func TestRoundRobinSlotUniquenessEnforced(t *testing.T) {
 
 // TestRoundRobinBattleCount verifies the n*(n-1) formula for several values.
 func TestRoundRobinBattleCount(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ n, want int }{
 		{0, 0},
 		{1, 0},
@@ -381,6 +397,7 @@ func TestRoundRobinBattleCount(t *testing.T) {
 // TestRoundRobinRequiredEntriesNeverBlocks verifies that round-robin reports a
 // sentinel capacity so enroll() never waitlists.
 func TestRoundRobinRequiredEntriesNeverBlocks(t *testing.T) {
+	t.Parallel()
 	f := roundRobinFormat()
 	capacity, err := f.RequiredEntries()
 	if err != nil {
@@ -394,6 +411,7 @@ func TestRoundRobinRequiredEntriesNeverBlocks(t *testing.T) {
 // TestRoundRobinMinimumEntriesToLockIsZero ensures round-robin never cancels
 // due to under-enrolment.
 func TestRoundRobinMinimumEntriesToLockIsZero(t *testing.T) {
+	t.Parallel()
 	f := roundRobinFormat()
 	min, err := f.MinimumEntriesToLock()
 	if err != nil {

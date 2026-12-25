@@ -6,6 +6,7 @@ import (
 )
 
 func TestStandardBracketSeedPositions(t *testing.T) {
+	t.Parallel()
 	got := standardBracketSeedPositions(8)
 	want := []int{1, 8, 4, 5, 2, 7, 3, 6}
 	if !reflect.DeepEqual(got, want) {
@@ -14,6 +15,7 @@ func TestStandardBracketSeedPositions(t *testing.T) {
 }
 
 func TestFixedKnockoutShapesOneThroughEightRounds(t *testing.T) {
+	t.Parallel()
 	for rounds := 1; rounds <= 8; rounds++ {
 		entryCount := 1 << rounds
 		placements := make([]EntryID, entryCount)
@@ -45,6 +47,7 @@ func TestFixedKnockoutShapesOneThroughEightRounds(t *testing.T) {
 }
 
 func TestFourTeamBracketUsesStableQualificationMappings(t *testing.T) {
+	t.Parallel()
 	placements := []EntryID{"a", "b", "c", "d"}
 	stages, err := buildStages("cup", Format{
 		Kind:           FormatKindFixedKnockout,
@@ -72,6 +75,7 @@ func TestFourTeamBracketUsesStableQualificationMappings(t *testing.T) {
 }
 
 func TestPreferans9BuildsThreeSemifinalsAndThreePlayerFinal(t *testing.T) {
+	t.Parallel()
 	placements := []EntryID{"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 	stages, err := buildStages("pref", Format{Kind: FormatKindPreferans9}, placements)
 	if err != nil {
@@ -86,6 +90,7 @@ func TestPreferans9BuildsThreeSemifinalsAndThreePlayerFinal(t *testing.T) {
 }
 
 func TestRankedSeedingIsAuditableAndDeterministic(t *testing.T) {
+	t.Parallel()
 	entries := make([]Entry, 8)
 	for i := range entries {
 		entries[i] = testEntry(i+1, ParticipantKindPerson)

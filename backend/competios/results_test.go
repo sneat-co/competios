@@ -8,6 +8,7 @@ import (
 )
 
 func TestCompletedExecutionEventRejectsBeforeStart(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -25,6 +26,7 @@ func TestCompletedExecutionEventRejectsBeforeStart(t *testing.T) {
 }
 
 func TestExecutionEventsProgressKnockoutAndFinishCompetition(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindTeam, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
@@ -49,6 +51,7 @@ func TestExecutionEventsProgressKnockoutAndFinishCompetition(t *testing.T) {
 }
 
 func TestExecutionEventTiebreakAndReplayAreIdempotent(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -89,6 +92,7 @@ func TestExecutionEventTiebreakAndReplayAreIdempotent(t *testing.T) {
 }
 
 func TestCompletedEventCannotPartiallyProgressInvalidResult(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
@@ -103,6 +107,7 @@ func TestCompletedEventCannotPartiallyProgressInvalidResult(t *testing.T) {
 }
 
 func TestPreferans9ExecutionEventsProgressOneFromEachThreeParticipantContest(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindPreferans9})
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
@@ -125,6 +130,7 @@ func TestPreferans9ExecutionEventsProgressOneFromEachThreeParticipantContest(t *
 }
 
 func TestCompletedExecutionEventCopiesInputAndReplaysOriginalSemanticOutcome(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -149,6 +155,7 @@ func TestCompletedExecutionEventCopiesInputAndReplaysOriginalSemanticOutcome(t *
 }
 
 func TestGenericExecutionContestCanAdvanceMultipleQualifiers(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	competition.Status = CompetitionStatusLocked
 	competition.Entries = []Entry{{ID: "a", ParticipantID: "a", Kind: ParticipantKindPerson}, {ID: "b", ParticipantID: "b", Kind: ParticipantKindPerson}, {ID: "c", ParticipantID: "c", Kind: ParticipantKindPerson}, {ID: "d", ParticipantID: "d", Kind: ParticipantKindPerson}}
@@ -166,6 +173,7 @@ func TestGenericExecutionContestCanAdvanceMultipleQualifiers(t *testing.T) {
 }
 
 func TestProgressionRejectsEntryReconvergingIntoSameContest(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2, AllowQualifierFanout: true})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)

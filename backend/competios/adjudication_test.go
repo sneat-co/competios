@@ -8,6 +8,7 @@ import (
 )
 
 func TestPostLockWithdrawalRequiresAuditedForfeit(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -42,6 +43,7 @@ func TestPostLockWithdrawalRequiresAuditedForfeit(t *testing.T) {
 }
 
 func TestReplayRetainsHistoricExecutionBindingAndAcceptsNewExecution(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -97,6 +99,7 @@ func TestReplayRetainsHistoricExecutionBindingAndAcceptsNewExecution(t *testing.
 }
 
 func TestAdjudicationRejectsStaleRevisionAndReplaysReceipt(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -119,6 +122,7 @@ func TestAdjudicationRejectsStaleRevisionAndReplaysReceipt(t *testing.T) {
 }
 
 func TestThreeParticipantForfeitUsesAuditedOrderedPlacements(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindPreferans9})
 	enrollEntries(t, competition, 9)
 	lockWithAdminOrder(t, competition)
@@ -140,6 +144,7 @@ func TestThreeParticipantForfeitUsesAuditedOrderedPlacements(t *testing.T) {
 }
 
 func TestSecondPostLockWithdrawalCannotStrandContest(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -160,6 +165,7 @@ func TestSecondPostLockWithdrawalCannotStrandContest(t *testing.T) {
 }
 
 func TestSchedulingConfirmationCannotBypassPostLockWithdrawal(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -184,6 +190,7 @@ func TestSchedulingConfirmationCannotBypassPostLockWithdrawal(t *testing.T) {
 }
 
 func TestConfirmAdjudicationSetsDeadlineMissedSchedule(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -203,6 +210,7 @@ func TestConfirmAdjudicationSetsDeadlineMissedSchedule(t *testing.T) {
 }
 
 func TestExecutionEventIDCannotBeReusedAfterReplay(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)

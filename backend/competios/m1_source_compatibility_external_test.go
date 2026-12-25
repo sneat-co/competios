@@ -66,6 +66,7 @@ var _ competios.DraftRepository = m1OnlyDraftRepository{}
 // M1 struct layouts. External callers may use positional literals, so adding
 // even an optional response field is a source-breaking change.
 func TestMilestoneOnePositionalStructLiteralsCompile(t *testing.T) {
+	t.Parallel()
 	_ = competios.DraftPrincipal{"m1-positional-owner", "m1-positional-space"}
 	_ = competios.NewDraftInput{
 		"m1-positional-draft",
@@ -138,6 +139,7 @@ type m1OnlyRepositoryWithCompetition struct {
 }
 
 func TestMilestoneOneOnlyDraftRepositoryConstructsAndRunsApplicationService(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	m1 := m1OnlyDraftRepository{delegate: repository}
 	authority := &draftApplicationAuthority{principal: competios.DraftPrincipal{Subject: "m1-source-owner", SpaceID: "m1-source-space"}}
@@ -175,6 +177,7 @@ func TestMilestoneOneOnlyDraftRepositoryConstructsAndRunsApplicationService(t *t
 }
 
 func TestMilestoneOneOnlyReplaySkipsLifecycleListPreflight(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	getCalls, listCalls := 0, 0
 	m1 := m1OnlyDraftRepository{

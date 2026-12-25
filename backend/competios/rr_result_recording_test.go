@@ -17,6 +17,7 @@ import (
 // aggregate Validate() — the exact gate memoryrepo runs on every persist — so
 // round-robin results could not be recorded incrementally at all.
 func TestRoundRobinIncrementalResultRecording(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindRoundRobin})
 	enrollEntries(t, competition, 3)
 	lockWithAdminOrder(t, competition)
@@ -78,6 +79,7 @@ func TestRoundRobinIncrementalResultRecording(t *testing.T) {
 // contest in its final stage, so completing it MUST mark CompetitionEnded and
 // the aggregate must validate.
 func TestKnockoutFinalStillMarksCompetitionEnded(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)

@@ -120,6 +120,7 @@ func buildLockedCompetition(
 // the human path (LaunchContest) rejects a contest whose scheduling has not
 // been confirmed, demonstrating the readiness gate for participant-scheduled.
 func TestParticipantScheduledContestBlockedWithoutConfirmedSchedule(t *testing.T) {
+	t.Parallel()
 	policy := competios.ExecutionPolicy{
 		Kind:                 competios.ExecutionPolicyKindParticipantScheduled,
 		ParticipantScheduled: &competios.ParticipantScheduledPolicy{},
@@ -146,6 +147,7 @@ func TestParticipantScheduledContestBlockedWithoutConfirmedSchedule(t *testing.T
 // pending-execution fact via LaunchProviderExecutedContest and that a second
 // call with the same commandID is idempotent (no second reservation or error).
 func TestProviderExecutedContestEmitsOneIdempotentOutboxFactInWindow(t *testing.T) {
+	t.Parallel()
 	policy := competios.ExecutionPolicy{
 		Kind: competios.ExecutionPolicyKindProviderExecuted,
 		ProviderExecuted: &competios.ProviderExecutedPolicy{
@@ -236,6 +238,7 @@ func TestProviderExecutedContestEmitsOneIdempotentOutboxFactInWindow(t *testing.
 // LaunchProviderExecutedContest call that arrives outside the frozen run window
 // is rejected with ErrExecutionPolicyMismatch.
 func TestProviderExecutedContestOutOfWindowIsRejected(t *testing.T) {
+	t.Parallel()
 	policy := competios.ExecutionPolicy{
 		Kind: competios.ExecutionPolicyKindProviderExecuted,
 		ProviderExecuted: &competios.ProviderExecutedPolicy{
@@ -282,6 +285,7 @@ func TestProviderExecutedContestOutOfWindowIsRejected(t *testing.T) {
 // ErrExecutionPolicyMismatch when called on a competition frozen under the
 // opposite profile, making illegal cross-profile state impossible to produce.
 func TestCrossProfileServiceMethodsFailClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	psPolicy := competios.ExecutionPolicy{
@@ -412,6 +416,7 @@ func TestCrossProfileServiceMethodsFailClosed(t *testing.T) {
 // withdrawal path (shared invariant) works correctly regardless of the
 // competition's execution policy.
 func TestCancellationIsSharedAcrossBothProfiles(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		policy competios.ExecutionPolicy

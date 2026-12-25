@@ -15,6 +15,7 @@ import (
 // one kind's value may never be stored in another kind's field even when the
 // raw bytes are identical.
 func TestEventTournamentIdentitiesAreDistinctTypes(t *testing.T) {
+	t.Parallel()
 	var event EventID = "evt-a"
 	var tournament TournamentID = "trn-a"
 	var competition CompetitionID = "cmp-a"
@@ -27,6 +28,7 @@ func TestEventTournamentIdentitiesAreDistinctTypes(t *testing.T) {
 }
 
 func TestParticipationOfferChecksumBindsTheAmount(t *testing.T) {
+	t.Parallel()
 	price, mode, err := NewParticipationOffer("ofr-1", 1, ParticipationOfferInput{AmountMinor: 2500, Currency: "EUR"})
 	if err != nil {
 		t.Fatalf("author offer: %v", err)
@@ -61,6 +63,7 @@ func TestParticipationOfferChecksumBindsTheAmount(t *testing.T) {
 }
 
 func TestParticipationOfferFulfilmentModeRules(t *testing.T) {
+	t.Parallel()
 	free, mode, err := NewParticipationOffer("ofr-free", 1, ParticipationOfferInput{Currency: "EUR"})
 	if err != nil {
 		t.Fatalf("author free offer: %v", err)
@@ -100,6 +103,7 @@ func TestParticipationOfferFulfilmentModeRules(t *testing.T) {
 // TestOfferChecksumExcludesItself proves the checksum cannot be made
 // self-consistent by a caller: it is computed over the offer fields only.
 func TestOfferChecksumExcludesItself(t *testing.T) {
+	t.Parallel()
 	price := ParticipationPrice{OfferID: "ofr-1", OfferVersion: 1, AmountMinor: 2500, Currency: "EUR",
 		ChargeBasis: contract4competios.ChargeBasisPerEntry}
 	first, err := ParticipationOfferChecksum(price)
@@ -117,6 +121,7 @@ func TestOfferChecksumExcludesItself(t *testing.T) {
 }
 
 func TestEventClassificationSportAndTagsAreMutuallyExclusive(t *testing.T) {
+	t.Parallel()
 	lookup := DefaultSportDescriptorLookup()
 	resolve := func(key string) (SportDescriptor, error) {
 		return lookup.ResolveSportDescriptor(context.Background(), key)
@@ -149,6 +154,7 @@ func TestEventClassificationSportAndTagsAreMutuallyExclusive(t *testing.T) {
 }
 
 func TestOtherSportRequiresFreeTextAndOthersRefuseIt(t *testing.T) {
+	t.Parallel()
 	lookup := DefaultSportDescriptorLookup()
 	resolve := func(key string) (SportDescriptor, error) {
 		return lookup.ResolveSportDescriptor(context.Background(), key)
@@ -180,6 +186,7 @@ func TestOtherSportRequiresFreeTextAndOthersRefuseIt(t *testing.T) {
 }
 
 func TestNonSportTagsAreBoundedNormalisedAndDistinct(t *testing.T) {
+	t.Parallel()
 	resolve := func(string) (SportDescriptor, error) { return SportDescriptor{}, ErrInvalidEventClassification }
 	classification, err := eventClassificationWithResolver(EventClassificationInput{Kind: EventClassificationNonSport,
 		Tags: []string{" Quiz ", "music"}}, resolve)
@@ -206,6 +213,7 @@ func TestNonSportTagsAreBoundedNormalisedAndDistinct(t *testing.T) {
 }
 
 func TestValidateEventRequiresPrimaryTournamentMembership(t *testing.T) {
+	t.Parallel()
 	event := validDraftEvent()
 	if err := ValidateEvent(event); err != nil {
 		t.Fatalf("baseline Event must validate: %v", err)
@@ -231,6 +239,7 @@ func TestValidateEventRequiresPrimaryTournamentMembership(t *testing.T) {
 }
 
 func TestValidateEventCouplesLifecycleAndVisibility(t *testing.T) {
+	t.Parallel()
 	event := validDraftEvent()
 	// A draft is unlisted and a published Event is public. Any other pairing
 	// would let a draft be served publicly or hide a published Event.
@@ -257,6 +266,7 @@ func TestValidateEventCouplesLifecycleAndVisibility(t *testing.T) {
 }
 
 func TestValidateEventRejectsDuplicateOrUnorderedTournamentIDs(t *testing.T) {
+	t.Parallel()
 	event := validDraftEvent()
 	event.TournamentIDs = []TournamentID{"trn-b", "trn-a"}
 	event.PrimaryTournamentID = "trn-a"
@@ -274,6 +284,7 @@ func TestValidateEventRejectsDuplicateOrUnorderedTournamentIDs(t *testing.T) {
 }
 
 func TestCanonicalEventPathGrammar(t *testing.T) {
+	t.Parallel()
 	for path, valid := range map[string]bool{
 		"/events/spring-open":            true,
 		"/events/spring-open/qualifiers": true,
@@ -305,6 +316,7 @@ func TestCanonicalEventPathGrammar(t *testing.T) {
 }
 
 func TestEventAndTournamentCanonicalPaths(t *testing.T) {
+	t.Parallel()
 	event := validDraftEvent()
 	if got := event.CanonicalPath(); got != "/events/spring-open" {
 		t.Fatalf("Event canonical path = %q", got)
@@ -321,6 +333,7 @@ func TestEventAndTournamentCanonicalPaths(t *testing.T) {
 }
 
 func TestValidateTournamentRequiresACoherentOffer(t *testing.T) {
+	t.Parallel()
 	event := validDraftEvent()
 	tournament := validDraftTournament(event)
 	if err := ValidateTournament(tournament); err != nil {
@@ -356,6 +369,7 @@ func TestValidateTournamentRequiresACoherentOffer(t *testing.T) {
 // TestParticipantKindRoundTripsThroughOneTable guards the defect shape this
 // codebase keeps producing: the same mapping written twice, disagreeing.
 func TestParticipantKindRoundTripsThroughOneTable(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []contract4competios.ParticipantKind{contract4competios.ParticipantIndividual,
 		contract4competios.ParticipantPair, contract4competios.ParticipantTeam} {
 		internal, err := participantKindFromContract(kind)
@@ -373,6 +387,7 @@ func TestParticipantKindRoundTripsThroughOneTable(t *testing.T) {
 }
 
 func TestCommandDerivedIdentitiesAreStableAndKindSeparated(t *testing.T) {
+	t.Parallel()
 	issuer := CommandDerivedIdentityIssuer{}
 	ctx := context.Background()
 	event, err := issuer.IssueEventID(ctx, "cmd-1")
@@ -418,6 +433,7 @@ func TestCommandDerivedIdentitiesAreStableAndKindSeparated(t *testing.T) {
 }
 
 func TestSportDescriptorLookupIsServerOwned(t *testing.T) {
+	t.Parallel()
 	lookup := DefaultSportDescriptorLookup()
 	if lookup == nil {
 		t.Fatal("the published sport catalogue must produce a usable lookup")

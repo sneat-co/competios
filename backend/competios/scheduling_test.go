@@ -9,6 +9,7 @@ import (
 )
 
 func TestScheduleAndLineupsAreImmutableExecutionInputs(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindTeam, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -46,6 +47,7 @@ func TestScheduleAndLineupsAreImmutableExecutionInputs(t *testing.T) {
 }
 
 func TestSchedulingDeadlineFailsClosed(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -63,6 +65,7 @@ func TestSchedulingDeadlineFailsClosed(t *testing.T) {
 }
 
 func TestProviderInstanceCannotBeSharedAcrossContests(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 2})
 	enrollEntries(t, competition, 4)
 	lockWithAdminOrder(t, competition)
@@ -85,6 +88,7 @@ func TestProviderInstanceCannotBeSharedAcrossContests(t *testing.T) {
 // former callback contract through the sole generic event lifecycle ingress:
 // no event may select a different adapter, instance, or schedule.
 func TestAcknowledgedExecutionStartVerifiesBindingAndSchedule(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -132,6 +136,7 @@ func TestAcknowledgedExecutionStartVerifiesBindingAndSchedule(t *testing.T) {
 }
 
 func TestScheduleConfirmationRejectsPostLockWithdrawal(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)
@@ -153,6 +158,7 @@ func TestScheduleConfirmationRejectsPostLockWithdrawal(t *testing.T) {
 }
 
 func TestLineupRejectsIneligibleRosterMemberWithoutMutation(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindTeam, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)

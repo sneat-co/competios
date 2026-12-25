@@ -35,6 +35,7 @@ import (
 // its Detail to registrationFailureDetail (e.g. someone starts embedding raw
 // internal error text on the outcome instead of the bounded code).
 func TestFailedRegistrationOutcome_MapsErrorAndTimestamp(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 10, 0, 0, 0, time.UTC)
 	outcome := failedRegistrationOutcome(ErrCommandConflict, now)
 
@@ -74,6 +75,7 @@ func TestFailedRegistrationOutcome_MapsErrorAndTimestamp(t *testing.T) {
 // variant proves errors.Is-style unwrapping (not disguised `==`) is what is
 // actually exercised, and an unrecognized error proves the fail-safe default.
 func TestRegistrationFailureDetail_TableDriven(t *testing.T) {
+	t.Parallel()
 	unrecognized := errors.New("competios: some future internal error nobody mapped yet")
 
 	tests := []struct {
@@ -120,6 +122,7 @@ func TestRegistrationFailureDetail_TableDriven(t *testing.T) {
 // ErrInvalidCompetition and a zero-value first return rather than an empty
 // string being forwarded to a downstream port as if it were meaningful.
 func TestContractEnrolmentPolicy_TableDriven(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		value   EnrollmentPolicy
@@ -161,6 +164,7 @@ func TestContractEnrolmentPolicy_TableDriven(t *testing.T) {
 // regression here (Paid -> Succeeded) would let money settle without ever
 // creating a seat, or double-book if confirmation later also enrolls.
 func TestBookOnlineChildOutcome_TableDriven(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 11, 0, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -308,6 +312,7 @@ func validIndividualWorkspace(t *testing.T) (TournamentWorkspace, AccountID) {
 // function, since it is the only thing preventing registration after
 // enrolment has closed.
 func TestResolveRegistrationChild_CompetitionNotEnrolling(t *testing.T) {
+	t.Parallel()
 	svc := newFailureRegistrationService(t, nil, time.Now())
 	workspace, account := validIndividualWorkspace(t)
 	workspace.Competition.Status = CompetitionStatus("locked")
@@ -329,6 +334,7 @@ func TestResolveRegistrationChild_CompetitionNotEnrolling(t *testing.T) {
 // participant from being charged something other than what the server
 // currently offers.
 func TestResolveRegistrationChild_AcceptedOfferMismatch(t *testing.T) {
+	t.Parallel()
 	svc := newFailureRegistrationService(t, nil, time.Now())
 	workspace, account := validIndividualWorkspace(t)
 	staleOffer := workspace.Tournament.Price
@@ -352,6 +358,7 @@ func TestResolveRegistrationChild_AcceptedOfferMismatch(t *testing.T) {
 // offer are the same, invalid, self-consistent price, so this can only be
 // caught by the ValidateParticipationOffer call, not the equality check.
 func TestResolveRegistrationChild_InvalidParticipationOfferCombination(t *testing.T) {
+	t.Parallel()
 	svc := newFailureRegistrationService(t, nil, time.Now())
 	workspace, account := validIndividualWorkspace(t)
 
@@ -387,6 +394,7 @@ func TestResolveRegistrationChild_InvalidParticipationOfferCombination(t *testin
 // carry both a participant ID and a non-empty roster; and an unrecognized
 // kind must be rejected rather than silently falling through as valid.
 func TestResolveRegistrationChild_ParticipantValidation(t *testing.T) {
+	t.Parallel()
 	svc := newFailureRegistrationService(t, nil, time.Now())
 
 	tests := []struct {
@@ -457,6 +465,7 @@ func TestResolveRegistrationChild_ParticipantValidation(t *testing.T) {
 // receipt and Bookius request both key off it), and a wrong Payer.Role would
 // let the wrong actor be billed.
 func TestResolveRegistrationChild_HappyPathIndividual(t *testing.T) {
+	t.Parallel()
 	svc := newFailureRegistrationService(t, nil, time.Now())
 	workspace, account := validIndividualWorkspace(t)
 	selection := RegistrationSelection{
@@ -510,6 +519,7 @@ func TestResolveRegistrationChild_HappyPathIndividual(t *testing.T) {
 // even though the plan resolves successfully — a silent payer mixup is far
 // worse than an outright rejection because nothing downstream would fail.
 func TestResolveRegistrationChild_HappyPathTeam(t *testing.T) {
+	t.Parallel()
 	svc := newFailureRegistrationService(t, nil, time.Now())
 	workspace, account := validIndividualWorkspace(t)
 	workspace.Tournament.ParticipantKind = contract4competios.ParticipantTeam
@@ -744,6 +754,7 @@ func directPlan(competitionID CompetitionID, childCommandID, entryID, participan
 // created Entry's ID — the umbrella receipt binds this exact ID, so a mismatch
 // here would desynchronize the receipt from the real Entry.
 func TestDispatchDirectChild_EnrollsWhenCapacityAvailable(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 	svc, competitionID := newDirectDispatchService(t, now)
 	plan := directPlan(competitionID, "cmd-enroll-1", "entry-enroll-1", "participant-enroll-1")
@@ -768,6 +779,7 @@ func TestDispatchDirectChild_EnrollsWhenCapacityAvailable(t *testing.T) {
 // to the participant as "retry", when a retry can never help) or, worse,
 // silently over-enrols past the Format's declared capacity.
 func TestDispatchDirectChild_WaitlistsWhenFull(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 12, 30, 0, 0, time.UTC)
 	svc, competitionID := newDirectDispatchService(t, now)
 
@@ -802,6 +814,7 @@ func TestDispatchDirectChild_WaitlistsWhenFull(t *testing.T) {
 // Detail registrationFailureDetail would produce for that error — not a raw
 // error string, and not silently swallowed into a generic failure.
 func TestDispatchDirectChild_RegistrationEntryErrorRoutesThroughFailureMapping(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 8, 19, 13, 0, 0, 0, time.UTC)
 	svc, competitionID := newDirectDispatchService(t, now)
 	plan := directPlan(competitionID, "cmd-bad-kind-1", "entry-bad-kind-1", "participant-bad-kind-1")

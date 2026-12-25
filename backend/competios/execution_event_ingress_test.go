@@ -127,6 +127,7 @@ func (ingressScheduling) AuthorizeScheduleConfirmation(context.Context, string, 
 }
 
 func TestExecutionEventIngressAuthenticatesRawTransportBeforeMutation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := &ingressRepository{}
 	service, err := NewService(repo, ingressEnrollment{}, nil, ingressAdjudication{}, ingressRulesets{}, ingressScheduling{}, testExecutionProvider{})
@@ -260,12 +261,14 @@ func TestExecutionEventIngressAuthenticatesRawTransportBeforeMutation(t *testing
 }
 
 func TestNewExecutionEventIngressRequiresCompleteTrustedConfiguration(t *testing.T) {
+	t.Parallel()
 	if ingress, err := NewExecutionEventIngress(nil, nil, ExecutionEventRoutePolicy{}); !errors.Is(err, ErrPortNotConfigured) || ingress != nil {
 		t.Fatalf("unconfigured ingress = %+v, %v", ingress, err)
 	}
 }
 
 func TestExecutionEventEnvelopeReceiverForwardsOnlyExactOpaqueTransport(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repository := &ingressRepository{}
 	service, err := NewService(repository, ingressEnrollment{}, nil, ingressAdjudication{}, ingressRulesets{}, ingressScheduling{}, testExecutionProvider{})
@@ -370,6 +373,7 @@ func TestExecutionEventEnvelopeReceiverForwardsOnlyExactOpaqueTransport(t *testi
 }
 
 func TestExecutionEventEnvelopeReceiverRequiresIngress(t *testing.T) {
+	t.Parallel()
 	if receiver, err := NewExecutionEventEnvelopeReceiver(nil); !errors.Is(err, ErrPortNotConfigured) || receiver != nil {
 		t.Fatalf("nil ingress receiver = %+v, %v", receiver, err)
 	}
@@ -404,6 +408,7 @@ func eventGrantForTest(event contract4competios.ExecutionEvent, raw []byte) cont
 }
 
 func TestPersistedExecutionEventSequenceRejectsTampering(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{Kind: FormatKindFixedKnockout, KnockoutRounds: 1})
 	enrollEntries(t, competition, 2)
 	lockWithAdminOrder(t, competition)

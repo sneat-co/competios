@@ -10,6 +10,7 @@ import (
 )
 
 func TestValidateCompetitionID(t *testing.T) {
+	t.Parallel()
 	for _, id := range []CompetitionID{
 		"cup-1",
 		"Cup_2026",
@@ -37,6 +38,7 @@ func TestValidateCompetitionID(t *testing.T) {
 }
 
 func TestCompetitionValidate(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -76,6 +78,7 @@ func TestCompetitionValidate(t *testing.T) {
 }
 
 func TestCompetitionValidateAcceptsEveryPersistedLifecycleState(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -205,6 +208,7 @@ func TestCompetitionValidateAcceptsEveryPersistedLifecycleState(t *testing.T) {
 }
 
 func TestCompetitionValidateAcceptsPostLockWithdrawal(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -218,6 +222,7 @@ func TestCompetitionValidateAcceptsPostLockWithdrawal(t *testing.T) {
 }
 
 func TestCompetitionValidateRejectsMalformedAggregateFields(t *testing.T) {
+	t.Parallel()
 	locked := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 2,
@@ -293,6 +298,7 @@ func assertCompetitionValid(t *testing.T, competition *Competition) {
 }
 
 func TestFormatRequiredEntries(t *testing.T) {
+	t.Parallel()
 	for rounds := 1; rounds <= 8; rounds++ {
 		got, err := (Format{
 			Kind:           FormatKindFixedKnockout,
@@ -320,6 +326,7 @@ func TestFormatRequiredEntries(t *testing.T) {
 }
 
 func TestNewCompetitionRejectsInvalidTeamRosterPolicy(t *testing.T) {
+	t.Parallel()
 	_, err := NewCompetition(NewCompetitionInput{
 		ID:               "cup-1",
 		Name:             "Cup",
@@ -338,6 +345,7 @@ func TestNewCompetitionRejectsInvalidTeamRosterPolicy(t *testing.T) {
 }
 
 func TestEnrollTeamOfOneAndProtectRosterSnapshot(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindTeam, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -353,6 +361,7 @@ func TestEnrollTeamOfOneAndProtectRosterSnapshot(t *testing.T) {
 }
 
 func TestEnrollRejectsDuplicateRosterMemberAcrossTeams(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindTeam, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -369,6 +378,7 @@ func TestEnrollRejectsDuplicateRosterMemberAcrossTeams(t *testing.T) {
 }
 
 func TestWaitlistWithdrawalPromotesNextEntryAndReplayReturnsSameOutcome(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -449,6 +459,7 @@ func TestWaitlistWithdrawalPromotesNextEntryAndReplayReturnsSameOutcome(t *testi
 }
 
 func TestReserveSchedulingRejectsCommandIDAcrossContests(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 2,
@@ -533,6 +544,7 @@ func TestReserveSchedulingRejectsCommandIDAcrossContests(t *testing.T) {
 }
 
 func TestWaitlistedEntryCanWithdrawWithoutChangingActiveEntries(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -569,6 +581,7 @@ func TestWaitlistedEntryCanWithdrawWithoutChangingActiveEntries(t *testing.T) {
 }
 
 func TestPersistedTimestampValidationUsesInstantEquality(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -595,6 +608,7 @@ func TestPersistedTimestampValidationUsesInstantEquality(t *testing.T) {
 }
 
 func TestCommandIDConflictFailsClosed(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 1,
@@ -611,6 +625,7 @@ func TestCommandIDConflictFailsClosed(t *testing.T) {
 }
 
 func TestUnderfilledLockCancelsIdempotently(t *testing.T) {
+	t.Parallel()
 	competition := newTestCompetition(t, ParticipantKindPerson, Format{
 		Kind:           FormatKindFixedKnockout,
 		KnockoutRounds: 2,

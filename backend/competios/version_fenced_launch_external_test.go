@@ -11,6 +11,7 @@ import (
 )
 
 func TestVersionFencedLaunchRecoversOnlyExactReservedExecution(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	provider := &serviceProvider{err: errors.New("temporary game outage")}
 	repository := memoryrepo.New()
@@ -97,6 +98,7 @@ func TestVersionFencedLaunchRecoversOnlyExactReservedExecution(t *testing.T) {
 }
 
 func TestLockEnrollmentAtVersionRejectsStaleVersionsAndLocksAtExactVersion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	service := newService(t, &serviceProvider{})
 	_, competition, err := service.CreateCompetition(ctx, "create-version-lock", competios.NewCompetitionInput{ID: "version-lock", Name: "Version Lock", OwnerSpaceID: "owner", GameID: "chess-raiders", RulesetVersion: "v1", ParticipantKind: competios.ParticipantKindPerson, Visibility: competios.VisibilityPublic, EnrollmentPolicy: competios.EnrollmentPolicyOpen, Format: competios.Format{Kind: competios.FormatKindFixedKnockout, KnockoutRounds: 1}, ExecutionPolicy: serviceTestParticipantScheduledPolicy, CreatedAt: serviceTestNow})

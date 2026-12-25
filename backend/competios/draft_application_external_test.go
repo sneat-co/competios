@@ -255,6 +255,7 @@ func startDraft(t *testing.T, service *competios.DraftApplicationService, comman
 }
 
 func TestDraftApplicationAuthorizesBeforeReplayConflictAndAuthorityLoss(t *testing.T) {
+	t.Parallel()
 	service, _, tracking, authority, _, _ := newDraftApplication(t)
 	started := startDraft(t, service, "start-1")
 	if authority.calls == 0 || tracking.calls == 0 {
@@ -324,6 +325,7 @@ func TestDraftApplicationAuthorizesBeforeReplayConflictAndAuthorityLoss(t *testi
 }
 
 func TestDraftApplicationRejectsProvisionalAndAnonymousBeforeRepository(t *testing.T) {
+	t.Parallel()
 	service, _, tracking, authority, _, _ := newDraftApplication(t)
 	for _, caller := range []contract4competios.CallerContext{
 		{Principal: contract4competios.NewProvisionalTelegramPrincipal("bot-1", "telegram-user-1"), SpaceID: "space-1"},
@@ -343,6 +345,7 @@ func TestDraftApplicationRejectsProvisionalAndAnonymousBeforeRepository(t *testi
 }
 
 func TestDraftApplicationProvisionalWizardClaimsWithoutReplacingAuthenticatedPrimary(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	source := competios.DraftOwner{
 		Kind:       competios.DraftOwnerProvisional,
@@ -469,6 +472,7 @@ func TestDraftApplicationProvisionalWizardClaimsWithoutReplacingAuthenticatedPri
 }
 
 func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, rulesets, _ := newDraftApplication(t)
 	telegram := startDraft(t, service, "start-1")
 	miniApp, err := service.StartOrResumeDraft(context.Background(), contract4competios.StartOrResumeDraftCommand{
@@ -533,6 +537,7 @@ func TestDraftApplicationCrossSurfaceDeterminismAndStaleMapping(t *testing.T) {
 }
 
 func TestDraftApplicationAdditionalDraftAndPrimaryProjection(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, _, _ := newDraftApplication(t)
 	primary := startDraft(t, service, "m2-primary")
 	additional, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
@@ -573,6 +578,7 @@ func TestDraftApplicationAdditionalDraftAndPrimaryProjection(t *testing.T) {
 }
 
 func TestDraftApplicationStartAndAdditionalReplaysDoNotListOrExpireUnrelatedDraft(t *testing.T) {
+	t.Parallel()
 	t.Run("start", func(t *testing.T) {
 		service, repository, tracking, authority, _, now := newDraftApplication(t)
 		unrelated, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
@@ -661,6 +667,7 @@ func TestDraftApplicationStartAndAdditionalReplaysDoNotListOrExpireUnrelatedDraf
 }
 
 func TestDraftApplicationReconstructsSnapshotlessM1StartReplay(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	authority := &draftApplicationAuthority{principal: competios.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
 	rulesets := &draftApplicationRulesets{version: "ruleset-1"}
@@ -691,6 +698,7 @@ func TestDraftApplicationReconstructsSnapshotlessM1StartReplay(t *testing.T) {
 }
 
 func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, _, now := newDraftApplication(t)
 	primary := startDraft(t, service, "snapshot-primary")
 	additionalCommand := contract4competios.CreateAdditionalDraftCommand{
@@ -791,6 +799,7 @@ func TestDraftApplicationAdditionalPrimaryAndMutationReplaysUseOriginalSnapshots
 }
 
 func TestDraftApplicationSubmitDoesNotReloadLaterCompetitionProjection(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	competitionRepository := &laterCompetitionProjectionRepository{Repository: repository}
 	authority := &draftApplicationAuthority{principal: competios.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
@@ -815,6 +824,7 @@ func TestDraftApplicationSubmitDoesNotReloadLaterCompetitionProjection(t *testin
 }
 
 func TestDraftApplicationReconstructsSnapshotlessM1SubmitCompetitionAtVersionOne(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	drafts := snapshotlessSubmitReceiptRepository{DraftRepository: repository}
 	competitions := &laterCompetitionProjectionRepository{Repository: repository}
@@ -884,6 +894,7 @@ func TestDraftApplicationReconstructsSnapshotlessM1SubmitCompetitionAtVersionOne
 }
 
 func TestDraftApplicationAbandonReplayDoesNotReloadLaterDraftProjection(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	drafts := &laterDraftProjectionRepository{DraftRepository: repository}
 	authority := &draftApplicationAuthority{principal: competios.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
@@ -912,6 +923,7 @@ func TestDraftApplicationAbandonReplayDoesNotReloadLaterDraftProjection(t *testi
 }
 
 func TestDraftApplicationAdvertisesPromotionOnlyWhenItCanCommit(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, _, now := newDraftApplication(t)
 	primary := startDraft(t, service, "expiry-primary")
 	*now = now.Add(time.Minute)
@@ -945,6 +957,7 @@ func TestDraftApplicationAdvertisesPromotionOnlyWhenItCanCommit(t *testing.T) {
 }
 
 func TestDraftApplicationMapsClosedAndExpiredPrimaryTargets(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, _, now := newDraftApplication(t)
 	startDraft(t, service, "closed-target-primary")
 	abandoned, err := service.CreateAdditionalDraft(context.Background(), contract4competios.CreateAdditionalDraftCommand{
@@ -988,6 +1001,7 @@ func containsDraftAction(actions []contract4competios.DraftAction, want contract
 }
 
 func TestDraftApplicationCapabilitiesPatchesAndRedactedProjection(t *testing.T) {
+	t.Parallel()
 	service, _, _, _, _, _ := newDraftApplication(t)
 	capabilities, err := service.GetCapabilities(context.Background(), contract4competios.CapabilitiesRequest{Caller: authenticatedCaller()})
 	if err != nil || len(capabilities.EconomicModes) != 1 || capabilities.EconomicModes[0].Mode != contract4competios.EconomicModeFree || len(capabilities.GatedCapabilities) != 0 || len(capabilities.Formats) != 2 {
@@ -1042,6 +1056,7 @@ func TestDraftApplicationCapabilitiesPatchesAndRedactedProjection(t *testing.T) 
 }
 
 func TestDraftApplicationExpiryAndAtomicSubmitReplay(t *testing.T) {
+	t.Parallel()
 	service, repository, _, _, rulesets, now := newDraftApplication(t)
 	started := startDraft(t, service, "start-1")
 	*now = now.Add(30*24*time.Hour + time.Nanosecond)
@@ -1076,6 +1091,7 @@ func TestDraftApplicationExpiryAndAtomicSubmitReplay(t *testing.T) {
 }
 
 func TestDraftApplicationExpiredSubmitSkipsProvider(t *testing.T) {
+	t.Parallel()
 	providerErr := errors.New("ruleset provider unavailable")
 	service, _, _, _, rulesets, now := newDraftApplication(t)
 	started := startDraft(t, service, "expired-submit-start")
@@ -1108,6 +1124,7 @@ func TestDraftApplicationExpiredSubmitSkipsProvider(t *testing.T) {
 }
 
 func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *testing.T) {
+	t.Parallel()
 	responseErr := errors.New("response lost after commit")
 	providerErr := errors.New("ruleset provider unavailable")
 	failAfterCommit := false
@@ -1181,6 +1198,7 @@ func TestDraftApplicationReplaysCommittedSubmitBeforeProviderRevalidation(t *tes
 func stringPtr(value string) *string { return &value }
 
 func TestDraftApplicationCapturesOneTimePerRequest(t *testing.T) {
+	t.Parallel()
 	repository := memoryrepo.New()
 	authority := &draftApplicationAuthority{principal: competios.DraftPrincipal{Subject: "actor-1", SpaceID: "space-1"}}
 	rulesets := &draftApplicationRulesets{version: "ruleset-1"}

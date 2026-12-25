@@ -154,6 +154,7 @@ func managedApplicationTestReservation(
 }
 
 func TestManagedEnrollmentApplicationRequiresEveryAuthorityPort(t *testing.T) {
+	t.Parallel()
 	repository := &entryApplicationRepositoryStub{}
 	individual := entryApplicationAuthorityStub{}
 	organiser := managedOrganiserAuthorityStub{}
@@ -186,6 +187,7 @@ func TestManagedEnrollmentApplicationRequiresEveryAuthorityPort(t *testing.T) {
 }
 
 func TestManagedEnrollmentAuthoritySnapshotsFailClosed(t *testing.T) {
+	t.Parallel()
 	caller := contract4competios.CallerContext{
 		Principal: contract4competios.NewAuthenticatedPrincipal("actor"),
 	}
@@ -249,6 +251,7 @@ func TestManagedEnrollmentAuthoritySnapshotsFailClosed(t *testing.T) {
 }
 
 func TestManagedEnrollmentAuthorityRejectsNonAuthenticatedCallers(t *testing.T) {
+	t.Parallel()
 	service := &ManagedEnrollmentApplicationService{
 		organiserAuthority: managedOrganiserAuthorityStub{},
 		teamAuthority:      managedTeamAuthorityStub{},
@@ -272,6 +275,7 @@ func TestManagedEnrollmentAuthorityRejectsNonAuthenticatedCallers(t *testing.T) 
 }
 
 func TestManagedParticipantReferenceCanonicalisesSelectedMembers(t *testing.T) {
+	t.Parallel()
 	participantID, kind, selected, err := managedParticipantReference(
 		contract4competios.ParticipantReference{
 			Kind:        contract4competios.ParticipantTeam,
@@ -330,6 +334,7 @@ func TestManagedParticipantReferenceCanonicalisesSelectedMembers(t *testing.T) {
 }
 
 func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 7, 30, 1, 0, 0, 0, time.UTC)
 	attempt := ManagedEntryAttempt{
 		EntryID:             "entry",
@@ -416,6 +421,7 @@ func TestManagedProjectionExposesOnlyPurposeActions(t *testing.T) {
 }
 
 func TestManagedInvitationIDBindsCommandEntryAndParticipant(t *testing.T) {
+	t.Parallel()
 	base := ManagedEntryAttempt{
 		InvitationCommandID: "invite",
 		EntryID:             "entry",

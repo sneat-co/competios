@@ -61,6 +61,7 @@ func (a *competitionCreationAuthority) ReserveCompetitionCreation(
 }
 
 func TestProtectedCompetitionCreationPersistsAuthorityAndConvergesAcrossCommands(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
 	authority := &competitionCreationAuthority{now: now}
@@ -84,6 +85,7 @@ func TestProtectedCompetitionCreationPersistsAuthorityAndConvergesAcrossCommands
 }
 
 func TestProtectedCompetitionCreationRevocationWinsBeforeReservation(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
 	authority := &competitionCreationAuthority{now: now, barrierEntered: make(chan struct{}, 1), barrierRelease: make(chan struct{})}
@@ -107,6 +109,7 @@ func TestProtectedCompetitionCreationRevocationWinsBeforeReservation(t *testing.
 }
 
 func TestProtectedCompetitionCreationReservationBindsCommitButReplayRechecksCurrentAuthority(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
 	authority := &competitionCreationAuthority{now: now, revokeAfterIssue: true}
@@ -121,6 +124,7 @@ func TestProtectedCompetitionCreationReservationBindsCommitButReplayRechecksCurr
 }
 
 func TestProtectedCompetitionCreationConcurrentCommandsConverge(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
 	authority := &competitionCreationAuthority{now: now}
@@ -150,6 +154,7 @@ func TestProtectedCompetitionCreationConcurrentCommandsConverge(t *testing.T) {
 }
 
 func TestProtectedCompetitionCreationValidatesDelegationExpiryAtRepositoryCommit(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	commitNow := now.Add(45 * time.Second)
 	repository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return commitNow })
@@ -183,6 +188,7 @@ func (r failingEditionTargetCompetitionRepository) EnsureEditionTargetCompetitio
 }
 
 func TestTargetBootstrapPortNeverBindsBeforeAtomicCompetitionCommit(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	competitionRepository := memoryrepo.NewWithCompetitionCreationClock(func() time.Time { return now })
 	creationService := newProtectedCompetitionCreationService(t, competitionRepository, &competitionCreationAuthority{now: now}, now)
@@ -247,6 +253,7 @@ func targetBootstrapAuthority(provenance series.BootstrapProvenance, now time.Ti
 }
 
 func TestCompetitionCreationReceiptBoundsEveryPersistedIdentifier(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	valid := func() competios.CompetitionCreationReceipt {
 		request := competios.CompetitionCreationAuthorityRequest{

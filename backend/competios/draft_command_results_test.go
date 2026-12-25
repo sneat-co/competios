@@ -7,6 +7,7 @@ import (
 )
 
 func TestDraftCreationReceiptJSONCompatibility(t *testing.T) {
+	t.Parallel()
 	draft, principal, now := draftTestFixture(t)
 	command := StartOrResumeDraftCommand{
 		CommandID:      "json-compatible-start",

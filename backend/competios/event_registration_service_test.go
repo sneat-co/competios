@@ -192,6 +192,7 @@ func (d *registrationDesk) command(commandID string, tournaments ...competios.To
 // the AC. A participant who has not signed in can see exactly what they would
 // be charged, and no receipt, attempt or anonymous identity exists afterwards.
 func TestSignedOutRegistrationDraftWritesNothing(t *testing.T) {
+	t.Parallel()
 	desk := newRegistrationDesk(t, &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout}, nil)
 	draft, err := desk.registration.PrepareEventRegistration(t.Context(), competios.EventRegistrationDraftRequest{
 		EventID: desk.event.ID, TournamentIDs: []competios.TournamentID{desk.paid.ID, desk.free.ID}})
@@ -232,6 +233,7 @@ func TestSignedOutRegistrationDraftWritesNothing(t *testing.T) {
 // the free Tournament produces a real Entry, the paid one is still waiting on
 // Bookius, and resuming the same command does not enrol the free child twice.
 func TestRegistrationSucceedsFreeAndHoldsPaidThenResumes(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, &attendanceProjector{status: "invited"})
@@ -294,6 +296,7 @@ func TestRegistrationSucceedsFreeAndHoldsPaidThenResumes(t *testing.T) {
 // on trusted confirmation, and that a duplicate delivery returns the same
 // Entry rather than enrolling a second time.
 func TestConfirmedPaymentCreatesTheEntryExactlyOnce(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentHeld, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, &attendanceProjector{status: "invited"})
@@ -348,6 +351,7 @@ func TestConfirmedPaymentCreatesTheEntryExactlyOnce(t *testing.T) {
 // arrives too late is Bookius's problem to refund; Competios's obligation is
 // that no place was taken for it and none is taken later.
 func TestPaymentAfterTheHoldExpiredLeavesNoEntry(t *testing.T) {
+	t.Parallel()
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentExpired}
 	desk := newRegistrationDesk(t, registrar, &attendanceProjector{status: "invited"})
 	outcome, err := desk.registration.SubmitEventRegistration(t.Context(), participantCaller(), desk.command("reg-late", desk.paid))
@@ -396,6 +400,7 @@ func TestPaymentAfterTheHoldExpiredLeavesNoEntry(t *testing.T) {
 // it, and everything Competios can then read or store about the RSVP is
 // status-shaped: no token, no link, and no way for a reply to move a place.
 func TestEnrolledEntryProjectsAttendanceWithoutAuthorityDrift(t *testing.T) {
+	t.Parallel()
 	projector := &attendanceProjector{status: "invited"}
 	desk := newRegistrationDesk(t, &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout}, projector)
 	outcome, err := desk.registration.SubmitEventRegistration(t.Context(), participantCaller(), desk.command("reg-free", desk.free))
@@ -481,6 +486,7 @@ func TestEnrolledEntryProjectsAttendanceWithoutAuthorityDrift(t *testing.T) {
 // separate participant kinds, payer roles and phases, and the team draw takes
 // no place and no money until the organiser has approved it.
 func TestPaidTeamChildAwaitsApprovalBesideAFreeIndividualEntry(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(30 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, &attendanceProjector{status: "invited"})
@@ -536,6 +542,7 @@ func TestPaidTeamChildAwaitsApprovalBesideAFreeIndividualEntry(t *testing.T) {
 // answers from the current Event rather than from the request. Bookius is told
 // the offer, capacity mode and payer; it is never asked to supply them.
 func TestBookOnlineValidationIsServerAuthored(t *testing.T) {
+	t.Parallel()
 	desk := newRegistrationDesk(t, &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentHeld}, nil)
 	identity := contract4competios.TournamentIdentity{EventID: contract4competios.EventID(desk.event.ID),
 		TournamentID:  contract4competios.TournamentID(desk.paid.ID),
@@ -569,6 +576,7 @@ func TestBookOnlineValidationIsServerAuthored(t *testing.T) {
 // an installation with no Bookius: the free child still registers and the paid
 // one says "retry", rather than enrolling somebody who never paid.
 func TestRegistrationWithoutABookOnlineHostFailsRetryably(t *testing.T) {
+	t.Parallel()
 	desk := newRegistrationDesk(t, nil, nil)
 	outcome, err := desk.registration.SubmitEventRegistration(t.Context(), participantCaller(), desk.command("reg-nohost", desk.paid, desk.free))
 	if err != nil {
@@ -592,6 +600,7 @@ func TestRegistrationWithoutABookOnlineHostFailsRetryably(t *testing.T) {
 // TestSignedOutRegistrationDraftAtPath resolves Tournament slugs the way a cold
 // public register URL does, and refuses an unknown slug before any write.
 func TestSignedOutRegistrationDraftAtPath(t *testing.T) {
+	t.Parallel()
 	desk := newRegistrationDesk(t, &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout}, nil)
 	draft, err := desk.registration.PrepareEventRegistrationAtPath(t.Context(), desk.event.CanonicalPath(),
 		[]string{desk.paid.Slug, desk.free.Slug})
@@ -611,6 +620,7 @@ func TestSignedOutRegistrationDraftAtPath(t *testing.T) {
 // TestParticipantRegistrationsListsOnlyCallerReceipts is the participant's own
 // history read after a mixed free+paid submit.
 func TestParticipantRegistrationsListsOnlyCallerReceipts(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	desk := newRegistrationDesk(t, &bookOnlineRegistrar{
 		state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}, nil)
@@ -630,6 +640,7 @@ func TestParticipantRegistrationsListsOnlyCallerReceipts(t *testing.T) {
 }
 
 func TestEventRegistrationReceiptEqualityAndSameCommand(t *testing.T) {
+	t.Parallel()
 	desk := newRegistrationDesk(t, &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout}, nil)
 	outcome, err := desk.registration.SubmitEventRegistration(t.Context(), participantCaller(),
 		desk.command("reg-eq", desk.free))

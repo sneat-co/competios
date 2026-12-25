@@ -64,6 +64,7 @@ func (entryApplicationAuthorityStub) ReserveIndividualEnrollmentIdentity(
 }
 
 func TestIndividualEnrollmentApplicationConstructorAndPureMappings(t *testing.T) {
+	t.Parallel()
 	repository := entryApplicationRepositoryStub{}
 	authority := entryApplicationAuthorityStub{}
 	if _, err := NewIndividualEnrollmentApplicationService(

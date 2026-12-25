@@ -164,6 +164,7 @@ func newService(t *testing.T, provider *serviceProvider) *competios.Service {
 }
 
 func TestCreatorsScheduledContestLaunchUsesOpaqueGameIssuedTransport(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
@@ -217,6 +218,7 @@ func TestCreatorsScheduledContestLaunchUsesOpaqueGameIssuedTransport(t *testing.
 }
 
 func TestLaunchEnvelopeFailureLeavesRecoverableReservation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	provider := &serviceProvider{err: contract4competios.ErrCommandConflict}
 	service := newService(t, provider)
@@ -280,6 +282,7 @@ func TestLaunchEnvelopeFailureLeavesRecoverableReservation(t *testing.T) {
 }
 
 func TestProviderExecutedContestLaunchFreezesTwoArtifactFacts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)
@@ -332,6 +335,7 @@ func TestProviderExecutedContestLaunchFreezesTwoArtifactFacts(t *testing.T) {
 }
 
 func TestNewServiceRequiresSecurityRulesetSchedulingAndExecutionPorts(t *testing.T) {
+	t.Parallel()
 	provider := &serviceProvider{}
 	for name, construct := range map[string]func() (*competios.Service, error){
 		"repository": func() (*competios.Service, error) {
@@ -362,6 +366,7 @@ func TestNewServiceRequiresSecurityRulesetSchedulingAndExecutionPorts(t *testing
 }
 
 func TestTeamEnrollmentRequiresAuthorizerAuthorityAndRulesetValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	denied := errors.New("denied")
 	entry := competios.Entry{ID: "team", ParticipantID: "team-space", Kind: competios.ParticipantKindTeam, Roster: []competios.RosterMember{{UserID: "captain"}}, Acceptance: competios.EntryAcceptance{ActorUserID: "captain", ActorRole: "captain", EvidenceID: "evidence", AcceptedAt: serviceTestNow}}
@@ -410,6 +415,7 @@ func mustService(t *testing.T, enrollment competios.EnrollmentAuthorizer, team c
 }
 
 func TestServiceWithdrawAndSchedulingDeadline(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	provider := &serviceProvider{}
 	service := newService(t, provider)

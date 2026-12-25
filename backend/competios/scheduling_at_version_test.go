@@ -57,6 +57,7 @@ func (f *fakeVersionedScheduling) AuthorizeScheduleConfirmation(
 // silently adopting the new payload. The same fence is then proven again for
 // ConfirmScheduleAtVersion, one contest-state transition further on.
 func TestVersionFencedSchedulingRecoversOnlyExactReservedRequest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	scheduling := &fakeVersionedScheduling{requestErr: errors.New("temporary provider outage")}
 	provider := &serviceProvider{}
@@ -201,6 +202,7 @@ func TestVersionFencedSchedulingRecoversOnlyExactReservedRequest(t *testing.T) {
 // refused without mutating the Tournament's mapped Competition, and an
 // incoherent command must be rejected before it ever reaches the fence.
 func TestScheduleTournamentContestFencesOnExpectedVersion(t *testing.T) {
+	t.Parallel()
 	now := serviceTestNow
 	service, _, _ := newEventDesk(t, now)
 	command := createEventCommand("create-schedule-fence", "schedule-fence")

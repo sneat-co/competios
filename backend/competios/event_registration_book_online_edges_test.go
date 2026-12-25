@@ -17,6 +17,7 @@ import (
 // with the attempt Competios itself recorded at hold time must never create an
 // Entry: it is refused before the plan-binding check even runs.
 func TestConfirmBookOnlineEntryRejectsOfferMismatch(t *testing.T) {
+	t.Parallel()
 	for _, tamper := range []struct {
 		name   string
 		slug   string
@@ -62,6 +63,7 @@ func TestConfirmBookOnlineEntryRejectsOfferMismatch(t *testing.T) {
 // Competios to "validate the complete binding" before ever creating or
 // returning a mapped Entry, not just the outer attempt identity.
 func TestConfirmBookOnlineEntryRejectsPlanBindingMismatch(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentHeld, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, nil)
@@ -93,6 +95,7 @@ func TestConfirmBookOnlineEntryRejectsPlanBindingMismatch(t *testing.T) {
 // creates-one-entry: the lookup itself must fail closed with no Entry, rather
 // than falling through to any later check.
 func TestConfirmBookOnlineEntryRejectsUnknownAttempt(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentHeld, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, nil)
@@ -125,6 +128,7 @@ func TestConfirmBookOnlineEntryRejectsUnknownAttempt(t *testing.T) {
 // it MUST NOT create an RSVP invitation") is what governs the outcome, not a
 // second Competios capacity recheck it never runs.
 func TestConfirmBookOnlineEntryWaitlistsWithoutEnrolling(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentHeld, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, nil)
@@ -204,6 +208,7 @@ func TestConfirmBookOnlineEntryWaitlistsWithoutEnrolling(t *testing.T) {
 // organiser desk with no entries at all, isolating the lock-state branch from
 // capacity concerns.
 func TestValidateBookOnlineEntryCancellationAfterLock(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(30 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, nil)
@@ -263,6 +268,7 @@ func TestValidateBookOnlineEntryCancellationAfterLock(t *testing.T) {
 // fail-closed posture, no successful validation that a caller could use to
 // authorise a refund for the wrong booking.
 func TestValidateBookOnlineEntryCancellationRefusesUnmatchedBooking(t *testing.T) {
+	t.Parallel()
 	expires := serviceTestNow.Add(15 * time.Minute)
 	registrar := &bookOnlineRegistrar{state: contract4competios.ParticipationPaymentAwaitingCheckout, expiresAt: &expires}
 	desk := newRegistrationDesk(t, registrar, nil)
