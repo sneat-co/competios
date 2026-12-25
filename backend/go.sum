@@ -60,8 +60,8 @@ github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgm
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/sneat-co/sneat-core-modules v0.142.30 h1:pRpFUgT9F6ZuUdSdPZbjMcLFn/qpHFlmZjOxyuVWSpU=
 github.com/sneat-co/sneat-core-modules v0.142.30/go.mod h1:7HU/0Ruw63JpnvMqvCpWcoNuiA9rHECw2pfEisH8fXY=
-github.com/sneat-co/sneat-ext-contracts/competios v0.1.0 h1:EPn3/QHSRTvLY2wlosTikgGK1DV/pAhOjFvq9tgEL8Q=
-github.com/sneat-co/sneat-ext-contracts/competios v0.1.0/go.mod h1:E+OdekEjT3hsP299r8ffZHLcqoFW2qAwrgoJ8uPcvCA=
+github.com/sneat-co/sneat-ext-contracts/competios v0.1.1 h1:fRP/ergrkYIdNfsr/t+JRvkqn2Nexex/LTnOJrP7iJA=
+github.com/sneat-co/sneat-ext-contracts/competios v0.1.1/go.mod h1:BPVUuYlpcLQhbYZccgW570lskxSnJ4TLwTgrs6wkd28=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6 h1:tAVCH3jI8m6360bei+8Z1jzIftWvw2L01M7beQLHg7U=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6/go.mod h1:aF74sNNs6PPD1tyoOU0XGPLTWaypLnY2xXDcGZKFqZA=
 github.com/sneat-co/sneat-ext-contracts/sportius v0.3.4 h1:iYozmouTOPQM1q5Sy0RxgyAOrCQEbK/cg3SKnez6blg=
