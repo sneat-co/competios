@@ -3,6 +3,7 @@ package dal4competios
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"time"
 
@@ -267,7 +268,10 @@ func (r *Repository) ListPendingQualificationOutboxTargets(ctx context.Context, 
 		}
 		return nil
 	})
-	return targets, err
+	if err != nil {
+		return nil, err
+	}
+	return targets, nil
 }
 
 // MarkQualificationOutboxDelivered is idempotent: a concurrent worker may
@@ -335,14 +339,7 @@ func (r *Repository) BackfillLegacyQualificationOutboxIndexes(ctx context.Contex
 		if processed == limit {
 			break
 		}
-		id, ok := item.Key().ID.(string)
-		if !ok || id == "" || !item.Key().Equal(qualificationStateKey(competios.CompetitionID(id))) {
-			return competios.ErrInvalidQualification
-		}
-		if _, err := dal.NewDocumentIDCursor(id); err != nil {
-			return competios.ErrInvalidQualification
-		}
-		if err := r.backfillQualificationOutboxIndex(ctx, competios.CompetitionID(id)); err != nil {
+		if err := r.backfillQualificationOutboxIndex(ctx, competios.CompetitionID(fmt.Sprint(item.Key().ID))); err != nil {
 			return err
 		}
 		processed++

@@ -67,7 +67,7 @@ func (r *qualificationWriteCounter) UpdateQualificationState(ctx context.Context
 	return r.Repository.UpdateQualificationState(ctx, target, update)
 }
 
-func assignPersistedQualification(t *testing.T, repository *Repository, command competios.QualificationCommand, now time.Time) competios.QualificationOutcome {
+func assignPersistedQualification(t testing.TB, repository *Repository, command competios.QualificationCommand, now time.Time) competios.QualificationOutcome {
 	t.Helper()
 	service, err := competios.NewQualificationService(repository, qualificationPersistenceAuthorizer{}, qualificationPersistenceEvidence{}, &qualificationPersistenceMirror{}, qualificationPersistenceContests{})
 	if err != nil {
@@ -762,7 +762,7 @@ type qualifiedRosterRaceScenario struct {
 // correction and launch commands against two independent repository instances.
 // It deliberately stops before launch: a launched game already owns the exact
 // player lineup and cannot safely be rewritten by Competios alone.
-func qualifiedRosterRaceFixture(t *testing.T, left, right *Repository, id competios.CompetitionID) qualifiedRosterRaceScenario {
+func qualifiedRosterRaceFixture(t testing.TB, left, right *Repository, id competios.CompetitionID) qualifiedRosterRaceScenario {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)

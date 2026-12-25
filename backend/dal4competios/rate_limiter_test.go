@@ -17,9 +17,14 @@ import (
 
 func rateLimiterFixture(t *testing.T, maximum int) (*RateLimiter, *time.Time, api4competios.RateLimitRequest) {
 	t.Helper()
+	return rateLimiterOn(t, sneatcoretesting.NewInMemoryTestDB(), maximum)
+}
+
+func rateLimiterOn(t testing.TB, db dal.DB, maximum int) (*RateLimiter, *time.Time, api4competios.RateLimitRequest) {
+	t.Helper()
 	now := time.Date(2026, time.August, 6, 12, 0, 31, 0, time.UTC)
 	limiter, err := NewRateLimiter(RateLimiterConfig{
-		DB: sneatcoretesting.NewInMemoryTestDB(), Policy: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: maximum, Retention: 2 * time.Minute},
+		DB: db, Policy: api4competios.RateLimitPolicy{Version: "v1", Window: time.Minute, MaxRequests: maximum, Retention: 2 * time.Minute},
 		DeploymentScope: "competios-test", IdentityKey: []byte("rate-limit-test-key-must-be-at-least-32"), Now: func() time.Time { return now },
 	})
 	if err != nil {

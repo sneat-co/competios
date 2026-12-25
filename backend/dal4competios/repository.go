@@ -4,6 +4,7 @@ package dal4competios
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -39,7 +40,9 @@ func extensionKey() *record.Key {
 
 // Repository is the production Competios repository backed by a DALgo database.
 type Repository struct {
-	_                                      noCopy
+	// Lets go vet reject accidental copies: a Repository holds process-local
+	// coordination state and must be passed by pointer.
+	_                                      [0]sync.Mutex
 	DB                                     dal.DB
 	draftFailureHook                       func(string) error
 	draftStarts                            *draftStartContentionGate
@@ -256,7 +259,6 @@ func decodeCompetition(
 	}
 	return &competition, nil
 }
-
 
 func loadCompetition(
 	ctx context.Context,

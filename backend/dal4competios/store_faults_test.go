@@ -30,6 +30,7 @@ var toleratedStoreFaults = []string{
 	"get organiserOperations missing", "get paidParticipationAttempts missing", "get participationBookings missing",
 	"get referenceBootstrapClaims missing", "get seriesCatalogue missing", "get seriesEditionSlugSpaces/seriesEditionSlugs missing",
 	"get tournamentCompetitions missing", "get tournamentSlugs missing",
+	"get qualificationOutboxBackfill missing", "get qualificationStates missing", "get rateLimits missing", "get seriesSlugs missing",
 	// Drafts written before these additions are read without them.
 	"get draftMutationResults missing", "get draftStartReceipts Action", "get draftStartReceipts Snapshot",
 	// An index field that repeats the document key or a sealed payload is not
@@ -42,12 +43,20 @@ var toleratedStoreFaults = []string{
 	// A counter that only guards writes or bounds the following reads, and a
 	// slot that makes another draft the primary one.
 	"get draftOwners DraftCount", "get draftOwners Revision", "get seriesCatalogue EntryCount", "get draftSlots DraftID",
+	// The place in the catalogue matters only when the entry there changes.
+	"get series CatalogueOrdinal",
+	// The backfill lists documents for their keys and loads each again; its
+	// cursor may fall behind, because the backfill can be repeated.
+	"qualification backfill: next qualificationStates", "get qualificationOutboxBackfill Cursor",
 	// The existence check of a genesis competition is followed by a full load.
 	"get competitions ChunkCount", "get competitions Encoding", "get competitions PayloadSHA256", "get competitions PayloadSize",
 	"get competitions SchemaVersion",
 	// The row beyond the page limit only proves that there are more.
 	"next organiserOperations ExpiresAt", "next organiserOperations Payload", "next organiserOperations RetireAt",
 	"next organiserOperations SHA256", "next organiserOperations Schema",
+	// Another record of the same list is a valid row.
+	"next attendanceEvents/eventAttendance other", "next attendanceOutbox other", "next organiserOperations other",
+	"next registrationAccounts/accountRegistrations other",
 }
 
 // storeSuites are the conformance suites of the repositories. Each check gets
@@ -117,7 +126,10 @@ func TestEveryStoreFaultReachesTheCaller(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, fault := range slices.Sorted(maps.Keys(probe.unnoticed)) {
-				if name, _, _ := strings.Cut(fault, ":"); !slices.Contains(toleratedStoreFaults, strings.TrimSuffix(name, "~")) {
+				call, _, _ := strings.Cut(fault, ":")
+				call = strings.TrimSuffix(call, "~")
+				record := name + ": " + call[:strings.LastIndex(call, " ")]
+				if !slices.Contains(toleratedStoreFaults, call) && !slices.Contains(toleratedStoreFaults, record) {
 					t.Errorf("unnoticed: %s", fault)
 				}
 			}

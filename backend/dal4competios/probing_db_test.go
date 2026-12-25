@@ -21,8 +21,8 @@ var errStoreFault = errors.New("injected store fault")
 type probe struct {
 	call int
 	// kind is "fail", "missing" for a record that is not there, the name of the
-	// field that the stored record lost, or that name and "~" for a field that
-	// changed.
+	// field that the stored record lost, that name and "~" for a field that
+	// changed, or "other" for a record that has the content of another one.
 	kind string
 }
 
@@ -31,6 +31,7 @@ type storeProbe struct {
 	mu sync.Mutex
 	// seen has the shapes of the transactions and whether one succeeded.
 	seen      map[string]bool
+	swapped   map[string]bool
 	unnoticed map[string]bool
 	// lose is the shape of the transaction whose success is not reported, as
 	// when the commit fails. Such a probe does nothing else.
@@ -38,15 +39,16 @@ type storeProbe struct {
 }
 
 func newStoreProbe() *storeProbe {
-	return &storeProbe{seen: make(map[string]bool), unnoticed: make(map[string]bool)}
+	return &storeProbe{seen: make(map[string]bool), swapped: make(map[string]bool), unnoticed: make(map[string]bool)}
 }
 
 // db is an in-memory database that probes each new shape of transaction before
 // it runs it: every storage call fails once, every record found is missing once
-// and has each of its fields lost and changed once. The probes roll back, so they also prove
+// and has each of its fields lost and changed once, and once has the content of
+// another record of its collection. The probes roll back, so they also prove
 // that a transaction may be retried, as Firestore does under contention.
 func (p *storeProbe) db() dal.DB {
-	return probingDB{rollbackOnCallbackErrorDB{sneatcoretesting.NewInMemoryTestDB()}, p, new(sync.Mutex)}
+	return probingDB{rollbackOnCallbackErrorDB{sneatcoretesting.NewInMemoryTestDB()}, p, new(sync.Mutex), make(map[string][]*record.Key)}
 }
 
 type probingDB struct {
@@ -54,6 +56,8 @@ type probingDB struct {
 	probe *storeProbe
 	// serial keeps the store as it is between a transaction and its probes.
 	serial *sync.Mutex
+	// found has the keys of the records found so far by collection.
+	found map[string][]*record.Key
 }
 
 func (db probingDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, options ...dal.TransactionOption) error {
@@ -61,7 +65,7 @@ func (db probingDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTx
 	defer db.serial.Unlock()
 	shape := db.probe.sweep(func(tx *probedTx) error {
 		return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, real dal.ReadwriteTransaction) error {
-			tx.reads = real
+			tx.reads, tx.found = real, db.found
 			tx.result = worker(ctx, tx)
 			return errStoreFault
 		}, options...)
@@ -74,7 +78,7 @@ func (db probingDB) RunReadonlyTransaction(ctx context.Context, worker dal.ROTxW
 	defer db.serial.Unlock()
 	shape := db.probe.sweep(func(tx *probedTx) error {
 		return db.DB.RunReadonlyTransaction(ctx, func(ctx context.Context, real dal.ReadTransaction) error {
-			tx.reads = real
+			tx.reads, tx.found = real, db.found
 			tx.result = worker(ctx, tx)
 			return errStoreFault
 		}, options...)
@@ -101,11 +105,14 @@ func (p *storeProbe) sweep(run func(*probedTx) error) string {
 	succeeded, known := p.seen[shape]
 	p.seen[shape] = succeeded
 	p.mu.Unlock()
-	if known || p.lose != "" {
+	if p.lose != "" {
 		return shape
 	}
 	for index, probes := range clean.probes {
 		for _, kind := range probes {
+			if !p.pending(fmt.Sprintf("%s#%d", shape, index), kind, known) {
+				continue
+			}
 			tx := &probedTx{fault: probe{index, kind}}
 			fault := func() (fault error) {
 				defer func() {
@@ -130,11 +137,25 @@ func (p *storeProbe) sweep(run func(*probedTx) error) string {
 	return shape
 }
 
+// pending reports whether a call still needs a probe of this kind. Another
+// record may turn up only after the shape was first seen.
+func (p *storeProbe) pending(call, kind string, known bool) bool {
+	if kind != "other" {
+		return !known
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	done := p.swapped[call]
+	p.swapped[call] = true
+	return !done
+}
+
 // probedTx runs a transaction with at most one fault and without writes. The
 // repositories use no method of the embedded nil transaction.
 type probedTx struct {
 	dal.ReadwriteTransaction
 	reads  dal.ReadTransaction
+	found  map[string][]*record.Key
 	fault  probe
 	trace  []string
 	probes [][]string
@@ -161,17 +182,42 @@ func (tx *probedTx) Get(ctx context.Context, value record.Record) error {
 		return err
 	}
 	data := reflect.Indirect(reflect.ValueOf(value.Data()))
-	switch kind := tx.call(name, append(presentFields(data), "missing")...); kind {
+	kinds, other := tx.faults(ctx, value.Key(), data)
+	switch kind := tx.call(name, append(kinds, "missing")...); kind {
 	case "":
 	case "fail":
 		return errStoreFault
 	case "missing":
 		data.SetZero()
 		return fmt.Errorf("%w: %s", record.ErrRecordNotFound, name)
+	case "other":
+		data.Set(other)
 	default:
 		spoil(data, kind)
 	}
 	return nil
+}
+
+// faults returns what can go wrong with the content of a record that was found,
+// and the content of another record of its collection if there is one.
+func (tx *probedTx) faults(ctx context.Context, key *record.Key, data reflect.Value) ([]string, reflect.Value) {
+	kinds := presentFields(data)
+	collection := collectionOf(key)
+	known := false
+	for _, other := range tx.found[collection] {
+		if other.Equal(key) {
+			known = true
+			continue
+		}
+		value := reflect.New(data.Type())
+		if tx.reads.Get(ctx, record.NewRecordWithData(other, value.Interface())) == nil && !reflect.DeepEqual(value.Elem().Interface(), data.Interface()) {
+			return append(kinds, "other"), value.Elem()
+		}
+	}
+	if !known {
+		tx.found[collection] = append(tx.found[collection], key)
+	}
+	return kinds, reflect.Value{}
 }
 
 func (tx *probedTx) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
@@ -179,22 +225,26 @@ func (tx *probedTx) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Q
 		return nil, errStoreFault
 	}
 	reader, err := tx.reads.ExecuteQueryToRecordsReader(ctx, query)
-	return probedReader{reader, tx}, err
+	return probedReader{reader, tx, ctx}, err
 }
 
 type probedReader struct {
 	dal.RecordsReader
-	tx *probedTx
+	tx  *probedTx
+	ctx context.Context
 }
 
 func (r probedReader) Next() (record.Record, error) {
 	value, err := r.RecordsReader.Next()
 	if err == nil {
 		data := reflect.Indirect(reflect.ValueOf(value.Data()))
-		switch kind := r.tx.call("next "+collectionOf(value.Key()), presentFields(data)...); kind {
+		kinds, other := r.tx.faults(r.ctx, value.Key(), data)
+		switch kind := r.tx.call("next "+collectionOf(value.Key()), kinds...); kind {
 		case "":
 		case "fail":
 			return nil, errStoreFault
+		case "other":
+			data.Set(other)
 		default:
 			spoil(data, kind)
 		}
