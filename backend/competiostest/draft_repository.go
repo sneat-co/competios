@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
@@ -1203,24 +1202,11 @@ func checkConcurrentPrimarySwitches(factory DraftRepositoryFactory, principal co
 			return []error{fmt.Errorf("seed switch race additional: %w", err)}
 		}
 	}
-	var group sync.WaitGroup
-	errorsByTarget := make(chan error, len(commands))
-	for _, command := range commands {
-		group.Add(1)
-		go func(command competios.CreateAdditionalDraftCommand) {
-			defer group.Done()
-			_, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "switch-" + command.CommandID, Principal: principal, Target: command.DraftID, ExpectedAggregateVersion: 1}, now.Add(2*time.Minute))
-			errorsByTarget <- err
-		}(command)
-	}
-	group.Wait()
-	close(errorsByTarget)
-	var violations []error
-	for err := range errorsByTarget {
-		if err != nil {
-			violations = append(violations, fmt.Errorf("concurrent switch: %w", err))
-		}
-	}
+	violations := checkRace("concurrent switch", len(commands), nil, race(len(commands), func(contender int) error {
+		command := commands[contender]
+		_, err := repository.MakePrimaryDraft(ctx, competios.MakePrimaryDraftCommand{CommandID: "switch-" + command.CommandID, Principal: principal, Target: command.DraftID, ExpectedAggregateVersion: 1}, now.Add(2*time.Minute))
+		return err
+	}))
 	primary, err := repository.GetPrimaryDraft(ctx, principal, "chess-raiders", now.Add(3*time.Minute))
 	if err != nil || (primary.ID != commands[0].DraftID && primary.ID != commands[1].DraftID) {
 		violations = append(violations, fmt.Errorf("concurrent switch final primary = %+v, %v", primary, err))
@@ -1492,40 +1478,17 @@ func checkConcurrentStarts(factory DraftRepositoryFactory, principal competios.D
 	repository := factory(nil)
 	ctx := context.Background()
 	const contenders = 24
-	var waitGroup sync.WaitGroup
-	type result struct {
-		index   int
-		outcome competios.StartOrResumeDraftOutcome
-		err     error
-	}
-	results := make(chan result, contenders)
-	for index := range contenders {
-		waitGroup.Add(1)
-		go func(index int) {
-			defer waitGroup.Done()
-			outcome, err := repository.StartOrResumeDraft(ctx, startCommand(principal, fmt.Sprintf("race-%d", index), competios.DraftID(fmt.Sprintf("candidate-%d", index))), now)
-			results <- result{index: index, outcome: outcome, err: err}
-		}(index)
-	}
-	waitGroup.Wait()
-	close(results)
-	var violations []error
-	successes := 0
-	var draftID competios.DraftID
-	for result := range results {
-		if result.err != nil {
-			violations = append(violations, fmt.Errorf("aC1 concurrent start caller %d: %w", result.index, result.err))
-			continue
+	draftIDs := make([]competios.DraftID, contenders)
+	violations := checkRace("aC1 concurrent start", contenders, nil, race(contenders, func(index int) error {
+		outcome, err := repository.StartOrResumeDraft(ctx, startCommand(principal, fmt.Sprintf("race-%d", index), competios.DraftID(fmt.Sprintf("candidate-%d", index))), now)
+		draftIDs[index] = outcome.DraftID
+		return err
+	}))
+	draftID := draftIDs[0]
+	for _, other := range draftIDs {
+		if other != draftID {
+			violations = append(violations, fmt.Errorf("aC1 concurrent starts returned %q and %q", draftID, other))
 		}
-		successes++
-		if draftID == "" {
-			draftID = result.outcome.DraftID
-		} else if draftID != result.outcome.DraftID {
-			violations = append(violations, fmt.Errorf("aC1 concurrent starts returned %q and %q", draftID, result.outcome.DraftID))
-		}
-	}
-	if successes != contenders {
-		violations = append(violations, fmt.Errorf("aC1 concurrent starts succeeded %d of %d", successes, contenders))
 	}
 	drafts, err := repository.ListDrafts(ctx, principal, now)
 	if err != nil || len(drafts) != 1 || (len(drafts) == 1 && drafts[0].ID != draftID) {

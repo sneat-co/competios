@@ -33,6 +33,15 @@ func TestEventConformanceNoticesEveryStoreDefect(t *testing.T) {
 // the values and the flags of each operation that does more than seed data.
 func sweepChecks[Subject any](t *testing.T, checks []func(Subject) []error, subject func(*faulttest.Script) Subject, seeding ...string) {
 	t.Helper()
+	sweepLenientChecks(t, checks, subject, seeding...)
+	for _, check := range checks {
+		faulttest.EveryCall(t, faulttest.Fail, sweepOf(check, subject))
+	}
+}
+
+// sweepLenientChecks is sweepChecks for a port that may refuse with any error.
+func sweepLenientChecks[Subject any](t *testing.T, checks []func(Subject) []error, subject func(*faulttest.Script) Subject, seeding ...string) {
+	t.Helper()
 	for _, mode := range []faulttest.Mode{faulttest.Empty, faulttest.Flip} {
 		sweeps := make([]func(*faulttest.Script) error, 0, len(checks))
 		for _, check := range checks {
@@ -41,7 +50,6 @@ func sweepChecks[Subject any](t *testing.T, checks []func(Subject) []error, subj
 		faulttest.EveryOperation(t, mode, sweeps, seeding...)
 	}
 	for _, check := range checks {
-		faulttest.EveryCall(t, faulttest.Fail, sweepOf(check, subject))
 		faulttest.EveryCall(t, faulttest.Invert, sweepOf(check, subject))
 	}
 }

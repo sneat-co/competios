@@ -18,8 +18,11 @@ type QualificationLedger interface {
 type QualificationLedgerFactory func() QualificationLedger
 
 func CheckQualificationLedger(factory QualificationLedgerFactory) []error {
+	return runChecks(factory, checkQualificationLedger)
+}
+
+func checkQualificationLedger(ledger QualificationLedger) []error {
 	ctx := context.Background()
-	ledger := factory()
 	command := QualificationFixture("qualification-conformance")
 	now := time.Date(2026, 8, 5, 12, 0, 0, 0, time.UTC)
 	first, err := ledger.AssignQualifiedChampion(ctx, command, now)

@@ -3,6 +3,7 @@ package competiostest
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 // runChecks runs every check against its own fresh subject and collects what
@@ -25,6 +26,16 @@ func runCheck[Subject any](factory func() Subject, check func(Subject) []error) 
 	return check(factory())
 }
 
+// named is a check that stops at its first violation.
+func named[Subject any](name string, check func(Subject) error) func(Subject) []error {
+	return func(subject Subject) []error {
+		if err := check(subject); err != nil {
+			return []error{fmt.Errorf("%s: %w", name, err)}
+		}
+		return nil
+	}
+}
+
 // must unwraps a fixture value. The error can only come from a fixture that the
 // domain refuses, or from a store that returned a record the domain refuses.
 func must[Value any](value Value, err error) Value {
@@ -32,6 +43,42 @@ func must[Value any](value Value, err error) Value {
 		panic(fmt.Errorf("fixture: %w", err))
 	}
 	return value
+}
+
+// race runs every contender at once and returns what each reported. A contender
+// that panics reports that: see runChecks.
+func race(contenders int, run func(contender int) error) []error {
+	errs := make([]error, contenders)
+	var wait sync.WaitGroup
+	for contender := range contenders {
+		wait.Go(func() {
+			defer func() {
+				if fault := recover(); fault != nil {
+					errs[contender] = fmt.Errorf("contender stopped: %v", fault)
+				}
+			}()
+			errs[contender] = run(contender)
+		})
+	}
+	wait.Wait()
+	return errs
+}
+
+// checkRace requires that exactly winners contenders succeed and that the
+// others are refused with want.
+func checkRace(name string, winners int, want error, errs []error) (violations []error) {
+	won := 0
+	for contender, err := range errs {
+		if err == nil {
+			won++
+		} else if !errors.Is(err, want) {
+			violations = append(violations, fmt.Errorf("%s contender %d: %w", name, contender, err))
+		}
+	}
+	if won != winners {
+		violations = append(violations, fmt.Errorf("%s: %d of %d contenders succeeded, want %d", name, won, len(errs), winners))
+	}
+	return violations
 }
 
 // refusal is one call that a correct subject answers with a particular error.

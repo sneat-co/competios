@@ -54,15 +54,12 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 		SeriesSlug: "summer-cup", SeriesName: "Summer Cup", Segments: []string{"2026"}}
 	creation := fixture.creationFromEvent(edition, source)
 	series, event, attachment, created, err := repository.CreateSeriesFromEvent(ctx, creation)
-	if err != nil || !created {
-		return []error{fmt.Errorf("create Series = (created=%v, %v)", created, err)}
+	if err != nil || !created || series.Series == nil {
+		return []error{fmt.Errorf("create Series = (%+v, created=%v, %v)", series.Series, created, err)}
 	}
 	var violations []error
 	// Totals are seeded exactly once from this Event's own results: three
 	// points to the winner and one to the runner-up under placement-3-1.
-	if series.Series == nil {
-		return []error{errors.New("created Series is missing")}
-	}
 	totals := participantPointsByID(series.Series.Totals)
 	if series.Series.Version != 1 || len(series.Series.Totals) != 2 || totals[source.Winner] != 3 ||
 		totals[source.RunnerUp] != 1 || len(series.Series.EditionEventIDs) != 1 ||

@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/sneat-co/competios/backend/api4competios"
@@ -19,28 +19,17 @@ type OrganiserOperationHandleRepositoryFactory func() api4competiosapp.Organiser
 // CheckOrganiserOperationHandleRepository runs the same atomic lease,
 // retention, corruption, and deep-clone contract against every adapter.
 func CheckOrganiserOperationHandleRepository(factory OrganiserOperationHandleRepositoryFactory) []error {
-	if factory == nil {
-		return []error{fmt.Errorf("organiser handle repository factory is nil")}
-	}
-	checks := []struct {
-		name string
-		run  func(OrganiserOperationHandleRepositoryFactory) error
-	}{
-		{"retry-conflict-and-outcome", checkOrganiserRetryConflictAndOutcome},
-		{"expiry-admission-race", checkOrganiserExpiryAdmissionRace},
-		{"generation-fence", checkOrganiserGenerationFence},
-		{"lease-time-invariants", checkOrganiserLeaseTimeInvariants},
-		{"private-retention-and-compaction", checkOrganiserPrivateRetentionAndCompaction},
-		{"concurrent-command-admission", checkOrganiserConcurrentCommandAdmission},
-		{"deep-clone-action-family", checkOrganiserDeepCloneActionFamily},
-	}
-	result := make([]error, 0)
-	for _, check := range checks {
-		if err := check.run(factory); err != nil {
-			result = append(result, fmt.Errorf("%s: %w", check.name, err))
-		}
-	}
-	return result
+	return runChecks(func() OrganiserOperationHandleRepositoryFactory { return factory }, organiserOperationHandleChecks...)
+}
+
+var organiserOperationHandleChecks = []func(OrganiserOperationHandleRepositoryFactory) []error{
+	named("retry-conflict-and-outcome", checkOrganiserRetryConflictAndOutcome),
+	named("expiry-admission-race", checkOrganiserExpiryAdmissionRace),
+	named("generation-fence", checkOrganiserGenerationFence),
+	named("lease-time-invariants", checkOrganiserLeaseTimeInvariants),
+	named("private-retention-and-compaction", checkOrganiserPrivateRetentionAndCompaction),
+	named("concurrent-command-admission", checkOrganiserConcurrentCommandAdmission),
+	named("deep-clone-action-family", checkOrganiserDeepCloneActionFamily),
 }
 
 func checkOrganiserLeaseTimeInvariants(factory OrganiserOperationHandleRepositoryFactory) error {
@@ -274,35 +263,17 @@ func checkOrganiserConcurrentCommandAdmission(factory OrganiserOperationHandleRe
 	if err := repository.CreateOrganiserOperation(ctx, record); err != nil {
 		return err
 	}
-	type result struct {
-		execute bool
-		err     error
+	executions := make([]bool, 2)
+	errs := race(len(executions), func(contender int) (err error) {
+		command := organiserHash(fmt.Sprintf("concurrent-%d", contender))
+		_, executions[contender], err = repository.ReserveOrganiserOperation(ctx, record.Hash, command, now, now.Add(30*time.Second))
+		return err
+	})
+	if err := errors.Join(checkRace("different commands", 1, api4competios.ErrConflict, errs)...); err != nil {
+		return err
 	}
-	results := make(chan result, 2)
-	start := make(chan struct{})
-	var wait sync.WaitGroup
-	for _, command := range []string{organiserHash("concurrent-a"), organiserHash("concurrent-b")} {
-		wait.Add(1)
-		go func(command string) {
-			defer wait.Done()
-			<-start
-			_, execute, err := repository.ReserveOrganiserOperation(ctx, record.Hash, command, now, now.Add(30*time.Second))
-			results <- result{execute: execute, err: err}
-		}(command)
-	}
-	close(start)
-	wait.Wait()
-	close(results)
-	executions, failures := 0, 0
-	for result := range results {
-		if result.execute && result.err == nil {
-			executions++
-		} else if result.err != nil {
-			failures++
-		}
-	}
-	if executions != 1 || failures != 1 {
-		return fmt.Errorf("different-command results executions=%d failures=%d", executions, failures)
+	if granted := countTrue(executions); granted != 1 {
+		return fmt.Errorf("different commands were granted %d executions, want 1", granted)
 	}
 
 	repository = factory()
@@ -310,33 +281,28 @@ func checkOrganiserConcurrentCommandAdmission(factory OrganiserOperationHandleRe
 	if err := repository.CreateOrganiserOperation(ctx, record); err != nil {
 		return err
 	}
-	results = make(chan result, 8)
-	start = make(chan struct{})
+	executions = make([]bool, 8)
 	command := organiserHash("same-command")
-	for range 8 {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			<-start
-			_, execute, err := repository.ReserveOrganiserOperation(ctx, record.Hash, command, now, now.Add(30*time.Second))
-			results <- result{execute: execute, err: err}
-		}()
+	errs = race(len(executions), func(contender int) (err error) {
+		_, executions[contender], err = repository.ReserveOrganiserOperation(ctx, record.Hash, command, now, now.Add(30*time.Second))
+		return err
+	})
+	if err := errors.Join(checkRace("same command", len(executions), nil, errs)...); err != nil {
+		return err
 	}
-	close(start)
-	wait.Wait()
-	close(results)
-	executions, failures = 0, 0
-	for result := range results {
-		if result.err != nil {
-			failures++
-		} else if result.execute {
-			executions++
-		}
-	}
-	if executions != 1 || failures != 0 {
-		return fmt.Errorf("same-command results executions=%d failures=%d", executions, failures)
+	if granted := countTrue(executions); granted != 1 {
+		return fmt.Errorf("the same command was granted %d executions, want 1", granted)
 	}
 	return nil
+}
+
+func countTrue(values []bool) (count int) {
+	for _, value := range values {
+		if value {
+			count++
+		}
+	}
+	return count
 }
 
 func checkOrganiserDeepCloneActionFamily(factory OrganiserOperationHandleRepositoryFactory) error {
@@ -441,9 +407,7 @@ func selectionSentinelIntact(value api4competiosapp.OrganiserOperationSelection)
 		return value.RosterCorrection.ReplacementRoster.Members[0].UserID == "correction-sentinel" && value.RosterCorrection.ReplacementRoster.Policy.Roles[0].Role == "correction-policy-sentinel"
 	case api4competios.OrganiserOperationLockBracket:
 		return value.Seeding.AdminOrder[0] == "seed-sentinel"
-	case api4competios.OrganiserOperationLaunchContest:
-		return value.ContestID == "contest"
 	default:
-		return false
+		return value.ContestID == "contest"
 	}
 }

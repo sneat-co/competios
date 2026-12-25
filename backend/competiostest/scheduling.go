@@ -14,8 +14,11 @@ type SchedulingPortFactory func() competios.SchedulingPort
 // CheckSchedulingPort verifies the durable command semantics required when
 // Competios reserves a scheduling request before invoking an external service.
 func CheckSchedulingPort(factory SchedulingPortFactory) []error {
+	return runChecks(factory, checkSchedulingPort)
+}
+
+func checkSchedulingPort(port competios.SchedulingPort) []error {
 	ctx := context.Background()
-	port := factory()
 	contest := competios.Contest{ID: "contest-1"}
 	windowStart := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
 	windowEnd := windowStart.Add(24 * time.Hour)
