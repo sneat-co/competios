@@ -431,10 +431,7 @@ func (r *Repository) GetEdition(ctx context.Context, spaceID series.SpaceID, edi
 		}
 		return validateEditionTargetClosure(txCtx, tx, edition)
 	})
-	if err != nil {
-		return series.Edition{}, err
-	}
-	return edition, nil
+	return committed(edition, err)
 }
 
 func (r *Repository) GetEditionBySlug(
@@ -467,7 +464,7 @@ func (r *Repository) getEditionBySlug(ctx context.Context, spaceID series.SpaceI
 		edition, loadErr = loadEditionForSlug(txCtx, tx, *slugEntry.Data, spaceID, slug)
 		return loadErr
 	})
-	return edition, err
+	return committed(edition, err)
 }
 
 // ResolveEditionIDBySlug is the protected identity join behind the public
@@ -636,10 +633,7 @@ func (r *Repository) GetCompetitionSeriesReference(
 		reference = target.Data.Reference
 		return validateEditionCompetition(txCtx, tx, edition)
 	})
-	if err != nil {
-		return series.CompetitionSeriesReference{}, err
-	}
-	return reference, nil
+	return committed(reference, err)
 }
 
 func validPersistedSeriesEdition(value persistedSeriesEdition, spaceID series.SpaceID, editionID series.EditionID) bool {

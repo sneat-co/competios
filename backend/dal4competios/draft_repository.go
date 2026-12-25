@@ -759,21 +759,28 @@ func validDraftScopedCommandNamespaceDigest(digest string) bool {
 }
 
 func draftScopedCommandNamespacePageCount(legacyDraftCount int) int {
-	if legacyDraftCount <= 0 {
-		return 0
-	}
-	return 1 + (legacyDraftCount-1)/competios.DraftScopedCommandNamespacePageSize
+	return pagesFor(legacyDraftCount, competios.DraftScopedCommandNamespacePageSize)
 }
 
 func draftScopedCommandNamespacePageEntryCount(legacyDraftCount, pageNumber int) int {
-	pageCount := draftScopedCommandNamespacePageCount(legacyDraftCount)
-	if pageNumber < 0 || pageNumber >= pageCount {
+	return pageLength(legacyDraftCount, competios.DraftScopedCommandNamespacePageSize, pageNumber)
+}
+
+// pagesFor returns how many pages a list of count items takes.
+func pagesFor(count, size int) int {
+	return max(0, count+size-1) / size
+}
+
+// pageLength returns how many of count items are on one page.
+func pageLength(count, size, page int) int {
+	if page < 0 {
 		return 0
 	}
-	if pageNumber < pageCount-1 {
-		return competios.DraftScopedCommandNamespacePageSize
-	}
-	return legacyDraftCount - pageNumber*competios.DraftScopedCommandNamespacePageSize
+	return max(0, min(size, count-page*size))
+}
+
+func namespaceOwner(namespace *competios.DraftScopedCommandNamespace) competios.DraftOwner {
+	return competios.DraftOwner{Kind: namespace.OwnerKind, Subject: namespace.Subject, SpaceID: namespace.SpaceID, ContextRef: namespace.ContextRef}
 }
 
 // findDraftScopedCommand is the common principal/Space/game command
@@ -933,7 +940,7 @@ func validateDraftScopedCommandNamespaceOwnerSnapshot(
 	if found != snapshot.HasOwnerIndex ||
 		found && (index.Revision != snapshot.OwnerRevision || index.DraftCount != snapshot.OwnerDraftCount) {
 		return &draftScopedCommandNamespacePreflightRequired{
-			Principal: competios.DraftOwner{Kind: snapshot.Namespace.OwnerKind, Subject: snapshot.Namespace.Subject, SpaceID: snapshot.Namespace.SpaceID, ContextRef: snapshot.Namespace.ContextRef},
+			Principal: namespaceOwner(&snapshot.Namespace),
 			GameID:    snapshot.Namespace.GameID,
 		}
 	}
@@ -959,22 +966,13 @@ func (r *Repository) loadDraftScopedCommandLegacySnapshot(
 	ctx context.Context,
 	principal competios.DraftOwner,
 	gameID string,
-) (
-	persistedDraftOwnerIndex,
-	bool,
-	[]competios.DraftID,
-	map[string]draftScopedCommandLegacySummary,
-	error,
-) {
+) (*draftScopedCommandNamespaceSnapshot, error) {
 	index, hasIndex, err := loadDraftOwnerIndex(ctx, r.DB, principal)
 	if err != nil {
-		return persistedDraftOwnerIndex{}, false, nil, nil, err
-	}
-	if !hasIndex {
-		return persistedDraftOwnerIndex{}, false, nil, map[string]draftScopedCommandLegacySummary{}, nil
+		return nil, err
 	}
 	if index.DraftCount > competios.MaxSynchronousLegacyScopedCommandDrafts {
-		return persistedDraftOwnerIndex{}, false, nil, nil, competios.ErrDraftMigrationRequired
+		return nil, competios.ErrDraftMigrationRequired
 	}
 	legacyDraftIDs := make([]competios.DraftID, 0, min(int(index.DraftCount), maxPersistedDraftsPerOwner))
 	legacyCommands := make(map[string]draftScopedCommandLegacySummary)
@@ -1002,19 +1000,26 @@ func (r *Repository) loadDraftScopedCommandLegacySnapshot(
 			return nil
 		})
 		if err != nil {
-			return persistedDraftOwnerIndex{}, false, nil, nil, err
+			return nil, err
 		}
 		for _, draft := range pageDrafts {
-			if draft.GameID != gameID {
-				continue
-			}
 			legacyDraftIDs = append(legacyDraftIDs, draft.ID)
 			if err := addDraftScopedCommandLegacyCommands(gameID, draft, legacyCommands); err != nil {
-				return persistedDraftOwnerIndex{}, false, nil, nil, err
+				return nil, err
 			}
 		}
 	}
-	return index, true, legacyDraftIDs, legacyCommands, nil
+	namespace, err := competios.NewDraftScopedCommandNamespaceForOwner(principal, gameID, legacyDraftIDs)
+	return &draftScopedCommandNamespaceSnapshot{
+		Namespace:            namespace,
+		Digest:               draftScopedCommandNamespaceDigest(namespace.LegacyDraftIDs),
+		LegacyDraftCount:     len(namespace.LegacyDraftIDs),
+		LegacyDraftPageCount: draftScopedCommandNamespacePageCount(len(namespace.LegacyDraftIDs)),
+		HasOwnerIndex:        hasIndex,
+		OwnerRevision:        index.Revision,
+		OwnerDraftCount:      index.DraftCount,
+		LegacyCommands:       legacyCommands,
+	}, err
 }
 
 func loadDraftOwnerIndex(ctx context.Context, getter recordGetter, principal competios.DraftOwner) (persistedDraftOwnerIndex, bool, error) {
@@ -1039,10 +1044,7 @@ func loadDraftOwnerIndex(ctx context.Context, getter recordGetter, principal com
 }
 
 func ownerPageCount(draftCount int64) int {
-	if draftCount <= 0 {
-		return 0
-	}
-	return int(1 + (draftCount-1)/int64(maxDraftsPerOwnerPage))
+	return pagesFor(int(draftCount), maxDraftsPerOwnerPage)
 }
 
 func loadDraftOwnerPage(
@@ -1140,12 +1142,10 @@ func (r *Repository) runDraftReadwriteTransaction(ctx context.Context, worker da
 			return err
 		}
 		delay := time.Duration(contentionBatches) * 5 * time.Millisecond
-		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
-			timer.Stop()
 			return ctx.Err()
-		case <-timer.C:
+		case <-time.After(delay):
 		}
 	}
 }
@@ -1155,9 +1155,6 @@ func (r *Repository) stageDraftScopedCommandNamespaceSnapshot(
 	principal competios.DraftOwner,
 	gameID string,
 ) (*draftScopedCommandNamespaceSnapshot, error) {
-	if r == nil || r.DB == nil || competios.ValidateDraftOwner(principal) != nil || gameID != "chess-raiders" {
-		return nil, competios.ErrInvalidDraft
-	}
 	manifest, err := loadDraftScopedCommandNamespaceManifest(ctx, r.DB, principal, gameID)
 	if err != nil {
 		return nil, err
@@ -1184,26 +1181,9 @@ func (r *Repository) stageDraftScopedCommandNamespaceSnapshot(
 			Active:                     true,
 		}, nil
 	}
-	ownerIndex, hasOwner, ids, legacyCommands, err := r.loadDraftScopedCommandLegacySnapshot(ctx, principal, gameID)
+	snapshot, err := r.loadDraftScopedCommandLegacySnapshot(ctx, principal, gameID)
 	if err != nil {
 		return nil, err
-	}
-	namespace, err := competios.NewDraftScopedCommandNamespaceForOwner(principal, gameID, ids)
-	if err != nil {
-		return nil, err
-	}
-	snapshot := &draftScopedCommandNamespaceSnapshot{
-		Namespace:            namespace,
-		Digest:               draftScopedCommandNamespaceDigest(namespace.LegacyDraftIDs),
-		LegacyDraftCount:     len(namespace.LegacyDraftIDs),
-		LegacyDraftPageCount: draftScopedCommandNamespacePageCount(len(namespace.LegacyDraftIDs)),
-		HasOwnerIndex:        hasOwner,
-		Active:               false,
-		LegacyCommands:       legacyCommands,
-	}
-	if hasOwner {
-		snapshot.OwnerRevision = ownerIndex.Revision
-		snapshot.OwnerDraftCount = ownerIndex.DraftCount
 	}
 	if err := r.stageDraftScopedCommandNamespacePages(ctx, snapshot); err != nil {
 		return nil, err
@@ -1219,9 +1199,6 @@ func addDraftScopedCommandLegacyCommands(
 	draft *competios.Draft,
 	commands map[string]draftScopedCommandLegacySummary,
 ) error {
-	if draft == nil || draft.GameID != gameID || draft.Validate() != nil || commands == nil {
-		return competios.ErrInvalidDraft
-	}
 	for commandID, receipt := range draft.CommandReceipts {
 		if receipt.Action == "draft.relinquish-primary" {
 			continue
@@ -1249,14 +1226,7 @@ func (r *Repository) stageDraftScopedCommandNamespacePages(
 	ctx context.Context,
 	snapshot *draftScopedCommandNamespaceSnapshot,
 ) error {
-	if snapshot == nil || snapshot.Active || snapshot.Namespace.Validate() != nil ||
-		len(snapshot.Namespace.LegacyDraftIDs) > maxPersistedDraftsPerOwner ||
-		len(snapshot.Namespace.LegacyDraftIDs) != snapshot.LegacyDraftCount ||
-		snapshot.LegacyDraftPageCount != draftScopedCommandNamespacePageCount(snapshot.LegacyDraftCount) ||
-		draftScopedCommandNamespaceDigest(snapshot.Namespace.LegacyDraftIDs) != snapshot.Digest {
-		return competios.ErrInvalidDraft
-	}
-	principal := competios.DraftOwner{Kind: snapshot.Namespace.OwnerKind, Subject: snapshot.Namespace.Subject, SpaceID: snapshot.Namespace.SpaceID, ContextRef: snapshot.Namespace.ContextRef}
+	principal := namespaceOwner(&snapshot.Namespace)
 	pageCount := draftScopedCommandNamespacePageCount(len(snapshot.Namespace.LegacyDraftIDs))
 	for pageNumber := 0; pageNumber < pageCount; pageNumber++ {
 		start := pageNumber * competios.DraftScopedCommandNamespacePageSize
@@ -1272,23 +1242,8 @@ func (r *Repository) stageDraftScopedCommandNamespacePages(
 			PageNumber:      pageNumber,
 			LegacyDraftIDs:  append(make([]competios.DraftID, 0, end-start), snapshot.Namespace.LegacyDraftIDs[start:end]...),
 		}
-		err := r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
-			entry := newPersistedDraftScopedCommandNamespacePageEntry(principal, snapshot.Namespace.GameID, snapshot.Digest, pageNumber)
-			if err := tx.Get(txCtx, entry.Record); err == nil {
-				if !reflect.DeepEqual(*entry.Data, expected) {
-					return competios.ErrInvalidDraft
-				}
-				return nil
-			} else if !record.IsNotFound(err) {
-				return err
-			}
-			if err := r.failDraft(draftScopedCommandNamespacePageSetPoint(pageNumber)); err != nil {
-				return err
-			}
-			*entry.Data = expected
-			return tx.Set(txCtx, entry.Record)
-		}, dal.TxWithAttempts(draftAdapterTransactionAttempts))
-		if err != nil {
+		entry := newPersistedDraftScopedCommandNamespacePageEntry(principal, snapshot.Namespace.GameID, snapshot.Digest, pageNumber)
+		if err := stageRecord(ctx, r, entry, expected, draftScopedCommandNamespacePageSetPoint(pageNumber)); err != nil {
 			return err
 		}
 	}
@@ -1443,7 +1398,7 @@ func writeDraftScopedCommandNamespace(
 		len(namespace.LegacyDraftIDs) > maxPersistedDraftsPerOwner {
 		return competios.ErrInvalidDraft
 	}
-	principal := competios.DraftOwner{Kind: namespace.OwnerKind, Subject: namespace.Subject, SpaceID: namespace.SpaceID, ContextRef: namespace.ContextRef}
+	principal := namespaceOwner(namespace)
 	snapshot := draftScopedCommandNamespaceSnapshotFromContext(ctx, principal, namespace.GameID)
 	if snapshot == nil || snapshot.Active ||
 		!reflect.DeepEqual(snapshot.Namespace, *namespace) ||
@@ -1607,13 +1562,7 @@ func ownsDraft(principal competios.DraftOwner, draft *competios.Draft) bool {
 }
 
 func ownerPageExpectedCount(index persistedDraftOwnerIndex, pageNumber int) int {
-	if pageNumber < 0 || pageNumber >= index.PageCount {
-		return 0
-	}
-	if pageNumber < index.PageCount-1 {
-		return maxDraftsPerOwnerPage
-	}
-	return int(index.DraftCount) - (index.PageCount-1)*maxDraftsPerOwnerPage
+	return pageLength(int(index.DraftCount), maxDraftsPerOwnerPage, pageNumber)
 }
 
 func draftIDInPage(ids []competios.DraftID, id competios.DraftID) bool {
@@ -1947,10 +1896,7 @@ func (r *Repository) listDraftOwnerPage(
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) UpdateDraft(ctx context.Context, command competios.DraftUpdateCommand, now time.Time) (competios.DraftMutationOutcome, error) {

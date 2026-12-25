@@ -385,10 +385,7 @@ func (r *Repository) Get(
 		competition, _, _, loadErr = loadSourcedCompetition(ctx, tx, competitionID)
 		return loadErr
 	})
-	if err != nil {
-		return nil, err
-	}
-	return competition, nil
+	return committed(competition, err)
 }
 
 func (r *Repository) Update(

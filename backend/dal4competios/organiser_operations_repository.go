@@ -81,7 +81,7 @@ func (r *OrganiserOperationsRepository) GetOrganiserOperation(ctx context.Contex
 		result = value
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 // Reserve is one serializable transition. An expired lease can be reclaimed
@@ -142,7 +142,10 @@ func (r *OrganiserOperationsRepository) ReserveOrganiserOperation(ctx context.Co
 		result, execute = value, true
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, execute, err
+	if err != nil {
+		return api4competiosapp.OrganiserOperationRecord{}, false, err
+	}
+	return result, execute, nil
 }
 
 func (r *OrganiserOperationsRepository) CompleteOrganiserOperation(ctx context.Context, hash, commandDigest string, generation int64, outcome api4competios.OrganiserOperationDTO, observed time.Time) error {
@@ -235,7 +238,7 @@ func (r *OrganiserOperationsRepository) CompactOrganiserOperations(ctx context.C
 		}
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 func encodeOrganiserOperation(value api4competiosapp.OrganiserOperationRecord) (persistedOrganiserOperation, error) {

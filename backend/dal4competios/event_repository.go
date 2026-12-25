@@ -533,10 +533,7 @@ func (r *Repository) GetLegacyCompetitionWrapper(
 		result, decodeErr = decodeLegacyCompetitionWrapper(*entry.Data, competitionID)
 		return decodeErr
 	})
-	if err != nil {
-		return competios.LegacyCompetitionWrapperReceipt{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) GetEvent(ctx context.Context, id competios.EventID) (result competios.EventRecord, err error) {
@@ -548,10 +545,7 @@ func (r *Repository) GetEvent(ctx context.Context, id competios.EventID) (result
 		result, loadErr = loadEventInTransaction(txCtx, tx, id)
 		return loadErr
 	})
-	if err != nil {
-		return competios.EventRecord{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result competios.EventRecord, err error) {
@@ -580,10 +574,7 @@ func (r *Repository) GetEventBySlug(ctx context.Context, slug string) (result co
 		result = loaded
 		return nil
 	})
-	if err != nil {
-		return competios.EventRecord{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) GetTournament(ctx context.Context, id competios.TournamentID) (result competios.TournamentRecord, err error) {
@@ -595,10 +586,7 @@ func (r *Repository) GetTournament(ctx context.Context, id competios.TournamentI
 		result, loadErr = loadTournamentInTransaction(txCtx, tx, id)
 		return loadErr
 	})
-	if err != nil {
-		return competios.TournamentRecord{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) GetTournamentByCompetition(ctx context.Context, id competios.CompetitionID) (result competios.TournamentRecord, err error) {
@@ -623,10 +611,7 @@ func (r *Repository) GetTournamentByCompetition(ctx context.Context, id competio
 		result = loaded
 		return nil
 	})
-	if err != nil {
-		return competios.TournamentRecord{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) ListEventTournaments(ctx context.Context, id competios.EventID) (result []competios.TournamentRecord, err error) {
@@ -638,10 +623,7 @@ func (r *Repository) ListEventTournaments(ctx context.Context, id competios.Even
 		result = tournaments
 		return loadErr
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) ListEventsByOwner(ctx context.Context, spaceID competios.SpaceID) (result []competios.EventRecord, err error) {
@@ -661,10 +643,7 @@ func (r *Repository) ListEventsByOwner(ctx context.Context, spaceID competios.Sp
 		result = loaded
 		return loadErr
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 // ListPublishedEvents reads only the public index. A draft Event has no row
@@ -684,10 +663,7 @@ func (r *Repository) ListPublishedEvents(ctx context.Context) (result []competio
 		result = loaded
 		return loadErr
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func loadIndexedEvents(

@@ -268,10 +268,7 @@ func (r *Repository) ListPendingQualificationOutboxTargets(ctx context.Context, 
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return targets, nil
+	return committed(targets, err)
 }
 
 // MarkQualificationOutboxDelivered is idempotent: a concurrent worker may

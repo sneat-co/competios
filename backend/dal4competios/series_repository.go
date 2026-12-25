@@ -598,7 +598,7 @@ func (r *Repository) GetSeries(ctx context.Context, id series.SpaceID) (*series.
 		result, _, err = loadSeries(ctx, tx, id)
 		return err
 	})
-	return result, err
+	return committed(result, err)
 }
 
 func (r *Repository) GetSeriesBySlug(ctx context.Context, slugValue string) (*series.Series, error) {
@@ -624,7 +624,7 @@ func (r *Repository) GetSeriesBySlug(ctx context.Context, slugValue string) (*se
 		result = value
 		return nil
 	})
-	return result, err
+	return committed(result, err)
 }
 
 func (r *Repository) ListSeries(ctx context.Context) ([]*series.Series, error) {
@@ -733,10 +733,7 @@ func (r *Repository) ListSeriesCataloguePage(ctx context.Context, cursor series.
 		}
 		return nil
 	})
-	if err != nil {
-		return series.SeriesCataloguePage{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) UpdateSeries(ctx context.Context, id series.SpaceID, update func(*series.Series) error) (*series.Series, error) {
@@ -783,10 +780,7 @@ func (r *Repository) UpdateSeries(ctx context.Context, id series.SpaceID, update
 		result, err = series.Clone(candidate)
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 // SeriesRepository adapts the existing production repository without changing

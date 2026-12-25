@@ -234,10 +234,7 @@ func (r *Repository) GetEventRegistrationReceipt(ctx context.Context, commandID 
 		stored, loadErr = loadRegistrationReceiptInTransaction(txCtx, tx, commandID)
 		return loadErr
 	})
-	if err != nil {
-		return competios.EventRegistrationReceipt{}, err
-	}
-	return stored, nil
+	return committed(stored, err)
 }
 
 func (r *Repository) ListEventRegistrationReceipts(
@@ -278,10 +275,7 @@ func (r *Repository) ListEventRegistrationReceipts(
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 // RecordRegistrationChildOutcome re-reads the receipt inside the transaction
@@ -317,10 +311,7 @@ func (r *Repository) RecordRegistrationChildOutcome(
 		stored = updated
 		return nil
 	})
-	if err != nil {
-		return competios.EventRegistrationReceipt{}, err
-	}
-	return stored, nil
+	return committed(stored, err)
 }
 
 func (r *Repository) PutPaidParticipationAttempt(
@@ -399,10 +390,7 @@ func (r *Repository) GetPaidParticipationAttempt(
 		stored, loadErr = loadPaidAttemptInTransaction(txCtx, tx, id)
 		return loadErr
 	})
-	if err != nil {
-		return competios.PaidParticipationAttempt{}, err
-	}
-	return stored, nil
+	return committed(stored, err)
 }
 
 func (r *Repository) GetPaidParticipationAttemptByBooking(
@@ -427,10 +415,7 @@ func (r *Repository) GetPaidParticipationAttemptByBooking(
 		stored = loaded
 		return nil
 	})
-	if err != nil {
-		return competios.PaidParticipationAttempt{}, err
-	}
-	return stored, nil
+	return committed(stored, err)
 }
 
 // EnqueueAttendanceProjection writes the projection row, its Event index row
@@ -518,10 +503,7 @@ func (r *Repository) ListPendingAttendanceProjections(ctx context.Context, limit
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 // SettleAttendanceProjection advances one row and keeps the outbox index in
@@ -568,10 +550,7 @@ func (r *Repository) SettleAttendanceProjection(
 		stored = next
 		return nil
 	})
-	if err != nil {
-		return competios.AttendanceProjectionRecord{}, err
-	}
-	return stored, nil
+	return committed(stored, err)
 }
 
 func (r *Repository) GetAttendanceProjection(ctx context.Context, entryID competios.EntryID) (stored competios.AttendanceProjectionRecord, err error) {
@@ -580,10 +559,7 @@ func (r *Repository) GetAttendanceProjection(ctx context.Context, entryID compet
 		stored, loadErr = loadAttendanceProjectionInTransaction(txCtx, tx, entryID)
 		return loadErr
 	})
-	if err != nil {
-		return competios.AttendanceProjectionRecord{}, err
-	}
-	return stored, nil
+	return committed(stored, err)
 }
 
 func (r *Repository) ListEventAttendanceProjections(ctx context.Context, eventID competios.EventID) (result []competios.AttendanceProjectionRecord, err error) {
@@ -615,10 +591,7 @@ func (r *Repository) ListEventAttendanceProjections(ctx context.Context, eventID
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func loadRegistrationReceiptInTransaction(ctx context.Context, tx dal.ReadSession, commandID string) (competios.EventRegistrationReceipt, error) {

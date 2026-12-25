@@ -322,8 +322,5 @@ func (r *RateLimiter) CompactRateLimits(ctx context.Context, before time.Time, l
 		}
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	if err != nil {
-		return RateLimitCompactionOutcome{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }

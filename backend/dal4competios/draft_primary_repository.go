@@ -115,7 +115,7 @@ func (r *Repository) getDraftRulesetPinForOwner(ctx context.Context, principal c
 		result = draft.RulesetVersion
 		return nil
 	})
-	return result, err
+	return committed(result, err)
 }
 
 // GetDraftCreationReceipt reads only the command's durable envelope. It does
@@ -156,7 +156,7 @@ func (r *Repository) getDraftCreationReceiptForOwner(ctx context.Context, princi
 		result.Snapshot = snapshot
 		return nil
 	})
-	return result, err
+	return committed(result, err)
 }
 
 // GetDraftMutationResult is the companion pure historical result reader. A
@@ -195,7 +195,7 @@ func (r *Repository) getDraftMutationResultForOwner(ctx context.Context, princip
 		result, err = competios.NewDraftMutationResult(draft, commandID)
 		return err
 	})
-	return result, err
+	return committed(result, err)
 }
 
 func (r *Repository) MakePrimaryDraft(ctx context.Context, command competios.MakePrimaryDraftCommand, now time.Time) (competios.DraftMutationOutcome, error) {

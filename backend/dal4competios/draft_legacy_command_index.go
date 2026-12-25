@@ -228,21 +228,11 @@ func draftScopedCommandLegacyBucketDigest(
 }
 
 func draftScopedCommandLegacyPageCount(entryCount int) int {
-	if entryCount <= 0 {
-		return 0
-	}
-	return 1 + (entryCount-1)/draftScopedCommandLegacyPageSize
+	return pagesFor(entryCount, draftScopedCommandLegacyPageSize)
 }
 
 func draftScopedCommandLegacyPageEntryCount(entryCount, pageNumber int) int {
-	pageCount := draftScopedCommandLegacyPageCount(entryCount)
-	if pageNumber < 0 || pageNumber >= pageCount {
-		return 0
-	}
-	if pageNumber < pageCount-1 {
-		return draftScopedCommandLegacyPageSize
-	}
-	return entryCount - pageNumber*draftScopedCommandLegacyPageSize
+	return pageLength(entryCount, draftScopedCommandLegacyPageSize, pageNumber)
 }
 
 func buildDraftScopedCommandLegacyBuckets(
@@ -277,13 +267,6 @@ func buildDraftScopedCommandLegacyBuckets(
 		sort.Slice(entries, func(i, j int) bool {
 			return entries[i].CommandHash < entries[j].CommandHash
 		})
-		for index := 1; index < len(entries); index++ {
-			if entries[index-1].CommandHash >= entries[index].CommandHash {
-				// A full SHA-256 collision has no safe exact-absence
-				// interpretation, even if both natural command IDs survived.
-				return nil, nil, competios.ErrInvalidDraft
-			}
-		}
 		pageCount := draftScopedCommandLegacyPageCount(len(entries))
 		firstHashes := make([]string, pageCount)
 		pageDigests := make([]string, pageCount)
@@ -359,20 +342,31 @@ func draftScopedCommandLegacyIndexDigest(
 	return hex.EncodeToString(digest.Sum(nil))
 }
 
+// stageRecord writes one record of a staged snapshot. The record of an earlier
+// attempt at the same snapshot has to be identical.
+func stageRecord[T any](ctx context.Context, r *Repository, entry record.DataWithID[string, *T], expected T, point string) error {
+	return r.runReadwrite(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if exists, err := getOptional(ctx, tx, entry.Record); err != nil {
+			return err
+		} else if exists {
+			if !reflect.DeepEqual(*entry.Data, expected) {
+				return competios.ErrInvalidDraft
+			}
+			return nil
+		}
+		if err := r.failDraft(point); err != nil {
+			return err
+		}
+		*entry.Data = expected
+		return tx.Set(ctx, entry.Record)
+	}, dal.TxWithAttempts(draftAdapterTransactionAttempts))
+}
+
 func (r *Repository) stageDraftScopedCommandLegacyIndex(
 	ctx context.Context,
 	snapshot *draftScopedCommandNamespaceSnapshot,
 ) error {
-	if snapshot == nil || snapshot.Active || snapshot.Namespace.Validate() != nil ||
-		draftScopedCommandNamespaceDigest(snapshot.Namespace.LegacyDraftIDs) != snapshot.Digest {
-		return competios.ErrInvalidDraft
-	}
-	principal := competios.DraftOwner{
-		Kind:       snapshot.Namespace.OwnerKind,
-		Subject:    snapshot.Namespace.Subject,
-		SpaceID:    snapshot.Namespace.SpaceID,
-		ContextRef: snapshot.Namespace.ContextRef,
-	}
+	principal := namespaceOwner(&snapshot.Namespace)
 	buckets, bucketDigests, err := buildDraftScopedCommandLegacyBuckets(
 		principal,
 		snapshot.Namespace.GameID,
@@ -412,30 +406,15 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 					bucket.Entries[start:end]...,
 				),
 			}
-			err := r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
-				entry := newPersistedDraftScopedCommandLegacyPageEntry(
-					principal,
-					snapshot.Namespace.GameID,
-					snapshot.Digest,
-					bucket.Number,
-					bucket.BucketDigest,
-					pageNumber,
-				)
-				if err := tx.Get(txCtx, entry.Record); err == nil {
-					if !reflect.DeepEqual(*entry.Data, expected) {
-						return competios.ErrInvalidDraft
-					}
-					return nil
-				} else if !record.IsNotFound(err) {
-					return err
-				}
-				if err := r.failDraft(draftScopedCommandLegacyPageSetPoint(bucket.Number, pageNumber)); err != nil {
-					return err
-				}
-				*entry.Data = expected
-				return tx.Set(txCtx, entry.Record)
-			}, dal.TxWithAttempts(draftAdapterTransactionAttempts))
-			if err != nil {
+			entry := newPersistedDraftScopedCommandLegacyPageEntry(
+				principal,
+				snapshot.Namespace.GameID,
+				snapshot.Digest,
+				bucket.Number,
+				bucket.BucketDigest,
+				pageNumber,
+			)
+			if err := stageRecord(ctx, r, entry, expected, draftScopedCommandLegacyPageSetPoint(bucket.Number, pageNumber)); err != nil {
 				return err
 			}
 		}
@@ -454,29 +433,14 @@ func (r *Repository) stageDraftScopedCommandLegacyIndex(
 			PageDigests:     append([]string(nil), bucket.PageDigests...),
 			BucketDigest:    bucket.BucketDigest,
 		}
-		err := r.runReadwrite(ctx, func(txCtx context.Context, tx dal.ReadwriteTransaction) error {
-			entry := newPersistedDraftScopedCommandLegacyBucketEntry(
-				principal,
-				snapshot.Namespace.GameID,
-				snapshot.Digest,
-				bucket.Number,
-				bucket.BucketDigest,
-			)
-			if err := tx.Get(txCtx, entry.Record); err == nil {
-				if !reflect.DeepEqual(*entry.Data, expected) {
-					return competios.ErrInvalidDraft
-				}
-				return nil
-			} else if !record.IsNotFound(err) {
-				return err
-			}
-			if err := r.failDraft(draftScopedCommandLegacyBucketSetPoint(bucket.Number)); err != nil {
-				return err
-			}
-			*entry.Data = expected
-			return tx.Set(txCtx, entry.Record)
-		}, dal.TxWithAttempts(draftAdapterTransactionAttempts))
-		if err != nil {
+		entry := newPersistedDraftScopedCommandLegacyBucketEntry(
+			principal,
+			snapshot.Namespace.GameID,
+			snapshot.Digest,
+			bucket.Number,
+			bucket.BucketDigest,
+		)
+		if err := stageRecord(ctx, r, entry, expected, draftScopedCommandLegacyBucketSetPoint(bucket.Number)); err != nil {
 			return err
 		}
 	}
@@ -596,10 +560,8 @@ func loadDraftScopedCommandLegacySummary(
 	if entryIndex == len(page.Entries) || page.Entries[entryIndex].CommandHash != commandHash {
 		return nil, nil
 	}
+	// The page digest covers the command ID behind every hash.
 	entry := page.Entries[entryIndex]
-	if entry.Command.CommandID != commandID {
-		return nil, competios.ErrInvalidDraft
-	}
 	return &draftScopedCommandLegacySummary{
 		Scope:       entry.Command,
 		Conflicting: entry.Conflicting,

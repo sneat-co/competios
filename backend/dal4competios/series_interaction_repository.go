@@ -111,7 +111,7 @@ func (r *SeriesInteractionRepository) Get(ctx context.Context, hash string) (ser
 		result = value
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 func (r *SeriesInteractionRepository) Update(ctx context.Context, hash string, update func(*seriesinteraction.StoredInteraction) error) (seriesinteraction.StoredInteraction, error) {
@@ -147,7 +147,7 @@ func (r *SeriesInteractionRepository) Update(ctx context.Context, hash string, u
 		result = cloneStoredInteraction(value)
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 func (r *SeriesInteractionRepository) GetCommand(ctx context.Context, hash string) (seriesinteraction.StoredCommand, error) {
@@ -167,7 +167,7 @@ func (r *SeriesInteractionRepository) GetCommand(ctx context.Context, hash strin
 		result = value
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 // ReserveAndLinkCommand is deliberately one serializable transaction. It
@@ -211,70 +211,64 @@ func (r *SeriesInteractionRepository) ReserveAndLinkCommand(ctx context.Context,
 		if candidate.Hash != storageCommandHash(candidate.CommandID) {
 			return seriesinteraction.ErrInvalidInteraction
 		}
-		operationEntry := newSeriesInteractionOperationEntry(candidate.OperationKey)
-		if getErr := tx.Get(ctx, operationEntry.Record); getErr == nil {
-			claim, claimErr := decodeOperationClaimPersistence(*operationEntry.Data, candidate.OperationKey)
-			if claimErr != nil {
-				return claimErr
-			}
-			claimedCommandEntry := newSeriesInteractionCommandEntry(claim.CommandHash)
-			if commandErr := tx.Get(ctx, claimedCommandEntry.Record); commandErr != nil {
-				return mapInteractionReadError(commandErr)
-			}
-			command, commandErr := decodeCommandPersistence(*claimedCommandEntry.Data, claim.CommandHash)
-			if commandErr != nil || command.OperationKey != candidate.OperationKey {
-				return seriesinteraction.ErrInvalidInteraction
-			}
-			interaction.LastCommandID = command.CommandID
-			if persistErr := storeEncoded(ctx, tx.Set, interactionEntry, newInteractionPersistence, interaction); persistErr != nil {
-				return persistErr
-			}
-			result = command
-			return nil
-		} else if !record.IsNotFound(getErr) {
-			return getErr
-		}
+		command, known, claimed := candidate, false, false
 		claim := persistedOperationClaim{OperationKey: candidate.OperationKey, CommandHash: candidate.Hash}
-		commandEntry := newSeriesInteractionCommandEntry(candidate.Hash)
-		if getErr := tx.Get(ctx, commandEntry.Record); getErr == nil {
-			command, err := decodeCommandPersistence(*commandEntry.Data, candidate.Hash)
-			if err != nil {
+		operationEntry := newSeriesInteractionOperationEntry(candidate.OperationKey)
+		if claimed, err = getOptional(ctx, tx, operationEntry.Record); err != nil {
+			return err
+		} else if claimed {
+			if claim, err = decodeOperationClaimPersistence(*operationEntry.Data, candidate.OperationKey); err != nil {
 				return err
 			}
+		}
+		commandEntry := newSeriesInteractionCommandEntry(claim.CommandHash)
+		if known, err = getOptional(ctx, tx, commandEntry.Record); err != nil {
+			return err
+		} else if known {
+			if command, err = decodeCommandPersistence(*commandEntry.Data, claim.CommandHash); err != nil {
+				return err
+			}
+		}
+		switch {
+		case claimed && !known:
+			return seriesinteraction.ErrInteractionNotFound
+		case claimed:
+			// The claim wins over the candidate, whatever its command ID is.
+			if command.OperationKey != candidate.OperationKey {
+				return seriesinteraction.ErrInvalidInteraction
+			}
+		case known:
+			// A previous crash can leave a command document without the link.
+			// Repair only an identical command in this same transaction.
 			if !seriesinteraction.SameCommandReservation(command, candidate) {
 				return seriesinteraction.ErrInvalidInteraction
 			}
-			// A previous crash can leave a command document without the link.
-			// Repair only an identical command in this same transaction.
-			interaction.LastCommandID = candidate.CommandID
-			if persistErr := storeEncoded(ctx, tx.Set, interactionEntry, newInteractionPersistence, interaction); persistErr != nil {
-				return persistErr
+		default:
+			if candidate.State != seriesinteraction.CommandInFlight {
+				return seriesinteraction.ErrInvalidInteraction
 			}
-			if persistErr := storeEncoded(ctx, inserting(tx), operationEntry, newOperationClaimPersistence, claim); persistErr != nil {
-				return persistErr
-			}
-			result = command
-			return nil
-		} else if !record.IsNotFound(getErr) {
-			return getErr
 		}
-		if candidate.State != seriesinteraction.CommandInFlight {
-			return seriesinteraction.ErrInvalidInteraction
-		}
-		interaction.LastCommandID = candidate.CommandID
+		interaction.LastCommandID = command.CommandID
 		if err := storeEncoded(ctx, tx.Set, interactionEntry, newInteractionPersistence, interaction); err != nil {
 			return err
 		}
-		if err := storeEncoded(ctx, inserting(tx), commandEntry, newCommandPersistence, candidate); err != nil {
-			return err
+		if !known {
+			if err := storeEncoded(ctx, inserting(tx), commandEntry, newCommandPersistence, candidate); err != nil {
+				return err
+			}
 		}
-		if err := storeEncoded(ctx, inserting(tx), operationEntry, newOperationClaimPersistence, claim); err != nil {
-			return err
+		if !claimed {
+			if err := storeEncoded(ctx, inserting(tx), operationEntry, newOperationClaimPersistence, claim); err != nil {
+				return err
+			}
 		}
-		result, created = cloneStoredCommand(candidate), true
+		result, created = cloneStoredCommand(command), !known
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, created, err
+	if err != nil {
+		return seriesinteraction.StoredCommand{}, false, err
+	}
+	return result, created, nil
 }
 
 func (r *SeriesInteractionRepository) UpdateCommand(ctx context.Context, hash string, update func(*seriesinteraction.StoredCommand) error) (seriesinteraction.StoredCommand, error) {
@@ -304,7 +298,7 @@ func (r *SeriesInteractionRepository) UpdateCommand(ctx context.Context, hash st
 		result = cloneStoredCommand(value)
 		return nil
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 func (r *SeriesInteractionRepository) ready() error {

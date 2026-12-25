@@ -78,7 +78,7 @@ func (r *OrganiserOperationPlanRepository) GetOrganiserOperationPlan(ctx context
 		result, err = decodeOrganiserOperationPlan(*entry.Data, spaceID, editionID)
 		return err
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 func (r *OrganiserOperationPlanRepository) UpdateOrganiserOperationPlan(ctx context.Context, spaceID competios.SpaceID, editionID string, update func(*competios.OrganiserOperationPlan) error) (*competios.OrganiserOperationPlan, error) {
@@ -108,7 +108,7 @@ func (r *OrganiserOperationPlanRepository) UpdateOrganiserOperationPlan(ctx cont
 		result, err = competios.CloneOrganiserOperationPlan(candidate)
 		return err
 	}, dal.TxWithIsolationLevel(dal.TxSerializable))
-	return result, err
+	return committed(result, err)
 }
 
 func encodeOrganiserOperationPlan(value *competios.OrganiserOperationPlan) (persistedOrganiserOperationPlan, error) {

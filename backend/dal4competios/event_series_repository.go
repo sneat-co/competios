@@ -169,10 +169,7 @@ func (r *Repository) GetEventSeries(ctx context.Context, id competios.SeriesSpac
 		result, loadErr = loadEventSeriesInTransaction(txCtx, tx, id)
 		return loadErr
 	})
-	if err != nil {
-		return competios.EventSeriesRecord{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) GetEventSeriesBySlug(ctx context.Context, slug string) (result competios.EventSeriesRecord, err error) {
@@ -196,10 +193,7 @@ func (r *Repository) GetEventSeriesBySlug(ctx context.Context, slug string) (res
 		result = loaded
 		return nil
 	})
-	if err != nil {
-		return competios.EventSeriesRecord{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) GetEventSeriesAttachment(ctx context.Context, id competios.EventID) (result competios.SeriesEditionAttachment, err error) {
@@ -211,10 +205,7 @@ func (r *Repository) GetEventSeriesAttachment(ctx context.Context, id competios.
 		result, loadErr = loadSeriesAttachmentInTransaction(txCtx, tx, id)
 		return loadErr
 	})
-	if err != nil {
-		return competios.SeriesEditionAttachment{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) GetEventSeriesEditionByPath(ctx context.Context, path string) (result competios.SeriesEditionAttachment, err error) {
@@ -236,10 +227,7 @@ func (r *Repository) GetEventSeriesEditionByPath(ctx context.Context, path strin
 		result = loaded
 		return nil
 	})
-	if err != nil {
-		return competios.SeriesEditionAttachment{}, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 func (r *Repository) ListEventSeriesEditions(ctx context.Context, id competios.SeriesSpaceID) (result []competios.SeriesEditionAttachment, err error) {
@@ -265,10 +253,7 @@ func (r *Repository) ListEventSeriesEditions(ctx context.Context, id competios.S
 		result = editions
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return committed(result, err)
 }
 
 // replaySeriesAttachment answers an already-attached Event. An identical retry

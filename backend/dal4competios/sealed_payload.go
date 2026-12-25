@@ -263,3 +263,13 @@ func getOptional(ctx context.Context, getter recordGetter, value record.Record) 
 	}
 	return true, nil
 }
+
+// committed drops the result of a transaction that failed: an attempt that was
+// rolled back may have set it.
+func committed[T any](result T, err error) (T, error) {
+	if err != nil {
+		var none T
+		return none, err
+	}
+	return result, nil
+}
