@@ -204,6 +204,26 @@ func TestQualificationOutboxBackfillConcurrentWorkersConverge(t *testing.T) {
 	}
 }
 
+// A worker that listed its targets before another worker finished them must not
+// move the cursor back.
+func TestQualificationOutboxBackfillNeverMovesTheCursorBack(t *testing.T) {
+	t.Parallel()
+	db := sneatcoretesting.NewInMemoryTestDB()
+	repository := New(db)
+	for _, target := range []competios.CompetitionID{"overtaken-a", "overtaken-b"} {
+		seedLegacyQualificationOutbox(t, repository, target)
+	}
+	if err := repository.BackfillLegacyQualificationOutboxIndexes(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.backfillQualificationOutboxIndex(t.Context(), "overtaken-a"); err != nil {
+		t.Fatal(err)
+	}
+	if cursor, exists := readQualificationBackfillCursor(t, db); !exists || cursor != "overtaken-b" {
+		t.Fatalf("cursor after an overtaken worker = %q, exists=%v", cursor, exists)
+	}
+}
+
 func TestQualificationOutboxBackfillRejectsCorruptCursorWithoutMutation(t *testing.T) {
 	t.Parallel()
 	db := sneatcoretesting.NewInMemoryTestDB()

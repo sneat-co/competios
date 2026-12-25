@@ -2144,8 +2144,8 @@ func TestManagedPostLockBudgetFailureRollsBackWholeMutation(t *testing.T) {
 	}
 }
 
+// Not parallel: it limits the elapsed time of a validation.
 func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
-	t.Parallel()
 	competition := newManagedCompetition(
 		t,
 		ParticipantKindPerson,
