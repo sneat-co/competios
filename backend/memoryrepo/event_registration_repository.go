@@ -161,11 +161,7 @@ func (r *Repository) GetPaidParticipationAttemptByBooking(
 ) (competios.PaidParticipationAttempt, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	id, exists := r.registrations.attemptsByBooking[reference]
-	if !exists {
-		return competios.PaidParticipationAttempt{}, competios.ErrRegistrationAttemptNotFound
-	}
-	stored, exists := r.registrations.attempts[id]
+	stored, exists := r.registrations.attempts[r.registrations.attemptsByBooking[reference]]
 	if !exists {
 		return competios.PaidParticipationAttempt{}, competios.ErrRegistrationAttemptNotFound
 	}
@@ -233,9 +229,8 @@ func (r *Repository) SettleAttendanceProjection(
 	}
 	next := competios.CloneAttendanceProjectionRecord(stored)
 	next.State, next.Projection = state, projection
-	next.UpdatedAt = at.UTC()
-	if next.UpdatedAt.Before(stored.UpdatedAt) {
-		next.UpdatedAt = stored.UpdatedAt
+	if at.After(stored.UpdatedAt) {
+		next.UpdatedAt = at.UTC()
 	}
 	if err := competios.ValidateAttendanceProjectionTransition(stored, next); err != nil {
 		return competios.AttendanceProjectionRecord{}, err
