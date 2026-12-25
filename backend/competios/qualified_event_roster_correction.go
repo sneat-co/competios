@@ -112,15 +112,10 @@ func ApplyQualifiedEventRosterCorrection(
 	if err != nil {
 		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
 	}
-	hash, err := commandPayloadHash(qualifiedEventRosterCorrectionAction, payloadCommand)
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
-	}
+	hash := commandPayloadHash(qualifiedEventRosterCorrectionAction, payloadCommand)
 	state.Receipts[command.CommandID] = QualificationCommandReceipt{Action: qualifiedEventRosterCorrectionAction, Payload: payload, PayloadHash: hash, Outcome: encoded}
 	state.Outbox = append(state.Outbox, QualificationOutboxItem{Relation: relation})
-	if err := competition.recordCommand(command.CommandID, qualifiedEventRosterCorrectionAction, competitionHash, outcome, now.UTC()); err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, err
-	}
+	competition.recordCommand(command.CommandID, qualifiedEventRosterCorrectionAction, competitionHash, outcome, now.UTC())
 	return outcome, nil
 }
 

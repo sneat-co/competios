@@ -106,8 +106,8 @@ func (c *Competition) replayIndividualEntryMutation(
 	payload.AuthorityEvidenceID =
 		outcome.Entry.History[len(outcome.Entry.History)-1].
 			AuthorityEvidenceID
-	hash, err := commandPayloadHash(action, payload)
-	if err != nil || processed.PayloadHash != hash {
+	hash := commandPayloadHash(action, payload)
+	if processed.PayloadHash != hash {
 		return IndividualEntryMutationOutcome{}, false, ErrCommandConflict
 	}
 	outcome.Replayed = true
@@ -229,9 +229,7 @@ func (c *Competition) requestIndividualEntry(
 		AggregateVersion: c.Version + 1,
 		ContentRevision:  c.Version + 1,
 	}
-	if err := c.recordCommand(command.CommandID, entryActionRequestIndividual, hash, outcome, now.UTC()); err != nil {
-		return IndividualEntryMutationOutcome{}, err
-	}
+	c.recordCommand(command.CommandID, entryActionRequestIndividual, hash, outcome, now.UTC())
 	return cloneIndividualEntryMutationOutcome(outcome), nil
 }
 
@@ -383,9 +381,7 @@ func (c *Competition) withdrawIndividualEntry(
 		withdrawal.PromotedEntryID = promoted.EntryID
 	}
 	c.Withdrawals = append(c.Withdrawals, withdrawal)
-	if err := c.recordCommand(command.CommandID, entryActionWithdrawIndividual, hash, outcome, now.UTC()); err != nil {
-		return IndividualEntryMutationOutcome{}, err
-	}
+	c.recordCommand(command.CommandID, entryActionWithdrawIndividual, hash, outcome, now.UTC())
 	return cloneIndividualEntryMutationOutcome(outcome), nil
 }
 
@@ -499,8 +495,8 @@ func (c *Competition) EntryLifecycleSnapshot(entryID EntryID) (EntryLifecycleSna
 			if entry == nil {
 				continue
 			}
-			hash, err := commandPayloadHash("enroll", *entry)
-			if err != nil || command.PayloadHash != hash {
+			hash := commandPayloadHash("enroll", *entry)
+			if command.PayloadHash != hash {
 				continue
 			}
 			var outcome EnrollOutcome
@@ -827,8 +823,8 @@ func (c *Competition) legacyEntryLifecycleSnapshot(
 	for commandID, processed := range c.ProcessedCommands {
 		switch processed.Action {
 		case "enroll":
-			hash, err := commandPayloadHash("enroll", *entry)
-			if err == nil && processed.PayloadHash == hash {
+			hash := commandPayloadHash("enroll", *entry)
+			if processed.PayloadHash == hash {
 				var outcome EnrollOutcome
 				if json.Unmarshal(processed.Outcome, &outcome) == nil {
 					toState := EntryLifecycleEnrolled
@@ -926,7 +922,7 @@ func (c *Competition) validateIndividualEntryMutationOutcome(
 		!validEntryLifecycleSnapshot(outcome.Entry) {
 		return false
 	}
-	payloadHash, err := commandPayloadHash(
+	payloadHash := commandPayloadHash(
 		action,
 		individualEntryCommandPayload{
 			ExpectedAggregateVersion: processed.PreviousAggregateVersion,
@@ -937,7 +933,7 @@ func (c *Competition) validateIndividualEntryMutationOutcome(
 				AuthorityEvidenceID,
 		},
 	)
-	if err != nil || processed.PayloadHash != payloadHash ||
+	if processed.PayloadHash != payloadHash ||
 		!c.validEntryLifecycleHistory(outcome.Entry, managed) ||
 		!c.validCanonicalEntryLifecycleHistory(
 			outcome.Entry,
@@ -1158,8 +1154,8 @@ func (c *Competition) entryForLegacyEnrollment(
 			entry.ParticipantID != snapshot.ParticipantID {
 			return nil
 		}
-		hash, err := commandPayloadHash("enroll", entry)
-		if err != nil || processed.PayloadHash != hash {
+		hash := commandPayloadHash("enroll", entry)
+		if processed.PayloadHash != hash {
 			return nil
 		}
 		candidate := cloneEntry(entry)
@@ -1206,7 +1202,7 @@ func (c *Competition) validEntryLifecycleHistory(
 				transition.AuthorityEvidenceID == "" {
 				return false
 			}
-			payloadHash, err := commandPayloadHash(
+			payloadHash := commandPayloadHash(
 				entryActionRequestIndividual,
 				individualEntryCommandPayload{
 					ExpectedAggregateVersion: processed.PreviousAggregateVersion,
@@ -1216,7 +1212,7 @@ func (c *Competition) validEntryLifecycleHistory(
 					AuthorityEvidenceID:      transition.AuthorityEvidenceID,
 				},
 			)
-			if err != nil || processed.PayloadHash != payloadHash ||
+			if processed.PayloadHash != payloadHash ||
 				!c.hasAcceptanceForTransition(snapshot, transition) {
 				return false
 			}
@@ -1239,7 +1235,7 @@ func (c *Competition) validEntryLifecycleHistory(
 				entryID = withdrawal.EntrySnapshot.ID
 				participantID = withdrawal.EntrySnapshot.ParticipantID
 			}
-			payloadHash, err := commandPayloadHash(
+			payloadHash := commandPayloadHash(
 				entryActionWithdrawIndividual,
 				individualEntryCommandPayload{
 					ExpectedAggregateVersion: processed.PreviousAggregateVersion,
@@ -1249,7 +1245,7 @@ func (c *Competition) validEntryLifecycleHistory(
 					AuthorityEvidenceID:      transition.AuthorityEvidenceID,
 				},
 			)
-			if err != nil || processed.PayloadHash != payloadHash {
+			if processed.PayloadHash != payloadHash {
 				return false
 			}
 		case managedEntryActionRequest, managedEntryActionAccept,
@@ -1271,7 +1267,7 @@ func (c *Competition) validEntryLifecycleHistory(
 				receipt.Schema != managedEntryReceiptSchema {
 				return false
 			}
-			payloadHash, err := commandPayloadHash(
+			payloadHash := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
 					c.ID,
@@ -1279,7 +1275,7 @@ func (c *Competition) validEntryLifecycleHistory(
 					receipt,
 				),
 			)
-			if err != nil || processed.PayloadHash != payloadHash {
+			if processed.PayloadHash != payloadHash {
 				return false
 			}
 		case "enroll":
@@ -1287,8 +1283,8 @@ func (c *Competition) validEntryLifecycleHistory(
 			if entry == nil {
 				return false
 			}
-			payloadHash, err := commandPayloadHash("enroll", *entry)
-			if err != nil || processed.PayloadHash != payloadHash {
+			payloadHash := commandPayloadHash("enroll", *entry)
+			if processed.PayloadHash != payloadHash {
 				return false
 			}
 		case "withdraw":
@@ -1314,11 +1310,11 @@ func (c *Competition) validEntryLifecycleHistory(
 			default:
 				return false
 			}
-			payloadHash, err := commandPayloadHash(
+			payloadHash := commandPayloadHash(
 				"withdraw",
 				withdrawal.EntrySnapshot.ID,
 			)
-			if err != nil || processed.PayloadHash != payloadHash {
+			if processed.PayloadHash != payloadHash {
 				return false
 			}
 		}
@@ -1452,8 +1448,8 @@ func (c *Competition) validLatestEntryLifecycleBinding(
 			}
 		case "enroll":
 			if entry := c.storedEntryByID(snapshot.EntryID); entry != nil {
-				hash, err := commandPayloadHash("enroll", *entry)
-				if err == nil && processed.PayloadHash == hash {
+				hash := commandPayloadHash("enroll", *entry)
+				if processed.PayloadHash == hash {
 					latestVersion = processed.AggregateVersion
 				}
 			}

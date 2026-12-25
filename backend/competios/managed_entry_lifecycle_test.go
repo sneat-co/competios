@@ -1179,7 +1179,7 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			processed.Outcome = encoded
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
 					candidate.ID,
@@ -1187,9 +1187,6 @@ func TestManagedEntryPersistedCorruptionFailsClosed(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			processed.PayloadHash = hash
 			candidate.ProcessedCommands[commandID] = processed
 		}
@@ -1239,7 +1236,7 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 				t.Fatal(err)
 			}
 			processed.Outcome = encoded
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
 					candidate.ID,
@@ -1247,9 +1244,6 @@ func TestManagedEntryPendingLedgerRejectsLegacyIdentityGraft(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			processed.PayloadHash = hash
 			candidate.ProcessedCommands["invite-pending"] = processed
 			if err := candidate.Validate(); !errors.Is(err, ErrInvalidCompetition) {
@@ -1854,7 +1848,7 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				managedEntryActionInvite,
 				managedMutationPayloadForReceipt(
 					competition.ID,
@@ -1862,9 +1856,6 @@ func TestManagedEntryBoundsFailBeforeAggregateGrowth(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			competition.ProcessedCommands[commandID] = ProcessedCommand{
 				Action:                   managedEntryActionInvite,
 				PayloadHash:              hash,
@@ -2238,7 +2229,7 @@ func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
 				full = true
 				break
 			}
-			hash, err := commandPayloadHash(
+			hash := commandPayloadHash(
 				action,
 				managedMutationPayloadForReceipt(
 					competition.ID,
@@ -2246,9 +2237,6 @@ func TestMaximumValidMixedEntryLedgerStaysLiveAndPersistable(t *testing.T) {
 					receipt,
 				),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
 			competition.ProcessedCommands[commandID] = ProcessedCommand{
 				Action:                   action,
 				PayloadHash:              hash,

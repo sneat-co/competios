@@ -1058,24 +1058,9 @@ func NewCompetitionFromDraftSubmission(input NewCompetitionInput, commandID stri
 	if ValidateDraftCommandID(commandID) != nil || input.CreatedAt.IsZero() {
 		return nil, ErrInvalidCommand
 	}
-	competition, err := NewCompetition(input)
+	input.CreatedAt = input.CreatedAt.UTC()
+	competition, err := NewCompetitionGenesisCandidate(input, commandID)
 	if err != nil {
-		return nil, err
-	}
-	hash, processed, err := competition.checkCommand(commandID, "create-competition", input)
-	if err != nil || processed != nil {
-		if err == nil {
-			err = ErrInvalidCommand
-		}
-		return nil, err
-	}
-	if err := competition.recordCommand(
-		commandID,
-		"create-competition",
-		hash,
-		CreateCompetitionOutcome{CompetitionID: competition.ID},
-		input.CreatedAt.UTC(),
-	); err != nil {
 		return nil, err
 	}
 	if err := competition.Validate(); err != nil {
@@ -1171,8 +1156,8 @@ func validateCompetitionAgainstSubmittedInput(competition *Competition, input Ne
 		createReceipt.AggregateVersion != 1 || !createReceipt.ProcessedAt.Equal(input.CreatedAt) {
 		return ErrInvalidCompetition
 	}
-	hash, err := commandPayloadHash("create-competition", input)
-	if err != nil || createReceipt.PayloadHash != hash {
+	hash := commandPayloadHash("create-competition", input)
+	if createReceipt.PayloadHash != hash {
 		return ErrInvalidCompetition
 	}
 	outcome, err := replayOutcome[CreateCompetitionOutcome](&createReceipt)

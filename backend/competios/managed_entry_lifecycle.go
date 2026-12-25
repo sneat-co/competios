@@ -1290,7 +1290,7 @@ func (c *Competition) reconstructManagedEntryAttempts(
 				outcome.PromotedAttempt =
 					cloneOptionalManagedEntryAttempt(&promoted)
 			}
-			payloadHash, hashErr := commandPayloadHash(
+			payloadHash := commandPayloadHash(
 				processed.Action,
 				managedMutationPayloadForReceipt(
 					c.ID,
@@ -1299,8 +1299,7 @@ func (c *Competition) reconstructManagedEntryAttempts(
 				),
 			)
 			expectedPosition := waitlistPositions[receipt.commandID]
-			if hashErr != nil ||
-				processed.PayloadHash != payloadHash ||
+			if processed.PayloadHash != payloadHash ||
 				outcome.WaitlistPosition != expectedPosition ||
 				!validManagedEntryAttemptShape(c, outcome.Attempt) ||
 				(outcome.PromotedAttempt != nil &&
@@ -1430,7 +1429,7 @@ func managedPromotionFromLegacyReceipt(
 		lastWithdrawn :=
 			outcome.Entry.History[len(outcome.Entry.History)-1]
 		withdrawal := withdrawalForCommand(c.Withdrawals, commandID)
-		payloadHash, hashErr := commandPayloadHash(
+		payloadHash := commandPayloadHash(
 			processed.Action,
 			individualEntryCommandPayload{
 				ExpectedAggregateVersion: processed.PreviousAggregateVersion,
@@ -1441,8 +1440,7 @@ func managedPromotionFromLegacyReceipt(
 					AuthorityEvidenceID,
 			},
 		)
-		if hashErr != nil ||
-			processed.PayloadHash != payloadHash ||
+		if processed.PayloadHash != payloadHash ||
 			lastWithdrawn.CommandID != commandID ||
 			!lastWithdrawn.OccurredAt.Equal(processed.ProcessedAt) ||
 			(lastWithdrawn.FromState != EntryLifecycleEnrolled &&
@@ -1497,11 +1495,11 @@ func managedPromotionFromLegacyReceipt(
 			return "", ManagedEntryTransition{}, false,
 				ErrInvalidCompetition
 		}
-		hash, err := commandPayloadHash(
+		hash := commandPayloadHash(
 			processed.Action,
 			withdrawal.EntrySnapshot.ID,
 		)
-		if err != nil || processed.PayloadHash != hash ||
+		if processed.PayloadHash != hash ||
 			!withdrawal.WithdrawnAt.Equal(processed.ProcessedAt) ||
 			withdrawal.WasWaitlisted != outcome.WasWaitlisted ||
 			withdrawal.PostLock != outcome.PostLock ||
@@ -1583,8 +1581,8 @@ func (c *Competition) replayManagedEntryMutation(
 		command.ExpectedAggregateVersion,
 		receipt,
 	)
-	hash, err := commandPayloadHash(action, payload)
-	if err != nil || processed.PayloadHash != hash {
+	hash := commandPayloadHash(action, payload)
+	if processed.PayloadHash != hash {
 		return ManagedEntryMutationOutcome{}, false, ErrCommandConflict
 	}
 	outcome.Replayed = true
@@ -1629,10 +1627,7 @@ func (c *Competition) commitManagedEntryMutation(
 		command.ExpectedAggregateVersion,
 		receipt,
 	)
-	hash, err := commandPayloadHash(action, payload)
-	if err != nil {
-		return ManagedEntryMutationOutcome{}, ErrInvalidCommand
-	}
+	hash := commandPayloadHash(action, payload)
 	processedAt :=
 		outcome.Attempt.History[len(outcome.Attempt.History)-1].OccurredAt
 	if !c.managedAggregateFitsReceipt(
@@ -1644,10 +1639,7 @@ func (c *Competition) commitManagedEntryMutation(
 	) {
 		return ManagedEntryMutationOutcome{}, ErrCompetitionFull
 	}
-	if err := c.recordCommand(command.CommandID, action, hash, receipt,
-		processedAt); err != nil {
-		return ManagedEntryMutationOutcome{}, err
-	}
+	c.recordCommand(command.CommandID, action, hash, receipt, processedAt)
 	return cloneManagedEntryMutationOutcome(outcome), nil
 }
 
@@ -2553,7 +2545,7 @@ func (c *Competition) managedWaitlistPositions() (
 	})
 	legacyEntryByHash := make(map[string]EntryID, len(c.Entries)+len(c.Waitlist)+len(c.Withdrawals))
 	registerLegacyEntry := func(entry Entry) {
-		if hash, err := commandPayloadHash("enroll", entry); err == nil {
+		if hash := commandPayloadHash("enroll", entry); hash != "" {
 			legacyEntryByHash[hash] = entry.ID
 		}
 		if !entry.WithdrawnAt.IsZero() {
@@ -2562,7 +2554,7 @@ func (c *Competition) managedWaitlistPositions() (
 			// the original payload variant so mixed legacy/M4b ledgers remain
 			// reconstructable.
 			entry.WithdrawnAt = time.Time{}
-			if hash, err := commandPayloadHash("enroll", entry); err == nil {
+			if hash := commandPayloadHash("enroll", entry); hash != "" {
 				legacyEntryByHash[hash] = entry.ID
 			}
 		}

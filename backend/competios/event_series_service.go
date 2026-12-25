@@ -143,10 +143,7 @@ func (s *EventSeriesService) CreateSeriesFromEvent(ctx context.Context, caller c
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	payloadHash, err := commandPayloadHash("create-series-from-event", command)
-	if err != nil {
-		return SeriesMutationOutcome{}, ErrInvalidSeriesCommand
-	}
+	payloadHash := commandPayloadHash("create-series-from-event", command)
 	current, workspace, err := s.attachmentSource(ctx, caller, command.EventID)
 	if err != nil {
 		return SeriesMutationOutcome{}, err
@@ -221,10 +218,7 @@ func (s *EventSeriesService) AddEventToSeries(ctx context.Context, caller contra
 	if err != nil {
 		return SeriesMutationOutcome{}, err
 	}
-	payloadHash, err := commandPayloadHash("add-event-to-series", command)
-	if err != nil {
-		return SeriesMutationOutcome{}, ErrInvalidSeriesCommand
-	}
+	payloadHash := commandPayloadHash("add-event-to-series", command)
 	current, workspace, err := s.attachmentSource(ctx, caller, command.EventID)
 	if err != nil {
 		return SeriesMutationOutcome{}, err

@@ -49,22 +49,7 @@ func (c *Competition) Validate() error {
 	if c == nil || c.PostLockWithdrawalPolicy == "" || c.Version < 0 {
 		return ErrInvalidCompetition
 	}
-	if err := validateCompetitionInput(NewCompetitionInput{
-		ID:                       c.ID,
-		Name:                     c.Name,
-		OwnerSpaceID:             c.OwnerSpaceID,
-		LeagueSpaceID:            c.LeagueSpaceID,
-		GameID:                   c.GameID,
-		RulesetVersion:           c.RulesetVersion,
-		ParticipantKind:          c.ParticipantKind,
-		Visibility:               c.Visibility,
-		EnrollmentPolicy:         c.EnrollmentPolicy,
-		Format:                   c.Format,
-		RosterPolicy:             c.RosterPolicy,
-		PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
-		ExecutionPolicy:          c.ExecutionPolicy,
-		CreatedAt:                c.CreatedAt,
-	}); err != nil {
+	if err := validateCompetitionInput(c.creationInput()); err != nil {
 		return ErrInvalidCompetition
 	}
 
@@ -193,11 +178,7 @@ func (c *Competition) validateWaitlistOrder() bool {
 	legacyHashes := make(map[string]EntryID, len(c.Waitlist))
 	for _, entry := range c.Waitlist {
 		waitlisted[entry.ID] = struct{}{}
-		hash, err := commandPayloadHash("enroll", entry)
-		if err != nil {
-			return false
-		}
-		legacyHashes[hash] = entry.ID
+		legacyHashes[commandPayloadHash("enroll", entry)] = entry.ID
 	}
 	enqueueVersions := make(map[EntryID]int64, len(c.Waitlist))
 	for _, processed := range c.ProcessedCommands {
@@ -352,10 +333,9 @@ func (c *Competition) validateWithdrawals() bool {
 			return false
 		}
 		var payloadHash string
-		var err error
 		switch processed.Action {
 		case "withdraw":
-			payloadHash, err = commandPayloadHash("withdraw", withdrawal.EntrySnapshot.ID)
+			payloadHash = commandPayloadHash("withdraw", withdrawal.EntrySnapshot.ID)
 		case entryActionWithdrawIndividual:
 			var outcome IndividualEntryMutationOutcome
 			if json.Unmarshal(processed.Outcome, &outcome) != nil ||
@@ -363,7 +343,7 @@ func (c *Competition) validateWithdrawals() bool {
 				return false
 			}
 			transition := outcome.Entry.History[len(outcome.Entry.History)-1]
-			payloadHash, err = commandPayloadHash(
+			payloadHash = commandPayloadHash(
 				entryActionWithdrawIndividual,
 				individualEntryCommandPayload{
 					ExpectedAggregateVersion: processed.PreviousAggregateVersion,
@@ -379,7 +359,7 @@ func (c *Competition) validateWithdrawals() bool {
 				receipt.Schema != managedEntryReceiptSchema {
 				return false
 			}
-			payloadHash, err = commandPayloadHash(
+			payloadHash = commandPayloadHash(
 				managedEntryActionWithdraw,
 				managedMutationPayloadForReceipt(
 					c.ID,
@@ -390,7 +370,7 @@ func (c *Competition) validateWithdrawals() bool {
 		default:
 			return false
 		}
-		if err != nil || processed.PayloadHash != payloadHash ||
+		if processed.PayloadHash != payloadHash ||
 			!processed.ProcessedAt.Equal(withdrawal.WithdrawnAt) {
 			return false
 		}
@@ -853,8 +833,8 @@ func (c *Competition) validateExecutionEvents(contest *Contest, globalIDs map[st
 		if !exists || processed.Action != executionEventAction || !processed.ProcessedAt.Equal(event.OccurredAt) {
 			return false
 		}
-		hash, err := commandPayloadHash(executionEventAction, event)
-		if err != nil || hash != processed.PayloadHash {
+		hash := commandPayloadHash(executionEventAction, event)
+		if hash != processed.PayloadHash {
 			return false
 		}
 		var outcome EventAcknowledgementOutcome
@@ -1004,11 +984,11 @@ func validatePendingScheduling(c *Competition, contest *Contest) bool {
 		return true
 	}
 	intent := pending.Intent
-	expectedHash, err := commandPayloadHash("request-scheduling", intent)
+	expectedHash := commandPayloadHash("request-scheduling", intent)
 	return contest.Status == ContestStatusReady && contestSlotsResolved(contest) &&
 		contest.Scheduling.Status == SchedulingStatusNotRequested && contest.ExecutionBinding == nil &&
 		contest.PendingExecution == nil && pending.CommandID != "" &&
-		err == nil && pending.PayloadHash == expectedHash && intent.ContestID == contest.ID &&
+		pending.PayloadHash == expectedHash && intent.ContestID == contest.ID &&
 		pending.ReservedAggregateVersion > 0 &&
 		pending.ReservedAggregateVersion <= c.Version &&
 		!intent.WindowStartsAt.IsZero() && intent.WindowEndsAt.After(intent.WindowStartsAt) &&
@@ -1022,7 +1002,7 @@ func validatePendingExecution(c *Competition, contest *Contest) bool {
 	if pending == nil {
 		return true
 	}
-	expectedHash, err := commandPayloadHash(
+	expectedHash := commandPayloadHash(
 		"launch-contest",
 		executionCommandPayload{AdapterID: pending.AdapterID, Request: pending.Request},
 	)
@@ -1031,7 +1011,7 @@ func validatePendingExecution(c *Competition, contest *Contest) bool {
 		contest.PendingScheduling == nil && pending.CommandID != "" && pending.AdapterID != "" &&
 		pending.ReservedAggregateVersion > 0 &&
 		pending.ReservedAggregateVersion <= c.Version &&
-		err == nil && pending.PayloadHash == expectedHash && !pending.RequestedAt.IsZero() &&
+		pending.PayloadHash == expectedHash && !pending.RequestedAt.IsZero() &&
 		validateExecutionRequest(c, contest, pending.CommandID, pending.Request) == nil &&
 		c.ProcessedCommands[pending.CommandID].Action == ""
 }
@@ -1138,8 +1118,8 @@ func (c *Competition) validateResultEventReceipt(result OrderedResult) bool {
 	if attestation == nil || attestation.Event.Kind != contract4competios.LifecycleEventCompleted || attestation.Event.ID != result.ExecutionEventID || !processed.ProcessedAt.Equal(attestation.Event.OccurredAt) {
 		return false
 	}
-	payloadHash, err := commandPayloadHash(executionEventAction, attestation.Event)
-	if err != nil || processed.PayloadHash != payloadHash {
+	payloadHash := commandPayloadHash(executionEventAction, attestation.Event)
+	if processed.PayloadHash != payloadHash {
 		return false
 	}
 	var outcome EventAcknowledgementOutcome
@@ -1482,24 +1462,9 @@ func validateProcessedOutcome(
 	switch action {
 	case "create-competition":
 		var outcome CreateCompetitionOutcome
-		input := NewCompetitionInput{
-			ID:                       c.ID,
-			Name:                     c.Name,
-			OwnerSpaceID:             c.OwnerSpaceID,
-			LeagueSpaceID:            c.LeagueSpaceID,
-			GameID:                   c.GameID,
-			RulesetVersion:           c.RulesetVersion,
-			ParticipantKind:          c.ParticipantKind,
-			Visibility:               c.Visibility,
-			EnrollmentPolicy:         c.EnrollmentPolicy,
-			Format:                   c.Format,
-			RosterPolicy:             c.RosterPolicy,
-			PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
-			ExecutionPolicy:          c.ExecutionPolicy,
-			CreatedAt:                c.CreatedAt,
-		}
+		input := c.creationInput()
 		processed, exists := c.ProcessedCommands[commandID]
-		hash, err := commandPayloadHash("create-competition", input)
+		hash := commandPayloadHash("create-competition", input)
 		// The create-competition command may omit PostLockWithdrawalPolicy
 		// (normalized in NewCompetition) and/or ExecutionPolicy (optional at
 		// creation, selected before freeze). Its recorded payload hash is over
@@ -1512,17 +1477,14 @@ func validateProcessedOutcome(
 		//   3. Both omitted.
 		inputBeforeDefault := input
 		inputBeforeDefault.PostLockWithdrawalPolicy = ""
-		beforeDefaultHash, beforeDefaultErr := commandPayloadHash("create-competition", inputBeforeDefault)
+		beforeDefaultHash := commandPayloadHash("create-competition", inputBeforeDefault)
 		inputNoPolicy := input
 		inputNoPolicy.ExecutionPolicy = ExecutionPolicy{}
-		noPolicyHash, noPolicyErr := commandPayloadHash("create-competition", inputNoPolicy)
+		noPolicyHash := commandPayloadHash("create-competition", inputNoPolicy)
 		inputNoPolicyNoDefault := inputNoPolicy
 		inputNoPolicyNoDefault.PostLockWithdrawalPolicy = ""
-		noPolicyNoDefaultHash, noPolicyNoDefaultErr := commandPayloadHash("create-competition", inputNoPolicyNoDefault)
-		hashMatches := err == nil && processed.PayloadHash == hash ||
-			(beforeDefaultErr == nil && processed.PayloadHash == beforeDefaultHash) ||
-			(noPolicyErr == nil && processed.PayloadHash == noPolicyHash) ||
-			(noPolicyNoDefaultErr == nil && processed.PayloadHash == noPolicyNoDefaultHash)
+		noPolicyNoDefaultHash := commandPayloadHash("create-competition", inputNoPolicyNoDefault)
+		hashMatches := slices.Contains([]string{hash, beforeDefaultHash, noPolicyHash, noPolicyNoDefaultHash}, processed.PayloadHash)
 		return exists && hashMatches &&
 			processed.PreviousAggregateVersion == 0 && processed.AggregateVersion == 1 &&
 			processed.ProcessedAt.Equal(c.CreatedAt) &&

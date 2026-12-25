@@ -164,10 +164,7 @@ func (s *EventRegistrationService) SubmitEventRegistration(ctx context.Context, 
 	if err != nil {
 		return EventRegistrationOutcome{}, err
 	}
-	payloadHash, err := registrationPayloadHash(command, account, selections)
-	if err != nil {
-		return EventRegistrationOutcome{}, ErrInvalidRegistrationCommand
-	}
+	payloadHash := registrationPayloadHash(command, account, selections)
 	stored, replayed, err := s.openRegistration(ctx, command, account, selections, payloadHash)
 	if err != nil {
 		return EventRegistrationOutcome{}, err
@@ -555,7 +552,7 @@ func canonicalRegistrationSelections(values []RegistrationSelection, account Acc
 // registrationPayloadHash digests the participant's own selection and nothing
 // volatile. Competition versions move whenever anybody else registers, so
 // binding them here would make an honest retry look like a changed command.
-func registrationPayloadHash(command EventRegistrationCommand, account AccountID, selections []RegistrationSelection) (string, error) {
+func registrationPayloadHash(command EventRegistrationCommand, account AccountID, selections []RegistrationSelection) string {
 	return commandPayloadHash("event-registration", struct {
 		EventID              EventID                 `json:"eventId"`
 		ExpectedEventVersion int64                   `json:"expectedEventVersion"`

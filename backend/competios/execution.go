@@ -1,7 +1,6 @@
 package competios
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
@@ -12,46 +11,35 @@ type executionCommandPayload struct {
 	Request   contract4competios.ExecutionRequest `json:"request"`
 }
 
-// reserveExecution records the full immutable request before the provider is
-// called. A retry therefore has one business command and one payload digest,
-// while a conflicting reuse fails closed.
-func (c *Competition) reserveExecution(
-	commandID string,
-	request contract4competios.ExecutionRequest,
-	now time.Time,
-) (LaunchContestOutcome, bool, error) {
+func (c *Competition) reserveExecution(commandID string, request contract4competios.ExecutionRequest, now time.Time) (LaunchContestOutcome, bool, error) {
+	return c.reserveExecutionAtVersion(commandID, request, unfenced, now)
+}
+
+// reserveExecutionAtVersion records the full immutable request before the
+// provider is called. A retry therefore has one business command and one
+// payload digest, while a conflicting reuse fails closed.
+func (c *Competition) reserveExecutionAtVersion(commandID string, request contract4competios.ExecutionRequest, expectedVersion int64, now time.Time) (LaunchContestOutcome, bool, error) {
 	const action = "launch-contest"
 	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
-	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
-	if err != nil {
-		return LaunchContestOutcome{}, false, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[LaunchContestOutcome](processed)
-		outcome.Replayed = true
-		return outcome, true, replayErr
-	}
-	if err := c.checkPendingCommand(commandID, action, hash, ContestID(request.ContestID)); err != nil {
-		return LaunchContestOutcome{}, false, err
+	hash, outcome, replayed, err := startReservedCommand[LaunchContestOutcome](c, commandID, action, payload, ContestID(request.ContestID))
+	if err != nil || replayed {
+		return outcome, replayed, err
 	}
 	contest := findContestInStages(c.Stages, ContestID(request.ContestID))
-	if contest == nil {
-		return LaunchContestOutcome{}, false, ErrContestNotFound
-	}
-	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) {
-		return LaunchContestOutcome{}, false, ErrContestNotReady
-	}
-	if err := validateExecutionRequest(c, contest, commandID, request); err != nil {
-		return LaunchContestOutcome{}, false, err
-	}
-	if contest.ExecutionBinding != nil {
-		return LaunchContestOutcome{}, false, ErrCommandConflict
-	}
-	if pending := contest.PendingExecution; pending != nil {
-		if pending.CommandID != commandID || pending.AdapterID != request.AdapterID || pending.PayloadHash != hash {
-			return LaunchContestOutcome{}, false, ErrCommandConflict
+	if contest != nil && contest.PendingExecution != nil && contest.PendingExecution.CommandID == commandID {
+		if !c.allowsReservation(expectedVersion, contest.PendingExecution.ReservedAggregateVersion) {
+			return LaunchContestOutcome{}, false, ErrCompetitionStaleVersion
 		}
 		return LaunchContestOutcome{}, false, nil
+	}
+	if !c.allowsVersion(expectedVersion) {
+		return LaunchContestOutcome{}, false, ErrCompetitionStaleVersion
+	}
+	if err := c.launchableContest(contest, commandID, request); err != nil {
+		return LaunchContestOutcome{}, false, err
+	}
+	if contest.PendingExecution != nil {
+		return LaunchContestOutcome{}, false, ErrCommandConflict
 	}
 	contest.Revision++
 	c.Version++
@@ -66,101 +54,58 @@ func (c *Competition) reserveExecution(
 	return LaunchContestOutcome{}, false, nil
 }
 
-func (c *Competition) reserveExecutionAtVersion(commandID string, request contract4competios.ExecutionRequest, expectedVersion int64, now time.Time) (LaunchContestOutcome, bool, error) {
-	const action = "launch-contest"
-	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
-	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
-	if err != nil {
-		return LaunchContestOutcome{}, false, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[LaunchContestOutcome](processed)
-		outcome.Replayed = true
-		return outcome, true, replayErr
-	}
-	if err := c.checkPendingCommand(commandID, action, hash, ContestID(request.ContestID)); err != nil {
-		return LaunchContestOutcome{}, false, err
-	}
-	contest := findContestInStages(c.Stages, ContestID(request.ContestID))
-	if contest != nil && contest.PendingExecution != nil && contest.PendingExecution.CommandID == commandID && contest.PendingExecution.AdapterID == request.AdapterID && contest.PendingExecution.PayloadHash == hash {
-		if contest.PendingExecution.ReservedAggregateVersion != expectedVersion+1 || c.Version != contest.PendingExecution.ReservedAggregateVersion {
-			return LaunchContestOutcome{}, false, ErrCompetitionStaleVersion
-		}
-		return LaunchContestOutcome{}, false, nil
-	}
-	if c.Version != expectedVersion {
-		return LaunchContestOutcome{}, false, ErrCompetitionStaleVersion
-	}
-	return c.reserveExecution(commandID, request, now)
-}
-
-func (c *Competition) bindExecution(
-	commandID string,
-	request contract4competios.ExecutionRequest,
-	receipt contract4competios.ExecutionReceipt,
-	now time.Time,
-) (LaunchContestOutcome, error) {
-	const action = "launch-contest"
-	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
-	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
-	if err != nil {
-		return LaunchContestOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[LaunchContestOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
-	}
-	if err := c.checkPendingCommand(commandID, action, hash, ContestID(request.ContestID)); err != nil {
-		return LaunchContestOutcome{}, err
-	}
-	contest := findContestInStages(c.Stages, ContestID(request.ContestID))
-	if contest == nil {
-		return LaunchContestOutcome{}, ErrContestNotFound
-	}
-	if contest.Status != ContestStatusReady || !contestSlotsResolved(contest) || contest.ExecutionBinding != nil {
-		return LaunchContestOutcome{}, ErrContestNotReady
+// launchableContest refuses a contest that the request cannot launch.
+func (c *Competition) launchableContest(contest *Contest, commandID string, request contract4competios.ExecutionRequest) error {
+	switch {
+	case contest == nil:
+		return ErrContestNotFound
+	case contest.Status != ContestStatusReady || !contestSlotsResolved(contest):
+		return ErrContestNotReady
 	}
 	if err := validateExecutionRequest(c, contest, commandID, request); err != nil {
+		return err
+	}
+	if contest.ExecutionBinding != nil {
+		return ErrCommandConflict
+	}
+	return nil
+}
+
+func (c *Competition) bindExecution(commandID string, request contract4competios.ExecutionRequest, receipt contract4competios.ExecutionReceipt, now time.Time) (LaunchContestOutcome, error) {
+	return c.bindExecutionAtVersion(commandID, request, unfenced, receipt, now)
+}
+
+// bindExecutionAtVersion replaces the reservation by the provider's receipt.
+func (c *Competition) bindExecutionAtVersion(commandID string, request contract4competios.ExecutionRequest, expectedVersion int64, receipt contract4competios.ExecutionReceipt, now time.Time) (LaunchContestOutcome, error) {
+	const action = "launch-contest"
+	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
+	hash, outcome, replayed, err := startReservedCommand[LaunchContestOutcome](c, commandID, action, payload, ContestID(request.ContestID))
+	if err != nil || replayed {
+		return outcome, err
+	}
+	contest := findContestInStages(c.Stages, ContestID(request.ContestID))
+	if err := c.launchableContest(contest, commandID, request); err != nil {
 		return LaunchContestOutcome{}, err
 	}
 	if err := contract4competios.ValidateExecutionReceiptForRequest(receipt, request); err != nil {
 		return LaunchContestOutcome{}, ErrInvalidCommand
 	}
 	pending := contest.PendingExecution
-	if pending == nil || pending.CommandID != commandID || pending.AdapterID != request.AdapterID || pending.PayloadHash != hash {
+	if pending == nil || pending.CommandID != commandID {
 		return LaunchContestOutcome{}, ErrCommandConflict
 	}
-	if c.providerInstanceAlreadyUsed(contest.ID, receipt.ProviderID, receipt.AdapterID, receipt.ProviderInstanceID) {
+	if !c.allowsReservation(expectedVersion, pending.ReservedAggregateVersion) {
+		return LaunchContestOutcome{}, ErrCompetitionStaleVersion
+	}
+	if c.providerInstanceAlreadyUsed(receipt.ProviderID, receipt.AdapterID, receipt.ProviderInstanceID) {
 		return LaunchContestOutcome{}, ErrCommandConflict
 	}
 	contest.ExecutionBinding = &ExecutionBinding{Request: cloneExecutionRequest(request), Receipt: cloneExecutionReceipt(receipt), BoundAt: now}
 	contest.PendingExecution = nil
 	contest.Revision++
-	outcome := LaunchContestOutcome{ContestID: contest.ID, ExecutionRequestID: request.ID, ProviderInstanceID: receipt.ProviderInstanceID}
-	if err := c.recordReservedCommand(commandID, action, hash, outcome, pending.ReservedAggregateVersion, now); err != nil {
-		return LaunchContestOutcome{}, err
-	}
+	outcome = LaunchContestOutcome{ContestID: contest.ID, ExecutionRequestID: request.ID, ProviderInstanceID: receipt.ProviderInstanceID}
+	c.recordReservedCommand(commandID, action, hash, outcome, pending.ReservedAggregateVersion, now)
 	return outcome, nil
-}
-
-func (c *Competition) bindExecutionAtVersion(commandID string, request contract4competios.ExecutionRequest, expectedVersion int64, receipt contract4competios.ExecutionReceipt, now time.Time) (LaunchContestOutcome, error) {
-	const action = "launch-contest"
-	payload := executionCommandPayload{AdapterID: request.AdapterID, Request: request}
-	hash, processed, err := c.checkReservedCommand(commandID, action, payload)
-	if err != nil {
-		return LaunchContestOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[LaunchContestOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
-	}
-	contest := findContestInStages(c.Stages, ContestID(request.ContestID))
-	if contest == nil || contest.PendingExecution == nil || contest.PendingExecution.CommandID != commandID || contest.PendingExecution.AdapterID != request.AdapterID || contest.PendingExecution.PayloadHash != hash || contest.PendingExecution.ReservedAggregateVersion != expectedVersion+1 || c.Version != contest.PendingExecution.ReservedAggregateVersion {
-		return LaunchContestOutcome{}, ErrCompetitionStaleVersion
-	}
-	return c.bindExecution(commandID, request, receipt, now)
 }
 
 func validateExecutionRequest(c *Competition, contest *Contest, commandID string, request contract4competios.ExecutionRequest) error {
@@ -218,7 +163,7 @@ func providerSlotsMatchContest(contest *Contest, slots []contract4competios.Exec
 	return true
 }
 
-func (c *Competition) providerInstanceAlreadyUsed(_ ContestID, providerID contract4competios.ProviderID, adapterID contract4competios.AdapterID, instanceID contract4competios.ProviderInstanceID) bool {
+func (c *Competition) providerInstanceAlreadyUsed(providerID contract4competios.ProviderID, adapterID contract4competios.AdapterID, instanceID contract4competios.ProviderInstanceID) bool {
 	for stageIndex := range c.Stages {
 		for contestIndex := range c.Stages[stageIndex].Contests {
 			contest := &c.Stages[stageIndex].Contests[contestIndex]
@@ -249,10 +194,9 @@ func cloneExecutionRequest(request contract4competios.ExecutionRequest) contract
 		}
 		payload.Profile.ParticipantScheduled = &profile
 	}
-	clone, err := contract4competios.NewExecutionRequest(payload)
-	if err != nil {
-		panic(fmt.Sprintf("valid execution request clone: %v", err))
-	}
+	// An invalid request has the zero request as its clone, which every
+	// validation refuses.
+	clone, _ := contract4competios.NewExecutionRequest(payload)
 	return clone
 }
 

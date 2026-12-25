@@ -349,8 +349,8 @@ func (s *QualificationState) validateQualificationReceipts(relations map[Qualifi
 			if !canonicalQualificationJSON(receipt.Payload, &command) || command.CommandID != commandID {
 				return nil, false
 			}
-			hash, err := commandPayloadHash(receipt.Action, qualificationPayload(command))
-			if err != nil || hash != receipt.PayloadHash {
+			hash := commandPayloadHash(receipt.Action, qualificationPayload(command))
+			if hash != receipt.PayloadHash {
 				return nil, false
 			}
 			var outcome QualificationOutcome
@@ -370,8 +370,8 @@ func (s *QualificationState) validateQualificationReceipts(relations map[Qualifi
 			if !canonicalQualificationJSON(receipt.Payload, &command) || command.CommandID != commandID || command.Qualification.CommandID != commandID || !rosterCorrectionPayloadIsCanonical(command) {
 				return nil, false
 			}
-			hash, err := commandPayloadHash(receipt.Action, command)
-			if err != nil || hash != receipt.PayloadHash {
+			hash := commandPayloadHash(receipt.Action, command)
+			if hash != receipt.PayloadHash {
 				return nil, false
 			}
 			var outcome QualifiedEventRosterCorrectionOutcome
@@ -513,8 +513,8 @@ func (s *QualificationState) checkReceipt(command QualificationCommand) (Qualifi
 	if command.CommandID == "" {
 		return QualificationOutcome{}, false, ErrInvalidCommand
 	}
-	hash, err := commandPayloadHash("assign-qualified-champion", qualificationPayload(command))
-	if err != nil {
+	hash := commandPayloadHash("assign-qualified-champion", qualificationPayload(command))
+	if hash == "" {
 		return QualificationOutcome{}, false, ErrInvalidCommand
 	}
 	receipt, exists := s.Receipts[command.CommandID]
@@ -536,8 +536,8 @@ func (s *QualificationState) checkRosterCorrectionReceipt(command QualifiedEvent
 	if command.CommandID == "" {
 		return QualifiedEventRosterCorrectionOutcome{}, false, ErrInvalidCommand
 	}
-	hash, err := commandPayloadHash(qualifiedEventRosterCorrectionAction, rosterCorrectionPayload(command))
-	if err != nil {
+	hash := commandPayloadHash(qualifiedEventRosterCorrectionAction, rosterCorrectionPayload(command))
+	if hash == "" {
 		return QualifiedEventRosterCorrectionOutcome{}, false, ErrInvalidCommand
 	}
 	receipt, exists := s.Receipts[command.CommandID]
@@ -611,7 +611,7 @@ func (s *QualificationState) appendRelation(command QualificationCommand, now ti
 		s.Receipts = make(map[string]QualificationCommandReceipt)
 	}
 	s.Relations = append(s.Relations, relation)
-	hash, _ := commandPayloadHash("assign-qualified-champion", qualificationPayload(command))
+	hash := commandPayloadHash("assign-qualified-champion", qualificationPayload(command))
 	s.Receipts[command.CommandID] = QualificationCommandReceipt{Action: "assign-qualified-champion", Payload: payload, PayloadHash: hash, Outcome: encoded}
 	return outcome, nil
 }

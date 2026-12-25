@@ -624,10 +624,7 @@ func TestValidateCompetitionMatchesSubmittedDraftRejectsIndependentTampering(t *
 			PostLockWithdrawalPolicy: competition.PostLockWithdrawalPolicy, CreatedAt: competition.CreatedAt,
 		}
 		receipt := competition.ProcessedCommands["submit-for-competition-link"]
-		hash, err := commandPayloadHash("create-competition", input)
-		if err != nil {
-			t.Fatal(err)
-		}
+		hash := commandPayloadHash("create-competition", input)
 		receipt.PayloadHash = hash
 		competition.ProcessedCommands["submit-for-competition-link"] = receipt
 	}

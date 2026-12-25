@@ -8,14 +8,9 @@ func (c *Competition) adjudicate(
 	now time.Time,
 ) (AdjudicationOutcome, error) {
 	const action = "adjudicate-contest"
-	hash, processed, err := c.checkCommand(commandID, action, input)
-	if err != nil {
-		return AdjudicationOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[AdjudicationOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
+	hash, outcome, replayed, err := startCommand[AdjudicationOutcome](c, commandID, action, input)
+	if err != nil || replayed {
+		return outcome, err
 	}
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive {
 		return AdjudicationOutcome{}, ErrCompetitionNotLocked
@@ -44,7 +39,7 @@ func (c *Competition) adjudicate(
 		AffectedRevision: input.ExpectedRevision,
 		CreatedAt:        now,
 	}
-	outcome := AdjudicationOutcome{
+	outcome = AdjudicationOutcome{
 		ContestID: contest.ID,
 		Action:    input.Action,
 	}
@@ -124,9 +119,7 @@ func (c *Competition) adjudicate(
 	}
 	contest.Adjudications = append(contest.Adjudications, decision)
 	outcome.ContestStatus = contest.Status
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return AdjudicationOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
 }
 

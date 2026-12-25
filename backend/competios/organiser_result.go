@@ -46,21 +46,21 @@ type organiserResultCommandPayload struct {
 // ContestStatusCompleted. Any subsequent attempt to record on the same contest
 // returns ErrResultAlreadyFinal. Corrections must go through adjudication
 // (void/replay/forfeit).
-func (c *Competition) recordOrganiserResult(
+func (c *Competition) recordOrganiserResult(commandID string, result OrganiserContestResult, now time.Time) (OrganiserResultOutcome, error) {
+	return c.recordOrganiserResultAtVersion(commandID, result, unfenced, now)
+}
+
+func (c *Competition) recordOrganiserResultAtVersion(
 	commandID string,
 	result OrganiserContestResult,
+	expectedVersion int64,
 	now time.Time,
 ) (OrganiserResultOutcome, error) {
 	const action = "record-organiser-result"
 	payload := organiserResultCommandPayload(result)
-	hash, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return OrganiserResultOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[OrganiserResultOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
+	hash, outcome, replayed, err := startCommandAtVersion[OrganiserResultOutcome](c, commandID, action, payload, expectedVersion)
+	if err != nil || replayed {
+		return outcome, err
 	}
 
 	if c.Status != CompetitionStatusLocked && c.Status != CompetitionStatusActive && c.Status != CompetitionStatusCompleted {
@@ -134,37 +134,12 @@ func (c *Competition) recordOrganiserResult(
 		contest.StartedAt = result.RecordedAt
 	}
 
-	outcome := OrganiserResultOutcome{
+	outcome = OrganiserResultOutcome{
 		AdvancedEntryIDs: syncedOutcome.AdvancedEntryIDs,
 		CompetitionEnded: syncedOutcome.CompetitionEnded,
 	}
-	if err := c.recordCommand(commandID, action, hash, outcome, now); err != nil {
-		return OrganiserResultOutcome{}, err
-	}
+	c.recordCommand(commandID, action, hash, outcome, now)
 	return outcome, nil
-}
-
-func (c *Competition) recordOrganiserResultAtVersion(
-	commandID string,
-	result OrganiserContestResult,
-	expectedVersion int64,
-	now time.Time,
-) (OrganiserResultOutcome, error) {
-	const action = "record-organiser-result"
-	payload := organiserResultCommandPayload(result)
-	_, processed, err := c.checkCommand(commandID, action, payload)
-	if err != nil {
-		return OrganiserResultOutcome{}, err
-	}
-	if processed != nil {
-		outcome, replayErr := replayOutcome[OrganiserResultOutcome](processed)
-		outcome.Replayed = true
-		return outcome, replayErr
-	}
-	if expectedVersion < 1 || c.Version != expectedVersion {
-		return OrganiserResultOutcome{}, ErrCompetitionStaleVersion
-	}
-	return c.recordOrganiserResult(commandID, result, now)
 }
 
 // validateOrganiserPlacements validates placements for an organiser-recorded
@@ -213,13 +188,9 @@ func (s *Service) RecordOrganiserResult(
 	result OrganiserContestResult,
 	now time.Time,
 ) (OrganiserResultOutcome, error) {
-	var outcome OrganiserResultOutcome
-	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
-		var updateErr error
-		outcome, updateErr = competition.recordOrganiserResult(commandID, result, now)
-		return updateErr
+	return change(ctx, s.repository, competitionID, func(competition *Competition) (OrganiserResultOutcome, error) {
+		return competition.recordOrganiserResult(commandID, result, now)
 	})
-	return outcome, err
 }
 
 // RecordOrganiserResultAtVersion fences an organiser-authored result against
@@ -232,13 +203,9 @@ func (s *Service) RecordOrganiserResultAtVersion(
 	result OrganiserContestResult,
 	now time.Time,
 ) (OrganiserResultOutcome, error) {
-	var outcome OrganiserResultOutcome
-	_, err := s.repository.Update(ctx, competitionID, func(competition *Competition) error {
-		var updateErr error
-		outcome, updateErr = competition.recordOrganiserResultAtVersion(commandID, result, expectedVersion, now)
-		return updateErr
+	return change(ctx, s.repository, competitionID, func(competition *Competition) (OrganiserResultOutcome, error) {
+		return competition.recordOrganiserResultAtVersion(commandID, result, max(expectedVersion, 0), now)
 	})
-	return outcome, err
 }
 
 // KnockoutStandings represents the final knockout bracket results after the

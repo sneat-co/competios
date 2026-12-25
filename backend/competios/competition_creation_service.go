@@ -197,18 +197,34 @@ func NewCompetitionGenesisCandidate(input NewCompetitionInput, commandID string)
 	if err != nil {
 		return nil, err
 	}
-	hash, processed, err := competition.checkCommand(commandID, "create-competition", input)
-	if err != nil || processed != nil {
-		if err == nil {
-			err = ErrInvalidCommand
-		}
+	hash, _, err := competition.checkCommand(commandID, "create-competition", input)
+	if err != nil {
 		return nil, err
 	}
 	outcome := CreateCompetitionOutcome{CompetitionID: competition.ID}
-	if err = competition.recordCommand(commandID, "create-competition", hash, outcome, input.CreatedAt); err != nil {
-		return nil, err
-	}
+	competition.recordCommand(commandID, "create-competition", hash, outcome, input.CreatedAt)
 	return competition, nil
+}
+
+// creationInput returns the terms that the Competition was created with, apart
+// from the defaults that the constructor made explicit.
+func (c *Competition) creationInput() NewCompetitionInput {
+	return NewCompetitionInput{
+		ID:                       c.ID,
+		Name:                     c.Name,
+		OwnerSpaceID:             c.OwnerSpaceID,
+		LeagueSpaceID:            c.LeagueSpaceID,
+		GameID:                   c.GameID,
+		RulesetVersion:           c.RulesetVersion,
+		ParticipantKind:          c.ParticipantKind,
+		Visibility:               c.Visibility,
+		EnrollmentPolicy:         c.EnrollmentPolicy,
+		Format:                   c.Format,
+		RosterPolicy:             c.RosterPolicy,
+		PostLockWithdrawalPolicy: c.PostLockWithdrawalPolicy,
+		ExecutionPolicy:          c.ExecutionPolicy,
+		CreatedAt:                c.CreatedAt,
+	}
 }
 
 func validReservedCompetitionCreation(reserved ReservedCompetitionOrganiserIdentity, request CompetitionCreationAuthorityRequest, now time.Time) bool {
@@ -303,23 +319,13 @@ func validCompetitionCreationCommand(candidate *Competition, receipt Competition
 		!processed.ProcessedAt.Equal(candidate.CreatedAt) {
 		return false
 	}
-	input := NewCompetitionInput{ID: candidate.ID, Name: candidate.Name, OwnerSpaceID: candidate.OwnerSpaceID,
-		LeagueSpaceID: candidate.LeagueSpaceID, GameID: candidate.GameID, RulesetVersion: candidate.RulesetVersion,
-		ParticipantKind: candidate.ParticipantKind, Visibility: candidate.Visibility, EnrollmentPolicy: candidate.EnrollmentPolicy,
-		Format: candidate.Format, RosterPolicy: candidate.RosterPolicy, PostLockWithdrawalPolicy: candidate.PostLockWithdrawalPolicy,
-		ExecutionPolicy: candidate.ExecutionPolicy,
-		CreatedAt:       candidate.CreatedAt}
-	hash, err := commandPayloadHash("create-competition", input)
-	if err != nil {
-		return false
-	}
 	// The constructor canonicalises an omitted withdrawal policy. The command
 	// hash was intentionally recorded from the caller input, so accept either
 	// the explicit canonical value or the one legacy-equivalent omission.
-	if processed.PayloadHash != hash {
+	input := candidate.creationInput()
+	if processed.PayloadHash != commandPayloadHash("create-competition", input) {
 		input.PostLockWithdrawalPolicy = ""
-		hash, err = commandPayloadHash("create-competition", input)
-		if err != nil || processed.PayloadHash != hash {
+		if processed.PayloadHash != commandPayloadHash("create-competition", input) {
 			return false
 		}
 	}

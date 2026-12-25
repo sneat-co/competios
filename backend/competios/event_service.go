@@ -230,10 +230,7 @@ func (s *EventService) CreateEvent(ctx context.Context, caller contract4competio
 	if err = validateTournamentInput(command.Primary); err != nil {
 		return EventMutationOutcome{}, err
 	}
-	payloadHash, err := commandPayloadHash("create-event", command)
-	if err != nil {
-		return EventMutationOutcome{}, ErrInvalidCommand
-	}
+	payloadHash := commandPayloadHash("create-event", command)
 	eventID, err := s.identities.IssueEventID(ctx, command.CommandID)
 	if err != nil || ValidateEventID(eventID) != nil {
 		return EventMutationOutcome{}, ErrInvalidEventRecord
@@ -303,10 +300,7 @@ func (s *EventService) AddTournament(ctx context.Context, caller contract4compet
 	if existing.Event.Version != command.ExpectedEventVersion {
 		return EventMutationOutcome{}, ErrEventStaleVersion
 	}
-	payloadHash, err := commandPayloadHash("add-tournament", command)
-	if err != nil {
-		return EventMutationOutcome{}, ErrInvalidCommand
-	}
+	payloadHash := commandPayloadHash("add-tournament", command)
 	updatedAt := s.now().UTC()
 	tournament, competitionInput, err := s.newTournament(ctx, existing.Event.ID, command.CommandID+":tournament", existing.Event.OwnerSpaceID, command.Tournament, updatedAt)
 	if err != nil {
@@ -382,10 +376,7 @@ func (s *EventService) PublishEvent(ctx context.Context, caller contract4competi
 	if len(tournaments) != len(existing.Event.TournamentIDs) || len(tournaments) != len(command.ExpectedTournamentVersions) {
 		return EventMutationOutcome{}, ErrEventStaleVersion
 	}
-	payloadHash, err := commandPayloadHash("publish-event", command)
-	if err != nil {
-		return EventMutationOutcome{}, ErrInvalidCommand
-	}
+	payloadHash := commandPayloadHash("publish-event", command)
 	publishedAt := s.now().UTC()
 	next, err := CloneEvent(existing.Event)
 	if err != nil {
@@ -469,13 +460,10 @@ func (s *EventService) MigrateLegacyCompetition(ctx context.Context, caller cont
 	if err != nil {
 		return LegacyCompetitionMigrationOutcome{}, err
 	}
-	payloadHash, err := commandPayloadHash("migrate-legacy-competition", struct {
+	payloadHash := commandPayloadHash("migrate-legacy-competition", struct {
 		Command                MigrateLegacyCompetitionCommand
 		CanonicalLegacyAliases []LegacyRouteAlias
 	}{command, aliases})
-	if err != nil {
-		return LegacyCompetitionMigrationOutcome{}, ErrInvalidCommand
-	}
 	if stored, loadErr := s.events.GetLegacyCompetitionWrapper(ctx, competition.ID); loadErr == nil {
 		if stored.CommandID != command.CommandID || stored.PayloadHash != payloadHash {
 			return LegacyCompetitionMigrationOutcome{}, ErrCommandConflict
