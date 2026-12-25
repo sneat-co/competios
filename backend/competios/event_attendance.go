@@ -35,12 +35,13 @@ type AttendanceProjectionStats struct {
 // one enrolled Entry. It is called after the Entry exists and never before, it
 // is idempotent, and a Competition that placed the Entry on the waitlist or
 // recorded a withdrawal produces no row at all.
-func (s *EventRegistrationService) ensureAttendanceIntention(ctx context.Context, receipt EventRegistrationReceipt, child RegistrationChildReceipt) error {
+func (s *EventRegistrationService) ensureAttendanceIntention(ctx context.Context, receipt EventRegistrationReceipt, id TournamentID) error {
+	child, _ := receipt.Child(id)
 	if child.Outcome.Status != RegistrationChildSucceeded || child.Outcome.EntryID == "" {
 		return nil
 	}
 	competition, err := s.competitions.GetCompetition(ctx, child.Plan.CompetitionID)
-	if err != nil || competition == nil {
+	if err != nil {
 		return err
 	}
 	snapshot, err := competition.EntryLifecycleSnapshot(child.Outcome.EntryID)
@@ -51,9 +52,6 @@ func (s *EventRegistrationService) ensureAttendanceIntention(ctx context.Context
 	record := AttendanceProjectionRecord{EntryID: child.Outcome.EntryID, EventID: receipt.EventID,
 		TournamentID: child.Plan.TournamentID, CompetitionID: child.Plan.CompetitionID,
 		RegistrationCommandID: receipt.CommandID, State: AttendanceProjectionPending, EnqueuedAt: now, UpdatedAt: now}
-	if err = ValidateAttendanceProjectionRecord(record); err != nil {
-		return err
-	}
 	_, _, err = s.registrations.EnqueueAttendanceProjection(ctx, record)
 	return err
 }
@@ -106,53 +104,48 @@ func (s *EventAttendanceService) ProjectPendingAttendance(ctx context.Context, l
 	}
 	stats := AttendanceProjectionStats{Scanned: len(pending)}
 	for _, record := range pending {
-		switch record.State {
-		case AttendanceProjectionPending:
-			// Only an Entry that is enrolled right now is inviteable. One that
-			// withdrew between enqueue and this pass is revoked instead.
-			invitee, enrolled, checkErr := s.attendanceInvitee(ctx, record)
-			if checkErr != nil {
-				return stats, checkErr
+		// Only an Entry that is enrolled right now is inviteable. One that
+		// withdrew between enqueue and this pass is revoked instead.
+		invitee, enrolled, err := s.attendanceInvitee(ctx, record)
+		if err != nil {
+			return stats, err
+		}
+		switch {
+		case record.State == AttendanceProjectionRevokePending:
+			if _, err = s.settleAttendance(ctx, record, invitee, s.projector.RevokeAttendanceInvitation, AttendanceProjectionRevoked); err == nil {
+				stats.Revoked++
 			}
-			if !enrolled {
-				if _, err = s.registrations.SettleAttendanceProjection(ctx, record.EntryID, AttendanceProjectionRevokePending,
-					record.Projection, s.now().UTC()); err != nil {
-					return stats, err
-				}
-				continue
+		case enrolled:
+			if _, err = s.settleAttendance(ctx, record, invitee, s.projector.EnsureAttendanceInvitation, AttendanceProjectionDelivered); err == nil {
+				stats.Delivered++
 			}
-			projection, ensureErr := s.projector.EnsureAttendanceInvitation(ctx, attendanceRequest(record, invitee))
-			if ensureErr != nil {
-				return stats, ensureErr
-			}
-			if err = ValidateSafeAttendanceProjection(projection); err != nil {
-				return stats, err
-			}
-			if _, err = s.registrations.SettleAttendanceProjection(ctx, record.EntryID, AttendanceProjectionDelivered,
-				projection, s.now().UTC()); err != nil {
-				return stats, err
-			}
-			stats.Delivered++
-		case AttendanceProjectionRevokePending:
-			invitee, _, inviteeErr := s.attendanceInvitee(ctx, record)
-			if inviteeErr != nil {
-				return stats, inviteeErr
-			}
-			projection, revokeErr := s.projector.RevokeAttendanceInvitation(ctx, attendanceRequest(record, invitee))
-			if revokeErr != nil {
-				return stats, revokeErr
-			}
-			if err = ValidateSafeAttendanceProjection(projection); err != nil {
-				return stats, err
-			}
-			if _, err = s.registrations.SettleAttendanceProjection(ctx, record.EntryID, AttendanceProjectionRevoked,
-				projection, s.now().UTC()); err != nil {
-				return stats, err
-			}
-			stats.Revoked++
+		default:
+			_, err = s.registrations.SettleAttendanceProjection(ctx, record.EntryID, AttendanceProjectionRevokePending, record.Projection, s.now().UTC())
+		}
+		if err != nil {
+			return stats, err
 		}
 	}
 	return stats, nil
+}
+
+// settleAttendance asks Eventius to ensure or revoke an invitation and records
+// the safe part of its answer.
+func (s *EventAttendanceService) settleAttendance(
+	ctx context.Context,
+	record AttendanceProjectionRecord,
+	invitee ParticipantID,
+	ask func(context.Context, AttendanceInvitationRequest) (AttendanceProjection, error),
+	state AttendanceProjectionState,
+) (AttendanceProjectionRecord, error) {
+	projection, err := ask(ctx, attendanceRequest(record, invitee))
+	if err != nil {
+		return AttendanceProjectionRecord{}, err
+	}
+	if err = ValidateSafeAttendanceProjection(projection); err != nil {
+		return AttendanceProjectionRecord{}, err
+	}
+	return s.registrations.SettleAttendanceProjection(ctx, record.EntryID, state, projection, s.now().UTC())
 }
 
 // RefreshEventAttendance re-reads the current RSVP answers for one Event. It
@@ -172,21 +165,13 @@ func (s *EventAttendanceService) RefreshEventAttendance(ctx context.Context, cal
 			refreshed = append(refreshed, record)
 			continue
 		}
-		invitee, _, inviteeErr := s.attendanceInvitee(ctx, record)
-		if inviteeErr != nil {
-			return nil, inviteeErr
-		}
-		projection, ensureErr := s.projector.EnsureAttendanceInvitation(ctx, attendanceRequest(record, invitee))
-		if ensureErr != nil {
-			return nil, ensureErr
-		}
-		if err = ValidateSafeAttendanceProjection(projection); err != nil {
+		invitee, _, err := s.attendanceInvitee(ctx, record)
+		if err != nil {
 			return nil, err
 		}
-		updated, settleErr := s.registrations.SettleAttendanceProjection(ctx, record.EntryID, AttendanceProjectionDelivered,
-			projection, s.now().UTC())
-		if settleErr != nil {
-			return nil, settleErr
+		updated, err := s.settleAttendance(ctx, record, invitee, s.projector.EnsureAttendanceInvitation, AttendanceProjectionDelivered)
+		if err != nil {
+			return nil, err
 		}
 		refreshed = append(refreshed, updated)
 	}

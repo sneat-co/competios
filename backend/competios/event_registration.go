@@ -1,6 +1,7 @@
 package competios
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -223,6 +224,14 @@ func ValidateRegistrationChildPlan(value RegistrationChildPlan) error {
 	return nil
 }
 
+// registrationPhases lists the phases each child status may be in.
+var registrationPhases = map[RegistrationChildStatus][]RegistrationChildPhase{
+	RegistrationChildSucceeded: {RegistrationPhaseEnrolled, RegistrationPhaseConfirmed},
+	RegistrationChildInProgress: {RegistrationPhasePlanned, RegistrationPhaseWaitlisted, RegistrationPhaseApprovalPending,
+		RegistrationPhaseAwaitingCheckout, RegistrationPhaseHoldActive, RegistrationPhaseAwaitingConfirm},
+	RegistrationChildFailed: {RegistrationPhaseRetryable, RegistrationPhaseExpired, RegistrationPhaseRefunded},
+}
+
 // ValidateRegistrationChildOutcome refuses any status/phase pairing the
 // participant-facing vocabulary does not define, so a repository can never
 // persist a "succeeded" child that is simultaneously awaiting checkout.
@@ -230,31 +239,9 @@ func ValidateRegistrationChildOutcome(value RegistrationChildOutcome) error {
 	if value.UpdatedAt.IsZero() || len(value.Detail) > 200 || value.Detail != strings.TrimSpace(value.Detail) {
 		return ErrInvalidRegistrationCommand
 	}
-	switch value.Status {
-	case RegistrationChildSucceeded:
-		if value.Phase != RegistrationPhaseEnrolled && value.Phase != RegistrationPhaseConfirmed {
-			return ErrInvalidRegistrationCommand
-		}
-		if !validCommandID(string(value.EntryID)) {
-			return ErrInvalidRegistrationCommand
-		}
-	case RegistrationChildInProgress:
-		switch value.Phase {
-		case RegistrationPhasePlanned, RegistrationPhaseWaitlisted, RegistrationPhaseApprovalPending,
-			RegistrationPhaseAwaitingCheckout, RegistrationPhaseHoldActive, RegistrationPhaseAwaitingConfirm:
-		default:
-			return ErrInvalidRegistrationCommand
-		}
-	case RegistrationChildFailed:
-		switch value.Phase {
-		case RegistrationPhaseRetryable, RegistrationPhaseExpired, RegistrationPhaseRefunded:
-		default:
-			return ErrInvalidRegistrationCommand
-		}
-		if value.EntryID != "" {
-			return ErrInvalidRegistrationCommand
-		}
-	default:
+	if !slices.Contains(registrationPhases[value.Status], value.Phase) ||
+		value.Status == RegistrationChildSucceeded && !validCommandID(string(value.EntryID)) ||
+		value.Status == RegistrationChildFailed && value.EntryID != "" {
 		return ErrInvalidRegistrationCommand
 	}
 	if value.BookingReference != "" && !validStableToken(string(value.BookingReference), 128) {
@@ -327,9 +314,6 @@ func ApplyRegistrationChildOutcome(
 	tournamentID TournamentID,
 	outcome RegistrationChildOutcome,
 ) (EventRegistrationReceipt, error) {
-	if err := ValidateRegistrationChildOutcome(outcome); err != nil {
-		return EventRegistrationReceipt{}, err
-	}
 	updated := CloneEventRegistrationReceipt(current)
 	found := false
 	for index, child := range updated.Children {
@@ -428,14 +412,8 @@ func ValidatePaidAttemptTransition(current, next PaidParticipationAttempt) error
 }
 
 func validRegistrationPayer(kind contract4competios.ParticipantKind, role contract4competios.EntryPayerRole) bool {
-	switch kind {
-	case contract4competios.ParticipantIndividual:
-		return role == contract4competios.EntryPayerApplicant || role == contract4competios.EntryPayerGuardian
-	case contract4competios.ParticipantPair, contract4competios.ParticipantTeam:
-		return role == contract4competios.EntryPayerCaptain
-	default:
-		return false
-	}
+	payer, err := registrationPayerRole(kind)
+	return err == nil && (role == payer || kind == contract4competios.ParticipantIndividual && role == contract4competios.EntryPayerGuardian)
 }
 
 // registrationPayerRole is the Competios rule for who pays for an Entry: an
