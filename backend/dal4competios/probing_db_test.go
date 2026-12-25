@@ -22,7 +22,8 @@ type probe struct {
 	call int
 	// kind is "fail", "missing" for a record that is not there, the name of the
 	// field that the stored record lost, that name and "~" for a field that
-	// changed, or "other" for a record that has the content of another one.
+	// changed, "other" for a record that has the content of another one, or that
+	// and the name of a text field for a record that has only that from it.
 	kind string
 }
 
@@ -140,13 +141,13 @@ func (p *storeProbe) sweep(run func(*probedTx) error) string {
 // pending reports whether a call still needs a probe of this kind. Another
 // record may turn up only after the shape was first seen.
 func (p *storeProbe) pending(call, kind string, known bool) bool {
-	if kind != "other" {
+	if !strings.HasPrefix(kind, "other") {
 		return !known
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	done := p.swapped[call]
-	p.swapped[call] = true
+	done := p.swapped[call+kind]
+	p.swapped[call+kind] = true
 	return !done
 }
 
@@ -182,7 +183,7 @@ func (tx *probedTx) Get(ctx context.Context, value record.Record) error {
 		return err
 	}
 	data := reflect.Indirect(reflect.ValueOf(value.Data()))
-	kinds, other := tx.faults(ctx, value.Key(), data)
+	kinds, others := tx.faults(ctx, value.Key(), data)
 	switch kind := tx.call(name, append(kinds, "missing")...); kind {
 	case "":
 	case "fail":
@@ -190,34 +191,42 @@ func (tx *probedTx) Get(ctx context.Context, value record.Record) error {
 	case "missing":
 		data.SetZero()
 		return fmt.Errorf("%w: %s", record.ErrRecordNotFound, name)
-	case "other":
-		data.Set(other)
 	default:
-		spoil(data, kind)
+		spoil(data, kind, others[kind])
 	}
 	return nil
 }
 
 // faults returns what can go wrong with the content of a record that was found,
-// and the content of another record of its collection if there is one.
-func (tx *probedTx) faults(ctx context.Context, key *record.Key, data reflect.Value) ([]string, reflect.Value) {
-	kinds := presentFields(data)
+// and the content of other records of its collection if there are any.
+func (tx *probedTx) faults(ctx context.Context, key *record.Key, data reflect.Value) (kinds []string, others map[string]reflect.Value) {
+	kinds = presentFields(data)
 	collection := collectionOf(key)
-	known := false
-	for _, other := range tx.found[collection] {
-		if other.Equal(key) {
-			known = true
+	found := tx.found[collection]
+	if !slices.ContainsFunc(found, key.Equal) {
+		tx.found[collection] = append(found, key)
+	}
+	others = make(map[string]reflect.Value)
+	add := func(kind string, value reflect.Value) {
+		if _, known := others[kind]; !known {
+			others[kind] = value
+			kinds = append(kinds, kind)
+		}
+	}
+	for _, other := range found[:min(len(found), 6)] {
+		value := reflect.New(data.Type())
+		if other.Equal(key) || tx.reads.Get(ctx, record.NewRecordWithData(other, value.Interface())) != nil {
 			continue
 		}
-		value := reflect.New(data.Type())
-		if tx.reads.Get(ctx, record.NewRecordWithData(other, value.Interface())) == nil && !reflect.DeepEqual(value.Elem().Interface(), data.Interface()) {
-			return append(kinds, "other"), value.Elem()
+		for index := range data.NumField() {
+			field, text := data.Type().Field(index), value.Elem().Field(index)
+			if field.IsExported() && field.Type.Kind() == reflect.String && !text.IsZero() && data.Field(index).String() != text.String() {
+				add("other", value.Elem())
+				add("other "+field.Name, value.Elem())
+			}
 		}
 	}
-	if !known {
-		tx.found[collection] = append(tx.found[collection], key)
-	}
-	return kinds, reflect.Value{}
+	return kinds, others
 }
 
 func (tx *probedTx) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
@@ -238,15 +247,13 @@ func (r probedReader) Next() (record.Record, error) {
 	value, err := r.RecordsReader.Next()
 	if err == nil {
 		data := reflect.Indirect(reflect.ValueOf(value.Data()))
-		kinds, other := r.tx.faults(r.ctx, value.Key(), data)
+		kinds, others := r.tx.faults(r.ctx, value.Key(), data)
 		switch kind := r.tx.call("next "+collectionOf(value.Key()), kinds...); kind {
 		case "":
 		case "fail":
 			return nil, errStoreFault
-		case "other":
-			data.Set(other)
 		default:
-			spoil(data, kind)
+			spoil(data, kind, others[kind])
 		}
 	}
 	return value, err
@@ -289,7 +296,16 @@ func collectionOf(key *record.Key) string {
 	return strings.Join(path[1:], "/")
 }
 
-func spoil(data reflect.Value, kind string) {
+func spoil(data reflect.Value, kind string, other reflect.Value) {
+	if name, swap := strings.CutPrefix(kind, "other"); swap {
+		if name == "" {
+			data.Set(other)
+		} else {
+			name = strings.TrimSpace(name)
+			data.FieldByName(name).Set(other.FieldByName(name))
+		}
+		return
+	}
 	name, change := strings.CutSuffix(kind, "~")
 	if field := data.FieldByName(name); change {
 		field.Set(changed(field))

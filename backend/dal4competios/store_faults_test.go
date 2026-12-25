@@ -56,7 +56,11 @@ var toleratedStoreFaults = []string{
 	"next organiserOperations SHA256", "next organiserOperations Schema",
 	// Another record of the same list is a valid row.
 	"next attendanceEvents/eventAttendance other", "next attendanceOutbox other", "next organiserOperations other",
-	"next registrationAccounts/accountRegistrations other",
+	"next registrationAccounts/accountRegistrations other", "next attendanceEvents/eventAttendance EntryID", "next attendanceOutbox EntryID",
+	"next eventOwnerSpaces/ownedEvents other",
+	// A command that names other existing records than it created, and a slug
+	// of an Event that names a Series too, are not looked for.
+	"get eventCommands other EventID", "get eventCommands other TournamentID", "get eventSlugs other SeriesSpaceID",
 }
 
 // storeSuites are the conformance suites of the repositories. Each check gets
@@ -125,18 +129,26 @@ func TestEveryStoreFaultReachesTheCaller(t *testing.T) {
 			if err := errors.Join(suite(probe.db)...); err != nil {
 				t.Fatal(err)
 			}
+			// The checks expect an empty store, so what they say about a shared one
+			// does not matter; it gives the probes records to swap.
+			shapes := maps.Clone(probe.seen)
+			shared := probe.db()
+			_ = suite(func() dal.DB { return shared })
 			for _, fault := range slices.Sorted(maps.Keys(probe.unnoticed)) {
 				call, _, _ := strings.Cut(fault, ":")
 				call = strings.TrimSuffix(call, "~")
-				record := name + ": " + call[:strings.LastIndex(call, " ")]
-				if !slices.Contains(toleratedStoreFaults, call) && !slices.Contains(toleratedStoreFaults, record) {
+				field := strings.Replace(call, " other ", " ", 1)
+				record := name + ": " + field[:strings.LastIndex(field, " ")]
+				if !slices.ContainsFunc(toleratedStoreFaults, func(tolerated string) bool {
+					return tolerated == call || tolerated == field || tolerated == record
+				}) {
 					t.Errorf("unnoticed: %s", fault)
 				}
 			}
-			for _, shape := range slices.Sorted(maps.Keys(probe.seen)) {
+			for _, shape := range slices.Sorted(maps.Keys(shapes)) {
 				lost := newStoreProbe()
 				lost.lose = shape
-				if probe.seen[shape] && errors.Join(suite(lost.db)...) == nil {
+				if shapes[shape] && errors.Join(suite(lost.db)...) == nil {
 					t.Errorf("the lost outcome of a transaction went unnoticed: %s", shape)
 				}
 			}
