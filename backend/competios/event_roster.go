@@ -80,6 +80,27 @@ type EventRosterLockCommand struct {
 	Entry                      Entry               `json:"entry"`
 }
 
+// snapshot returns the roster that the command stores.
+func (command EventRosterLockCommand) snapshot() (EventRosterSnapshot, error) {
+	roster, err := command.Roster.canonical()
+	if err != nil {
+		return EventRosterSnapshot{}, err
+	}
+	if roster.EntryID == "" {
+		roster.EntryID = command.Entry.ID
+	}
+	return roster.withoutCorrection(), nil
+}
+
+// sortedRosterMembers returns the members in the order in which they are stored.
+func sortedRosterMembers(members []EventRosterMember) []EventRosterMember {
+	members = slices.Clone(members)
+	sort.Slice(members, func(i, j int) bool {
+		return members[i].Role < members[j].Role || (members[i].Role == members[j].Role && members[i].UserID < members[j].UserID)
+	})
+	return members
+}
+
 func (s EventRosterSnapshot) Validate() error {
 	_, err := s.canonical()
 	return err
@@ -158,11 +179,8 @@ func NewEventRosterSnapshot(
 	if len(counts) != len(policy.Roles) {
 		return EventRosterSnapshot{}, ErrInvalidEventRoster
 	}
-	copyMembers := append([]EventRosterMember(nil), members...)
+	copyMembers := sortedRosterMembers(members)
 	copyPolicy := EventRosterPolicy{Roles: append([]EventRosterRolePolicy(nil), policy.Roles...)}
-	sort.Slice(copyMembers, func(i, j int) bool {
-		return copyMembers[i].Role < copyMembers[j].Role || (copyMembers[i].Role == copyMembers[j].Role && copyMembers[i].UserID < copyMembers[j].UserID)
-	})
 	return EventRosterSnapshot{ID: id, TargetCompetitionID: target, ParticipantID: participant, SlotID: slotID, Members: copyMembers, Policy: copyPolicy, LockedAt: lockedAt.UTC()}, nil
 }
 
@@ -320,13 +338,9 @@ func (b *EventRosterBook) Supersede(snapshot EventRosterSnapshot) error {
 // transaction. The adapter supplies the transaction; this function keeps all
 // roster and enrolment invariants in Competios.
 func LockQualifiedEventRoster(competition *Competition, book *EventRosterBook, command EventRosterLockCommand) (EnrollOutcome, error) {
-	roster, err := command.Roster.canonical()
+	roster, err := command.snapshot()
 	if err != nil || competition == nil || command.CommandID == "" || roster.TargetCompetitionID != competition.ID || roster.ParticipantID != command.Entry.ParticipantID {
 		return EnrollOutcome{}, ErrInvalidEventRoster
-	}
-	roster = roster.withoutCorrection()
-	if roster.EntryID == "" {
-		roster.EntryID = command.Entry.ID
 	}
 	if roster.EntryID != command.Entry.ID || book == nil || book.Validate(competition.ID) != nil {
 		return EnrollOutcome{}, ErrInvalidEventRoster

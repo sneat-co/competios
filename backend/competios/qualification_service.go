@@ -39,12 +39,18 @@ func (s *QualificationService) reserveAction(ctx context.Context, command Qualif
 	return grant, nil
 }
 
-func (s *QualificationService) AssignQualifiedChampion(ctx context.Context, command QualificationCommand, now time.Time) (QualificationOutcome, error) {
-	grant, err := s.reserve(ctx, command)
+// authorize reserves the current authority of the actor and then verifies the
+// evidence that the command names.
+func (s *QualificationService) authorize(ctx context.Context, command QualificationCommand, action string) error {
+	grant, err := s.reserveAction(ctx, command, action)
 	if err != nil {
-		return QualificationOutcome{}, err
+		return err
 	}
-	if err := s.evidence.VerifyQualificationEvidence(ctx, grant, command); err != nil {
+	return s.evidence.VerifyQualificationEvidence(ctx, grant, command)
+}
+
+func (s *QualificationService) AssignQualifiedChampion(ctx context.Context, command QualificationCommand, now time.Time) (QualificationOutcome, error) {
+	if err := s.authorize(ctx, command, assignQualifiedChampionAction); err != nil {
 		return QualificationOutcome{}, err
 	}
 	state, err := s.repository.GetQualificationState(ctx, command.TargetCompetitionID)
@@ -123,11 +129,7 @@ func (s *QualificationService) CorrectQualifiedEventRoster(ctx context.Context, 
 	if !command.valid() || command.Qualification.SupersedesID == "" {
 		return QualifiedEventRosterCorrectionOutcome{}, ErrInvalidQualification
 	}
-	grant, err := s.reserveAction(ctx, command.Qualification, qualifiedEventRosterCorrectionAction)
-	if err != nil {
-		return QualifiedEventRosterCorrectionOutcome{}, err
-	}
-	if err := s.evidence.VerifyQualificationEvidence(ctx, grant, command.Qualification); err != nil {
+	if err := s.authorize(ctx, command.Qualification, qualifiedEventRosterCorrectionAction); err != nil {
 		return QualifiedEventRosterCorrectionOutcome{}, err
 	}
 	corrector, ok := s.repository.(QualificationRosterCorrector)

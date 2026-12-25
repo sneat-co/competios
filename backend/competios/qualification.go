@@ -533,6 +533,7 @@ func replayQualificationReceipt[T commandOutcome[T]](s *QualificationState, comm
 // of the roster is derived from the command.
 func rosterCorrectionPayload(command QualifiedEventRosterCorrectionCommand) QualifiedEventRosterCorrectionCommand {
 	command.ReplacementRoster = command.ReplacementRoster.withoutCorrection()
+	command.ReplacementRoster.Members = sortedRosterMembers(command.ReplacementRoster.Members)
 	return command
 }
 
