@@ -28,7 +28,6 @@ type ManagedEnrollmentApplicationService struct {
 	individualAuthority ManagedIndividualEnrollmentAuthority
 	organiserAuthority  CompetitionOrganiserAuthority
 	teamAuthority       TeamEnrollmentAuthority
-	clock               CompetitionClock
 }
 
 var _ contract4competios.ManagedEnrollmentApplication = (*ManagedEnrollmentApplicationService)(nil)
@@ -46,25 +45,18 @@ func NewManagedEnrollmentApplicationService(
 		teamAuthority == nil {
 		return nil, ErrPortNotConfigured
 	}
-	if clock == nil {
-		clock = time.Now
-	}
 	individual, err := NewIndividualEnrollmentApplicationService(
 		competitions,
 		individualAuthority,
 		clock,
 	)
-	if err != nil {
-		return nil, err
-	}
 	return &ManagedEnrollmentApplicationService{
 		competitions:        competitions,
 		individual:          individual,
 		individualAuthority: individualAuthority,
 		organiserAuthority:  organiserAuthority,
 		teamAuthority:       teamAuthority,
-		clock:               clock,
-	}, nil
+	}, err
 }
 
 func (s *ManagedEnrollmentApplicationService) GetCompetition(
@@ -869,5 +861,5 @@ func validAuthenticatedEnrollmentCaller(
 }
 
 func (s *ManagedEnrollmentApplicationService) now() time.Time {
-	return s.clock().UTC()
+	return s.individual.now()
 }
