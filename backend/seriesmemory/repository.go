@@ -4,7 +4,8 @@ package seriesmemory
 
 import (
 	"context"
-	"sort"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,10 +42,6 @@ func (r *Repository) EnsureSeriesCatalogueBootstrap(_ context.Context, value *se
 	if err != nil {
 		return nil, false, err
 	}
-	genesis, err := series.Clone(candidate)
-	if err != nil {
-		return nil, false, err
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !series.ValidSeriesCatalogueBootstrapCandidateAt(value, receipt, r.clock().UTC()) {
@@ -75,7 +72,7 @@ func (r *Repository) EnsureSeriesCatalogueBootstrap(_ context.Context, value *se
 	r.catalogueOrdinals[value.SpaceID] = len(r.catalogue)
 	r.catalogue = append(r.catalogue, value.SpaceID)
 	r.bootstrapReceipts[value.SpaceID] = receipt
-	r.bootstrapGenesis[value.SpaceID] = genesis
+	r.bootstrapGenesis[value.SpaceID] = candidate // Update replaces stored values, never edits them
 	clone, err := series.Clone(candidate)
 	return clone, true, err
 }
@@ -132,21 +129,16 @@ func (r *Repository) Get(_ context.Context, id series.SpaceID) (*series.Series, 
 
 func (r *Repository) List(_ context.Context) ([]*series.Series, error) {
 	r.mu.RLock()
-	ids := make([]string, 0, len(r.series))
-	for id := range r.series {
-		ids = append(ids, string(id))
-	}
-	sort.Strings(ids)
+	defer r.mu.RUnlock()
+	ids := slices.Sorted(maps.Keys(r.series))
 	values := make([]*series.Series, 0, len(ids))
 	for _, id := range ids {
-		clone, err := series.Clone(r.series[series.SpaceID(id)])
+		clone, err := series.Clone(r.series[id])
 		if err != nil {
-			r.mu.RUnlock()
 			return nil, err
 		}
 		values = append(values, clone)
 	}
-	r.mu.RUnlock()
 	return values, nil
 }
 
@@ -177,11 +169,8 @@ func (r *Repository) ListSeriesCataloguePage(_ context.Context, cursor series.Se
 	}
 	if end < len(r.catalogue) {
 		page.NextCursor, err = series.NewSeriesCatalogueCursor(end)
-		if err != nil {
-			return series.SeriesCataloguePage{}, err
-		}
 	}
-	return page, nil
+	return page, err
 }
 
 func (r *Repository) ScanPrivateDataRedactionDue(ctx context.Context, before time.Time, cursor series.PrivateDataRedactionCursor, limit int) (series.PrivateDataRedactionScan, error) {

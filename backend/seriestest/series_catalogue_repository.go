@@ -66,35 +66,23 @@ func CheckSeriesCatalogueRepository(ctx context.Context, repository series.Repos
 	if _, err := repository.ListSeriesCataloguePage(ctx, "", series.MaxSeriesCataloguePageEntries+1); !errors.Is(err, series.ErrInvalidCommand) {
 		return fmt.Errorf("oversized catalogue page = %v", err)
 	}
-	beyondEnd, err := series.NewSeriesCatalogueCursor(fixtureCount + 1)
-	if err != nil {
-		return fmt.Errorf("build beyond-end catalogue cursor: %w", err)
-	}
-	if _, err := repository.ListSeriesCataloguePage(ctx, beyondEnd, 1); !errors.Is(err, series.ErrInvalidCommand) {
+	beyondEnd, cursorErr := series.NewSeriesCatalogueCursor(fixtureCount + 1)
+	if _, err := repository.ListSeriesCataloguePage(ctx, beyondEnd, 1); cursorErr != nil || !errors.Is(err, series.ErrInvalidCommand) {
 		return fmt.Errorf("beyond-end catalogue cursor = %v", err)
 	}
 
 	first, err := repository.ScanPrivateDataRedactionDue(ctx, now, "", 1)
-	if err != nil {
-		return fmt.Errorf("first retention scan: %w", err)
-	}
-	if first.ScannedAggregates != series.MaxPrivateDataRedactionScanAggregates || len(first.Targets) != 0 || first.NextCursor == "" {
-		return fmt.Errorf("zero-hit retention continuation = %#v", first)
+	if err != nil || first.ScannedAggregates != series.MaxPrivateDataRedactionScanAggregates || len(first.Targets) != 0 || first.NextCursor == "" {
+		return fmt.Errorf("zero-hit retention continuation = %#v, %v", first, err)
 	}
 	second, err := repository.ScanPrivateDataRedactionDue(ctx, now, first.NextCursor, 1)
-	if err != nil {
-		return fmt.Errorf("second retention scan: %w", err)
-	}
 	lastSpace := wantOrder[len(wantOrder)-1]
-	if len(second.Targets) != 1 || second.Targets[0].SpaceID != lastSpace || second.Targets[0].CreatorID != "due-a" || second.NextCursor == "" {
-		return fmt.Errorf("eventual due target = %#v", second)
+	if err != nil || len(second.Targets) != 1 || second.Targets[0].SpaceID != lastSpace || second.Targets[0].CreatorID != "due-a" || second.NextCursor == "" {
+		return fmt.Errorf("eventual due target = %#v, %v", second, err)
 	}
 	third, err := repository.ScanPrivateDataRedactionDue(ctx, now, second.NextCursor, 1)
-	if err != nil {
-		return fmt.Errorf("third retention scan: %w", err)
-	}
-	if len(third.Targets) != 1 || third.Targets[0].SpaceID != lastSpace || third.Targets[0].CreatorID != "due-b" {
-		return fmt.Errorf("within-aggregate continuation = %#v", third)
+	if err != nil || len(third.Targets) != 1 || third.Targets[0].SpaceID != lastSpace || third.Targets[0].CreatorID != "due-b" {
+		return fmt.Errorf("within-aggregate continuation = %#v, %v", third, err)
 	}
 	if _, err := repository.ScanPrivateDataRedactionDue(ctx, now, "", series.MaxPrivateDataRedactionTargets+1); !errors.Is(err, series.ErrInvalidCommand) {
 		return fmt.Errorf("oversized retention target limit = %v", err)

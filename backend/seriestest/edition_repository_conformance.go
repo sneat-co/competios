@@ -22,7 +22,7 @@ type EditionRepositoryFactory func(clock func() time.Time) EditionStorage
 // unique target binding, replay convergence, commit-time authority validation,
 // and serialization under concurrent writes.
 func CheckEditionRepository(factory EditionRepositoryFactory) []error {
-	if factory == nil || factory(time.Now) == nil {
+	if factory == nil {
 		return []error{errors.New("nil Edition repository")}
 	}
 	ctx := context.Background()
@@ -73,8 +73,7 @@ func CheckEditionRepository(factory EditionRepositoryFactory) []error {
 
 	firstBinding, competition, receipt := conformanceTargetCreation("target-root-a", "competition-a", now)
 	if _, created, createErr := repository.EnsureEditionTargetCompetition(ctx, "series-space", "edition-a", firstBinding, competition, receipt); createErr != nil || !created {
-		err = createErr
-		return []error{fmt.Errorf("first target binding: %w", err)}
+		return []error{fmt.Errorf("first target binding created=%v: %w", created, createErr)}
 	}
 	bySlug, err = repository.GetEditionBySlug(ctx, "series-space", "season")
 	if err != nil || bySlug.Slug != "season" || bySlug.Name != "Season" {
@@ -82,8 +81,7 @@ func CheckEditionRepository(factory EditionRepositoryFactory) []error {
 	}
 	replayBinding, replayCompetition, replayReceipt := conformanceTargetCreation("target-root-b", "competition-a", now)
 	if _, created, createErr := repository.EnsureEditionTargetCompetition(ctx, "series-space", "edition-a", replayBinding, replayCompetition, replayReceipt); createErr != nil || created {
-		err = createErr
-		return []error{fmt.Errorf("equal target replay: %w", err)}
+		return []error{fmt.Errorf("equal target replay created=%v: %w", created, createErr)}
 	}
 	conflictingCompetition := *replayCompetition
 	conflictingCompetition.Name = "Changed competition"

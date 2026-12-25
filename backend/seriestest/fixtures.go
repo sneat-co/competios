@@ -3,6 +3,7 @@
 package seriestest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -81,34 +82,25 @@ func (f *Editions) ConfirmedCapacity(_ context.Context, _ series.SpaceID, _ seri
 	return f.Capacity, f.Denied
 }
 
+func (f *Editions) noticeVersion() string { return cmp.Or(f.NoticeVersion, "application-privacy-v1") }
+
 func (f *Editions) ApplicationPrivacyNotice(_ context.Context, _ series.SpaceID, version string) (series.PublicDocument, error) {
 	if f.NoticeErr != nil {
 		return series.PublicDocument{}, f.NoticeErr
 	}
-	expected := f.NoticeVersion
-	if expected == "" {
-		expected = "application-privacy-v1"
-	}
-	if version != expected {
+	if version != f.noticeVersion() {
 		return series.PublicDocument{}, series.ErrInvalidCommand
 	}
 	return series.PublicDocument{Version: version, Title: "Application privacy notice", Blocks: []string{"Public profile and consented metrics may be public. Contacts and free text are never public.", "On decline or withdrawal, the public listing disappears immediately. Private contact and free text are physically redacted no later than 90 days after the terminal event."}}, nil
 }
 
 func (f *Editions) CurrentApplicationPrivacyNotice(ctx context.Context, spaceID series.SpaceID) (series.PublicDocument, error) {
-	version := f.NoticeVersion
-	if version == "" {
-		version = "application-privacy-v1"
-	}
-	return f.ApplicationPrivacyNotice(ctx, spaceID, version)
+	return f.ApplicationPrivacyNotice(ctx, spaceID, f.noticeVersion())
 }
 
 func (f *Editions) ParticipationRequirements(_ context.Context, _ series.SpaceID, editionID series.EditionID, version string) (series.PublicDocument, error) {
-	if f.Denied != nil {
-		return series.PublicDocument{}, f.Denied
-	}
-	if f.TermsErr != nil {
-		return series.PublicDocument{}, f.TermsErr
+	if err := cmp.Or(f.Denied, f.TermsErr); err != nil {
+		return series.PublicDocument{}, err
 	}
 	expected := f.TermsVersion
 	if f.TermsVersions != nil {

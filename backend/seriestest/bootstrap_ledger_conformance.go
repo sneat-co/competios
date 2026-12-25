@@ -19,10 +19,13 @@ type ReferenceBootstrapLedgerFactory func() series.ReferenceBootstrapLedger
 // probe: a ledger that merely checks then writes without serialization is not
 // safe for a host retry storm.
 func CheckReferenceBootstrapLedger(factory ReferenceBootstrapLedgerFactory) []error {
-	if factory == nil || factory() == nil {
+	var ledger series.ReferenceBootstrapLedger
+	if factory != nil {
+		ledger = factory()
+	}
+	if ledger == nil {
 		return []error{errors.New("nil reference bootstrap ledger")}
 	}
-	ledger := factory()
 	ctx := context.Background()
 	authority := func(commandID string) series.ReferenceBootstrapAuthorityReservation {
 		reservedAt := time.Now().UTC().Add(-time.Second)
