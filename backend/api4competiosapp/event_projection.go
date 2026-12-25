@@ -11,6 +11,16 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/competios/contract4competios"
 )
 
+func mapPublicTournamentPage(value competios.TournamentWorkspace, eventCanonicalPath string) (api4competios.TournamentDetailDTO, error) {
+	mapped, err := mapPublicTournament(value, eventCanonicalPath)
+	if err != nil {
+		return api4competios.TournamentDetailDTO{}, err
+	}
+	matches, standings, champion, err := mapPublicTournamentProgression(value.Competition)
+	return api4competios.TournamentDetailDTO{EventCanonicalPath: eventCanonicalPath, Tournament: mapped,
+		Matches: matches, Standings: standings, Champion: champion}, err
+}
+
 func mapPublicTournamentProgression(competition *competios.Competition) ([]api4competios.TournamentMatchDTO, []api4competios.TournamentStandingDTO, string, error) {
 	if competition == nil {
 		return nil, nil, "", api4competios.ErrInvalid

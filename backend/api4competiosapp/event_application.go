@@ -72,13 +72,7 @@ func (a *Application) PublicTournament(ctx context.Context, path string) (api4co
 	}
 	value, eventCanonicalPath, err := a.events.PublicTournament(ctx, path)
 	return translateChecked(value, err, func(value competios.TournamentWorkspace) (api4competios.TournamentDetailDTO, error) {
-		mapped, err := mapPublicTournament(value, eventCanonicalPath)
-		if err != nil {
-			return api4competios.TournamentDetailDTO{}, err
-		}
-		matches, standings, champion, err := mapPublicTournamentProgression(value.Competition)
-		return api4competios.TournamentDetailDTO{EventCanonicalPath: eventCanonicalPath, Tournament: mapped,
-			Matches: matches, Standings: standings, Champion: champion}, err
+		return mapPublicTournamentPage(value, eventCanonicalPath)
 	})
 }
 

@@ -2,6 +2,7 @@ package api4competiosapp
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"github.com/sneat-co/competios/backend/api4competios"
@@ -19,16 +20,10 @@ type repositoryOrganiserOperationFacts struct {
 	plans          competios.OrganiserOperationPlanRepository
 }
 
-func newRepositoryOrganiserOperationFacts(seriesRepository series.Repository, qualifications *competios.QualificationService, plans competios.OrganiserOperationPlanRepository) (*repositoryOrganiserOperationFacts, error) {
-	if seriesRepository == nil || qualifications == nil || plans == nil {
-		return nil, errOrganiserOperation
-	}
-	return &repositoryOrganiserOperationFacts{series: seriesRepository, qualifications: qualifications, plans: plans}, nil
-}
-
-func (f *repositoryOrganiserOperationFacts) DeriveOrganiserOperationSelections(ctx context.Context, spaceID series.SpaceID, editionID series.EditionID, competition *competios.Competition) ([]OrganiserOperationSelection, error) {
-	if f == nil || f.series == nil || f.qualifications == nil || f.plans == nil || spaceID == "" || editionID == "" || competition == nil ||
-		competition.ID == "" || competition.OwnerSpaceID != competios.SpaceID(spaceID) || competition.Validate() != nil {
+// derive returns the operations that are legal now. A Plan is bounded, so there
+// are never more than a page of them.
+func (f *repositoryOrganiserOperationFacts) derive(ctx context.Context, spaceID series.SpaceID, editionID series.EditionID, competition *competios.Competition) ([]OrganiserOperationSelection, error) {
+	if competition.OwnerSpaceID != competios.SpaceID(spaceID) || competition.Validate() != nil {
 		return nil, errOrganiserOperation
 	}
 	seriesAggregate, err := f.series.Get(ctx, spaceID)
@@ -80,7 +75,7 @@ func deriveQualificationSelection(candidate competios.OrganiserQualificationPlan
 		if current != nil && current.ID == candidate.RelationID {
 			entry := competitionEntry(competition, candidate.Roster.EntryID)
 			roster := state.EventRosters.EffectiveSnapshot(candidate.Roster.ID)
-			if entry == nil || roster == nil || !relationMatchesCorrectionPlan(*current, candidate, recordID, competition.ID) ||
+			if entry == nil || roster == nil || !relationMatchesPlan(*current, candidate, recordID, competition.ID) ||
 				!initialRosterMatchesPlan(*roster, *entry, candidate, recordID, current.ID, competition.ID) ||
 				roster.SupersedesID != candidate.Correction.SupersededRosterID || roster.CorrectionReason != candidate.Correction.Reason ||
 				roster.AdjudicationID != candidate.Correction.AdjudicationID {
@@ -134,7 +129,7 @@ func deriveQualificationSelection(candidate competios.OrganiserQualificationPlan
 			CompetitionID: competition.ID, CompetitionVersion: competition.Version, Qualification: &command,
 		}), true, nil
 	}
-	if !relationMatchesInitialPlan(*current, candidate, recordID) {
+	if !relationMatchesPlan(*current, candidate, recordID, competition.ID) {
 		return OrganiserOperationSelection{}, false, errOrganiserOperation
 	}
 	if roster := state.EventRosters.EffectiveSnapshot(candidate.Roster.ID); roster != nil {
@@ -215,18 +210,17 @@ func finaliseSelection(value OrganiserOperationSelection) OrganiserOperationSele
 	return value
 }
 
-func relationMatchesInitialPlan(relation competios.QualificationRelation, plan competios.OrganiserQualificationPlan, recordID competios.CreatorProgrammeRecordID) bool {
-	return relation.ID == plan.RelationID && relation.TargetCompetitionID != "" && relation.CreatorProgrammeRecordID == recordID &&
-		relation.CreatorUserID == plan.CreatorID && relation.ChampionUserID == plan.ChampionUserID && relation.Evidence == plan.Evidence &&
-		relation.RuleVersion == plan.RuleVersion && relation.AuthorityEvidenceID == plan.AuthorityEvidenceID && relation.SupersedesID == "" &&
-		relation.CorrectionReason == "" && relation.AdjudicationID == ""
-}
-
-func relationMatchesCorrectionPlan(relation competios.QualificationRelation, plan competios.OrganiserQualificationPlan, recordID competios.CreatorProgrammeRecordID, target competios.CompetitionID) bool {
-	return plan.Correction != nil && relation.ID == plan.RelationID && relation.TargetCompetitionID == target && relation.CreatorProgrammeRecordID == recordID &&
+// relationMatchesPlan reports whether the ledger holds exactly the planned
+// relation. A plan without a correction matches only an initial relation.
+func relationMatchesPlan(relation competios.QualificationRelation, plan competios.OrganiserQualificationPlan, recordID competios.CreatorProgrammeRecordID, target competios.CompetitionID) bool {
+	correction := competios.OrganiserRosterCorrectionPlan{}
+	if plan.Correction != nil {
+		correction = *plan.Correction
+	}
+	return relation.ID == plan.RelationID && relation.TargetCompetitionID == target && relation.CreatorProgrammeRecordID == recordID &&
 		relation.CreatorUserID == plan.CreatorID && relation.ChampionUserID == plan.ChampionUserID && relation.Evidence == plan.Evidence &&
 		relation.RuleVersion == plan.RuleVersion && relation.AuthorityEvidenceID == plan.AuthorityEvidenceID &&
-		relation.SupersedesID == plan.Correction.SupersedesRelationID && relation.CorrectionReason == plan.Correction.Reason && relation.AdjudicationID == plan.Correction.AdjudicationID
+		relation.SupersedesID == correction.SupersedesRelationID && relation.CorrectionReason == correction.Reason && relation.AdjudicationID == correction.AdjudicationID
 }
 
 func rosterReferencesRelation(roster competios.EventRosterSnapshot, recordID competios.CreatorProgrammeRecordID, relationID competios.QualificationRelationID) bool {
@@ -246,32 +240,15 @@ func initialRosterMatchesPlan(roster competios.EventRosterSnapshot, entry compet
 }
 
 func entryRosterMatches(roster []competios.RosterMember, creatorID, championID string) bool {
-	if len(roster) != 2 || creatorID == "" || championID == "" || creatorID == championID {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, member := range roster {
-		if member.UserID == "" || seen[member.UserID] {
-			return false
-		}
-		seen[member.UserID] = true
-	}
-	return seen[creatorID] && seen[championID]
+	return len(roster) == 2 && creatorID != "" && championID != "" && creatorID != championID &&
+		slices.ContainsFunc(roster, func(member competios.RosterMember) bool { return member.UserID == creatorID }) &&
+		slices.ContainsFunc(roster, func(member competios.RosterMember) bool { return member.UserID == championID })
 }
 
 func effectiveRosterReferences(book competios.EventRosterBook, recordID competios.CreatorProgrammeRecordID, relationID competios.QualificationRelationID) bool {
-	superseded := make(map[competios.EventRosterID]struct{}, len(book.Snapshots))
-	for _, snapshot := range book.Snapshots {
-		if snapshot.SupersedesID != "" {
-			superseded[snapshot.SupersedesID] = struct{}{}
-		}
-	}
-	for _, snapshot := range book.Snapshots {
-		if _, historical := superseded[snapshot.ID]; !historical && rosterReferencesRelation(snapshot, recordID, relationID) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(book.Snapshots, func(snapshot competios.EventRosterSnapshot) bool {
+		return rosterReferencesRelation(snapshot, recordID, relationID) && book.EffectiveSnapshot(snapshot.ID) != nil
+	})
 }
 
 func competitionEntry(competition *competios.Competition, id competios.EntryID) *competios.Entry {

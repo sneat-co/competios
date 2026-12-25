@@ -187,10 +187,10 @@ func NewRepositoryPublicPresentation(config RepositoryPublicPresentationConfig) 
 			}
 			result.byCompetition[competition.Slug] = route
 			for _, alias := range competition.LegacyAliases {
-				if _, exists := result.byCompetition[alias]; exists || alias == competition.Slug {
+				if _, exists := result.byCompetition[alias]; exists {
 					return nil, errors.New("api4competiosapp: competition alias collides with a canonical route")
 				}
-				if existing, exists := result.aliases[alias]; exists && existing != competition.Slug {
+				if _, exists := result.aliases[alias]; exists {
 					return nil, errors.New("api4competiosapp: duplicate competition alias")
 				}
 				result.aliases[alias] = competition.Slug
@@ -306,20 +306,17 @@ func (p *RepositoryPublicPresentation) validateDocumentActions(ctx context.Conte
 		if target.SeriesSlug != config.Slug || requirements && !configuredEdition(config, target.EditionSlug) {
 			return series.ErrInvalidSeries
 		}
-		var document series.PublicDocument
+		// The Service publishes a document only under its own version.
 		var err error
 		if notice {
-			document, err = p.seriesService.ApplicationPrivacyNotice(ctx, spaceID, target.DocumentVersion)
+			_, err = p.seriesService.ApplicationPrivacyNotice(ctx, spaceID, target.DocumentVersion)
 		} else if id, resolveErr := p.editions.ResolveEditionIDBySlug(ctx, spaceID, target.EditionSlug); resolveErr != nil {
 			err = normalizeEditionNotFound(resolveErr)
 		} else {
-			document, err = p.seriesService.ParticipationRequirements(ctx, spaceID, id, target.DocumentVersion)
+			_, err = p.seriesService.ParticipationRequirements(ctx, spaceID, id, target.DocumentVersion)
 		}
 		if err != nil {
 			return err
-		}
-		if document.Version != target.DocumentVersion {
-			return series.ErrInvalidSeries
 		}
 	}
 	return nil

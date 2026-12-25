@@ -29,7 +29,6 @@ const (
 	organiserLease               = 30 * time.Second
 	organiserPrivateRetention    = time.Hour
 	organiserReceiptReplayWindow = 7 * 24 * time.Hour
-	maxOrganiserChoices          = 100
 	maxOrganiserCompactionBatch  = 100
 )
 
@@ -60,14 +59,6 @@ type OrganiserOperationSelection struct {
 	ContestID          competios.ContestID
 }
 
-// organiserOperationState derives choices from durable Competios aggregates.
-// Implementations must only return candidates whose evidence/provenance and
-// programme/edition joins were read from trusted repositories; it is not a
-// browser-facing extension point.
-type organiserOperationState interface {
-	ReadOrganiserOperationWorkspace(context.Context, series.SpaceID, series.EditionID) (organiserOperationWorkspace, error)
-}
-
 // organiserOperationWorkspace carries the current target/version even when no
 // action is presently legal, allowing a protected console to render its safe
 // null-action state without disclosing internal tournament data.
@@ -75,57 +66,6 @@ type organiserOperationWorkspace struct {
 	CompetitionID      competios.CompetitionID
 	CompetitionVersion int64
 	Selections         []OrganiserOperationSelection
-}
-
-// organiserOperationFacts is the narrow durable join for facts that are not
-// represented by a Competition aggregate alone: an approved programme record,
-// trusted qualifier evidence, and an exact event-party/contest selection.
-// It is Competios-owned data, not a host callback. The concrete adapter re-reads
-// every exact view at redemption, while the owning mutation service supplies
-// the final transactional fence. The state adapter below owns the Edition ->
-// exact Competition closure around it.
-type organiserOperationFacts interface {
-	DeriveOrganiserOperationSelections(context.Context, series.SpaceID, series.EditionID, *competios.Competition) ([]OrganiserOperationSelection, error)
-}
-
-// repositoryOrganiserOperationState is the production join adapter over
-// durable Edition and Competition repositories. It ensures a facts adapter
-// cannot substitute an arbitrary competition for an edition route.
-type repositoryOrganiserOperationState struct {
-	editions     series.EditionSlugIdentityRepository
-	competitions *competios.Service
-	facts        organiserOperationFacts
-}
-
-func newRepositoryOrganiserOperationState(editions series.EditionSlugIdentityRepository, competitions *competios.Service, facts organiserOperationFacts) (*repositoryOrganiserOperationState, error) {
-	if editions == nil || competitions == nil || facts == nil {
-		return nil, errOrganiserOperation
-	}
-	return &repositoryOrganiserOperationState{editions: editions, competitions: competitions, facts: facts}, nil
-}
-
-func (s *repositoryOrganiserOperationState) ReadOrganiserOperationWorkspace(ctx context.Context, spaceID series.SpaceID, editionID series.EditionID) (organiserOperationWorkspace, error) {
-	if s == nil || s.editions == nil || s.competitions == nil || s.facts == nil || spaceID == "" || editionID == "" {
-		return organiserOperationWorkspace{}, errOrganiserOperation
-	}
-	competitionID, err := editionCompetition(ctx, s.editions, spaceID, editionID)
-	if err != nil {
-		return organiserOperationWorkspace{}, err
-	}
-	competition, err := s.competitions.GetCompetition(ctx, competitionID)
-	if err != nil || competition == nil || competition.ID != competitionID || competition.OwnerSpaceID != competios.SpaceID(spaceID) || competition.Version < 1 {
-		return organiserOperationWorkspace{}, errOrganiserOperation
-	}
-	selections, err := s.facts.DeriveOrganiserOperationSelections(ctx, spaceID, editionID, competition)
-	if err != nil || len(selections) > maxOrganiserChoices {
-		return organiserOperationWorkspace{}, errOrganiserOperation
-	}
-	for _, selection := range selections {
-		if !validPrivateSelection(selection) || selection.CompetitionID != competition.ID || selection.CompetitionVersion != competition.Version {
-			return organiserOperationWorkspace{}, errOrganiserOperation
-		}
-	}
-	return cloneOrganiserWorkspace(organiserOperationWorkspace{CompetitionID: competition.ID, CompetitionVersion: competition.Version, Selections: selections}), nil
 }
 
 // editionCompetition reads the exact Competition that a valid Edition is bound
@@ -199,7 +139,7 @@ type ProductionOrganiserOperationsConfig struct {
 
 type productionOrganiserOperations struct {
 	authority OrganiserOperationAuthority
-	state     organiserOperationState
+	facts     *repositoryOrganiserOperationFacts
 	editions  series.EditionSlugIdentityRepository
 	handles   OrganiserOperationHandleRepository
 	qualify   *competios.QualificationService
@@ -219,8 +159,7 @@ func NewProductionOrganiserOperations(config ProductionOrganiserOperationsConfig
 		return nil, errOrganiserOperation
 	}
 	facts := &repositoryOrganiserOperationFacts{series: config.Series, qualifications: config.Qualifications, plans: config.Plans}
-	state := &repositoryOrganiserOperationState{editions: config.Editions, competitions: config.Competitions, facts: facts}
-	return &productionOrganiserOperations{authority: config.Authority, state: state, editions: config.Editions, handles: config.Handles, qualify: config.Qualifications, compete: config.Competitions, identity: append([]byte(nil), config.IdentityKey...), scope: config.DeploymentScope, now: config.Now, random: config.Random}, nil
+	return &productionOrganiserOperations{authority: config.Authority, facts: facts, editions: config.Editions, handles: config.Handles, qualify: config.Qualifications, compete: config.Competitions, identity: append([]byte(nil), config.IdentityKey...), scope: config.DeploymentScope, now: config.Now, random: config.Random}, nil
 }
 
 func (p *productionOrganiserOperations) ReadOrganiserOperations(ctx context.Context, op OrganiserOperationContext) (api4competios.OrganiserOperationsWorkspaceDTO, error) {
@@ -279,7 +218,7 @@ func (p *productionOrganiserOperations) ExecuteOrganiserOperation(ctx context.Co
 	if !execute {
 		return api4competios.OrganiserOperationDTO{}, api4competios.ErrConflict
 	}
-	if reserved.Selection == nil {
+	if reserved.Selection == nil || reserved.Selection.CompetitionVersion != command.ExpectedVersion {
 		return api4competios.OrganiserOperationDTO{}, errOrganiserOperation
 	}
 	storedSelection := clonePrivateSelection(*reserved.Selection)
@@ -304,9 +243,6 @@ func (p *productionOrganiserOperations) ExecuteOrganiserOperation(ctx context.Co
 	choice, err := p.findCurrent(ctx, op, storedSelection)
 	if err != nil {
 		return api4competios.OrganiserOperationDTO{}, err
-	}
-	if choice.CompetitionVersion != command.ExpectedVersion {
-		return api4competios.OrganiserOperationDTO{}, api4competios.ErrStale
 	}
 	// findCurrent intentionally performs a broad, read-only derivation. Do not
 	// let that earlier authority result admit the mutation: a membership or
@@ -346,27 +282,29 @@ func authorizeOrganiser(ctx context.Context, authority OrganiserOperationAuthori
 	return nil
 }
 
+// current derives the choices of this moment from the exact Competition that
+// the Edition is bound to.
 func (p *productionOrganiserOperations) current(ctx context.Context, op OrganiserOperationContext) (organiserOperationWorkspace, error) {
 	competitionID, err := editionCompetition(ctx, p.editions, op.SeriesSpace, op.EditionID)
 	if err != nil {
 		return organiserOperationWorkspace{}, err
 	}
-	workspace, err := p.state.ReadOrganiserOperationWorkspace(ctx, op.SeriesSpace, op.EditionID)
-	if err != nil || workspace.CompetitionID != competitionID || workspace.CompetitionVersion < 1 || len(workspace.Selections) > maxOrganiserChoices {
+	competition, err := p.compete.GetCompetition(ctx, competitionID)
+	if err != nil {
 		return organiserOperationWorkspace{}, errOrganiserOperation
 	}
-	competition, getErr := p.compete.GetCompetition(ctx, workspace.CompetitionID)
-	if getErr != nil || competition == nil || competition.ID != workspace.CompetitionID || competition.OwnerSpaceID != competios.SpaceID(op.SeriesSpace) || competition.Version != workspace.CompetitionVersion {
+	selections, err := p.facts.derive(ctx, op.SeriesSpace, op.EditionID, competition)
+	if err != nil {
 		return organiserOperationWorkspace{}, errOrganiserOperation
 	}
-	seen := make(map[string]bool, len(workspace.Selections))
-	for _, value := range workspace.Selections {
-		if !validPrivateSelection(value) || value.CompetitionID != workspace.CompetitionID || value.CompetitionVersion != workspace.CompetitionVersion || seen[value.Key] {
+	seen := make(map[string]bool, len(selections))
+	for _, value := range selections {
+		if !validPrivateSelection(value) || seen[value.Key] {
 			return organiserOperationWorkspace{}, errOrganiserOperation
 		}
 		seen[value.Key] = true
 	}
-	return cloneOrganiserWorkspace(workspace), nil
+	return organiserOperationWorkspace{CompetitionID: competition.ID, CompetitionVersion: competition.Version, Selections: selections}, nil
 }
 
 func (p *productionOrganiserOperations) findCurrent(ctx context.Context, op OrganiserOperationContext, wanted OrganiserOperationSelection) (OrganiserOperationSelection, error) {
@@ -607,14 +545,6 @@ func clonePrivateSelection(value OrganiserOperationSelection) OrganiserOperation
 	return value
 }
 
-func cloneOrganiserWorkspace(value organiserOperationWorkspace) organiserOperationWorkspace {
-	clone := organiserOperationWorkspace{CompetitionID: value.CompetitionID, CompetitionVersion: value.CompetitionVersion, Selections: make([]OrganiserOperationSelection, len(value.Selections))}
-	for i := range value.Selections {
-		clone.Selections[i] = clonePrivateSelection(value.Selections[i])
-	}
-	return clone
-}
-
 func validStorageHash(value string) bool {
 	if len(value) != sha256.Size*2 {
 		return false
@@ -739,9 +669,6 @@ func (r *MemoryOrganiserOperationHandleRepository) ReserveOrganiserOperation(_ c
 	}
 	if value.Outcome != nil {
 		return cloneStoredOrganiserOperation(value), false, nil
-	}
-	if value.Selection == nil || value.RedeemedAt.IsZero() || !value.ExpiresAt.After(value.RedeemedAt) {
-		return OrganiserOperationRecord{}, false, errOrganiserOperation
 	}
 	if value.LeaseUntil.After(observed) {
 		return cloneStoredOrganiserOperation(value), false, nil
