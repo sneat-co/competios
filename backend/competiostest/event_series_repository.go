@@ -54,15 +54,12 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 		SeriesSlug: "summer-cup", SeriesName: "Summer Cup", Segments: []string{"2026"}}
 	creation := fixture.creationFromEvent(edition, source)
 	series, event, attachment, created, err := repository.CreateSeriesFromEvent(ctx, creation)
-	if err != nil || !created || series.Series == nil {
-		return []error{fmt.Errorf("create Series = (%+v, created=%v, %v)", series.Series, created, err)}
-	}
 	var violations []error
 	// Totals are seeded exactly once from this Event's own results: three
 	// points to the winner and one to the runner-up under placement-3-1.
-	totals := participantPointsByID(series.Series.Totals)
-	if series.Series.Version != 1 || len(series.Series.Totals) != 2 || totals[source.Winner] != 3 ||
-		totals[source.RunnerUp] != 1 || len(series.Series.EditionEventIDs) != 1 ||
+	if err != nil || !created || series.Series == nil ||
+		series.Series.Version != 1 || len(series.Series.Totals) != 2 || participantPointsByID(series.Series.Totals)[source.Winner] != 3 ||
+		participantPointsByID(series.Series.Totals)[source.RunnerUp] != 1 || len(series.Series.EditionEventIDs) != 1 ||
 		series.Series.EditionEventIDs[0] != source.Record.Event.ID ||
 		// The Event keeps its identity; only the assignment is new.
 		event.Event == nil || event.Event.ID != source.Record.Event.ID ||
@@ -73,7 +70,7 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 		event.Event.SeriesTotalsDisposition != competios.SeriesTotalsSeededFirstEdition ||
 		attachment.EventID != source.Record.Event.ID || attachment.SeriesSpaceID != edition.SeriesSpaceID ||
 		attachment.CanonicalPath != "/events/summer-cup/2026" || attachment.SeriesVersion != 1 {
-		return []error{fmt.Errorf("created Series = %+v, attached Event = %+v, attachment = %+v", series.Series, event.Event, attachment)}
+		return []error{fmt.Errorf("created Series = (%+v, created=%v, %v), attached Event = %+v, attachment = %+v", series.Series, created, err, event.Event, attachment)}
 	}
 	// A returned record may not alias storage: a caller mutating what it was
 	// handed must not be able to edit a Series nobody re-validated.

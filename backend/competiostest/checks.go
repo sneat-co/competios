@@ -3,6 +3,8 @@ package competiostest
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"sync"
 )
 
@@ -19,7 +21,11 @@ func runChecks[Subject any](factory func() Subject, checks ...func(Subject) []er
 
 func runCheck[Subject any](factory func() Subject, check func(Subject) []error) (violations []error) {
 	defer func() {
-		if fault := recover(); fault != nil {
+		switch fault := recover().(type) {
+		case nil:
+		case error:
+			violations = append(violations, fmt.Errorf("conformance check stopped: %w", fault))
+		default:
 			violations = append(violations, fmt.Errorf("conformance check stopped: %v", fault))
 		}
 	}()
@@ -38,9 +44,11 @@ func named[Subject any](name string, check func(Subject) error) func(Subject) []
 
 // must unwraps a fixture value. The error can only come from a fixture that the
 // domain refuses, or from a store that returned a record the domain refuses.
+// It names the line that asked, because runChecks reports only the error.
 func must[Value any](value Value, err error) Value {
 	if err != nil {
-		panic(fmt.Errorf("fixture: %w", err))
+		_, file, line, _ := runtime.Caller(1)
+		panic(fmt.Errorf("fixture at %s:%d: %w", filepath.Base(file), line, err))
 	}
 	return value
 }

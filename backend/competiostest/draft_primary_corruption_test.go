@@ -1,4 +1,4 @@
-package competiostest_test
+package competiostest
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
-	"github.com/sneat-co/competios/backend/competiostest"
+	"github.com/sneat-co/competios/backend/internal/faulttest"
 	"github.com/sneat-co/competios/backend/memoryrepo"
 )
 
@@ -75,39 +75,52 @@ func (r *primarySlotHarness) MakePrimaryDraft(
 	return outcome, err
 }
 
-func TestMissingPrimarySlotConformanceFlow(t *testing.T) {
-	for _, violation := range competiostest.CheckMissingPrimarySlotFailsClosed(func() competiostest.MissingPrimarySlotFixture {
-		repository := &primarySlotHarness{MultiDraftRepository: memoryrepo.New()}
-		return competiostest.MissingPrimarySlotFixture{
-			Repository: repository,
-			CorruptPrimarySlot: func(_ competios.DraftPrincipal, _ string, id competios.DraftID) error {
-				repository.slotID = id
-				repository.slotExists = true
-				repository.forcedSlot = true
-				return nil
-			},
-			ClearPrimarySlot: func(_ competios.DraftPrincipal, _ string) error {
-				repository.slotID = ""
-				repository.slotExists = false
-				repository.forcedSlot = true
-				return nil
-			},
-			ReadPrimarySlot: func(_ competios.DraftPrincipal, _ string) (competios.DraftID, bool, error) {
-				return repository.slotID, repository.slotExists, nil
-			},
-			VerifyNoWriteTrace: func() error { return nil },
+// newMissingPrimarySlots corrupts the slots of a harness over the repository
+// that each fixture is given. Every step of the fixture can be made to fail.
+func newMissingPrimarySlots(repository func() competios.MultiDraftRepository, script *faulttest.Script) MissingPrimarySlotFactory {
+	return func() MissingPrimarySlotFixture {
+		harness := &primarySlotHarness{MultiDraftRepository: repository()}
+		force := func(id competios.DraftID, exists bool) error {
+			harness.slotID, harness.slotExists, harness.forcedSlot = id, exists, true
+			return script.Result("force", nil)
 		}
-	}) {
+		return MissingPrimarySlotFixture{
+			Repository: harness,
+			CorruptPrimarySlot: func(_ competios.DraftPrincipal, _ string, id competios.DraftID) error {
+				return force(id, true)
+			},
+			ClearPrimarySlot: func(competios.DraftPrincipal, string) error { return force("", false) },
+			ReadPrimarySlot: func(competios.DraftPrincipal, string) (competios.DraftID, bool, error) {
+				return harness.slotID, harness.slotExists, script.Result("read", nil)
+			},
+			VerifyNoWriteTrace: func() error { return script.Result("trace", nil) },
+		}
+	}
+}
+
+func TestMissingPrimarySlotConformanceFlow(t *testing.T) {
+	for _, violation := range CheckMissingPrimarySlotFailsClosed(newMissingPrimarySlots(func() competios.MultiDraftRepository {
+		return memoryrepo.New()
+	}, new(faulttest.Script))) {
 		t.Error(violation)
 	}
 }
 
+func TestMissingPrimarySlotConformanceNoticesEveryDefect(t *testing.T) {
+	t.Parallel()
+	sweepChecks(t, missingPrimarySlotChecks, func(script *faulttest.Script) MissingPrimarySlotFactory {
+		return newMissingPrimarySlots(func() competios.MultiDraftRepository {
+			return faultyDrafts{memoryrepo.New(), script}
+		}, script)
+	}, "force", "read", "trace", "StartOrResumeDraft", "UpdateDraft", "AbandonDraft")
+}
+
 func TestMissingPrimarySlotConformanceRejectsIncompleteFixtures(t *testing.T) {
-	if violations := competiostest.CheckMissingPrimarySlotFailsClosed(nil); len(violations) != 1 {
+	if violations := CheckMissingPrimarySlotFailsClosed(nil); len(violations) != 1 {
 		t.Fatalf("nil factory violations = %v", violations)
 	}
-	if violations := competiostest.CheckMissingPrimarySlotFailsClosed(func() competiostest.MissingPrimarySlotFixture {
-		return competiostest.MissingPrimarySlotFixture{}
+	if violations := CheckMissingPrimarySlotFailsClosed(func() MissingPrimarySlotFixture {
+		return MissingPrimarySlotFixture{}
 	}); len(violations) != 1 {
 		t.Fatalf("incomplete fixture violations = %v", violations)
 	}

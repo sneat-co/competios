@@ -61,6 +61,7 @@ func TestDraftRepositoryConformanceCoveredInHarnessPackage(t *testing.T) {
 }
 
 func TestMultiDraftRepositoryConformanceCoveredInHarnessPackage(t *testing.T) {
+	t.Parallel()
 	for _, violation := range competiostest.CheckMultiDraftRepository(draftRepositoryWithHook) {
 		t.Error(violation)
 	}
