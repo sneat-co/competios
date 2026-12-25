@@ -2,7 +2,7 @@ package competiostest
 
 import (
 	"context"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/sneat-co/competios/backend/competios"
@@ -54,10 +54,7 @@ func (f seriesFixture) seedScoredEvent(
 	ids eventIdentities,
 	winner competios.ParticipantID,
 ) (scoredEvent, error) {
-	creation, competition, receipt, err := f.creation(commandID, slug, ids, 0)
-	if err != nil {
-		return scoredEvent{}, err
-	}
+	creation, competition, receipt := f.creation(commandID, slug, ids, 0)
 	record, tournament, stored, _, err := repository.CreateEvent(ctx, creation, competition, receipt)
 	if err != nil {
 		return scoredEvent{}, err
@@ -89,11 +86,8 @@ func (f seriesFixture) attachedRevision(
 	observed *competios.Event,
 	edition seriesEdition,
 	disposition competios.SeriesTotalsDisposition,
-) (*competios.Event, error) {
-	next, err := competios.CloneEvent(observed)
-	if err != nil {
-		return nil, err
-	}
+) *competios.Event {
+	next := must(competios.CloneEvent(observed))
 	next.SeriesSpaceID, next.SeriesSlug = edition.SeriesSpaceID, edition.SeriesSlug
 	if edition.Season != nil {
 		season := *edition.Season
@@ -103,10 +97,7 @@ func (f seriesFixture) attachedRevision(
 	next.EditionPathSegments = append([]string(nil), edition.Segments...)
 	next.SeriesTotalsDisposition, next.SeriesAttachedAt = disposition, f.now
 	next.Version, next.UpdatedAt = observed.Version+1, f.now
-	if err = competios.ValidateEvent(next); err != nil {
-		return nil, err
-	}
-	return next, nil
+	return must(next, competios.ValidateEvent(next))
 }
 
 // creationFromEvent assembles one complete CreateSeriesFromEvent argument set:
@@ -114,42 +105,22 @@ func (f seriesFixture) attachedRevision(
 // attached Event revision, and the three receipts that bind them to one
 // command. Validating here means a suite failure names the store's defect
 // rather than a malformed fixture.
-func (f seriesFixture) creationFromEvent(edition seriesEdition, source scoredEvent) (competios.SeriesCreationFromEvent, error) {
-	next, err := f.attachedRevision(source.Record.Event, edition, competios.SeriesTotalsSeededFirstEdition)
-	if err != nil {
-		return competios.SeriesCreationFromEvent{}, err
-	}
-	policy, err := competios.ResolveSeriesScoringPolicy(competios.SeriesScoringPolicyPlacement31, 1)
-	if err != nil {
-		return competios.SeriesCreationFromEvent{}, err
-	}
-	contribution, err := competios.DeriveSeriesContribution(policy, next, source.Tournaments,
-		competios.SeriesTotalsSeededFirstEdition)
-	if err != nil {
-		return competios.SeriesCreationFromEvent{}, err
-	}
-	totals, err := competios.ApplySeriesContribution(nil, contribution)
-	if err != nil {
-		return competios.SeriesCreationFromEvent{}, err
-	}
-	reference, err := policy.Ref()
-	if err != nil {
-		return competios.SeriesCreationFromEvent{}, err
-	}
+func (f seriesFixture) creationFromEvent(edition seriesEdition, source scoredEvent) competios.SeriesCreationFromEvent {
+	next := f.attachedRevision(source.Record.Event, edition, competios.SeriesTotalsSeededFirstEdition)
+	policy := must(competios.ResolveSeriesScoringPolicy(competios.SeriesScoringPolicyPlacement31, 1))
+	contribution := must(competios.DeriveSeriesContribution(policy, next, source.Tournaments,
+		competios.SeriesTotalsSeededFirstEdition))
+	totals := must(competios.ApplySeriesContribution(nil, contribution))
+	reference := must(policy.Ref())
 	series := &competios.EventSeries{SeriesSpaceID: edition.SeriesSpaceID, OwnerSpaceID: eventConformanceSpace,
 		Slug: edition.SeriesSlug, Name: edition.SeriesName, Visibility: source.Record.Event.Visibility,
 		ScoringPolicy: reference, Totals: totals, EditionEventIDs: []competios.EventID{next.ID}, Version: 1,
 		CreatedAt: f.now, UpdatedAt: f.now}
 	creation := competios.SeriesCreationFromEvent{Series: series,
 		ExpectedEventVersion: source.Record.Event.Version, Event: next}
-	if creation.SeriesReceipt, creation.EventReceipt, creation.Attachment, err = f.receipts(
-		competios.EventCommandCreateSeriesFromEvent, edition, series, next, contribution); err != nil {
-		return competios.SeriesCreationFromEvent{}, err
-	}
-	if err = competios.ValidateSeriesCreationFromEvent(creation); err != nil {
-		return competios.SeriesCreationFromEvent{}, err
-	}
-	return creation, nil
+	creation.SeriesReceipt, creation.EventReceipt, creation.Attachment = f.receipts(
+		competios.EventCommandCreateSeriesFromEvent, edition, series, next, contribution)
+	return must(creation, competios.ValidateSeriesCreationFromEvent(creation))
 }
 
 // additionToSeries assembles one complete AttachEventToSeries argument set
@@ -160,41 +131,23 @@ func (f seriesFixture) additionToSeries(
 	edition seriesEdition,
 	observed *competios.EventSeries,
 	source scoredEvent,
-) (competios.SeriesEditionAddition, error) {
-	next, err := f.attachedRevision(source.Record.Event, edition, competios.SeriesTotalsExcludedHistorical)
-	if err != nil {
-		return competios.SeriesEditionAddition{}, err
-	}
-	policy, err := competios.ResolveSeriesScoringPolicyRef(observed.ScoringPolicy)
-	if err != nil {
-		return competios.SeriesEditionAddition{}, err
-	}
+) competios.SeriesEditionAddition {
+	next := f.attachedRevision(source.Record.Event, edition, competios.SeriesTotalsExcludedHistorical)
+	policy := must(competios.ResolveSeriesScoringPolicyRef(observed.ScoringPolicy))
 	// The delta is derived and receipted even though it is excluded, so an
 	// excluded historical edition stays auditable without being applied.
-	contribution, err := competios.DeriveSeriesContribution(policy, next, source.Tournaments,
-		competios.SeriesTotalsExcludedHistorical)
-	if err != nil {
-		return competios.SeriesEditionAddition{}, err
-	}
-	series, err := competios.CloneEventSeries(observed)
-	if err != nil {
-		return competios.SeriesEditionAddition{}, err
-	}
-	series.EditionEventIDs = sortedEventIDs(append(series.EditionEventIDs, next.ID))
-	if series.Totals, err = competios.ApplySeriesContribution(observed.Totals, contribution); err != nil {
-		return competios.SeriesEditionAddition{}, err
-	}
+	contribution := must(competios.DeriveSeriesContribution(policy, next, source.Tournaments,
+		competios.SeriesTotalsExcludedHistorical))
+	series := must(competios.CloneEventSeries(observed))
+	series.EditionEventIDs = append(series.EditionEventIDs, next.ID)
+	slices.Sort(series.EditionEventIDs)
+	series.Totals = must(competios.ApplySeriesContribution(observed.Totals, contribution))
 	series.Version, series.UpdatedAt = observed.Version+1, f.now.Add(time.Minute)
 	addition := competios.SeriesEditionAddition{ExpectedSeriesVersion: observed.Version, Series: series,
 		ExpectedEventVersion: source.Record.Event.Version, Event: next}
-	if addition.SeriesReceipt, addition.EventReceipt, addition.Attachment, err = f.receipts(
-		competios.EventCommandAddEventToSeries, edition, series, next, contribution); err != nil {
-		return competios.SeriesEditionAddition{}, err
-	}
-	if err = competios.ValidateSeriesEditionAddition(addition); err != nil {
-		return competios.SeriesEditionAddition{}, err
-	}
-	return addition, nil
+	addition.SeriesReceipt, addition.EventReceipt, addition.Attachment = f.receipts(
+		competios.EventCommandAddEventToSeries, edition, series, next, contribution)
+	return must(addition, competios.ValidateSeriesEditionAddition(addition))
 }
 
 // receipts builds the three records one attachment commits together, so a
@@ -206,22 +159,13 @@ func (f seriesFixture) receipts(
 	series *competios.EventSeries,
 	event *competios.Event,
 	contribution competios.SeriesContribution,
-) (competios.EventSeriesReceipt, competios.EventReceipt, competios.SeriesEditionAttachment, error) {
+) (competios.EventSeriesReceipt, competios.EventReceipt, competios.SeriesEditionAttachment) {
 	payloadHash := f.payloadHash(edition.PayloadSeed)
-	seriesReceipt, err := competios.NewEventSeriesReceipt(kind, edition.CommandID, payloadHash, series, f.now)
-	if err != nil {
-		return competios.EventSeriesReceipt{}, competios.EventReceipt{}, competios.SeriesEditionAttachment{}, err
-	}
-	eventReceipt, err := competios.NewEventReceipt(kind, edition.CommandID, payloadHash, event, f.now)
-	if err != nil {
-		return competios.EventSeriesReceipt{}, competios.EventReceipt{}, competios.SeriesEditionAttachment{}, err
-	}
-	attachment, err := competios.NewSeriesEditionAttachment(kind, edition.CommandID, payloadHash, series, event,
-		contribution, f.now)
-	if err != nil {
-		return competios.EventSeriesReceipt{}, competios.EventReceipt{}, competios.SeriesEditionAttachment{}, err
-	}
-	return seriesReceipt, eventReceipt, attachment, nil
+	seriesReceipt := must(competios.NewEventSeriesReceipt(kind, edition.CommandID, payloadHash, series, f.now))
+	eventReceipt := must(competios.NewEventReceipt(kind, edition.CommandID, payloadHash, event, f.now))
+	attachment := must(competios.NewSeriesEditionAttachment(kind, edition.CommandID, payloadHash, series, event,
+		contribution, f.now))
+	return seriesReceipt, eventReceipt, attachment
 }
 
 // moveEventOn appends one Tournament to an Event, leaving the caller's copy of
@@ -235,11 +179,8 @@ func (f seriesFixture) moveEventOn(
 	source scoredEvent,
 	ids eventIdentities,
 ) error {
-	addition, competition, receipt, err := f.addition(commandID, source.Record.Event, ids, 0)
-	if err != nil {
-		return err
-	}
-	_, _, _, _, err = repository.AddTournament(ctx, addition, competition, receipt)
+	addition, competition, receipt := f.addition(commandID, source.Record.Event, ids, 0)
+	_, _, _, _, err := repository.AddTournament(ctx, addition, competition, receipt)
 	return err
 }
 
@@ -251,11 +192,5 @@ func participantPointsByID(totals []competios.SeriesParticipantTotal) map[compet
 	for _, row := range totals {
 		result[row.ParticipantID] = row.Points
 	}
-	return result
-}
-
-func sortedEventIDs(values []competios.EventID) []competios.EventID {
-	result := append([]competios.EventID(nil), values...)
-	sort.Slice(result, func(i, j int) bool { return result[i] < result[j] })
 	return result
 }

@@ -25,22 +25,17 @@ type EventSeriesRepositoryFactory func() EventSeriesRepositoryHarness
 // run the identical suite, so a rule enforced by only one of them is a reported
 // failure rather than a difference nobody notices.
 func CheckEventSeriesRepository(factory EventSeriesRepositoryFactory) []error {
-	if factory == nil {
-		return []error{fmt.Errorf("event series repository factory is nil")}
-	}
-	var violations []error
-	for _, check := range []func(EventSeriesRepositoryHarness) []error{
-		checkSeriesCreationClosure,
-		checkSeriesCreationIdempotency,
-		checkSeriesEditionAdditionIsNonRetroactive,
-		checkSeriesAssignmentFinality,
-		checkSeriesRouteUniqueness,
-		checkSeriesSharedSlugNamespace,
-		checkSeriesLookupMisses,
-	} {
-		violations = append(violations, check(factory())...)
-	}
-	return violations
+	return runChecks(factory, eventSeriesRepositoryChecks...)
+}
+
+var eventSeriesRepositoryChecks = []func(EventSeriesRepositoryHarness) []error{
+	checkSeriesCreationClosure,
+	checkSeriesCreationIdempotency,
+	checkSeriesEditionAdditionIsNonRetroactive,
+	checkSeriesAssignmentFinality,
+	checkSeriesRouteUniqueness,
+	checkSeriesSharedSlugNamespace,
+	checkSeriesLookupMisses,
 }
 
 // checkSeriesCreationClosure proves one command commits the Series, the Event
@@ -57,10 +52,7 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 	}
 	edition := seriesEdition{CommandID: "convert-summer", PayloadSeed: "s2", SeriesSpaceID: "srs-summer",
 		SeriesSlug: "summer-cup", SeriesName: "Summer Cup", Segments: []string{"2026"}}
-	creation, err := fixture.creationFromEvent(edition, source)
-	if err != nil {
-		return []error{fmt.Errorf("closure creation: %w", err)}
-	}
+	creation := fixture.creationFromEvent(edition, source)
 	series, event, attachment, created, err := repository.CreateSeriesFromEvent(ctx, creation)
 	if err != nil || !created {
 		return []error{fmt.Errorf("create Series = (created=%v, %v)", created, err)}
@@ -68,24 +60,23 @@ func checkSeriesCreationClosure(repository EventSeriesRepositoryHarness) []error
 	var violations []error
 	// Totals are seeded exactly once from this Event's own results: three
 	// points to the winner and one to the runner-up under placement-3-1.
+	if series.Series == nil {
+		return []error{errors.New("created Series is missing")}
+	}
 	totals := participantPointsByID(series.Series.Totals)
 	if series.Series.Version != 1 || len(series.Series.Totals) != 2 || totals[source.Winner] != 3 ||
 		totals[source.RunnerUp] != 1 || len(series.Series.EditionEventIDs) != 1 ||
-		series.Series.EditionEventIDs[0] != source.Record.Event.ID {
-		violations = append(violations, fmt.Errorf("created Series = %+v", series.Series))
-	}
-	// The Event keeps its identity; only the assignment is new.
-	if event.Event == nil || event.Event.ID != source.Record.Event.ID ||
+		series.Series.EditionEventIDs[0] != source.Record.Event.ID ||
+		// The Event keeps its identity; only the assignment is new.
+		event.Event == nil || event.Event.ID != source.Record.Event.ID ||
 		event.Event.Slug != source.Record.Event.Slug ||
 		event.Event.Version != source.Record.Event.Version+1 ||
 		event.Event.CanonicalPath() != "/events/summer-cup/2026" ||
 		event.Event.SupersededOneOffPath() != "/events/summer-games" ||
-		event.Event.SeriesTotalsDisposition != competios.SeriesTotalsSeededFirstEdition {
-		violations = append(violations, fmt.Errorf("attached Event = %+v", event.Event))
-	}
-	if attachment.EventID != source.Record.Event.ID || attachment.SeriesSpaceID != edition.SeriesSpaceID ||
+		event.Event.SeriesTotalsDisposition != competios.SeriesTotalsSeededFirstEdition ||
+		attachment.EventID != source.Record.Event.ID || attachment.SeriesSpaceID != edition.SeriesSpaceID ||
 		attachment.CanonicalPath != "/events/summer-cup/2026" || attachment.SeriesVersion != 1 {
-		violations = append(violations, fmt.Errorf("attachment = %+v", attachment))
+		return []error{fmt.Errorf("created Series = %+v, attached Event = %+v, attachment = %+v", series.Series, event.Event, attachment)}
 	}
 	// A returned record may not alias storage: a caller mutating what it was
 	// handed must not be able to edit a Series nobody re-validated.
@@ -140,10 +131,7 @@ func checkSeriesCreationIdempotency(repository EventSeriesRepositoryHarness) []e
 	}
 	edition := seriesEdition{CommandID: "convert-replay", PayloadSeed: "t2", SeriesSpaceID: "srs-replay",
 		SeriesSlug: "replay-cup", SeriesName: "Replay Cup", Segments: []string{"2026"}}
-	creation, err := fixture.creationFromEvent(edition, source)
-	if err != nil {
-		return []error{fmt.Errorf("replay creation: %w", err)}
-	}
+	creation := fixture.creationFromEvent(edition, source)
 	committed, _, attachment, created, err := repository.CreateSeriesFromEvent(ctx, creation)
 	if err != nil || !created {
 		return []error{fmt.Errorf("first conversion = (created=%v, %v)", created, err)}
@@ -158,10 +146,7 @@ func checkSeriesCreationIdempotency(repository EventSeriesRepositoryHarness) []e
 	// wearing a resumed command's name, and this Event is already assigned.
 	diverged := edition
 	diverged.PayloadSeed, diverged.Segments = "t3", []string{"2027"}
-	divergedCreation, err := fixture.creationFromEvent(diverged, source)
-	if err != nil {
-		return append(violations, fmt.Errorf("divergent creation: %w", err))
-	}
+	divergedCreation := fixture.creationFromEvent(diverged, source)
 	if _, _, _, _, err = repository.CreateSeriesFromEvent(ctx, divergedCreation); !errors.Is(err, competios.ErrSeriesAssignmentFinal) {
 		violations = append(violations, fmt.Errorf("reused command ID with a different payload = %v", err))
 	}
@@ -175,10 +160,7 @@ func checkSeriesCreationIdempotency(repository EventSeriesRepositoryHarness) []e
 	}
 	rival := seriesEdition{CommandID: edition.CommandID, PayloadSeed: "t5", SeriesSpaceID: "srs-rival",
 		SeriesSlug: "rival-cup", SeriesName: "Rival Cup", Segments: []string{"2026"}}
-	rivalCreation, err := fixture.creationFromEvent(rival, second)
-	if err != nil {
-		return append(violations, fmt.Errorf("rival creation: %w", err))
-	}
+	rivalCreation := fixture.creationFromEvent(rival, second)
 	if _, _, _, _, err = repository.CreateSeriesFromEvent(ctx, rivalCreation); !errors.Is(err, competios.ErrCommandConflict) {
 		violations = append(violations, fmt.Errorf("one command ID converting two Events = %v", err))
 	}
@@ -199,10 +181,7 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	}
 	edition := seriesEdition{CommandID: "convert-first", PayloadSeed: "u2", SeriesSpaceID: "srs-history",
 		SeriesSlug: "history-cup", SeriesName: "History Cup", Segments: []string{"2026"}}
-	creation, err := fixture.creationFromEvent(edition, first)
-	if err != nil {
-		return []error{fmt.Errorf("addition seed creation: %w", err)}
-	}
+	creation := fixture.creationFromEvent(edition, first)
 	seeded, _, _, _, err := repository.CreateSeriesFromEvent(ctx, creation)
 	if err != nil {
 		return []error{fmt.Errorf("addition seed: %w", err)}
@@ -215,29 +194,22 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	}
 	joining := seriesEdition{CommandID: "add-historical", PayloadSeed: "u4", SeriesSpaceID: edition.SeriesSpaceID,
 		SeriesSlug: edition.SeriesSlug, SeriesName: edition.SeriesName, Segments: []string{"2025"}}
-	addition, err := fixture.additionToSeries(joining, seeded.Series, historical)
-	if err != nil {
-		return []error{fmt.Errorf("addition value: %w", err)}
-	}
+	addition := fixture.additionToSeries(joining, seeded.Series, historical)
 	var violations []error
 	series, event, attachment, created, err := repository.AttachEventToSeries(ctx, addition)
 	if err != nil || !created {
 		return append(violations, fmt.Errorf("attach = (created=%v, %v)", created, err))
 	}
-	if !competios.SeriesTotalsUnchanged(seeded.Series, series.Series) {
-		violations = append(violations, fmt.Errorf("historical addition moved totals: %+v -> %+v",
-			seeded.Series.Totals, series.Series.Totals))
-	}
-	if series.Series.Version != 2 || len(series.Series.EditionEventIDs) != 2 ||
-		!series.Series.HasEdition(historical.Record.Event.ID) {
-		violations = append(violations, fmt.Errorf("series after addition = %+v", series.Series))
-	}
-	// The exclusion is recorded on both the attachment and the Event, and the
-	// delta is still derived: excluded is not unaudited.
-	if attachment.Contribution.Disposition != competios.SeriesTotalsExcludedHistorical ||
+	if series.Series == nil || !competios.SeriesTotalsUnchanged(seeded.Series, series.Series) ||
+		series.Series.Version != 2 || len(series.Series.EditionEventIDs) != 2 ||
+		!series.Series.HasEdition(historical.Record.Event.ID) ||
+		// The exclusion is recorded on both the attachment and the Event, and the
+		// delta is still derived: excluded is not unaudited.
+		attachment.Contribution.Disposition != competios.SeriesTotalsExcludedHistorical ||
 		event.Event.SeriesTotalsDisposition != competios.SeriesTotalsExcludedHistorical ||
 		len(attachment.Contribution.Delta) != 2 {
-		violations = append(violations, fmt.Errorf("historical contribution = %+v", attachment.Contribution))
+		violations = append(violations, fmt.Errorf("historical addition to %+v = %+v, contribution = %+v",
+			seeded.Series, series.Series, attachment.Contribution))
 	}
 	replayed, _, _, created, err := repository.AttachEventToSeries(ctx, addition)
 	if err != nil || created || !competios.EventSeriesEqual(series.Series, replayed.Series) {
@@ -253,26 +225,17 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	}
 	staleEdition := joining
 	staleEdition.CommandID, staleEdition.PayloadSeed, staleEdition.Segments = "add-stale", "u6", []string{"2024"}
-	staleAddition, err := fixture.additionToSeries(staleEdition, seeded.Series, stale)
-	if err != nil {
-		return append(violations, fmt.Errorf("stale addition: %w", err))
-	}
+	staleAddition := fixture.additionToSeries(staleEdition, seeded.Series, stale)
 	if _, _, _, _, err = repository.AttachEventToSeries(ctx, staleAddition); !errors.Is(err, competios.ErrSeriesStaleVersion) {
 		violations = append(violations, fmt.Errorf("addition against a superseded Series revision = %v", err))
 	}
 	// A Series nobody created cannot gain an edition, however well-formed the
 	// command that names it is.
-	phantom, err := competios.CloneEventSeries(series.Series)
-	if err != nil {
-		return append(violations, fmt.Errorf("phantom Series: %w", err))
-	}
+	phantom := must(competios.CloneEventSeries(series.Series))
 	phantom.SeriesSpaceID, phantom.Slug = "srs-phantom", "phantom-cup"
 	phantomEdition := seriesEdition{CommandID: "add-phantom", PayloadSeed: "u9", SeriesSpaceID: phantom.SeriesSpaceID,
 		SeriesSlug: phantom.Slug, SeriesName: phantom.Name, Segments: []string{"2023"}}
-	phantomAddition, err := fixture.additionToSeries(phantomEdition, phantom, stale)
-	if err != nil {
-		return append(violations, fmt.Errorf("phantom addition: %w", err))
-	}
+	phantomAddition := fixture.additionToSeries(phantomEdition, phantom, stale)
 	if _, _, _, _, err = repository.AttachEventToSeries(ctx, phantomAddition); !errors.Is(err, competios.ErrSeriesNotFound) {
 		violations = append(violations, fmt.Errorf("addition to an absent Series = %v", err))
 	}
@@ -285,10 +248,7 @@ func checkSeriesEditionAdditionIsNonRetroactive(repository EventSeriesRepository
 	}
 	staleEventEdition := staleEdition
 	staleEventEdition.CommandID, staleEventEdition.PayloadSeed = "add-stale-event", "u8"
-	staleEventAddition, err := fixture.additionToSeries(staleEventEdition, series.Series, stale)
-	if err != nil {
-		return append(violations, fmt.Errorf("stale Event addition: %w", err))
-	}
+	staleEventAddition := fixture.additionToSeries(staleEventEdition, series.Series, stale)
 	if _, _, _, _, err = repository.AttachEventToSeries(ctx, staleEventAddition); !errors.Is(err, competios.ErrEventStaleVersion) {
 		violations = append(violations, fmt.Errorf("addition against a superseded Event revision = %v", err))
 	}
@@ -318,10 +278,7 @@ func checkSeriesAssignmentFinality(repository EventSeriesRepositoryHarness) []er
 	}
 	edition := seriesEdition{CommandID: "convert-final", PayloadSeed: "v2", SeriesSpaceID: "srs-final",
 		SeriesSlug: "final-cup", SeriesName: "Final Cup", Segments: []string{"2026"}}
-	creation, err := fixture.creationFromEvent(edition, source)
-	if err != nil {
-		return []error{fmt.Errorf("finality creation: %w", err)}
-	}
+	creation := fixture.creationFromEvent(edition, source)
 	committed, attached, _, _, err := repository.CreateSeriesFromEvent(ctx, creation)
 	if err != nil {
 		return []error{fmt.Errorf("finality seed: %w", err)}
@@ -338,10 +295,7 @@ func checkSeriesAssignmentFinality(repository EventSeriesRepositoryHarness) []er
 			SeriesSpaceID: edition.SeriesSpaceID, SeriesSlug: edition.SeriesSlug, SeriesName: edition.SeriesName,
 			Segments: []string{"2028"}},
 	} {
-		repeat, buildErr := fixture.creationFromEvent(next, converted)
-		if buildErr != nil {
-			return append(violations, fmt.Errorf("%s fixture: %w", name, buildErr))
-		}
+		repeat := fixture.creationFromEvent(next, converted)
 		if _, _, _, _, err = repository.CreateSeriesFromEvent(ctx, repeat); !errors.Is(err, competios.ErrSeriesAssignmentFinal) {
 			violations = append(violations, fmt.Errorf("%s = %v, want ErrSeriesAssignmentFinal", name, err))
 		}
@@ -356,20 +310,14 @@ func checkSeriesAssignmentFinality(repository EventSeriesRepositoryHarness) []er
 	}
 	otherEdition := seriesEdition{CommandID: "convert-other", PayloadSeed: "v6", SeriesSpaceID: "srs-other",
 		SeriesSlug: "other-cup", SeriesName: "Other Cup", Segments: []string{"2026"}}
-	otherCreation, err := fixture.creationFromEvent(otherEdition, other)
-	if err != nil {
-		return append(violations, fmt.Errorf("other creation: %w", err))
-	}
+	otherCreation := fixture.creationFromEvent(otherEdition, other)
 	otherSeries, _, _, _, err := repository.CreateSeriesFromEvent(ctx, otherCreation)
 	if err != nil {
 		return append(violations, fmt.Errorf("other conversion: %w", err))
 	}
 	move := otherEdition
 	move.CommandID, move.PayloadSeed, move.Segments = "move-final", "v7", []string{"2029"}
-	moveAddition, err := fixture.additionToSeries(move, otherSeries.Series, converted)
-	if err != nil {
-		return append(violations, fmt.Errorf("move addition: %w", err))
-	}
+	moveAddition := fixture.additionToSeries(move, otherSeries.Series, converted)
 	if _, _, _, _, err = repository.AttachEventToSeries(ctx, moveAddition); !errors.Is(err, competios.ErrSeriesAssignmentFinal) {
 		violations = append(violations, fmt.Errorf("cross-Series move = %v, want ErrSeriesAssignmentFinal", err))
 	}
@@ -406,10 +354,7 @@ func checkSeriesRouteUniqueness(repository EventSeriesRepositoryHarness) []error
 	season := &competios.EventSeason{Key: "2026", Label: "2026", PathSegments: []string{"2026"}}
 	edition := seriesEdition{CommandID: "convert-route", PayloadSeed: "w2", SeriesSpaceID: "srs-route",
 		SeriesSlug: "route-cup", SeriesName: "Route Cup", Season: season}
-	creation, err := fixture.creationFromEvent(edition, first)
-	if err != nil {
-		return []error{fmt.Errorf("route creation: %w", err)}
-	}
+	creation := fixture.creationFromEvent(edition, first)
 	committed, _, _, _, err := repository.CreateSeriesFromEvent(ctx, creation)
 	if err != nil {
 		return []error{fmt.Errorf("route seed: %w", err)}
@@ -427,10 +372,7 @@ func checkSeriesRouteUniqueness(repository EventSeriesRepositoryHarness) []error
 	duplicateSeason.CommandID, duplicateSeason.PayloadSeed = "add-duplicate-season", "w4"
 	duplicateSeason.Season = &competios.EventSeason{Key: "2026", Label: "2026 Autumn",
 		PathSegments: []string{"2026", "autumn"}}
-	duplicateSeasonAddition, err := fixture.additionToSeries(duplicateSeason, committed.Series, rival)
-	if err != nil {
-		return append(violations, fmt.Errorf("duplicate season addition: %w", err))
-	}
+	duplicateSeasonAddition := fixture.additionToSeries(duplicateSeason, committed.Series, rival)
 	if _, _, _, _, err = repository.AttachEventToSeries(ctx, duplicateSeasonAddition); !errors.Is(err, competios.ErrSeriesRouteConflict) {
 		violations = append(violations, fmt.Errorf("a second edition in one season = %v", err))
 	}
@@ -438,10 +380,7 @@ func checkSeriesRouteUniqueness(repository EventSeriesRepositoryHarness) []error
 	duplicateRoute := edition
 	duplicateRoute.CommandID, duplicateRoute.PayloadSeed = "add-duplicate-route", "w5"
 	duplicateRoute.Season, duplicateRoute.Segments = nil, []string{"2026"}
-	duplicateRouteAddition, err := fixture.additionToSeries(duplicateRoute, committed.Series, rival)
-	if err != nil {
-		return append(violations, fmt.Errorf("duplicate route addition: %w", err))
-	}
+	duplicateRouteAddition := fixture.additionToSeries(duplicateRoute, committed.Series, rival)
 	if _, _, _, _, err = repository.AttachEventToSeries(ctx, duplicateRouteAddition); !errors.Is(err, competios.ErrSeriesRouteConflict) {
 		violations = append(violations, fmt.Errorf("a second edition at one address = %v", err))
 	}
@@ -449,10 +388,7 @@ func checkSeriesRouteUniqueness(repository EventSeriesRepositoryHarness) []error
 	duplicateSlug := seriesEdition{CommandID: "convert-duplicate-slug", PayloadSeed: "w6",
 		SeriesSpaceID: "srs-duplicate", SeriesSlug: edition.SeriesSlug, SeriesName: "Duplicate Cup",
 		Segments: []string{"2025"}}
-	duplicateSlugCreation, err := fixture.creationFromEvent(duplicateSlug, rival)
-	if err != nil {
-		return append(violations, fmt.Errorf("duplicate slug creation: %w", err))
-	}
+	duplicateSlugCreation := fixture.creationFromEvent(duplicateSlug, rival)
 	if _, _, _, _, err = repository.CreateSeriesFromEvent(ctx, duplicateSlugCreation); !errors.Is(err, competios.ErrSeriesRouteConflict) {
 		violations = append(violations, fmt.Errorf("duplicate Series slug = %v", err))
 	}
@@ -461,10 +397,7 @@ func checkSeriesRouteUniqueness(repository EventSeriesRepositoryHarness) []error
 	duplicateSpace := seriesEdition{CommandID: "convert-duplicate-space", PayloadSeed: "w7",
 		SeriesSpaceID: edition.SeriesSpaceID, SeriesSlug: "duplicate-space-cup", SeriesName: "Duplicate Space Cup",
 		Segments: []string{"2025"}}
-	duplicateSpaceCreation, err := fixture.creationFromEvent(duplicateSpace, rival)
-	if err != nil {
-		return append(violations, fmt.Errorf("duplicate Space creation: %w", err))
-	}
+	duplicateSpaceCreation := fixture.creationFromEvent(duplicateSpace, rival)
 	if _, _, _, _, err = repository.CreateSeriesFromEvent(ctx, duplicateSpaceCreation); !errors.Is(err, competios.ErrSeriesAlreadyExists) {
 		violations = append(violations, fmt.Errorf("a second Series keyed by one Space = %v", err))
 	}
@@ -472,12 +405,10 @@ func checkSeriesRouteUniqueness(repository EventSeriesRepositoryHarness) []error
 	// Series, and the addresses differ by the Series slug.
 	neighbour := seriesEdition{CommandID: "convert-neighbour", PayloadSeed: "w8", SeriesSpaceID: "srs-neighbour",
 		SeriesSlug: "neighbour-cup", SeriesName: "Neighbour Cup", Season: season}
-	neighbourCreation, err := fixture.creationFromEvent(neighbour, rival)
-	if err != nil {
-		return append(violations, fmt.Errorf("neighbour creation: %w", err))
-	}
+	neighbourCreation := fixture.creationFromEvent(neighbour, rival)
 	neighbourSeries, neighbourEvent, _, created, err := repository.CreateSeriesFromEvent(ctx, neighbourCreation)
-	if err != nil || !created || neighbourEvent.Event.CanonicalPath() != "/events/neighbour-cup/2026" {
+	if err != nil || !created || neighbourEvent.Event.CanonicalPath() != "/events/neighbour-cup/2026" ||
+		neighbourSeries.Series.SeriesSpaceID == committed.Series.SeriesSpaceID {
 		violations = append(violations, fmt.Errorf("one season name in two Series = (created=%v, %+v, %v)",
 			created, neighbourEvent.Event, err))
 	}
@@ -485,9 +416,6 @@ func checkSeriesRouteUniqueness(repository EventSeriesRepositoryHarness) []error
 	editions, err := repository.ListEventSeriesEditions(ctx, edition.SeriesSpaceID)
 	if err != nil || len(editions) != 1 {
 		violations = append(violations, fmt.Errorf("editions after refused collisions = (%d, %v)", len(editions), err))
-	}
-	if neighbourSeries.Series != nil && neighbourSeries.Series.SeriesSpaceID == committed.Series.SeriesSpaceID {
-		violations = append(violations, errors.New("two Series answered to one Space"))
 	}
 	return violations
 }
@@ -514,19 +442,13 @@ func checkSeriesSharedSlugNamespace(repository EventSeriesRepositoryHarness) []e
 	var violations []error
 	shadow := seriesEdition{CommandID: "convert-shadow", PayloadSeed: "x3", SeriesSpaceID: "srs-shadow",
 		SeriesSlug: occupant.Record.Event.Slug, SeriesName: "Shadow Cup", Segments: []string{"2026"}}
-	shadowCreation, err := fixture.creationFromEvent(shadow, convert)
-	if err != nil {
-		return append(violations, fmt.Errorf("shadow creation: %w", err))
-	}
+	shadowCreation := fixture.creationFromEvent(shadow, convert)
 	if _, _, _, _, err = repository.CreateSeriesFromEvent(ctx, shadowCreation); !errors.Is(err, competios.ErrSeriesRouteConflict) {
 		violations = append(violations, fmt.Errorf("a Series slug shadowing an Event slug = %v", err))
 	}
 	edition := seriesEdition{CommandID: "convert-namespace", PayloadSeed: "x4", SeriesSpaceID: "srs-namespace",
 		SeriesSlug: "namespace-cup", SeriesName: "Namespace Cup", Segments: []string{"2026"}}
-	creation, err := fixture.creationFromEvent(edition, convert)
-	if err != nil {
-		return append(violations, fmt.Errorf("namespace creation: %w", err))
-	}
+	creation := fixture.creationFromEvent(edition, convert)
 	if _, _, _, _, err = repository.CreateSeriesFromEvent(ctx, creation); err != nil {
 		return append(violations, fmt.Errorf("namespace conversion: %w", err))
 	}

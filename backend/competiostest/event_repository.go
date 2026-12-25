@@ -24,25 +24,21 @@ type EventRepositoryFactory func() EventRepositoryHarness
 // run the identical suite, so a rule enforced by only one of them is a
 // reported failure rather than a difference nobody notices.
 func CheckEventRepository(factory EventRepositoryFactory) []error {
-	if factory == nil {
-		return []error{fmt.Errorf("event repository factory is nil")}
-	}
-	var violations []error
-	for _, check := range []func(EventRepositoryHarness) []error{
-		checkEventCreationClosure,
-		checkEventCreationIdempotency,
-		checkEventMappingCollisions,
-		checkEventDraftRedaction,
-		checkTournamentAddition,
-		checkEventPublication,
-		checkLegacyCompetitionWrapper,
-		checkEventTypedKeySeparation,
-		checkEventCoercionLeavesNoTrace,
-		checkEventLookupMisses,
-	} {
-		violations = append(violations, check(factory())...)
-	}
-	return violations
+	return runChecks(factory, eventRepositoryChecks...)
+}
+
+var eventRepositoryChecks = []func(EventRepositoryHarness) []error{
+	checkEventCreationClosure,
+	checkEventCreationIdempotency,
+	checkEventMappingCollisions,
+	checkEventDraftRedaction,
+	checkTournamentAddition,
+	checkEventPublication,
+	checkLegacyCompetitionWrapper,
+	checkEventTypedKeySeparation,
+	checkEventCoercionLeavesNoTrace,
+	checkEventLookupMisses,
+	checkEventRefusals,
 }
 
 // checkEventCreationClosure proves one command commits the Event, its primary
@@ -53,24 +49,17 @@ func checkEventCreationClosure(repository EventRepositoryHarness) []error {
 	fixture := newEventFixture()
 	ids := eventIdentities{EventID: "evt-closure", TournamentID: "trn-closure", CompetitionID: "cmp-closure",
 		TournamentSlug: "main", PayloadSeed: "a1"}
-	creation, competition, receipt, err := fixture.creation("create-closure", "closure-games", ids, 2500)
-	if err != nil {
-		return []error{fmt.Errorf("closure fixture: %w", err)}
-	}
+	creation, competition, receipt := fixture.creation("create-closure", "closure-games", ids, 2500)
 	event, tournament, stored, created, err := repository.CreateEvent(ctx, creation, competition, receipt)
 	if err != nil || !created {
 		return []error{fmt.Errorf("create = (created=%v, %v)", created, err)}
 	}
 	if event.Event == nil || event.Event.ID != ids.EventID || event.Event.Version != 1 ||
-		event.Event.PrimaryTournamentID != ids.TournamentID || len(event.Event.TournamentIDs) != 1 {
-		return []error{fmt.Errorf("created Event = %+v", event.Event)}
-	}
-	if tournament.Tournament == nil || tournament.Tournament.ID != ids.TournamentID ||
-		tournament.Tournament.CompetitionID != ids.CompetitionID || tournament.Tournament.EventID != ids.EventID {
-		return []error{fmt.Errorf("created Tournament = %+v", tournament.Tournament)}
-	}
-	if stored == nil || stored.ID != ids.CompetitionID || stored.Version != 1 {
-		return []error{fmt.Errorf("genesis Competition = %+v", stored)}
+		event.Event.PrimaryTournamentID != ids.TournamentID || len(event.Event.TournamentIDs) != 1 ||
+		tournament.Tournament == nil || tournament.Tournament.ID != ids.TournamentID ||
+		tournament.Tournament.CompetitionID != ids.CompetitionID || tournament.Tournament.EventID != ids.EventID ||
+		stored == nil || stored.ID != ids.CompetitionID || stored.Version != 1 {
+		return []error{fmt.Errorf("created Event = %+v, Tournament = %+v, genesis Competition = %+v", event.Event, tournament.Tournament, stored)}
 	}
 	var violations []error
 	// A returned record may not alias storage: a caller mutating what it was
@@ -109,10 +98,7 @@ func checkEventCreationIdempotency(repository EventRepositoryHarness) []error {
 	fixture := newEventFixture()
 	ids := eventIdentities{EventID: "evt-replay", TournamentID: "trn-replay", CompetitionID: "cmp-replay",
 		TournamentSlug: "main", PayloadSeed: "b2"}
-	creation, competition, receipt, err := fixture.creation("create-replay", "replay-games", ids, 0)
-	if err != nil {
-		return []error{fmt.Errorf("replay fixture: %w", err)}
-	}
+	creation, competition, receipt := fixture.creation("create-replay", "replay-games", ids, 0)
 	if _, _, _, created, createErr := repository.CreateEvent(ctx, creation, competition, receipt); createErr != nil || !created {
 		return []error{fmt.Errorf("first create = (created=%v, %v)", created, createErr)}
 	}
@@ -125,21 +111,12 @@ func checkEventCreationIdempotency(repository EventRepositoryHarness) []error {
 	// A different payload under the same command ID is a different mutation
 	// wearing a resumed command's name.
 	diverged := creation
-	diverged.Event, err = competios.CloneEvent(creation.Event)
-	if err != nil {
-		return append(violations, fmt.Errorf("clone for divergence: %w", err))
-	}
+	diverged.Event = must(competios.CloneEvent(creation.Event))
 	diverged.Event.Name = "Diverged"
-	diverged.EventReceipt, err = competios.NewEventReceipt(competios.EventCommandCreateEvent,
-		creation.EventReceipt.CommandID, fixture.payloadHash("ff"), diverged.Event, fixture.now)
-	if err != nil {
-		return append(violations, fmt.Errorf("divergent receipt: %w", err))
-	}
-	diverged.TournamentReceipt, err = competios.NewTournamentReceipt(competios.EventCommandCreateEvent,
-		creation.EventReceipt.CommandID, fixture.payloadHash("ff"), creation.PrimaryTournament, competition, fixture.now)
-	if err != nil {
-		return append(violations, fmt.Errorf("divergent Tournament receipt: %w", err))
-	}
+	diverged.EventReceipt = must(competios.NewEventReceipt(competios.EventCommandCreateEvent,
+		creation.EventReceipt.CommandID, fixture.payloadHash("ff"), diverged.Event, fixture.now))
+	diverged.TournamentReceipt = must(competios.NewTournamentReceipt(competios.EventCommandCreateEvent,
+		creation.EventReceipt.CommandID, fixture.payloadHash("ff"), creation.PrimaryTournament, competition, fixture.now))
 	if _, _, _, _, err = repository.CreateEvent(ctx, diverged, competition, receipt); !errors.Is(err, competios.ErrCommandConflict) {
 		violations = append(violations, fmt.Errorf("reused command ID with a different payload = %v", err))
 	}
@@ -155,42 +132,30 @@ func checkEventMappingCollisions(repository EventRepositoryHarness) []error {
 	fixture := newEventFixture()
 	first := eventIdentities{EventID: "evt-first", TournamentID: "trn-first", CompetitionID: "cmp-first",
 		TournamentSlug: "main", PayloadSeed: "c3"}
-	creation, competition, receipt, err := fixture.creation("create-first", "collision-games", first, 0)
-	if err != nil {
-		return []error{fmt.Errorf("collision fixture: %w", err)}
-	}
-	if _, _, _, _, err = repository.CreateEvent(ctx, creation, competition, receipt); err != nil {
+	creation, competition, receipt := fixture.creation("create-first", "collision-games", first, 0)
+	if _, _, _, _, err := repository.CreateEvent(ctx, creation, competition, receipt); err != nil {
 		return []error{fmt.Errorf("seed create: %w", err)}
 	}
 	var violations []error
 	// A second Event may not take a public slug another Event already owns.
 	sameSlug := eventIdentities{EventID: "evt-second", TournamentID: "trn-second", CompetitionID: "cmp-second",
 		TournamentSlug: "main", PayloadSeed: "c4"}
-	collision, collisionCompetition, collisionReceipt, err := fixture.creation("create-same-slug", "collision-games", sameSlug, 0)
-	if err != nil {
-		return append(violations, fmt.Errorf("slug collision fixture: %w", err))
-	}
-	if _, _, _, _, err = repository.CreateEvent(ctx, collision, collisionCompetition, collisionReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
+	collision, collisionCompetition, collisionReceipt := fixture.creation("create-same-slug", "collision-games", sameSlug, 0)
+	if _, _, _, _, err := repository.CreateEvent(ctx, collision, collisionCompetition, collisionReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
 		violations = append(violations, fmt.Errorf("duplicate Event slug = %v", err))
 	}
 	// A second Tournament may not wrap an already-mapped Competition.
 	remap := eventIdentities{EventID: "evt-remap", TournamentID: "trn-remap", CompetitionID: first.CompetitionID,
 		TournamentSlug: "main", PayloadSeed: "c5"}
-	remapCreation, remapCompetition, remapReceipt, err := fixture.creation("create-remap", "remap-games", remap, 0)
-	if err != nil {
-		return append(violations, fmt.Errorf("remap fixture: %w", err))
-	}
-	if _, _, _, _, err = repository.CreateEvent(ctx, remapCreation, remapCompetition, remapReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
+	remapCreation, remapCompetition, remapReceipt := fixture.creation("create-remap", "remap-games", remap, 0)
+	if _, _, _, _, err := repository.CreateEvent(ctx, remapCreation, remapCompetition, remapReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
 		violations = append(violations, fmt.Errorf("second wrapper over a mapped Competition = %v", err))
 	}
 	// An Event identity is single-use even when everything else is fresh.
 	sameEvent := eventIdentities{EventID: first.EventID, TournamentID: "trn-duplicate", CompetitionID: "cmp-duplicate",
 		TournamentSlug: "main", PayloadSeed: "c6"}
-	duplicate, duplicateCompetition, duplicateReceipt, err := fixture.creation("create-duplicate-event", "duplicate-games", sameEvent, 0)
-	if err != nil {
-		return append(violations, fmt.Errorf("duplicate identity fixture: %w", err))
-	}
-	if _, _, _, _, err = repository.CreateEvent(ctx, duplicate, duplicateCompetition, duplicateReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
+	duplicate, duplicateCompetition, duplicateReceipt := fixture.creation("create-duplicate-event", "duplicate-games", sameEvent, 0)
+	if _, _, _, _, err := repository.CreateEvent(ctx, duplicate, duplicateCompetition, duplicateReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
 		violations = append(violations, fmt.Errorf("duplicate Event identity = %v", err))
 	}
 	return violations
@@ -203,11 +168,8 @@ func checkEventDraftRedaction(repository EventRepositoryHarness) []error {
 	fixture := newEventFixture()
 	ids := eventIdentities{EventID: "evt-draft", TournamentID: "trn-draft", CompetitionID: "cmp-draft",
 		TournamentSlug: "main", PayloadSeed: "d7"}
-	creation, competition, receipt, err := fixture.creation("create-draft", "draft-games", ids, 0)
-	if err != nil {
-		return []error{fmt.Errorf("draft fixture: %w", err)}
-	}
-	if _, _, _, _, err = repository.CreateEvent(ctx, creation, competition, receipt); err != nil {
+	creation, competition, receipt := fixture.creation("create-draft", "draft-games", ids, 0)
+	if _, _, _, _, err := repository.CreateEvent(ctx, creation, competition, receipt); err != nil {
 		return []error{fmt.Errorf("draft create: %w", err)}
 	}
 	var violations []error
@@ -233,36 +195,26 @@ func checkTournamentAddition(repository EventRepositoryHarness) []error {
 	fixture := newEventFixture()
 	ids := eventIdentities{EventID: "evt-add", TournamentID: "trn-add-alpha", CompetitionID: "cmp-add-alpha",
 		TournamentSlug: "alpha", PayloadSeed: "e8"}
-	creation, competition, receipt, err := fixture.creation("create-add", "addition-games", ids, 0)
-	if err != nil {
-		return []error{fmt.Errorf("addition fixture: %w", err)}
-	}
+	creation, competition, receipt := fixture.creation("create-add", "addition-games", ids, 0)
 	observed, _, _, _, err := repository.CreateEvent(ctx, creation, competition, receipt)
 	if err != nil {
 		return []error{fmt.Errorf("addition seed: %w", err)}
 	}
 	second := eventIdentities{EventID: ids.EventID, TournamentID: "trn-add-beta", CompetitionID: "cmp-add-beta",
 		TournamentSlug: "beta", PayloadSeed: "e9"}
-	addition, addedCompetition, addedReceipt, err := fixture.addition("add-beta", observed.Event, second, 5000)
-	if err != nil {
-		return []error{fmt.Errorf("addition value: %w", err)}
-	}
+	addition, addedCompetition, addedReceipt := fixture.addition("add-beta", observed.Event, second, 5000)
 	var violations []error
 	stale := addition
 	stale.ExpectedEventVersion = observed.Event.Version + 7
-	if _, _, _, _, err = repository.AddTournament(ctx, stale, addedCompetition, addedReceipt); err == nil {
-		violations = append(violations, errors.New("addition accepted an impossible expected version"))
+	if _, _, _, _, err = repository.AddTournament(ctx, stale, addedCompetition, addedReceipt); !errors.Is(err, competios.ErrInvalidEventRecord) {
+		violations = append(violations, fmt.Errorf("addition with an impossible expected version = %v", err))
 	}
 	// An addition may not smuggle a rename past the version fence.
 	renamed := addition
-	if renamed.Event, err = competios.CloneEvent(addition.Event); err != nil {
-		return append(violations, fmt.Errorf("clone for rename: %w", err))
-	}
+	renamed.Event = must(competios.CloneEvent(addition.Event))
 	renamed.Event.Name = "Renamed While Appending"
-	if renamed.EventReceipt, err = competios.NewEventReceipt(competios.EventCommandAddTournament,
-		addition.EventReceipt.CommandID, addition.EventReceipt.PayloadHash, renamed.Event, fixture.now); err != nil {
-		return append(violations, fmt.Errorf("rename receipt: %w", err))
-	}
+	renamed.EventReceipt = must(competios.NewEventReceipt(competios.EventCommandAddTournament,
+		addition.EventReceipt.CommandID, addition.EventReceipt.PayloadHash, renamed.Event, fixture.now))
 	if _, _, _, _, err = repository.AddTournament(ctx, renamed, addedCompetition, addedReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
 		violations = append(violations, fmt.Errorf("addition carrying a rename = %v", err))
 	}
@@ -285,10 +237,7 @@ func checkTournamentAddition(repository EventRepositoryHarness) []error {
 	if err != nil {
 		return append(violations, fmt.Errorf("reload before slug collision: %w", err))
 	}
-	slugCollision, slugCompetition, slugReceipt, err := fixture.addition("add-duplicate-slug", reloaded.Event, third, 0)
-	if err != nil {
-		return append(violations, fmt.Errorf("slug collision addition: %w", err))
-	}
+	slugCollision, slugCompetition, slugReceipt := fixture.addition("add-duplicate-slug", reloaded.Event, third, 0)
 	if _, _, _, _, err = repository.AddTournament(ctx, slugCollision, slugCompetition, slugReceipt); !errors.Is(err, competios.ErrEventMappingConflict) {
 		violations = append(violations, fmt.Errorf("duplicate Tournament slug inside one Event = %v", err))
 	}
@@ -303,10 +252,7 @@ func checkEventPublication(repository EventRepositoryHarness) []error {
 	fixture := newEventFixture()
 	ids := eventIdentities{EventID: "evt-publish", TournamentID: "trn-publish", CompetitionID: "cmp-publish",
 		TournamentSlug: "main", PayloadSeed: "f1"}
-	creation, competition, receipt, err := fixture.creation("create-publish", "publish-games", ids, 2500)
-	if err != nil {
-		return []error{fmt.Errorf("publication fixture: %w", err)}
-	}
+	creation, competition, receipt := fixture.creation("create-publish", "publish-games", ids, 2500)
 	observed, _, stored, _, err := repository.CreateEvent(ctx, creation, competition, receipt)
 	if err != nil {
 		return []error{fmt.Errorf("publication seed: %w", err)}
@@ -316,33 +262,23 @@ func checkEventPublication(repository EventRepositoryHarness) []error {
 		return []error{fmt.Errorf("publication members: %w", err)}
 	}
 	competitions := map[competios.CompetitionID]*competios.Competition{stored.ID: stored}
-	publication, err := fixture.publication("publish-event", observed.Event, members, competitions)
-	if err != nil {
-		return []error{fmt.Errorf("publication value: %w", err)}
-	}
+	publication := fixture.publication("publish-event", observed.Event, members, competitions)
 	var violations []error
 	stale := publication
 	stale.ExpectedEventVersion = observed.Event.Version + 5
-	if _, _, _, err = repository.PublishEvent(ctx, stale); err == nil {
-		violations = append(violations, errors.New("publication accepted an impossible expected version"))
+	if _, _, _, err = repository.PublishEvent(ctx, stale); !errors.Is(err, competios.ErrInvalidEventRecord) {
+		violations = append(violations, fmt.Errorf("publication with an impossible expected version = %v", err))
 	}
 	// A published price may not change under a participant who already saw an
 	// offer, so a publication that also rewrites the offer is refused.
 	repriced := publication
 	repriced.Tournaments = append([]competios.TournamentTransition(nil), publication.Tournaments...)
-	reprice, err := competios.CloneTournament(publication.Tournaments[0].Tournament)
-	if err != nil {
-		return append(violations, fmt.Errorf("clone for reprice: %w", err))
-	}
+	reprice := must(competios.CloneTournament(publication.Tournaments[0].Tournament))
 	reprice.Price.AmountMinor = 9900
-	if reprice.Price.OfferChecksum, err = competios.ParticipationOfferChecksum(reprice.Price); err != nil {
-		return append(violations, fmt.Errorf("reprice checksum: %w", err))
-	}
+	reprice.Price.OfferChecksum = must(competios.ParticipationOfferChecksum(reprice.Price))
 	repriced.Tournaments[0].Tournament = reprice
-	if repriced.Tournaments[0].Receipt, err = competios.NewTournamentReceipt(competios.EventCommandPublishEvent,
-		publication.EventReceipt.CommandID, publication.EventReceipt.PayloadHash, reprice, stored, fixture.now); err != nil {
-		return append(violations, fmt.Errorf("reprice receipt: %w", err))
-	}
+	repriced.Tournaments[0].Receipt = must(competios.NewTournamentReceipt(competios.EventCommandPublishEvent,
+		publication.EventReceipt.CommandID, publication.EventReceipt.PayloadHash, reprice, stored, fixture.now))
 	if _, _, _, err = repository.PublishEvent(ctx, repriced); !errors.Is(err, competios.ErrEventMappingConflict) {
 		violations = append(violations, fmt.Errorf("publication rewriting the offer = %v", err))
 	}
@@ -368,19 +304,13 @@ func checkEventPublication(repository EventRepositoryHarness) []error {
 func checkLegacyCompetitionWrapper(repository EventRepositoryHarness) []error {
 	ctx := context.Background()
 	fixture := newEventFixture()
-	competition, receipt, err := fixture.competition("cmp-legacy", "Legacy Competition", "seed-legacy")
-	if err != nil {
-		return []error{fmt.Errorf("legacy fixture: %w", err)}
-	}
+	competition, receipt := fixture.competition("cmp-legacy", "Legacy Competition", "seed-legacy")
 	stored, created, err := repository.EnsureCompetitionCreation(ctx, competition, receipt)
 	if err != nil || !created {
 		return []error{fmt.Errorf("legacy Competition seed = (created=%v, %v)", created, err)}
 	}
 	ids := eventIdentities{EventID: "evt-legacy", TournamentID: "trn-legacy", TournamentSlug: "adopted", PayloadSeed: "aa"}
-	wrapper, err := fixture.wrapper("wrap-legacy", stored, ids, "/competitions/legacy")
-	if err != nil {
-		return []error{fmt.Errorf("legacy wrapper value: %w", err)}
-	}
+	wrapper := fixture.wrapper("wrap-legacy", stored, ids, "/competitions/legacy")
 	var violations []error
 	event, tournament, adopted, wrapperReceipt, created, err := repository.EnsureLegacyCompetitionWrapper(ctx, wrapper)
 	if err != nil || !created || event.Event == nil || tournament.Tournament == nil ||
@@ -398,10 +328,7 @@ func checkLegacyCompetitionWrapper(repository EventRepositoryHarness) []error {
 	}
 	// A second command may not adopt a Competition already wrapped.
 	rival := eventIdentities{EventID: "evt-rival", TournamentID: "trn-rival", TournamentSlug: "rival", PayloadSeed: "ab"}
-	second, err := fixture.wrapper("wrap-rival", stored, rival, "/competitions/rival")
-	if err != nil {
-		return append(violations, fmt.Errorf("rival wrapper value: %w", err))
-	}
+	second := fixture.wrapper("wrap-rival", stored, rival, "/competitions/rival")
 	if _, _, _, _, _, err = repository.EnsureLegacyCompetitionWrapper(ctx, second); !errors.Is(err, competios.ErrCommandConflict) {
 		violations = append(violations, fmt.Errorf("second adoption of one Competition = %v", err))
 	}
@@ -419,10 +346,7 @@ func checkEventTypedKeySeparation(repository EventRepositoryHarness) []error {
 	const shared = "shared-raw-bytes"
 	ids := eventIdentities{EventID: shared, TournamentID: shared, CompetitionID: shared,
 		TournamentSlug: "main", PayloadSeed: "1a"}
-	creation, competition, receipt, err := fixture.creation("create-shared-bytes", "shared-games", ids, 0)
-	if err != nil {
-		return []error{fmt.Errorf("shared-bytes fixture: %w", err)}
-	}
+	creation, competition, receipt := fixture.creation("create-shared-bytes", "shared-games", ids, 0)
 	if _, _, _, created, createErr := repository.CreateEvent(ctx, creation, competition, receipt); createErr != nil || !created {
 		return []error{fmt.Errorf("identical raw bytes across kinds = (created=%v, %v)", created, createErr)}
 	}
@@ -450,10 +374,7 @@ func checkEventCoercionLeavesNoTrace(repository EventRepositoryHarness) []error 
 	fixture := newEventFixture()
 	ids := eventIdentities{EventID: "evt-coerced", TournamentID: "trn-coerced", CompetitionID: "cmp-coerced",
 		TournamentSlug: "main", PayloadSeed: "2b"}
-	creation, competition, receipt, err := fixture.creation("create-coerced", "coerced-games", ids, 0)
-	if err != nil {
-		return []error{fmt.Errorf("coercion fixture: %w", err)}
-	}
+	creation, competition, receipt := fixture.creation("create-coerced", "coerced-games", ids, 0)
 	// An Event ID in the primary-Tournament field names a Tournament that does
 	// not exist and is not a member of this Event.
 	creation.Event.PrimaryTournamentID = competios.TournamentID(ids.EventID)
@@ -461,32 +382,27 @@ func checkEventCoercionLeavesNoTrace(repository EventRepositoryHarness) []error 
 	// The refusal has to name the record as invalid. Any other error would mean
 	// the store happened to trip over something else on the way in, and would
 	// still pass the no-trace assertions below without checking the rule.
-	if _, _, _, _, err = repository.CreateEvent(ctx, creation, competition, receipt); !errors.Is(err, competios.ErrInvalidEventRecord) {
+	if _, _, _, _, err := repository.CreateEvent(ctx, creation, competition, receipt); !errors.Is(err, competios.ErrInvalidEventRecord) {
 		violations = append(violations, fmt.Errorf("primary Tournament outside its own Event = %v", err))
 	}
-	if _, err = repository.GetEvent(ctx, ids.EventID); !errors.Is(err, competios.ErrEventNotFound) {
+	if _, err := repository.GetEvent(ctx, ids.EventID); !errors.Is(err, competios.ErrEventNotFound) {
 		violations = append(violations, fmt.Errorf("refused creation left an Event behind = %v", err))
 	}
-	if _, err = repository.GetTournament(ctx, ids.TournamentID); !errors.Is(err, competios.ErrTournamentNotFound) {
+	if _, err := repository.GetTournament(ctx, ids.TournamentID); !errors.Is(err, competios.ErrTournamentNotFound) {
 		violations = append(violations, fmt.Errorf("refused creation left a Tournament behind = %v", err))
 	}
-	if _, err = repository.GetEventBySlug(ctx, "coerced-games"); !errors.Is(err, competios.ErrEventNotFound) {
+	if _, err := repository.GetEventBySlug(ctx, "coerced-games"); !errors.Is(err, competios.ErrEventNotFound) {
 		violations = append(violations, fmt.Errorf("refused creation left a slug reservation behind = %v", err))
 	}
 	// The reads above cannot see a reservation written for a record that was
 	// then rejected, because a dangling reservation resolves to no record. What
 	// exposes it is the organiser correcting the command and sending it again:
 	// every name the refused attempt touched has to still be free.
-	corrected, competition, receipt, err := fixture.creation("create-corrected", "coerced-games", ids, 0)
-	if err != nil {
-		return append(violations, fmt.Errorf("corrected fixture: %w", err))
-	}
+	corrected, competition, receipt := fixture.creation("create-corrected", "coerced-games", ids, 0)
 	record, tournament, _, created, err := repository.CreateEvent(ctx, corrected, competition, receipt)
-	if err != nil || !created {
-		return append(violations, fmt.Errorf("retry after a refused creation = (created=%v, %v)", created, err))
-	}
-	if record.Event.PrimaryTournamentID != tournament.Tournament.ID {
-		violations = append(violations, fmt.Errorf("retried Event primary Tournament = %q", record.Event.PrimaryTournamentID))
+	if err != nil || !created || record.Event == nil || tournament.Tournament == nil ||
+		record.Event.PrimaryTournamentID != tournament.Tournament.ID {
+		violations = append(violations, fmt.Errorf("retry after a refused creation = (%+v, created=%v, %v)", record.Event, created, err))
 	}
 	return violations
 }
