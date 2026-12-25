@@ -251,3 +251,147 @@ func (f EventSeries) ListEventSeriesEditions(a0 context.Context, a1 competios.Se
 	f.Script.Results("ListEventSeriesEditions", &err, &r0)
 	return
 }
+
+// Drafts is a Draft store that follows a script.
+type Drafts struct {
+	competios.ProvisionalDraftRepository
+	Script *faulttest.Script
+}
+
+func (f Drafts) StartOrResumeDraft(a0 context.Context, a1 competios.StartOrResumeDraftCommand, a2 time.Time) (r0 competios.StartOrResumeDraftOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.StartOrResumeDraft(a0, a1, a2)
+	f.Script.Results("StartOrResumeDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) GetDraft(a0 context.Context, a1 competios.DraftPrincipal, a2 competios.DraftID, a3 time.Time) (r0 *competios.Draft, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetDraft(a0, a1, a2, a3)
+	f.Script.Results("GetDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) ListDrafts(a0 context.Context, a1 competios.DraftPrincipal, a2 time.Time) (r0 []*competios.Draft, err error) {
+	r0, err = f.ProvisionalDraftRepository.ListDrafts(a0, a1, a2)
+	f.Script.Results("ListDrafts", &err, &r0)
+	return
+}
+
+func (f Drafts) UpdateDraft(a0 context.Context, a1 competios.DraftUpdateCommand, a2 time.Time) (r0 competios.DraftMutationOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.UpdateDraft(a0, a1, a2)
+	f.Script.Results("UpdateDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) AbandonDraft(a0 context.Context, a1 competios.DraftAbandonCommand, a2 time.Time) (r0 competios.DraftMutationOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.AbandonDraft(a0, a1, a2)
+	f.Script.Results("AbandonDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) SubmitDraft(a0 context.Context, a1 competios.DraftSubmitCommand, a2 time.Time) (r0 competios.DraftSubmissionOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.SubmitDraft(a0, a1, a2)
+	f.Script.Results("SubmitDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) GetDraftRulesetPin(a0 context.Context, a1 competios.DraftPrincipal, a2 competios.DraftID) (r0 string, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetDraftRulesetPin(a0, a1, a2)
+	f.Script.Results("GetDraftRulesetPin", &err, &r0)
+	return
+}
+
+func (f Drafts) GetDraftCreationReceipt(a0 context.Context, a1 competios.DraftPrincipal, a2 string, a3 competios.DraftCreationAction, a4 string) (r0 competios.DraftCreationReceipt, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetDraftCreationReceipt(a0, a1, a2, a3, a4)
+	f.Script.Results("GetDraftCreationReceipt", &err, &r0)
+	return
+}
+
+func (f Drafts) GetDraftMutationResult(a0 context.Context, a1 competios.DraftPrincipal, a2 competios.DraftID, a3 string) (r0 competios.DraftMutationResult, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetDraftMutationResult(a0, a1, a2, a3)
+	f.Script.Results("GetDraftMutationResult", &err, &r0)
+	return
+}
+
+func (f Drafts) CreateAdditionalDraft(a0 context.Context, a1 competios.CreateAdditionalDraftCommand, a2 time.Time) (r0 competios.StartOrResumeDraftOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.CreateAdditionalDraft(a0, a1, a2)
+	f.Script.Results("CreateAdditionalDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) MakePrimaryDraft(a0 context.Context, a1 competios.MakePrimaryDraftCommand, a2 time.Time) (r0 competios.DraftMutationOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.MakePrimaryDraft(a0, a1, a2)
+	f.Script.Results("MakePrimaryDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) GetPrimaryDraft(a0 context.Context, a1 competios.DraftPrincipal, a2 string, a3 time.Time) (r0 *competios.Draft, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetPrimaryDraft(a0, a1, a2, a3)
+	f.Script.Results("GetPrimaryDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) StartOrResumeProvisionalDraft(a0 context.Context, a1 competios.ProvisionalStartOrResumeDraftCommand, a2 time.Time) (r0 competios.StartOrResumeDraftOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.StartOrResumeProvisionalDraft(a0, a1, a2)
+	f.Script.Results("StartOrResumeProvisionalDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) CreateAdditionalProvisionalDraft(a0 context.Context, a1 competios.ProvisionalCreateAdditionalDraftCommand, a2 time.Time) (r0 competios.StartOrResumeDraftOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.CreateAdditionalProvisionalDraft(a0, a1, a2)
+	f.Script.Results("CreateAdditionalProvisionalDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) GetProvisionalDraft(a0 context.Context, a1 competios.DraftOwner, a2 competios.DraftID, a3 time.Time) (r0 *competios.Draft, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetProvisionalDraft(a0, a1, a2, a3)
+	f.Script.Results("GetProvisionalDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) ListProvisionalDrafts(a0 context.Context, a1 competios.DraftOwner, a2 time.Time) (r0 []*competios.Draft, err error) {
+	r0, err = f.ProvisionalDraftRepository.ListProvisionalDrafts(a0, a1, a2)
+	f.Script.Results("ListProvisionalDrafts", &err, &r0)
+	return
+}
+
+func (f Drafts) GetProvisionalPrimaryDraft(a0 context.Context, a1 competios.DraftOwner, a2 string, a3 time.Time) (r0 *competios.Draft, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetProvisionalPrimaryDraft(a0, a1, a2, a3)
+	f.Script.Results("GetProvisionalPrimaryDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) UpdateProvisionalDraft(a0 context.Context, a1 competios.ProvisionalDraftUpdateCommand, a2 time.Time) (r0 competios.DraftMutationOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.UpdateProvisionalDraft(a0, a1, a2)
+	f.Script.Results("UpdateProvisionalDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) AbandonProvisionalDraft(a0 context.Context, a1 competios.ProvisionalDraftAbandonCommand, a2 time.Time) (r0 competios.DraftMutationOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.AbandonProvisionalDraft(a0, a1, a2)
+	f.Script.Results("AbandonProvisionalDraft", &err, &r0)
+	return
+}
+
+func (f Drafts) GetProvisionalDraftRulesetPin(a0 context.Context, a1 competios.DraftOwner, a2 competios.DraftID) (r0 string, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetProvisionalDraftRulesetPin(a0, a1, a2)
+	f.Script.Results("GetProvisionalDraftRulesetPin", &err, &r0)
+	return
+}
+
+func (f Drafts) GetProvisionalDraftCreationReceipt(a0 context.Context, a1 competios.DraftOwner, a2 string, a3 competios.DraftCreationAction, a4 string) (r0 competios.DraftCreationReceipt, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetProvisionalDraftCreationReceipt(a0, a1, a2, a3, a4)
+	f.Script.Results("GetProvisionalDraftCreationReceipt", &err, &r0)
+	return
+}
+
+func (f Drafts) GetProvisionalDraftMutationResult(a0 context.Context, a1 competios.DraftOwner, a2 competios.DraftID, a3 string) (r0 competios.DraftMutationResult, err error) {
+	r0, err = f.ProvisionalDraftRepository.GetProvisionalDraftMutationResult(a0, a1, a2, a3)
+	f.Script.Results("GetProvisionalDraftMutationResult", &err, &r0)
+	return
+}
+
+func (f Drafts) ClaimAndSubmitDraft(a0 context.Context, a1 competios.DraftClaimAndSubmitCommand, a2 time.Time) (r0 competios.DraftSubmissionOutcome, err error) {
+	r0, err = f.ProvisionalDraftRepository.ClaimAndSubmitDraft(a0, a1, a2)
+	f.Script.Results("ClaimAndSubmitDraft", &err, &r0)
+	return
+}

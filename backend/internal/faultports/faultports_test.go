@@ -29,6 +29,9 @@ func TestEveryPortCallFollowsTheScript(t *testing.T) {
 		reflect.TypeFor[competios.EventSeriesRepository](): func(store *memoryrepo.Repository, script *faulttest.Script) any {
 			return faultports.EventSeries{EventSeriesRepository: store, Script: script}
 		},
+		reflect.TypeFor[competios.ProvisionalDraftRepository](): func(store *memoryrepo.Repository, script *faulttest.Script) any {
+			return faultports.Drafts{ProvisionalDraftRepository: store, Script: script}
+		},
 	} {
 		for index := range port.NumMethod() {
 			name := port.Method(index).Name
