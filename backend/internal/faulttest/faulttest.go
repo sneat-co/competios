@@ -5,6 +5,8 @@ package faulttest
 
 import (
 	"errors"
+	"maps"
+	"reflect"
 	"slices"
 	"sync"
 )
@@ -22,6 +24,12 @@ const (
 	// Invert also makes a call that should have been refused report success. It
 	// checks that a conformance suite has a reason for each call it makes.
 	Invert
+	// Empty makes the call report success with zero values. It keeps the flags
+	// of the result, which Flip covers.
+	Empty
+	// Flip negates the flags of the call's result, such as created or replayed.
+	// Refused calls and calls without a flag are not faulted.
+	Flip
 )
 
 // Script records the port calls of one scenario run and faults at most one.
@@ -35,16 +43,47 @@ type Script struct {
 // Result must be called by a wrapped port with the outcome of each call; the
 // wrapper returns the error Result returns.
 func (s *Script) Result(operation string, err error) error {
+	err, _ = s.record(operation, err)
+	return err
+}
+
+// record notes the call and reports whether it is the one to fault.
+func (s *Script) record(operation string, err error) (error, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, operation)
 	if len(s.calls) != s.at {
-		return err
+		return err, false
 	}
-	if s.mode == Invert && err != nil {
-		return nil
+	if s.mode == Empty || s.mode == Invert && err != nil {
+		return nil, true
 	}
-	return ErrInjected
+	return ErrInjected, true
+}
+
+// Results is Result for calls that also return values. It changes the named
+// results of the wrapper in place.
+func (s *Script) Results(operation string, err *error, values ...any) {
+	if s.mode == Flip {
+		values = slices.DeleteFunc(values, func(value any) bool { _, flag := value.(*bool); return !flag })
+		if len(values) == 0 || *err != nil {
+			return
+		}
+	}
+	faultedErr, faulted := s.record(operation, *err)
+	if s.mode != Flip {
+		*err = faultedErr
+	}
+	if !faulted {
+		return
+	}
+	for _, value := range values {
+		if flag, isFlag := value.(*bool); !isFlag && s.mode == Empty {
+			reflect.ValueOf(value).Elem().SetZero()
+		} else if isFlag && s.mode == Flip {
+			*flag = !*flag
+		}
+	}
 }
 
 // Reporter is the part of testing.TB that EveryCall needs.
@@ -58,16 +97,46 @@ type Reporter interface {
 // listed as tolerated. It returns the operations of the unfaulted run.
 func EveryCall(t Reporter, mode Mode, scenario func(*Script) error, tolerated ...string) []string {
 	t.Helper()
-	clean := &Script{}
-	if err := scenario(clean); err != nil {
-		t.Errorf("scenario failed without a fault: %v", err)
-		return nil
-	}
-	for index, operation := range clean.calls {
-		err := scenario(&Script{mode: mode, at: index + 1})
-		if err == nil && !slices.Contains(tolerated, operation) {
-			t.Errorf("fault in call %d (%s) went unnoticed", index+1, operation)
+	calls, unnoticed := sweep(t, mode, scenario)
+	for _, index := range unnoticed {
+		if !slices.Contains(tolerated, calls[index]) {
+			t.Errorf("fault in call %d (%s) went unnoticed", index+1, calls[index])
 		}
 	}
-	return clean.calls
+	return calls
+}
+
+// EveryOperation is EveryCall for scenarios that may ignore the result of some
+// calls: at least one call of each operation must be noticed when it is faulted.
+func EveryOperation(t Reporter, mode Mode, scenarios []func(*Script) error, tolerated ...string) {
+	t.Helper()
+	noticed := make(map[string]bool)
+	for _, scenario := range scenarios {
+		calls, unnoticed := sweep(t, mode, scenario)
+		for index, operation := range calls {
+			noticed[operation] = noticed[operation] || !slices.Contains(unnoticed, index)
+		}
+	}
+	for _, operation := range slices.Sorted(maps.Keys(noticed)) {
+		if !noticed[operation] && !slices.Contains(tolerated, operation) {
+			t.Errorf("no fault of %s was noticed", operation)
+		}
+	}
+}
+
+// sweep returns the calls of the unfaulted run and the indexes of those whose
+// fault did not fail the scenario.
+func sweep(t Reporter, mode Mode, scenario func(*Script) error) (calls []string, unnoticed []int) {
+	t.Helper()
+	clean := &Script{mode: mode}
+	if err := scenario(clean); err != nil {
+		t.Errorf("scenario failed without a fault: %v", err)
+		return nil, nil
+	}
+	for index := range clean.calls {
+		if scenario(&Script{mode: mode, at: index + 1}) == nil {
+			unnoticed = append(unnoticed, index)
+		}
+	}
+	return clean.calls, unnoticed
 }
