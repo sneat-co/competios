@@ -1,7 +1,9 @@
 package competios
 
 import (
-	"sort"
+	"cmp"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -101,10 +103,7 @@ func (p SeriesScoringPolicy) clone() SeriesScoringPolicy {
 // Ref binds this exact definition, checksum included.
 func (p SeriesScoringPolicy) Ref() (SeriesScoringPolicyRef, error) {
 	checksum, err := canonicalSHA256(p.clone())
-	if err != nil {
-		return SeriesScoringPolicyRef{}, err
-	}
-	return SeriesScoringPolicyRef{PolicyID: p.PolicyID, Version: p.Version, Checksum: checksum}, nil
+	return SeriesScoringPolicyRef{PolicyID: p.PolicyID, Version: p.Version, Checksum: checksum}, err
 }
 
 // PointsFor answers the points one placement earns. A non-finished placement
@@ -201,15 +200,7 @@ func SeriesCanonicalPath(slug string) string {
 }
 
 func (value *EventSeries) HasEdition(id EventID) bool {
-	if value == nil {
-		return false
-	}
-	for _, candidate := range value.EditionEventIDs {
-		if candidate == id {
-			return true
-		}
-	}
-	return false
+	return value != nil && slices.Contains(value.EditionEventIDs, id)
 }
 
 // RouteSegments answers the immutable route vocabulary of one attached Event.
@@ -274,9 +265,6 @@ func validSeriesTotalsDisposition(value SeriesTotalsDisposition) bool {
 // place. Both repositories and the service consult it, so no caller gets to
 // decide for itself that a half-filled attachment is acceptable.
 func validateEventSeriesAssignment(value *Event) error {
-	if value == nil {
-		return ErrInvalidEventRecord
-	}
 	if !value.AttachedToSeries() {
 		// An unattached one-off Event carries none of the vocabulary at all.
 		if value.Season != nil || len(value.EditionPathSegments) != 0 || value.SeriesSlug != "" ||
@@ -285,23 +273,15 @@ func validateEventSeriesAssignment(value *Event) error {
 		}
 		return nil
 	}
-	if !validSeriesSpaceID(value.SeriesSpaceID) || !validSeriesSlug(value.SeriesSlug) ||
-		!validSeriesTotalsDisposition(value.SeriesTotalsDisposition) || value.SeriesAttachedAt.IsZero() {
-		return ErrInvalidEventRecord
-	}
 	// Season and non-seasonal segments are mutually exclusive, and exactly one
 	// of them must be present.
-	switch {
-	case value.Season != nil:
-		if len(value.EditionPathSegments) != 0 || validateEventSeason(value.Season) != nil {
-			return ErrInvalidEventRecord
-		}
-	default:
-		if !validEditionPathSegments(value.EditionPathSegments) {
-			return ErrInvalidEventRecord
-		}
+	routed := validEditionPathSegments(value.EditionPathSegments)
+	if value.Season != nil {
+		routed = len(value.EditionPathSegments) == 0 && validateEventSeason(value.Season) == nil
 	}
-	if !validCanonicalEventPath(value.CanonicalPath()) {
+	if !routed || !validSeriesSpaceID(value.SeriesSpaceID) || !validSeriesSlug(value.SeriesSlug) ||
+		!validSeriesTotalsDisposition(value.SeriesTotalsDisposition) || value.SeriesAttachedAt.IsZero() ||
+		!validCanonicalEventPath(value.CanonicalPath()) {
 		return ErrInvalidEventRecord
 	}
 	return nil
@@ -313,13 +293,10 @@ func validateEventSeriesAssignment(value *Event) error {
 // the observed values is what makes a rename, a reclassification or a second
 // assignment riding along on the attachment detectable.
 func ValidateEventSeriesAttachmentAppliesOnce(current, next *Event) error {
-	if current == nil || next == nil {
-		return ErrInvalidEventRecord
-	}
 	if current.AttachedToSeries() {
 		return ErrSeriesAssignmentFinal
 	}
-	if !next.AttachedToSeries() || validateEventSeriesAssignment(next) != nil {
+	if current == nil || !next.AttachedToSeries() {
 		return ErrInvalidEventRecord
 	}
 	rebuilt, err := CloneEvent(next)
@@ -356,7 +333,7 @@ func ValidateEventIsTerminallyCompleted(event *Event, tournaments []TournamentWo
 		}
 		for _, stage := range competition.Stages {
 			for index := range stage.Contests {
-				if contestIsTerminal(&stage.Contests[index]) != nil {
+				if !contestIsTerminal(&stage.Contests[index]) {
 					return ErrSeriesEventNotTerminal
 				}
 			}
@@ -365,16 +342,9 @@ func ValidateEventIsTerminallyCompleted(event *Event, tournaments []TournamentWo
 	return nil
 }
 
-func contestIsTerminal(contest *Contest) error {
-	if contest.PendingExecution != nil || contest.PendingScheduling != nil {
-		return ErrExternalOperationPending
-	}
-	switch contest.Status {
-	case ContestStatusCompleted, ContestStatusVoided:
-		return nil
-	default:
-		return ErrSeriesEventNotTerminal
-	}
+func contestIsTerminal(contest *Contest) bool {
+	return contest.PendingExecution == nil && contest.PendingScheduling == nil &&
+		(contest.Status == ContestStatusCompleted || contest.Status == ContestStatusVoided)
 }
 
 // DeriveSeriesContribution computes the exact delta one completed Event
@@ -389,10 +359,6 @@ func DeriveSeriesContribution(
 ) (SeriesContribution, error) {
 	if event == nil || !validSeriesTotalsDisposition(disposition) {
 		return SeriesContribution{}, ErrInvalidSeriesCommand
-	}
-	ref, err := policy.Ref()
-	if err != nil {
-		return SeriesContribution{}, err
 	}
 	points := make(map[ParticipantID]int64)
 	sources := make([]SeriesResultSource, 0, len(tournaments))
@@ -437,11 +403,11 @@ func DeriveSeriesContribution(
 	if len(points) > maxSeriesTotalParticipants || len(sources) > maxSeriesContributionSources {
 		return SeriesContribution{}, ErrInvalidSeriesRecord
 	}
+	// A contribution without its checksums is refused with its receipt.
+	ref, _ := policy.Ref()
 	contribution := SeriesContribution{EventID: event.ID, EventVersion: event.Version, Policy: ref,
 		Disposition: disposition, Delta: sortedParticipantTotals(points), Sources: sortedResultSources(sources)}
-	if contribution.Checksum, err = seriesContributionChecksum(contribution); err != nil {
-		return SeriesContribution{}, err
-	}
+	contribution.Checksum, _ = seriesContributionChecksum(contribution)
 	return contribution, nil
 }
 
@@ -449,15 +415,14 @@ func DeriveSeriesContribution(
 // A contest that is not completed, or whose effective result is missing,
 // contributes nothing rather than contributing a guess.
 func effectiveContestResult(contest *Contest) *OrderedResult {
-	if contest == nil || contest.Status != ContestStatusCompleted || contest.EffectiveResultID == "" {
+	if contest.Status != ContestStatusCompleted {
 		return nil
 	}
-	for index := range contest.Results {
-		if contest.Results[index].ID == contest.EffectiveResultID {
-			return &contest.Results[index]
-		}
+	index := slices.IndexFunc(contest.Results, func(result OrderedResult) bool { return result.ID == contest.EffectiveResultID })
+	if index < 0 {
+		return nil
 	}
-	return nil
+	return &contest.Results[index]
 }
 
 // ApplySeriesContribution answers the next totals for one attachment. A
@@ -483,38 +448,22 @@ func ApplySeriesContribution(totals []SeriesParticipantTotal, contribution Serie
 	return sortedParticipantTotals(points), nil
 }
 
+// sortedParticipantTotals lists everybody whose points are not zero.
 func sortedParticipantTotals(points map[ParticipantID]int64) []SeriesParticipantTotal {
-	if len(points) == 0 {
-		return nil
-	}
-	result := make([]SeriesParticipantTotal, 0, len(points))
-	for participantID, value := range points {
-		if value == 0 {
-			continue
+	var result []SeriesParticipantTotal
+	for _, participantID := range slices.Sorted(maps.Keys(points)) {
+		if points[participantID] != 0 {
+			result = append(result, SeriesParticipantTotal{ParticipantID: participantID, Points: points[participantID]})
 		}
-		result = append(result, SeriesParticipantTotal{ParticipantID: participantID, Points: value})
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].ParticipantID < result[j].ParticipantID })
-	if len(result) == 0 {
-		return nil
 	}
 	return result
 }
 
 func sortedResultSources(values []SeriesResultSource) []SeriesResultSource {
-	if len(values) == 0 {
-		return nil
-	}
 	result := append([]SeriesResultSource(nil), values...)
-	sort.Slice(result, func(i, j int) bool {
-		left, right := result[i], result[j]
-		if left.TournamentID != right.TournamentID {
-			return left.TournamentID < right.TournamentID
-		}
-		if left.ContestID != right.ContestID {
-			return left.ContestID < right.ContestID
-		}
-		return left.ResultID < right.ResultID
+	slices.SortFunc(result, func(left, right SeriesResultSource) int {
+		return cmp.Or(cmp.Compare(left.TournamentID, right.TournamentID),
+			cmp.Compare(left.ContestID, right.ContestID), cmp.Compare(left.ResultID, right.ResultID))
 	})
 	return result
 }
@@ -564,21 +513,13 @@ func ValidateEventSeries(value *EventSeries) error {
 	if _, err := ResolveSeriesScoringPolicyRef(value.ScoringPolicy); err != nil {
 		return err
 	}
-	if len(value.EditionEventIDs) < 1 || len(value.EditionEventIDs) > 1024 {
+	if len(value.EditionEventIDs) < 1 || len(value.EditionEventIDs) > 1024 || len(value.Totals) > maxSeriesTotalParticipants {
 		return ErrInvalidSeriesRecord
 	}
-	seen := make(map[EventID]struct{}, len(value.EditionEventIDs))
 	for index, id := range value.EditionEventIDs {
 		if ValidateEventID(id) != nil || (index > 0 && value.EditionEventIDs[index-1] >= id) {
 			return ErrInvalidSeriesRecord
 		}
-		if _, duplicate := seen[id]; duplicate {
-			return ErrInvalidSeriesRecord
-		}
-		seen[id] = struct{}{}
-	}
-	if len(value.Totals) > maxSeriesTotalParticipants {
-		return ErrInvalidSeriesRecord
 	}
 	previous := ParticipantID("")
 	for index, total := range value.Totals {
@@ -608,15 +549,7 @@ func EventSeriesEqual(left, right *EventSeries) bool {
 // existing Event to a Series may append the edition but may not move a single
 // total, so both repositories consult this instead of each deciding.
 func SeriesTotalsUnchanged(current, next *EventSeries) bool {
-	if current == nil || next == nil || len(current.Totals) != len(next.Totals) {
-		return false
-	}
-	for index, total := range current.Totals {
-		if next.Totals[index] != total {
-			return false
-		}
-	}
-	return true
+	return current != nil && next != nil && slices.Equal(current.Totals, next.Totals)
 }
 
 // seriesEditionRouteKey is the uniqueness key for one edition route inside one

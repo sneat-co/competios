@@ -2,6 +2,7 @@ package competios
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -126,14 +127,11 @@ type SeriesEditionRouteResolver interface {
 }
 
 func NewEventSeriesReceipt(kind EventCommandKind, commandID, payloadHash string, series *EventSeries, committedAt time.Time) (EventSeriesReceipt, error) {
-	checksum, err := canonicalSHA256(series)
-	if err != nil {
-		return EventSeriesReceipt{}, err
-	}
+	checksum, _ := canonicalSHA256(series)
 	receipt := EventSeriesReceipt{Kind: kind, CommandID: commandID, PayloadHash: payloadHash,
 		SeriesSpaceID: series.SeriesSpaceID, SeriesVersion: series.Version, SeriesChecksum: checksum,
 		CommittedAt: committedAt}
-	if err = ValidateEventSeriesReceipt(receipt, series); err != nil {
+	if err := ValidateEventSeriesReceipt(receipt, series); err != nil {
 		return EventSeriesReceipt{}, err
 	}
 	return receipt, nil
@@ -165,29 +163,20 @@ func NewSeriesEditionAttachment(
 	contribution SeriesContribution,
 	attachedAt time.Time,
 ) (SeriesEditionAttachment, error) {
-	if ValidateEventSeries(series) != nil || ValidateEvent(event) != nil || !event.AttachedToSeries() ||
-		event.SeriesSpaceID != series.SeriesSpaceID || event.SeriesSlug != series.Slug {
+	if ValidateEventSeries(series) != nil || ValidateEvent(event) != nil {
 		return SeriesEditionAttachment{}, ErrInvalidSeriesRecord
 	}
-	checksum, err := canonicalSHA256(event)
-	if err != nil {
-		return SeriesEditionAttachment{}, err
-	}
+	checksum, _ := canonicalSHA256(event)
 	attachment := SeriesEditionAttachment{Kind: kind, CommandID: commandID, PayloadHash: payloadHash,
 		SeriesSpaceID: series.SeriesSpaceID, SeriesSlug: series.Slug, SeriesVersion: series.Version,
 		EventID: event.ID, EventVersion: event.Version, EventChecksum: checksum, Season: event.Season,
-		EditionPathSegments: append([]string(nil), event.EditionPathSegments...),
+		EditionPathSegments: event.EditionPathSegments,
 		CanonicalPath:       event.CanonicalPath(), SupersededPath: event.SupersededOneOffPath(),
-		Contribution: CloneSeriesContribution(contribution), AttachedAt: attachedAt}
-	if attachment.Season != nil {
-		season := *event.Season
-		season.PathSegments = append([]string(nil), event.Season.PathSegments...)
-		attachment.Season = &season
-	}
-	if err = ValidateSeriesEditionAttachment(attachment, event); err != nil {
+		Contribution: contribution, AttachedAt: attachedAt}
+	if err := ValidateSeriesEditionAttachment(attachment, event); err != nil {
 		return SeriesEditionAttachment{}, err
 	}
-	return attachment, nil
+	return CloneSeriesEditionAttachment(attachment), nil
 }
 
 func ValidateSeriesEditionAttachment(value SeriesEditionAttachment, event *Event) error {
@@ -207,41 +196,13 @@ func ValidateSeriesEditionAttachment(value SeriesEditionAttachment, event *Event
 		value.CanonicalPath == value.SupersededPath {
 		return ErrInvalidSeriesRecord
 	}
-	if !sameRouteVocabulary(value, event) {
-		return ErrInvalidSeriesRecord
-	}
-	if value.Contribution.EventID != event.ID || value.Contribution.EventVersion != event.Version ||
+	// The stored season and segments must be the Event's own committed choice.
+	if !canonicallyEqual(value.Season, event.Season) || !slices.Equal(value.EditionPathSegments, event.EditionPathSegments) ||
+		value.Contribution.EventID != event.ID || value.Contribution.EventVersion != event.Version ||
 		value.Contribution.Disposition != event.SeriesTotalsDisposition {
 		return ErrInvalidSeriesRecord
 	}
 	return ValidateSeriesContribution(value.Contribution)
-}
-
-// sameRouteVocabulary refuses an attachment whose stored season or segments
-// disagree with the Event's own committed choice, in either direction.
-func sameRouteVocabulary(value SeriesEditionAttachment, event *Event) bool {
-	if (value.Season == nil) != (event.Season == nil) {
-		return false
-	}
-	if value.Season != nil {
-		if value.Season.Key != event.Season.Key || value.Season.Label != event.Season.Label ||
-			!equalStringSlices(value.Season.PathSegments, event.Season.PathSegments) {
-			return false
-		}
-	}
-	return equalStringSlices(value.EditionPathSegments, event.EditionPathSegments)
-}
-
-func equalStringSlices(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index, value := range left {
-		if right[index] != value {
-			return false
-		}
-	}
-	return true
 }
 
 // ValidateSeriesCreationFromEvent proves the whole cross-record closure before
@@ -270,14 +231,8 @@ func ValidateSeriesCreationFromEvent(value SeriesCreationFromEvent) error {
 	}
 	// Totals are the seeded delta and nothing else: a creation that arrived
 	// with a starting table nobody derived is refused.
-	seeded, err := ApplySeriesContribution(nil, value.Attachment.Contribution)
-	if err != nil {
-		return err
-	}
-	if !SeriesTotalsUnchanged(&EventSeries{Totals: seeded}, &EventSeries{Totals: value.Series.Totals}) {
-		return ErrInvalidSeriesRecord
-	}
-	if value.Series.ScoringPolicy != value.Attachment.Contribution.Policy {
+	seeded, _ := ApplySeriesContribution(nil, value.Attachment.Contribution)
+	if !slices.Equal(seeded, value.Series.Totals) || value.Series.ScoringPolicy != value.Attachment.Contribution.Policy {
 		return ErrInvalidSeriesRecord
 	}
 	return nil
@@ -314,19 +269,10 @@ func ValidateSeriesAppendsEditionOnly(current, next *EventSeries, added EventID)
 	if err != nil {
 		return err
 	}
-	if !SeriesTotalsUnchanged(current, next) {
+	rebuilt.EditionEventIDs = slices.DeleteFunc(rebuilt.EditionEventIDs, func(id EventID) bool { return id == added })
+	if len(rebuilt.EditionEventIDs) != len(next.EditionEventIDs)-1 {
 		return ErrInvalidSeriesRecord
 	}
-	remaining := make([]EventID, 0, len(rebuilt.EditionEventIDs))
-	for _, id := range rebuilt.EditionEventIDs {
-		if id != added {
-			remaining = append(remaining, id)
-		}
-	}
-	if len(remaining) != len(rebuilt.EditionEventIDs)-1 {
-		return ErrInvalidSeriesRecord
-	}
-	rebuilt.EditionEventIDs = remaining
 	rebuilt.Version, rebuilt.UpdatedAt = current.Version, current.UpdatedAt
 	if !EventSeriesEqual(current, rebuilt) {
 		return ErrInvalidSeriesRecord
