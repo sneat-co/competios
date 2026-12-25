@@ -293,18 +293,14 @@ func ValidateParticipationOffer(price ParticipationPrice, mode RegistrationFulfi
 // offer. It deliberately excludes the checksum field itself so a browser can
 // never round-trip a self-consistent forgery of a different amount.
 func ParticipationOfferChecksum(price ParticipationPrice) (contract4competios.ParticipationOfferChecksum, error) {
-	encoded, err := json.Marshal(struct {
+	checksum, err := canonicalSHA256(struct {
 		OfferID      ParticipationPriceOfferID      `json:"offerID"`
 		OfferVersion uint32                         `json:"offerVersion"`
 		AmountMinor  int64                          `json:"amountMinor"`
 		Currency     string                         `json:"currency"`
 		ChargeBasis  contract4competios.ChargeBasis `json:"chargeBasis"`
 	}{price.OfferID, price.OfferVersion, price.AmountMinor, price.Currency, price.ChargeBasis})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(encoded)
-	return contract4competios.ParticipationOfferChecksum("sha256:" + hex.EncodeToString(sum[:])), nil
+	return contract4competios.ParticipationOfferChecksum(checksum), err
 }
 
 // ParticipationOfferInput is the untrusted part of an organiser price choice.
@@ -334,12 +330,8 @@ func NewParticipationOffer(offerID ParticipationPriceOfferID, version uint32, in
 	}
 	price := ParticipationPrice{OfferID: offerID, OfferVersion: version, AmountMinor: input.AmountMinor,
 		Currency: input.Currency, ChargeBasis: contract4competios.ChargeBasisPerEntry}
-	checksum, err := ParticipationOfferChecksum(price)
-	if err != nil {
-		return ParticipationPrice{}, "", err
-	}
-	price.OfferChecksum = checksum
-	if err = ValidateParticipationOffer(price, mode); err != nil {
+	price.OfferChecksum, _ = ParticipationOfferChecksum(price)
+	if err := ValidateParticipationOffer(price, mode); err != nil {
 		return ParticipationPrice{}, "", err
 	}
 	return price, mode, nil
@@ -349,42 +341,22 @@ func CloneEvent(value *Event) (*Event, error) {
 	if ValidateEvent(value) != nil {
 		return nil, ErrInvalidEventRecord
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	var result Event
-	if json.Unmarshal(encoded, &result) != nil || ValidateEvent(&result) != nil {
-		return nil, ErrInvalidEventRecord
-	}
-	return &result, nil
+	return cloneJSON(value)
 }
 
 func CloneTournament(value *Tournament) (*Tournament, error) {
 	if ValidateTournament(value) != nil {
 		return nil, ErrInvalidEventRecord
 	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, err
-	}
-	var result Tournament
-	if json.Unmarshal(encoded, &result) != nil || ValidateTournament(&result) != nil {
-		return nil, ErrInvalidEventRecord
-	}
-	return &result, nil
+	return cloneJSON(value)
 }
 
 func EventsEqual(left, right *Event) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func TournamentsEqual(left, right *Tournament) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func eventClassificationWithResolver(input EventClassificationInput, resolve func(string) (SportDescriptor, error)) (EventClassification, error) {
@@ -498,6 +470,13 @@ func validPayloadHash(value string) bool {
 
 func validCanonicalSHA256(value string) bool {
 	return strings.HasPrefix(value, "sha256:") && validPayloadHash(strings.TrimPrefix(value, "sha256:"))
+}
+
+// canonicallyEqual reports whether two records have the same stored form.
+func canonicallyEqual[T any](left, right T) bool {
+	leftHash, leftErr := canonicalSHA256(left)
+	rightHash, rightErr := canonicalSHA256(right)
+	return leftErr == nil && rightErr == nil && leftHash == rightHash
 }
 
 func canonicalSHA256(value any) (string, error) {

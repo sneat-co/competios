@@ -354,9 +354,7 @@ func CloneSeriesEditionAttachment(value SeriesEditionAttachment) SeriesEditionAt
 }
 
 func SeriesEditionAttachmentsEqual(left, right SeriesEditionAttachment) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func validSeriesCommandKind(value EventCommandKind) bool {

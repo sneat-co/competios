@@ -601,9 +601,7 @@ func CloneEventSeries(value *EventSeries) (*EventSeries, error) {
 }
 
 func EventSeriesEqual(left, right *EventSeries) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 // SeriesTotalsUnchanged is the non-retroactive rule stated once. Adding an

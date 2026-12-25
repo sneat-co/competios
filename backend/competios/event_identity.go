@@ -64,9 +64,6 @@ func (CommandDerivedIdentityIssuer) IssueParticipationOfferID(_ context.Context,
 // command and its exact Tournament — and a single part keeps producing exactly
 // the digests the released allocators already produce.
 func derivedIdentity(domain, prefix string, parts ...string) (string, error) {
-	if len(parts) == 0 {
-		return "", ErrInvalidCommand
-	}
 	hash := sha256.New()
 	_, _ = hash.Write([]byte(domain))
 	_, _ = hash.Write([]byte{0})

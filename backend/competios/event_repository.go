@@ -308,21 +308,15 @@ func CloneLegacyCompetitionWrapperReceipt(value LegacyCompetitionWrapperReceipt)
 }
 
 func EventReceiptsEqual(left, right EventReceipt) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func TournamentReceiptsEqual(left, right TournamentReceipt) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func LegacyCompetitionWrapperReceiptsEqual(left, right LegacyCompetitionWrapperReceipt) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 func CloneEventRecord(value EventRecord) (EventRecord, error) {

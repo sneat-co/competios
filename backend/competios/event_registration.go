@@ -191,9 +191,7 @@ func CloneEventRegistrationReceipt(value EventRegistrationReceipt) EventRegistra
 }
 
 func EventRegistrationReceiptsEqual(left, right EventRegistrationReceipt) bool {
-	leftHash, leftErr := canonicalSHA256(left)
-	rightHash, rightErr := canonicalSHA256(right)
-	return leftErr == nil && rightErr == nil && leftHash == rightHash
+	return canonicallyEqual(left, right)
 }
 
 // NewRegistrationChildFingerprint is the one place a child's identity-bearing
