@@ -38,7 +38,7 @@ func (f *repositoryOrganiserOperationFacts) derive(ctx context.Context, spaceID 
 	if err != nil || plan == nil || plan.Validate() != nil || plan.SeriesSpaceID != competios.SpaceID(spaceID) || plan.EditionID != string(editionID) || plan.TargetCompetitionID != competition.ID {
 		return nil, errOrganiserOperation
 	}
-	selections := make([]OrganiserOperationSelection, 0, len(plan.Qualifications)+1+len(plan.ContestLaunches))
+	selections := make([]OrganiserOperationSelection, 0, len(plan.Qualifications))
 	for _, candidate := range plan.Qualifications {
 		bound, bindErr := series.ValidateBoundCreatorApplication(seriesAggregate, series.CreatorID(candidate.CreatorID), editionID)
 		if bindErr != nil || bound.Application.State != series.ApplicationApproved || bound.Commitment.State != series.CommitmentConfirmed ||

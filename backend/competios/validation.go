@@ -242,8 +242,8 @@ func entriesContainWithdrawal(entries []Entry) bool {
 }
 
 func (c *Competition) validateEntries() bool {
-	entryIDs := make(map[EntryID]struct{}, len(c.Entries)+len(c.Waitlist))
-	participantIDs := make(map[ParticipantID]struct{}, len(c.Entries)+len(c.Waitlist))
+	entryIDs := make(map[EntryID]struct{}, len(c.Entries))
+	participantIDs := make(map[ParticipantID]struct{}, len(c.Entries))
 	historicalParticipants := make(map[EntryID]ParticipantID, len(c.Withdrawals))
 	for _, withdrawal := range c.Withdrawals {
 		entry := withdrawal.EntrySnapshot
@@ -563,7 +563,7 @@ func (c *Competition) validateContestExecutionPolicy(contest *Contest) bool {
 			contest.PendingScheduling != nil) {
 		return false
 	}
-	requests := make([]contract4competios.ExecutionRequest, 0, len(contest.ExecutionHistory)+1)
+	requests := make([]contract4competios.ExecutionRequest, 0, len(contest.ExecutionHistory))
 	for _, binding := range contest.executionBindings() {
 		requests = append(requests, binding.Request)
 	}
@@ -775,7 +775,7 @@ func (c *Competition) validateExecutionEvents(contest *Contest, globalIDs map[st
 }
 
 func (contest *Contest) executionBindings() []ExecutionBinding {
-	bindings := make([]ExecutionBinding, 0, len(contest.ExecutionHistory)+1)
+	bindings := make([]ExecutionBinding, 0, len(contest.ExecutionHistory))
 	bindings = append(bindings, contest.ExecutionHistory...)
 	if contest.ExecutionBinding != nil {
 		bindings = append(bindings, *contest.ExecutionBinding)
@@ -1218,7 +1218,7 @@ func qualifierIDs(placements []Placement, advanceCount int) []EntryID {
 }
 
 func (c *Competition) validateProcessedCommands(commands []recordedCommand, timelines entryTimelines) bool {
-	occupiedVersions := make(map[int64]struct{}, len(c.ProcessedCommands)*2)
+	occupiedVersions := make(map[int64]struct{}, len(c.ProcessedCommands))
 	pendingCommandIDs := make(map[string]struct{})
 	occupy := func(version int64) bool {
 		if version < 1 || version > c.Version {
