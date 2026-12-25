@@ -166,10 +166,9 @@ jobs:
       # once had to work around with a helper rename to avoid a false match)
       # is now anchored on the summary row in strongo/cicd itself
       # (strongo/cicd@v1.14.0), so no local workaround is needed here.
-      # Floor is intentionally left at 77.0 despite the +1.51pp measured by
-      # coverpkg: Task 19 re-baselines it upward once the fleet of new tests
-      # in this plan has landed, rather than banking the correction as slack.
-      min_test_coverage_percent: 77.0
+      # Every statement is exercised, without the Firestore emulator. New code
+      # needs its tests in the same change.
+      min_test_coverage_percent: 100.0
 
   verify:
     name: Verify web
