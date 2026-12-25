@@ -1,6 +1,6 @@
 package competios
 
-import "sort"
+import "slices"
 
 // DraftScopedCommandNamespacePageSize is the persistence page size for the
 // immutable pre-ledger draft set. The namespace format itself supports
@@ -71,9 +71,7 @@ func NewDraftScopedCommandNamespaceForOwner(
 		GameID:         gameID,
 		LegacyDraftIDs: append(make([]DraftID, 0, len(legacyDraftIDs)), legacyDraftIDs...),
 	}
-	sort.Slice(namespace.LegacyDraftIDs, func(i, j int) bool {
-		return namespace.LegacyDraftIDs[i] < namespace.LegacyDraftIDs[j]
-	})
+	slices.Sort(namespace.LegacyDraftIDs)
 	if err := namespace.Validate(); err != nil {
 		return DraftScopedCommandNamespace{}, err
 	}
@@ -153,70 +151,43 @@ func (c DraftScopedCommand) Matches(other DraftScopedCommand) bool {
 }
 
 func DraftStartOrResumeScope(command StartOrResumeDraftCommand) (DraftScopedCommand, error) {
-	if ValidateStartOrResumeDraftCommand(command) != nil {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	payload, err := StartOrResumeDraftPayload(command)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	fingerprint, err := StartOrResumeDraftFingerprint(command, payload)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	return draftScopedCommand(command.CommandID, command.GameID, draftStartOrResumeAction, command.DraftID, fingerprint)
+	return draftCreationScope(command.forOwner(), DraftCreationActionStartOrResume)
 }
 
 func ProvisionalDraftStartOrResumeScope(command ProvisionalStartOrResumeDraftCommand) (DraftScopedCommand, error) {
-	if ValidateProvisionalStartOrResumeDraftCommand(command) != nil {
+	if !command.Principal.IsProvisional() {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
 	return DraftOwnerStartOrResumeScope(command)
 }
 
 func DraftOwnerStartOrResumeScope(command DraftOwnerStartOrResumeDraftCommand) (DraftScopedCommand, error) {
-	if ValidateDraftOwnerStartOrResumeDraftCommand(command) != nil {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	payload, err := DraftOwnerStartOrResumeDraftPayload(command)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	fingerprint, err := DraftOwnerStartOrResumeDraftFingerprint(command, payload)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	return draftScopedCommand(command.CommandID, command.GameID, draftStartOrResumeAction, command.DraftID, fingerprint)
+	return draftCreationScope(command, DraftCreationActionStartOrResume)
 }
 
 func DraftCreateAdditionalScope(command CreateAdditionalDraftCommand) (DraftScopedCommand, error) {
-	if ValidateCreateAdditionalDraftCommand(command) != nil {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	payload, err := CreateAdditionalDraftPayload(command)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	fingerprint, err := CreateAdditionalDraftFingerprint(command, payload)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	return draftScopedCommand(command.CommandID, command.GameID, draftCreateAdditionalAction, command.DraftID, fingerprint)
+	return draftCreationScope(StartOrResumeDraftCommand(command).forOwner(), DraftCreationActionAdditional)
 }
 
 func DraftOwnerCreateAdditionalScope(command DraftOwnerCreateAdditionalDraftCommand) (DraftScopedCommand, error) {
-	if ValidateDraftOwnerCreateAdditionalDraftCommand(command) != nil {
+	return draftCreationScope(DraftOwnerStartOrResumeDraftCommand(command), DraftCreationActionAdditional)
+}
+
+func draftCreationScope(command DraftOwnerStartOrResumeDraftCommand, action DraftCreationAction) (DraftScopedCommand, error) {
+	if ValidateDraftOwnerStartOrResumeDraftCommand(command) != nil {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
-	payload, err := DraftOwnerCreateAdditionalDraftPayload(command)
-	if err != nil {
-		return DraftScopedCommand{}, err
+	_, fingerprint := draftCreationRecord(command, action)
+	return draftScopedCommand(command.CommandID, command.GameID, string(action), command.DraftID, fingerprint)
+}
+
+// draftMutationScope is the scope of a command on an existing Draft.
+func draftMutationScope(command draftCommand, gameID string) (DraftScopedCommand, error) {
+	fingerprint, err := DraftOwnerCommandFingerprint(command.owner, command.action, command.target, command.expectedVersion, command.payload)
+	if err != nil || gameID != chessRaidersGameID {
+		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
-	fingerprint, err := DraftOwnerCreateAdditionalDraftFingerprint(command, payload)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	return draftScopedCommand(command.CommandID, command.GameID, draftCreateAdditionalAction, command.DraftID, fingerprint)
+	return draftScopedCommand(command.id, gameID, command.action, command.target, fingerprint)
 }
 
 // DraftMakePrimaryScope builds the namespace entry after the transaction has
@@ -224,27 +195,20 @@ func DraftOwnerCreateAdditionalScope(command DraftOwnerCreateAdditionalDraftComm
 // idempotency fingerprint, so deriving it before that read would weaken the
 // command identity.
 func DraftMakePrimaryScope(command MakePrimaryDraftCommand, gameID string, previous DraftID) (DraftScopedCommand, error) {
-	if ValidateMakePrimaryDraftCommand(command) != nil || gameID != chessRaidersGameID ||
-		(ValidateDraftID(previous) != nil && previous != "") || previous == command.Target {
+	if ValidateMakePrimaryDraftCommand(command) != nil || !validPrimarySwitch(draftActionMakePrimary, command.Target, previous) {
 		return DraftScopedCommand{}, ErrInvalidDraftCommand
 	}
-	payload, err := canonicalDraftPayload(draftPrimaryPayload{OtherDraftID: previous})
-	if err != nil {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	fingerprint, err := draftCommandFingerprintFromCanonical(AuthenticatedDraftOwner(command.Principal), draftActionMakePrimary, command.Target, command.ExpectedAggregateVersion, payload)
-	if err != nil {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	return draftScopedCommand(command.CommandID, gameID, draftActionMakePrimary, command.Target, fingerprint)
+	return draftMutationScope(draftCommand{
+		id: command.CommandID, owner: AuthenticatedDraftOwner(command.Principal), target: command.Target,
+		expectedVersion: command.ExpectedAggregateVersion, action: draftActionMakePrimary, payload: draftPrimaryPayload{OtherDraftID: previous},
+	}, gameID)
 }
 
 func DraftUpdateScope(command DraftUpdateCommand, gameID string) (DraftScopedCommand, error) {
-	fingerprint, err := DraftCommandFingerprint(command.Principal, draftActionUpdate, command.Target, command.ExpectedAggregateVersion, command.Patch)
-	if err != nil || gameID != chessRaidersGameID {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	return draftScopedCommand(command.CommandID, gameID, draftActionUpdate, command.Target, fingerprint)
+	return DraftOwnerUpdateScope(DraftOwnerUpdateCommand{
+		CommandID: command.CommandID, Principal: AuthenticatedDraftOwner(command.Principal), Target: command.Target,
+		ExpectedAggregateVersion: command.ExpectedAggregateVersion, Patch: command.Patch,
+	}, gameID)
 }
 
 func ProvisionalDraftUpdateScope(command ProvisionalDraftUpdateCommand, gameID string) (DraftScopedCommand, error) {
@@ -255,19 +219,17 @@ func ProvisionalDraftUpdateScope(command ProvisionalDraftUpdateCommand, gameID s
 }
 
 func DraftOwnerUpdateScope(command DraftOwnerUpdateCommand, gameID string) (DraftScopedCommand, error) {
-	fingerprint, err := DraftOwnerCommandFingerprint(command.Principal, draftActionUpdate, command.Target, command.ExpectedAggregateVersion, command.Patch)
-	if err != nil || gameID != chessRaidersGameID {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	return draftScopedCommand(command.CommandID, gameID, draftActionUpdate, command.Target, fingerprint)
+	return draftMutationScope(draftCommand{
+		id: command.CommandID, owner: command.Principal, target: command.Target,
+		expectedVersion: command.ExpectedAggregateVersion, action: draftActionUpdate, payload: command.Patch,
+	}, gameID)
 }
 
 func DraftAbandonScope(command DraftAbandonCommand, gameID string) (DraftScopedCommand, error) {
-	fingerprint, err := DraftCommandFingerprint(command.Principal, draftActionAbandon, command.Target, command.ExpectedAggregateVersion, struct{}{})
-	if err != nil || gameID != chessRaidersGameID {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	return draftScopedCommand(command.CommandID, gameID, draftActionAbandon, command.Target, fingerprint)
+	return DraftOwnerAbandonScope(DraftOwnerAbandonCommand{
+		CommandID: command.CommandID, Principal: AuthenticatedDraftOwner(command.Principal), Target: command.Target,
+		ExpectedAggregateVersion: command.ExpectedAggregateVersion,
+	}, gameID)
 }
 
 func ProvisionalDraftAbandonScope(command ProvisionalDraftAbandonCommand, gameID string) (DraftScopedCommand, error) {
@@ -278,19 +240,17 @@ func ProvisionalDraftAbandonScope(command ProvisionalDraftAbandonCommand, gameID
 }
 
 func DraftOwnerAbandonScope(command DraftOwnerAbandonCommand, gameID string) (DraftScopedCommand, error) {
-	fingerprint, err := DraftOwnerCommandFingerprint(command.Principal, draftActionAbandon, command.Target, command.ExpectedAggregateVersion, struct{}{})
-	if err != nil || gameID != chessRaidersGameID {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	return draftScopedCommand(command.CommandID, gameID, draftActionAbandon, command.Target, fingerprint)
+	return draftMutationScope(draftCommand{
+		id: command.CommandID, owner: command.Principal, target: command.Target,
+		expectedVersion: command.ExpectedAggregateVersion, action: draftActionAbandon, payload: struct{}{},
+	}, gameID)
 }
 
 func DraftSubmitScope(command DraftSubmitCommand, gameID string) (DraftScopedCommand, error) {
-	fingerprint, err := DraftCommandFingerprint(command.Principal, draftActionSubmit, command.Target, command.ExpectedAggregateVersion, struct{}{})
-	if err != nil || gameID != chessRaidersGameID {
-		return DraftScopedCommand{}, ErrInvalidDraftCommand
-	}
-	return draftScopedCommand(command.CommandID, gameID, draftActionSubmit, command.Target, fingerprint)
+	return draftMutationScope(draftCommand{
+		id: command.CommandID, owner: AuthenticatedDraftOwner(command.Principal), target: command.Target,
+		expectedVersion: command.ExpectedAggregateVersion, action: draftActionSubmit, payload: struct{}{},
+	}, gameID)
 }
 
 func draftScopedCommand(commandID, gameID, action string, target DraftID, fingerprint string) (DraftScopedCommand, error) {
@@ -302,11 +262,7 @@ func draftScopedCommand(commandID, gameID, action string, target DraftID, finger
 }
 
 func DraftScopeFromStartReceipt(gameID string, receipt DraftStartReceipt) (DraftScopedCommand, error) {
-	command, _, err := DraftStartCommandFromReceipt(gameID, receipt)
-	if err != nil {
-		return DraftScopedCommand{}, err
-	}
-	return draftScopedCommand(command.CommandID, gameID, draftStartOrResumeAction, command.DraftID, receipt.Fingerprint)
+	return DraftScopeFromCreationReceipt(gameID, DraftCreationReceipt{Receipt: receipt})
 }
 
 // DraftScopeFromCreationReceipt preserves the explicit M2 creation action in
