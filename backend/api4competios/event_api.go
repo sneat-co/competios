@@ -33,11 +33,7 @@ func servePublicEvents(c Config, w http.ResponseWriter, r *http.Request, p []str
 		writeError(w, http.StatusNotFound, "not_found")
 		return true
 	}
-	if err != nil {
-		writeApplicationError(w, err, false)
-		return true
-	}
-	writePublicJSON(w, r, value, "")
+	answerPublic(w, r, value, err)
 	return true
 }
 
@@ -85,17 +81,13 @@ func servePublicEventRoute(c Config, w http.ResponseWriter, r *http.Request, p [
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return true
 	}
-	decoded, err := base64.RawURLEncoding.DecodeString(p[1])
-	if err != nil || base64.RawURLEncoding.EncodeToString(decoded) != p[1] || !validPublicEventRouteLookup(string(decoded)) {
+	path, ok := decodeCanonicalSegment(p[1])
+	if !ok || !validPublicEventRouteLookup(path) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return true
 	}
-	value, err := application.PublicEventRoute(r.Context(), string(decoded))
-	if err != nil {
-		writeApplicationError(w, err, false)
-		return true
-	}
-	writePublicJSON(w, r, value, "")
+	value, err := application.PublicEventRoute(r.Context(), path)
+	answerPublic(w, r, value, err)
 	return true
 }
 
@@ -107,21 +99,16 @@ func serveEventOwnerSpaces(c Config, w http.ResponseWriter, r *http.Request, p [
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return true
 	}
-	application, ok := c.Application.(EventApplication)
-	if !ok || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
+	application, ok := protectedApplication[EventApplication](c, w)
+	if !ok {
 		return true
 	}
-	principal, _, authenticated := authenticate(c, w, r, "organiser.event-spaces")
+	principal, authenticated := authenticate(c, w, r, "organiser.event-spaces")
 	if !authenticated {
 		return true
 	}
 	value, err := application.EventOwnerSpaces(r.Context(), principal)
-	if err != nil {
-		writeApplicationError(w, err, true)
-		return true
-	}
-	writePrivateJSON(w, http.StatusOK, value)
+	answer(w, http.StatusOK, value, err)
 	return true
 }
 
@@ -133,12 +120,11 @@ func serveOrganiserEvents(c Config, w http.ResponseWriter, r *http.Request, p []
 	if len(p) < 2 || p[0] != "organiser" || (p[1] != "events" && p[1] != "event-paths") {
 		return false
 	}
-	application, ok := c.Application.(EventApplication)
-	if !ok || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
+	application, ok := protectedApplication[EventApplication](c, w)
+	if !ok {
 		return true
 	}
-	principal, _, authenticated := authenticate(c, w, r, "organiser.events")
+	principal, authenticated := authenticate(c, w, r, "organiser.events")
 	if !authenticated {
 		return true
 	}
@@ -154,12 +140,12 @@ func serveOrganiserEvents(c Config, w http.ResponseWriter, r *http.Request, p []
 		}
 		value, err = application.OrganiserEvents(r.Context(), principal, spaceID)
 	case r.Method == http.MethodGet && len(p) == 3 && p[1] == "event-paths":
-		decoded, decodeErr := base64.RawURLEncoding.DecodeString(p[2])
-		if decodeErr != nil || base64.RawURLEncoding.EncodeToString(decoded) != p[2] || !validPublicEventRouteLookup(string(decoded)) || r.URL.RawQuery != "" {
+		path, canonical := decodeCanonicalSegment(p[2])
+		if !canonical || !validPublicEventRouteLookup(path) || r.URL.RawQuery != "" {
 			writeError(w, http.StatusNotFound, "not_found")
 			return true
 		}
-		value, err = application.OrganiserEventAtPath(r.Context(), principal, string(decoded))
+		value, err = application.OrganiserEventAtPath(r.Context(), principal, path)
 	case r.Method == http.MethodGet && len(p) == 3 && p[1] == "events" && validOpaquePathSegment(p[2]) && r.URL.RawQuery == "":
 		value, err = application.OrganiserEvent(r.Context(), principal, decodeOpaquePathSegment(p[2]))
 	case r.Method == http.MethodGet && len(p) == 4 && p[1] == "events" && validOpaquePathSegment(p[2]) && p[3] == "attendance" && r.URL.RawQuery == "":
@@ -173,115 +159,86 @@ func serveOrganiserEvents(c Config, w http.ResponseWriter, r *http.Request, p []
 		}
 		value, err = attendance.OrganiserEventAttendance(r.Context(), principal, decodeOpaquePathSegment(p[2]))
 	case r.Method == http.MethodPost && len(p) == 2 && p[1] == "events" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[createEventBody](w, r)
+		if !valid {
 			return true
 		}
-		var body createEventBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.CreateEvent(r.Context(), principal, CreateEventCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"),
+		value, err = application.CreateEvent(r.Context(), principal, CreateEventCommand{IdempotencyKey: key,
 			ExpectedVersion: body.ExpectedVersion, OwnerSpaceID: body.OwnerSpaceID, Slug: body.Slug, Name: body.Name,
 			Description: body.Description, Kind: body.Kind, SportKey: body.SportKey, OtherSport: body.OtherSport,
 			Tags: body.Tags, PrimaryTournament: body.PrimaryTournament})
 		status = http.StatusCreated
 	case r.Method == http.MethodPost && len(p) == 4 && p[1] == "events" && validOpaquePathSegment(p[2]) && p[3] == "tournaments" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[addTournamentBody](w, r)
+		if !valid {
 			return true
 		}
-		var body addTournamentBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.AddTournament(r.Context(), principal, AddTournamentCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"),
+		value, err = application.AddTournament(r.Context(), principal, AddTournamentCommand{IdempotencyKey: key,
 			EventID: decodeOpaquePathSegment(p[2]), ExpectedEventVersion: body.ExpectedEventVersion, Tournament: body.EventTournamentInput})
 		status = http.StatusCreated
 	case r.Method == http.MethodPost && len(p) == 4 && p[1] == "events" && validOpaquePathSegment(p[2]) && p[3] == "publish" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[publishEventBody](w, r)
+		if !valid {
 			return true
 		}
-		var body publishEventBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.PublishEvent(r.Context(), principal, PublishEventCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"),
+		value, err = application.PublishEvent(r.Context(), principal, PublishEventCommand{IdempotencyKey: key,
 			EventID: decodeOpaquePathSegment(p[2]), ExpectedEventVersion: body.ExpectedEventVersion, ExpectedTournamentVersions: body.ExpectedTournamentVersions})
 	case r.Method == http.MethodPost && validTournamentDeskPrefix(p) && len(p) == 6 && p[5] == "entries" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[enrollTournamentBody](w, r)
+		if !valid {
 			return true
 		}
-		var body enrollTournamentBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.EnrollTournament(r.Context(), principal, EnrollTournamentCommand{TournamentDeskRef: deskRefFromPath(p, r),
+		value, err = application.EnrollTournament(r.Context(), principal, EnrollTournamentCommand{TournamentDeskRef: deskRefFromPath(p, key),
 			ExpectedCompetitionVersion: body.ExpectedCompetitionVersion, EntryID: body.EntryID, ParticipantID: body.ParticipantID,
 			DisplayName: body.DisplayName, PublicDisplayName: body.PublicDisplayName, RosterUserIDs: body.RosterUserIDs})
 		status = http.StatusCreated
 	case r.Method == http.MethodPost && validTournamentDeskPrefix(p) && len(p) == 6 && p[5] == "lock" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[lockTournamentBody](w, r)
+		if !valid {
 			return true
 		}
-		var body lockTournamentBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.LockTournamentEnrollment(r.Context(), principal, LockTournamentEnrollmentCommand{TournamentDeskRef: deskRefFromPath(p, r),
+		value, err = application.LockTournamentEnrollment(r.Context(), principal, LockTournamentEnrollmentCommand{TournamentDeskRef: deskRefFromPath(p, key),
 			ExpectedCompetitionVersion: body.ExpectedCompetitionVersion, Policy: body.Policy, RandomSeed: body.RandomSeed,
 			AdminOrder: body.AdminOrder, RankingSnapshotID: body.RankingSnapshotID})
 	case r.Method == http.MethodPost && validTournamentContestDeskPath(p) && p[7] == "schedule" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[scheduleTournamentBody](w, r)
+		if !valid {
 			return true
 		}
-		var body scheduleTournamentBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.ScheduleTournamentContest(r.Context(), principal, ScheduleTournamentContestCommand{TournamentDeskRef: deskRefFromPath(p, r),
+		value, err = application.ScheduleTournamentContest(r.Context(), principal, ScheduleTournamentContestCommand{TournamentDeskRef: deskRefFromPath(p, key),
 			ExpectedCompetitionVersion: body.ExpectedCompetitionVersion, ContestID: decodeOpaquePathSegment(p[6]),
 			WindowStartsAt: body.WindowStartsAt, WindowEndsAt: body.WindowEndsAt, DeadlineAt: body.DeadlineAt})
 	case r.Method == http.MethodPost && validTournamentContestDeskPath(p) && p[7] == "schedule-confirmation" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[confirmTournamentScheduleBody](w, r)
+		if !valid {
 			return true
 		}
-		var body confirmTournamentScheduleBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.ConfirmTournamentSchedule(r.Context(), principal, ConfirmTournamentScheduleCommand{TournamentDeskRef: deskRefFromPath(p, r),
+		value, err = application.ConfirmTournamentSchedule(r.Context(), principal, ConfirmTournamentScheduleCommand{TournamentDeskRef: deskRefFromPath(p, key),
 			ExpectedCompetitionVersion: body.ExpectedCompetitionVersion, ContestID: decodeOpaquePathSegment(p[6]), StartsAt: body.StartsAt})
 	case r.Method == http.MethodPost && validTournamentContestDeskPath(p) && p[7] == "result" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
+		key, body, valid := keyedBody[recordTournamentResultBody](w, r)
+		if !valid {
 			return true
 		}
-		var body recordTournamentResultBody
-		if !decodeBody(w, r, &body) {
-			return true
-		}
-		value, err = application.RecordTournamentResult(r.Context(), principal, RecordTournamentResultCommand{TournamentDeskRef: deskRefFromPath(p, r),
+		value, err = application.RecordTournamentResult(r.Context(), principal, RecordTournamentResultCommand{TournamentDeskRef: deskRefFromPath(p, key),
 			ExpectedCompetitionVersion: body.ExpectedCompetitionVersion, ResultID: body.ResultID, ContestID: decodeOpaquePathSegment(p[6]), Placements: body.Placements})
 	default:
-		if r.Method != http.MethodGet && r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
-		} else {
-			writeError(w, http.StatusNotFound, "not_found")
-		}
+		writeError(w, http.StatusNotFound, "not_found")
 		return true
 	}
-	if err != nil {
-		writeApplicationError(w, err, true)
-		return true
-	}
-	writePrivateJSON(w, status, value)
+	answer(w, status, value, err)
 	return true
+}
+
+// keyedBody reads one Event-desk command: its canonical idempotency key first,
+// then its bounded strict JSON body. It has answered when it returns false.
+func keyedBody[Body any](w http.ResponseWriter, r *http.Request) (key string, body Body, ok bool) {
+	key = r.Header.Get("Idempotency-Key")
+	if !validKeyHeader(key) {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return key, body, false
+	}
+	return key, body, decodeBody(w, r, &body)
 }
 
 func validTournamentDeskPrefix(path []string) bool {
@@ -293,22 +250,28 @@ func validTournamentContestDeskPath(path []string) bool {
 	return len(path) == 8 && validTournamentDeskPrefix(path) && path[5] == "contests" && validOpaquePathSegment(path[6])
 }
 
-func deskRefFromPath(path []string, r *http.Request) TournamentDeskRef {
+func deskRefFromPath(path []string, key string) TournamentDeskRef {
 	return TournamentDeskRef{EventID: decodeOpaquePathSegment(path[2]), TournamentID: decodeOpaquePathSegment(path[4]),
-		IdempotencyKey: r.Header.Get("Idempotency-Key")}
+		IdempotencyKey: key}
 }
 
 // Opaque aggregate identifiers use one canonical base64url segment. This keeps
 // bytes that are valid in an identity but not in a URL path out of the route
 // shape without deriving or narrowing the underlying identity.
 func validOpaquePathSegment(value string) bool {
-	decoded, err := base64.RawURLEncoding.DecodeString(value)
-	return err == nil && base64.RawURLEncoding.EncodeToString(decoded) == value && validOpaqueTransportValue(string(decoded))
+	decoded, canonical := decodeCanonicalSegment(value)
+	return canonical && validOpaqueTransportValue(decoded)
 }
 
 func decodeOpaquePathSegment(value string) string {
-	decoded, _ := base64.RawURLEncoding.DecodeString(value)
-	return string(decoded)
+	decoded, _ := decodeCanonicalSegment(value)
+	return decoded
+}
+
+// decodeCanonicalSegment accepts exactly one spelling of every value.
+func decodeCanonicalSegment(value string) (string, bool) {
+	decoded, err := base64.RawURLEncoding.DecodeString(value)
+	return string(decoded), err == nil && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 
 func validOpaqueTransportValue(value string) bool {

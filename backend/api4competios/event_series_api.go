@@ -16,11 +16,7 @@ func servePublicEventSeries(c Config, w http.ResponseWriter, r *http.Request, p 
 		return true
 	}
 	value, err := application.PublicEventSeries(r.Context(), p[1])
-	if err != nil {
-		writeApplicationError(w, err, false)
-		return true
-	}
-	writePublicJSON(w, r, value, "")
+	answerPublic(w, r, value, err)
 	return true
 }
 
@@ -32,12 +28,11 @@ func serveOrganiserSeries(c Config, w http.ResponseWriter, r *http.Request, p []
 	if !organiserSeriesRoute(p) {
 		return false
 	}
-	application, ok := c.Application.(EventSeriesApplication)
-	if !ok || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
+	application, ok := protectedApplication[EventSeriesApplication](c, w)
+	if !ok {
 		return true
 	}
-	principal, _, authenticated := authenticate(c, w, r, "organiser.series")
+	principal, authenticated := authenticate(c, w, r, "organiser.series")
 	if !authenticated {
 		return true
 	}
@@ -50,47 +45,31 @@ func serveOrganiserSeries(c Config, w http.ResponseWriter, r *http.Request, p []
 	case r.Method == http.MethodGet && len(p) == 3 && p[1] == "series" && validOpaquePathSegment(p[2]) && r.URL.RawQuery == "":
 		value, err = application.OrganiserEventSeries(r.Context(), principal, decodeOpaquePathSegment(p[2]))
 	case r.Method == http.MethodPost && len(p) == 4 && p[1] == "events" && validOpaquePathSegment(p[2]) && p[3] == "series" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return true
-		}
-		var body createSeriesFromEventBody
-		if !decodeBody(w, r, &body) {
+		key, body, valid := keyedBody[createSeriesFromEventBody](w, r)
+		if !valid {
 			return true
 		}
 		value, err = application.CreateSeriesFromEvent(r.Context(), principal, CreateSeriesFromEventCommand{
-			IdempotencyKey: r.Header.Get("Idempotency-Key"), EventID: decodeOpaquePathSegment(p[2]),
+			IdempotencyKey: key, EventID: decodeOpaquePathSegment(p[2]),
 			ExpectedEventVersion: body.ExpectedEventVersion, Slug: body.Slug, Name: body.Name,
 			ScoringPolicyID: body.ScoringPolicyID, ScoringPolicyVersion: body.ScoringPolicyVersion,
 			Edition: body.Edition})
 		status = http.StatusCreated
 	case r.Method == http.MethodPost && len(p) == 4 && p[1] == "series" && validOpaquePathSegment(p[2]) && p[3] == "editions" && r.URL.RawQuery == "":
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return true
-		}
-		var body addEventToSeriesBody
-		if !decodeBody(w, r, &body) {
+		key, body, valid := keyedBody[addEventToSeriesBody](w, r)
+		if !valid {
 			return true
 		}
 		value, err = application.AddEventToSeries(r.Context(), principal, AddEventToSeriesCommand{
-			IdempotencyKey: r.Header.Get("Idempotency-Key"), SeriesSpaceID: decodeOpaquePathSegment(p[2]),
+			IdempotencyKey: key, SeriesSpaceID: decodeOpaquePathSegment(p[2]),
 			ExpectedSeriesVersion: body.ExpectedSeriesVersion, EventID: body.EventID,
 			ExpectedEventVersion: body.ExpectedEventVersion, Edition: body.Edition})
 		status = http.StatusCreated
 	default:
-		if r.Method != http.MethodGet && r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
-		} else {
-			writeError(w, http.StatusNotFound, "not_found")
-		}
+		writeError(w, http.StatusNotFound, "not_found")
 		return true
 	}
-	if err != nil {
-		writeApplicationError(w, err, true)
-		return true
-	}
-	writePrivateJSON(w, status, value)
+	answer(w, status, value, err)
 	return true
 }
 

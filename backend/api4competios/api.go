@@ -54,10 +54,8 @@ func (v PublicDatesDTO) MarshalJSON() ([]byte, error) {
 	if v.NotAnnounced {
 		return json.Marshal("not-announced")
 	}
-	return json.Marshal(struct {
-		StartsAt string `json:"startsAt"`
-		EndsAt   string `json:"endsAt,omitempty"`
-	}{StartsAt: v.StartsAt, EndsAt: v.EndsAt})
+	type announced PublicDatesDTO
+	return json.Marshal(announced(v))
 }
 
 type PublicCapacityDTO struct {
@@ -661,11 +659,7 @@ func servePublic(c Config, w http.ResponseWriter, r *http.Request, p []string) {
 		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
-	if err != nil {
-		writeApplicationError(w, err, false)
-		return
-	}
-	writePublicJSON(w, r, value, revision(value))
+	answerPublic(w, r, value, err)
 }
 
 func serveProtected(c Config, w http.ResponseWriter, r *http.Request, p []string) {
@@ -687,8 +681,8 @@ func serveProtected(c Config, w http.ResponseWriter, r *http.Request, p []string
 	if serveParticipantRegistrations(c, w, r, p) {
 		return
 	}
-	if c.Application == nil || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
+	application, ok := protectedApplication[Application](c, w)
+	if !ok {
 		return
 	}
 	route, found := classifyProtectedRoute(r.Method, p)
@@ -696,373 +690,217 @@ func serveProtected(c Config, w http.ResponseWriter, r *http.Request, p []string
 		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
-	principal, _, ok := authenticate(c, w, r, route.rateLimitKey)
+	principal, ok := authenticate(c, w, r, route.rateLimitKey)
 	if !ok {
 		return
 	}
-	switch route.kind {
-	case protectedRouteSubmit:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body submitBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validSubmit(body) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		command := SubmitCreatorApplicationCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), EditionSlug: body.EditionSlug, DisplayName: body.DisplayName, Platform: body.Platform, ChannelURL: body.ChannelURL, CoarseRegion: body.CoarseRegion, Category: body.Category, Contact: body.Contact, Motivation: body.Motivation, QualifierPlan: body.QualifierPlan, ListingConsent: body.ListingConsent, MetricsConsent: body.MetricsConsent, ApplicationNoticeAccepted: body.ApplicationNoticeAccepted, ApplicationNoticeVersion: body.ApplicationNoticeVersion, InitialMetrics: mapInitialMetrics(body.InitialMetrics)}
-		value, err := c.Application.SubmitCreatorApplication(r.Context(), principal, route.seriesSlug, command)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusAccepted, value)
-	case protectedRouteMe:
-		editionSlug, valid := selectedEdition(r.URL.RawQuery)
-		if !valid {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.MyCreatorApplication(r.Context(), principal, route.seriesSlug, editionSlug)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteWithdraw:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body withdrawBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validWithdraw(body) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.WithdrawCreatorApplication(r.Context(), principal, route.seriesSlug, WithdrawCreatorApplicationCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, Reason: body.Reason})
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteProfile:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body profileBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validProfile(body) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.UpdateCreatorProfile(r.Context(), principal, route.seriesSlug, CreatorProfileCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, DisplayName: body.DisplayName, Platform: body.Platform, ChannelURL: body.ChannelURL, CoarseRegion: body.CoarseRegion, Category: body.Category})
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteConsents:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body consentsBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validConsents(body) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.UpdateCreatorConsents(r.Context(), principal, route.seriesSlug, CreatorConsentsCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, ListingConsent: *body.ListingConsent, MetricsConsent: *body.MetricsConsent})
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteMetric:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body metricBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validMetric(body) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.ReportCreatorMetric(r.Context(), principal, route.seriesSlug, CreatorMetricCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, Type: body.Type, ExactValue: body.ExactValue})
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteQueue:
-		page, valid := reviewerQueuePage(r.URL.RawQuery)
-		if !valid {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.CreatorApplicationQueue(r.Context(), principal, route.seriesSlug, page)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteReview:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body reviewBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validReview(body) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.ReviewCreatorApplication(r.Context(), principal, route.seriesSlug, route.creatorID, ReviewCreatorApplicationCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, State: body.State, Reason: body.Reason, ReviewerNotes: body.ReviewerNotes})
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteModerateListing:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body moderateListingBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.Hidden == nil {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.ModerateCreatorPublicListing(r.Context(), principal, route.seriesSlug, route.creatorID, ModeratePublicListingCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, Hidden: *body.Hidden})
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteCommitment:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body commitmentBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validCommitment(body, route.action) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.Commitment(r.Context(), principal, route.seriesSlug, route.creatorID, route.editionSlug, CommitmentCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, Action: route.action, TermsVersion: body.TermsVersion, Reason: body.Reason})
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteOrganiserOperationsWorkspace:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		value, err := c.Application.OrganiserOperationsWorkspace(r.Context(), principal, route.seriesSlug, route.editionSlug)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteOrganiserOperation:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body organiserOperationBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		expectedVersion, validVersion := expectedVersion(r, body.ExpectedVersion)
-		body.ExpectedVersion = expectedVersion
-		if !validVersion || !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validOrganiserOperation(body, route.action) {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		command := OrganiserOperationCommand{Action: OrganiserOperationAction(route.action), IdempotencyKey: r.Header.Get("Idempotency-Key"), ExpectedVersion: body.ExpectedVersion, SelectionHandle: body.SelectionHandle}
-		value, err := c.Application.OrganiserOperation(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusOK, value)
-	case protectedRouteOfflineEnrollEntry:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body enrollOrganiserEntryBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || !validID(body.EntryID) || !validText(body.DisplayName, 120, true) || body.ExpectedVersion < 0 {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		command := EnrollOrganiserEntryCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), EntryID: body.EntryID, DisplayName: body.DisplayName}
-		value, err := c.Application.EnrollOrganiserEntry(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusAccepted, value)
-	case protectedRouteOfflineRequestSchedule:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body requestMatchScheduleBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || body.WindowStartsAt == "" || body.WindowEndsAt == "" || body.DeadlineAt == "" || body.ExpectedVersion < 0 {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		command := RequestMatchScheduleCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ContestID: body.ContestID, WindowStartsAt: body.WindowStartsAt, WindowEndsAt: body.WindowEndsAt, DeadlineAt: body.DeadlineAt}
-		value, err := c.Application.RequestMatchSchedule(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusAccepted, value)
-	case protectedRouteOfflineConfirmSchedule:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body confirmMatchScheduleBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || body.StartsAt == "" || body.ExpectedVersion < 0 {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		command := ConfirmMatchScheduleCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ContestID: body.ContestID, StartsAt: body.StartsAt}
-		value, err := c.Application.ConfirmMatchSchedule(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusAccepted, value)
-	case protectedRouteOfflineRecordResult:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body recordOrganiserResultBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || !validID(body.ResultID) || len(body.Placements) < 1 || body.ExpectedVersion < 0 {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		placements := make([]PlacementInput, len(body.Placements))
-		for i, p := range body.Placements {
-			placements[i] = PlacementInput(p)
-		}
-		command := RecordOrganiserResultCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), ResultID: body.ResultID, ContestID: body.ContestID, Placements: placements}
-		value, err := c.Application.RecordOrganiserResult(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusAccepted, value)
-	case protectedRouteOfflineAdjudicate:
-		if r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		var body adjudicateContestBody
-		if !decodeBody(w, r, &body) {
-			return
-		}
-		if !validKeyHeader(r.Header.Get("Idempotency-Key")) || body.ContestID != route.contestID || !validID(body.AdjudicationID) || !validAdjudicationAction(body.Action) || body.Reason == "" || body.ExpectedRevision < 1 || body.ExpectedVersion < 0 {
-			writeError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		placements := make([]PlacementInput, len(body.Placements))
-		for i, p := range body.Placements {
-			placements[i] = PlacementInput(p)
-		}
-		command := AdjudicateContestCommand{IdempotencyKey: r.Header.Get("Idempotency-Key"), AdjudicationID: body.AdjudicationID, ContestID: body.ContestID, Action: body.Action, Reason: body.Reason, ExpectedRevision: body.ExpectedRevision, ForfeitedEntryID: body.ForfeitedEntryID, Placements: placements}
-		value, err := c.Application.AdjudicateContest(r.Context(), principal, route.seriesSlug, route.editionSlug, command)
-		if err != nil {
-			writeApplicationError(w, err, true)
-			return
-		}
-		writePrivateJSON(w, http.StatusAccepted, value)
-	default:
-		writeError(w, http.StatusNotFound, "not_found")
-	}
+	route.serve(protectedCall{protectedRoute: route, application: application, principal: principal, w: w, r: r})
 }
 
-type protectedRouteKind uint8
+// protectedApplication returns the capability a protected route needs, or
+// answers that the route is unavailable when the application does not offer it
+// or a port that guards every protected route is missing.
+func protectedApplication[A any](c Config, w http.ResponseWriter) (A, bool) {
+	application, ok := c.Application.(A)
+	if !ok || c.BearerVerifier == nil || c.ClientKeyResolver == nil || c.RateLimiter == nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable")
+		return application, false
+	}
+	return application, true
+}
 
-const (
-	protectedRouteSubmit protectedRouteKind = iota + 1
-	protectedRouteMe
-	protectedRouteWithdraw
-	protectedRouteProfile
-	protectedRouteConsents
-	protectedRouteMetric
-	protectedRouteQueue
-	protectedRouteReview
-	protectedRouteModerateListing
-	protectedRouteCommitment
-	protectedRouteOrganiserOperationsWorkspace
-	protectedRouteOrganiserOperation
-	// Offline organiser pilot routes.
-	protectedRouteOfflineEnrollEntry
-	protectedRouteOfflineRequestSchedule
-	protectedRouteOfflineConfirmSchedule
-	protectedRouteOfflineRecordResult
-	protectedRouteOfflineAdjudicate
-)
+// answer writes the outcome of one protected application call.
+func answer[Result any](w http.ResponseWriter, status int, value Result, err error) {
+	if err != nil {
+		writeApplicationError(w, err, true)
+		return
+	}
+	writePrivateJSON(w, status, value)
+}
+
+// answerPublic writes the outcome of one anonymous application call.
+func answerPublic(w http.ResponseWriter, r *http.Request, value any, err error) {
+	if err != nil {
+		writeApplicationError(w, err, false)
+		return
+	}
+	writePublicJSON(w, r, value, revision(value))
+}
+
+// protectedCall is one authenticated request to a classified route.
+type protectedCall struct {
+	protectedRoute
+	application Application
+	principal   Principal
+	w           http.ResponseWriter
+	r           *http.Request
+}
+
+func (call protectedCall) refuse() { writeError(call.w, http.StatusBadRequest, "invalid_request") }
+
+// serveCommand is the one path every command body takes: no query, a bounded
+// strict JSON body, a canonical idempotency key, and the route's own rule. Only
+// then does the application see it. valid may complete the body, which is how
+// an If-Match version reaches it.
+func serveCommand[Body, Result any](call protectedCall, status int, valid func(*Body) bool, apply func(key string, body Body) (Result, error)) {
+	if call.r.URL.RawQuery != "" {
+		call.refuse()
+		return
+	}
+	var body Body
+	if !decodeBody(call.w, call.r, &body) {
+		return
+	}
+	key := call.r.Header.Get("Idempotency-Key")
+	if !validKeyHeader(key) || !valid(&body) {
+		call.refuse()
+		return
+	}
+	value, err := apply(key, body)
+	answer(call.w, status, value, err)
+}
+
+func serveSubmit(call protectedCall) {
+	serveCommand(call, http.StatusAccepted, func(body *submitBody) bool { return validSubmit(*body) }, func(key string, body submitBody) (MutationDTO, error) {
+		return call.application.SubmitCreatorApplication(call.r.Context(), call.principal, call.seriesSlug, SubmitCreatorApplicationCommand{IdempotencyKey: key, EditionSlug: body.EditionSlug, DisplayName: body.DisplayName, Platform: body.Platform, ChannelURL: body.ChannelURL, CoarseRegion: body.CoarseRegion, Category: body.Category, Contact: body.Contact, Motivation: body.Motivation, QualifierPlan: body.QualifierPlan, ListingConsent: body.ListingConsent, MetricsConsent: body.MetricsConsent, ApplicationNoticeAccepted: body.ApplicationNoticeAccepted, ApplicationNoticeVersion: body.ApplicationNoticeVersion, InitialMetrics: mapInitialMetrics(body.InitialMetrics)})
+	})
+}
+
+func serveMe(call protectedCall) {
+	editionSlug, valid := selectedEdition(call.r.URL.RawQuery)
+	if !valid {
+		call.refuse()
+		return
+	}
+	value, err := call.application.MyCreatorApplication(call.r.Context(), call.principal, call.seriesSlug, editionSlug)
+	answer(call.w, http.StatusOK, value, err)
+}
+
+func serveQueue(call protectedCall) {
+	page, valid := reviewerQueuePage(call.r.URL.RawQuery)
+	if !valid {
+		call.refuse()
+		return
+	}
+	value, err := call.application.CreatorApplicationQueue(call.r.Context(), call.principal, call.seriesSlug, page)
+	answer(call.w, http.StatusOK, value, err)
+}
+
+func serveWithdraw(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *withdrawBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && validText(body.Reason, 2000, false)
+	}, func(key string, body withdrawBody) (MutationDTO, error) {
+		return call.application.WithdrawCreatorApplication(call.r.Context(), call.principal, call.seriesSlug, WithdrawCreatorApplicationCommand{IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, Reason: body.Reason})
+	})
+}
+
+func serveProfile(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *profileBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && validProfile(*body)
+	}, func(key string, body profileBody) (MutationDTO, error) {
+		return call.application.UpdateCreatorProfile(call.r.Context(), call.principal, call.seriesSlug, CreatorProfileCommand{IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, DisplayName: body.DisplayName, Platform: body.Platform, ChannelURL: body.ChannelURL, CoarseRegion: body.CoarseRegion, Category: body.Category})
+	})
+}
+
+func serveConsents(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *consentsBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && body.ListingConsent != nil && body.MetricsConsent != nil
+	}, func(key string, body consentsBody) (MutationDTO, error) {
+		return call.application.UpdateCreatorConsents(call.r.Context(), call.principal, call.seriesSlug, CreatorConsentsCommand{IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, ListingConsent: *body.ListingConsent, MetricsConsent: *body.MetricsConsent})
+	})
+}
+
+func serveMetric(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *metricBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && validMetric(*body)
+	}, func(key string, body metricBody) (MutationDTO, error) {
+		return call.application.ReportCreatorMetric(call.r.Context(), call.principal, call.seriesSlug, CreatorMetricCommand{IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, Type: body.Type, ExactValue: body.ExactValue})
+	})
+}
+
+func serveReview(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *reviewBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && validReview(*body)
+	}, func(key string, body reviewBody) (MutationDTO, error) {
+		return call.application.ReviewCreatorApplication(call.r.Context(), call.principal, call.seriesSlug, call.creatorID, ReviewCreatorApplicationCommand{IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, State: body.State, Reason: body.Reason, ReviewerNotes: body.ReviewerNotes})
+	})
+}
+
+func serveModerateListing(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *moderateListingBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && body.Hidden != nil
+	}, func(key string, body moderateListingBody) (MutationDTO, error) {
+		return call.application.ModerateCreatorPublicListing(call.r.Context(), call.principal, call.seriesSlug, call.creatorID, ModeratePublicListingCommand{IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, Hidden: *body.Hidden})
+	})
+}
+
+func serveCommitment(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *commitmentBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && validCommitment(*body, call.action)
+	}, func(key string, body commitmentBody) (MutationDTO, error) {
+		return call.application.Commitment(call.r.Context(), call.principal, call.seriesSlug, call.creatorID, call.editionSlug, CommitmentCommand{IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, Action: call.action, TermsVersion: body.TermsVersion, Reason: body.Reason})
+	})
+}
+
+func serveOrganiserOperationsWorkspace(call protectedCall) {
+	if call.r.URL.RawQuery != "" {
+		call.refuse()
+		return
+	}
+	value, err := call.application.OrganiserOperationsWorkspace(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug)
+	answer(call.w, http.StatusOK, value, err)
+}
+
+func serveOrganiserOperation(call protectedCall) {
+	serveCommand(call, http.StatusOK, func(body *organiserOperationBody) bool {
+		return resolveVersion(call.r, &body.ExpectedVersion) && validSelectionHandle(body.SelectionHandle)
+	}, func(key string, body organiserOperationBody) (OrganiserOperationDTO, error) {
+		return call.application.OrganiserOperation(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, OrganiserOperationCommand{Action: OrganiserOperationAction(call.action), IdempotencyKey: key, ExpectedVersion: body.ExpectedVersion, SelectionHandle: body.SelectionHandle})
+	})
+}
+
+func serveOfflineEnrollEntry(call protectedCall) {
+	serveCommand(call, http.StatusAccepted, func(body *enrollOrganiserEntryBody) bool {
+		return validID(body.EntryID) && validText(body.DisplayName, 120, true) && body.ExpectedVersion >= 0
+	}, func(key string, body enrollOrganiserEntryBody) (OfflineMutationDTO, error) {
+		return call.application.EnrollOrganiserEntry(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, EnrollOrganiserEntryCommand{IdempotencyKey: key, EntryID: body.EntryID, DisplayName: body.DisplayName})
+	})
+}
+
+func serveOfflineRequestSchedule(call protectedCall) {
+	serveCommand(call, http.StatusAccepted, func(body *requestMatchScheduleBody) bool {
+		return body.ContestID == call.contestID && body.WindowStartsAt != "" && body.WindowEndsAt != "" && body.DeadlineAt != "" && body.ExpectedVersion >= 0
+	}, func(key string, body requestMatchScheduleBody) (OfflineMutationDTO, error) {
+		return call.application.RequestMatchSchedule(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, RequestMatchScheduleCommand{IdempotencyKey: key, ContestID: body.ContestID, WindowStartsAt: body.WindowStartsAt, WindowEndsAt: body.WindowEndsAt, DeadlineAt: body.DeadlineAt})
+	})
+}
+
+func serveOfflineConfirmSchedule(call protectedCall) {
+	serveCommand(call, http.StatusAccepted, func(body *confirmMatchScheduleBody) bool {
+		return body.ContestID == call.contestID && body.StartsAt != "" && body.ExpectedVersion >= 0
+	}, func(key string, body confirmMatchScheduleBody) (OfflineMutationDTO, error) {
+		return call.application.ConfirmMatchSchedule(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, ConfirmMatchScheduleCommand{IdempotencyKey: key, ContestID: body.ContestID, StartsAt: body.StartsAt})
+	})
+}
+
+func serveOfflineRecordResult(call protectedCall) {
+	serveCommand(call, http.StatusAccepted, func(body *recordOrganiserResultBody) bool {
+		return body.ContestID == call.contestID && validID(body.ResultID) && len(body.Placements) > 0 && body.ExpectedVersion >= 0
+	}, func(key string, body recordOrganiserResultBody) (OfflineMutationDTO, error) {
+		return call.application.RecordOrganiserResult(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, RecordOrganiserResultCommand{IdempotencyKey: key, ResultID: body.ResultID, ContestID: body.ContestID, Placements: body.Placements})
+	})
+}
+
+func serveOfflineAdjudicate(call protectedCall) {
+	serveCommand(call, http.StatusAccepted, func(body *adjudicateContestBody) bool {
+		return body.ContestID == call.contestID && validID(body.AdjudicationID) && validAdjudicationAction(body.Action) && body.Reason != "" && body.ExpectedRevision > 0 && body.ExpectedVersion >= 0
+	}, func(key string, body adjudicateContestBody) (OfflineMutationDTO, error) {
+		return call.application.AdjudicateContest(call.r.Context(), call.principal, call.seriesSlug, call.editionSlug, AdjudicateContestCommand{IdempotencyKey: key, AdjudicationID: body.AdjudicationID, ContestID: body.ContestID, Action: body.Action, Reason: body.Reason, ExpectedRevision: body.ExpectedRevision, ForfeitedEntryID: body.ForfeitedEntryID, Placements: body.Placements})
+	})
+}
 
 type protectedRoute struct {
-	kind         protectedRouteKind
+	serve        func(protectedCall)
 	rateLimitKey string
 	seriesSlug   string
 	creatorID    string
@@ -1077,11 +915,11 @@ func classifyProtectedRoute(method string, p []string) (protectedRoute, bool) {
 	}
 	base := protectedRoute{seriesSlug: p[1]}
 	if len(p) == 5 && method == http.MethodGet && p[2] == "editions" && validSlug(p[3]) && p[4] == "organiser-operations" {
-		base.kind, base.rateLimitKey, base.editionSlug = protectedRouteOrganiserOperationsWorkspace, "organiser-operations.workspace", p[3]
+		base.serve, base.rateLimitKey, base.editionSlug = serveOrganiserOperationsWorkspace, "organiser-operations.workspace", p[3]
 		return base, true
 	}
 	if len(p) == 6 && method == http.MethodPost && p[2] == "editions" && validSlug(p[3]) && p[4] == "organiser-operations" && validOrganiserOperationAction(p[5]) {
-		base.kind, base.rateLimitKey, base.editionSlug, base.action = protectedRouteOrganiserOperation, "organiser-operations."+p[5], p[3], p[5]
+		base.serve, base.rateLimitKey, base.editionSlug, base.action = serveOrganiserOperation, "organiser-operations."+p[5], p[3], p[5]
 		return base, true
 	}
 	// Offline organiser pilot routes: /v1/series/{slug}/editions/{editionSlug}/offline/...
@@ -1089,19 +927,19 @@ func classifyProtectedRoute(method string, p []string) (protectedRoute, bool) {
 		base.editionSlug = p[3]
 		switch {
 		case len(p) == 6 && p[5] == "entries":
-			base.kind, base.rateLimitKey = protectedRouteOfflineEnrollEntry, "offline.enroll"
+			base.serve, base.rateLimitKey = serveOfflineEnrollEntry, "offline.enroll"
 			return base, true
 		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "request-schedule":
-			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineRequestSchedule, "offline.request-schedule", p[6]
+			base.serve, base.rateLimitKey, base.contestID = serveOfflineRequestSchedule, "offline.request-schedule", p[6]
 			return base, true
 		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "confirm-schedule":
-			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineConfirmSchedule, "offline.confirm-schedule", p[6]
+			base.serve, base.rateLimitKey, base.contestID = serveOfflineConfirmSchedule, "offline.confirm-schedule", p[6]
 			return base, true
 		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "result":
-			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineRecordResult, "offline.result", p[6]
+			base.serve, base.rateLimitKey, base.contestID = serveOfflineRecordResult, "offline.result", p[6]
 			return base, true
 		case len(p) == 8 && p[5] == "contests" && validID(p[6]) && p[7] == "adjudication":
-			base.kind, base.rateLimitKey, base.contestID = protectedRouteOfflineAdjudicate, "offline.adjudicate", p[6]
+			base.serve, base.rateLimitKey, base.contestID = serveOfflineAdjudicate, "offline.adjudicate", p[6]
 			return base, true
 		}
 	}
@@ -1110,75 +948,56 @@ func classifyProtectedRoute(method string, p []string) (protectedRoute, bool) {
 	}
 	switch {
 	case len(p) == 3 && method == http.MethodPost:
-		base.kind, base.rateLimitKey = protectedRouteSubmit, "creator-applications.submit"
+		base.serve, base.rateLimitKey = serveSubmit, "creator-applications.submit"
 	case len(p) == 3 && method == http.MethodGet:
-		base.kind, base.rateLimitKey = protectedRouteQueue, "creator-applications.queue"
+		base.serve, base.rateLimitKey = serveQueue, "creator-applications.queue"
 	case len(p) == 4 && method == http.MethodGet && p[3] == "me":
-		base.kind, base.rateLimitKey = protectedRouteMe, "creator-applications.me"
+		base.serve, base.rateLimitKey = serveMe, "creator-applications.me"
 	case len(p) == 5 && method == http.MethodPost && p[3] == "me" && p[4] == "withdraw":
-		base.kind, base.rateLimitKey = protectedRouteWithdraw, "creator-applications.withdraw"
+		base.serve, base.rateLimitKey = serveWithdraw, "creator-applications.withdraw"
 	case len(p) == 5 && method == http.MethodPost && p[3] == "me" && p[4] == "profile":
-		base.kind, base.rateLimitKey = protectedRouteProfile, "creator-applications.profile"
+		base.serve, base.rateLimitKey = serveProfile, "creator-applications.profile"
 	case len(p) == 5 && method == http.MethodPost && p[3] == "me" && p[4] == "consents":
-		base.kind, base.rateLimitKey = protectedRouteConsents, "creator-applications.consents"
+		base.serve, base.rateLimitKey = serveConsents, "creator-applications.consents"
 	case len(p) == 5 && method == http.MethodPost && p[3] == "me" && p[4] == "metrics":
-		base.kind, base.rateLimitKey = protectedRouteMetric, "creator-applications.metrics"
+		base.serve, base.rateLimitKey = serveMetric, "creator-applications.metrics"
 	case len(p) == 5 && method == http.MethodPost && validID(p[3]) && p[4] == "review":
-		base.kind, base.rateLimitKey, base.creatorID = protectedRouteReview, "creator-applications.review", p[3]
+		base.serve, base.rateLimitKey, base.creatorID = serveReview, "creator-applications.review", p[3]
 	case len(p) == 5 && method == http.MethodPost && validID(p[3]) && p[4] == "public-listing":
-		base.kind, base.rateLimitKey, base.creatorID = protectedRouteModerateListing, "creator-applications.moderate-listing", p[3]
+		base.serve, base.rateLimitKey, base.creatorID = serveModerateListing, "creator-applications.moderate-listing", p[3]
 	case len(p) == 7 && method == http.MethodPost && validID(p[3]) && p[4] == "commitments" && validSlug(p[5]) && validCommitmentAction(p[6]):
-		base.kind, base.creatorID, base.editionSlug, base.action = protectedRouteCommitment, p[3], p[5], p[6]
-		base.rateLimitKey = commitmentRateLimitKey(p[6])
+		base.serve, base.creatorID, base.editionSlug, base.action = serveCommitment, p[3], p[5], p[6]
+		base.rateLimitKey = "creator-commitments." + p[6]
 	default:
 		return protectedRoute{}, false
 	}
 	return base, true
 }
 
-func commitmentRateLimitKey(action string) string {
-	switch action {
-	case "invite":
-		return "creator-commitments.invite"
-	case "accept":
-		return "creator-commitments.accept"
-	case "decline":
-		return "creator-commitments.decline"
-	case "confirm":
-		return "creator-commitments.confirm"
-	case "revoke":
-		return "creator-commitments.revoke"
-	case "correct":
-		return "creator-commitments.correct"
-	default:
-		return ""
-	}
-}
-
-func authenticate(c Config, w http.ResponseWriter, r *http.Request, route string) (Principal, TrustedClient, bool) {
+func authenticate(c Config, w http.ResponseWriter, r *http.Request, route string) (Principal, bool) {
 	// Bearer authentication deliberately comes first: no application lookup,
 	// App Check result, client key, rate-limit decision, or replay is exposed to
 	// an unauthenticated caller.
 	authorization := r.Header.Get("Authorization")
 	if !strings.HasPrefix(authorization, "Bearer ") || strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer ")) == "" {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return Principal{}, TrustedClient{}, false
+		return Principal{}, false
 	}
 	principal, err := c.BearerVerifier.VerifyBearer(r.Context(), strings.TrimSpace(strings.TrimPrefix(authorization, "Bearer ")))
 	if err != nil || principal.Subject == "" {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return Principal{}, TrustedClient{}, false
+		return Principal{}, false
 	}
 	if c.AppCheckMode == AppCheckRequired || (c.AppCheckMode == AppCheckOptional && r.Header.Get("X-Firebase-AppCheck") != "") {
 		if c.AppCheckVerifier == nil || c.AppCheckVerifier.VerifyAppCheck(r.Context(), r.Header.Get("X-Firebase-AppCheck")) != nil {
 			writeError(w, http.StatusForbidden, "forbidden")
-			return Principal{}, TrustedClient{}, false
+			return Principal{}, false
 		}
 	}
 	client, err := c.ClientKeyResolver.ResolveClientKey(r.Context())
 	if err != nil || client.ID == "" {
 		writeError(w, http.StatusForbidden, "forbidden")
-		return Principal{}, TrustedClient{}, false
+		return Principal{}, false
 	}
 	if err = c.RateLimiter.Allow(r.Context(), RateLimitRequest{Principal: principal, Client: client, Route: route}); err != nil {
 		if errors.Is(err, ErrRateLimited) {
@@ -1186,9 +1005,9 @@ func authenticate(c Config, w http.ResponseWriter, r *http.Request, route string
 		} else {
 			writeError(w, http.StatusServiceUnavailable, "unavailable")
 		}
-		return Principal{}, TrustedClient{}, false
+		return Principal{}, false
 	}
-	return principal, client, true
+	return principal, true
 }
 
 type submitBody struct {
@@ -1349,28 +1168,22 @@ type confirmMatchScheduleBody struct {
 	StartsAt        string `json:"startsAt"`
 }
 
-type placementBody struct {
-	EntryID string `json:"entryID"`
-	Rank    int    `json:"rank"`
-	Status  string `json:"status"`
-}
-
 type recordOrganiserResultBody struct {
-	ExpectedVersion int64           `json:"expectedVersion"`
-	ResultID        string          `json:"resultID"`
-	ContestID       string          `json:"contestID"`
-	Placements      []placementBody `json:"placements"`
+	ExpectedVersion int64            `json:"expectedVersion"`
+	ResultID        string           `json:"resultID"`
+	ContestID       string           `json:"contestID"`
+	Placements      []PlacementInput `json:"placements"`
 }
 
 type adjudicateContestBody struct {
-	ExpectedVersion  int64           `json:"expectedVersion"`
-	AdjudicationID   string          `json:"adjudicationID"`
-	ContestID        string          `json:"contestID"`
-	Action           string          `json:"action"`
-	Reason           string          `json:"reason"`
-	ExpectedRevision int64           `json:"expectedRevision"`
-	ForfeitedEntryID string          `json:"forfeitedEntryID,omitempty"`
-	Placements       []placementBody `json:"placements,omitempty"`
+	ExpectedVersion  int64            `json:"expectedVersion"`
+	AdjudicationID   string           `json:"adjudicationID"`
+	ContestID        string           `json:"contestID"`
+	Action           string           `json:"action"`
+	Reason           string           `json:"reason"`
+	ExpectedRevision int64            `json:"expectedRevision"`
+	ForfeitedEntryID string           `json:"forfeitedEntryID,omitempty"`
+	Placements       []PlacementInput `json:"placements,omitempty"`
 }
 
 func validSubmit(b submitBody) bool {
@@ -1411,24 +1224,15 @@ func mapInitialMetrics(values []initialMetricBody) []InitialMetricInput {
 	return result
 }
 func validReview(b reviewBody) bool {
-	return b.ExpectedVersion > 0 && (b.State == "under-review" || b.State == "shortlisted" || b.State == "approved" || b.State == "declined") && validText(b.Reason, 2000, b.State == "declined") && validText(b.ReviewerNotes, 4000, false)
-}
-func validWithdraw(b withdrawBody) bool {
-	return b.ExpectedVersion > 0 && validText(b.Reason, 2000, false)
+	return (b.State == "under-review" || b.State == "shortlisted" || b.State == "approved" || b.State == "declined") && validText(b.Reason, 2000, b.State == "declined") && validText(b.ReviewerNotes, 4000, false)
 }
 func validProfile(b profileBody) bool {
-	return b.ExpectedVersion > 0 && validText(b.DisplayName, 80, true) && validText(b.Platform, 80, true) && validHTTPSURL(b.ChannelURL, 500) && validText(b.CoarseRegion, 80, false) && validText(b.Category, 80, false)
-}
-func validConsents(b consentsBody) bool {
-	return b.ExpectedVersion > 0 && b.ListingConsent != nil && b.MetricsConsent != nil
+	return validText(b.DisplayName, 80, true) && validText(b.Platform, 80, true) && validHTTPSURL(b.ChannelURL, 500) && validText(b.CoarseRegion, 80, false) && validText(b.Category, 80, false)
 }
 func validMetric(b metricBody) bool {
-	return b.ExpectedVersion > 0 && b.ExactValue >= 0 && b.ExactValue <= maxJSONSafeInteger && (b.Type == "subscribers" || b.Type == "followers" || b.Type == "monthly-views")
+	return b.ExactValue >= 0 && b.ExactValue <= maxJSONSafeInteger && (b.Type == "subscribers" || b.Type == "followers" || b.Type == "monthly-views")
 }
 func validCommitment(b commitmentBody, action string) bool {
-	if b.ExpectedVersion < 1 {
-		return false
-	}
 	if action == "invite" {
 		return validText(b.TermsVersion, 128, true)
 	}
@@ -1441,12 +1245,6 @@ func validOrganiserOperationAction(action string) bool {
 	default:
 		return false
 	}
-}
-func validOrganiserOperation(b organiserOperationBody, action string) bool {
-	if b.ExpectedVersion < 1 || !validOrganiserOperationAction(action) {
-		return false
-	}
-	return validSelectionHandle(b.SelectionHandle)
 }
 func validText(s string, max int, required bool) bool {
 	s = strings.TrimSpace(s)
@@ -1656,6 +1454,13 @@ func expectedVersionFromHeader(r *http.Request) (int64, bool, bool) {
 	}
 	version, err := strconv.ParseInt(digits, 10, 64)
 	return version, true, err == nil && version > 0 && strconv.FormatInt(version, 10) == digits
+}
+
+// resolveVersion replaces the body's version with the one the caller agreed on
+// across body and If-Match. A resolved version is always positive.
+func resolveVersion(r *http.Request, bodyVersion *int64) (valid bool) {
+	*bodyVersion, valid = expectedVersion(r, *bodyVersion)
+	return valid
 }
 
 func expectedVersion(r *http.Request, bodyVersion int64) (int64, bool) {
