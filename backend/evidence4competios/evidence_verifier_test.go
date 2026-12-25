@@ -8,6 +8,8 @@ import (
 	"github.com/sneat-co/competios/backend/competios"
 )
 
+var errFakeNotFound = errors.New("evidence4competios test: competition not found")
+
 type fakeRepository struct {
 	competitions map[competios.CompetitionID]*competios.Competition
 	getCalls     int
@@ -30,7 +32,7 @@ func (r *fakeRepository) Get(_ context.Context, competitionID competios.Competit
 	r.getCalls++
 	competition, ok := r.competitions[competitionID]
 	if !ok {
-		return nil, errors.New("evidence4competios test: competition not found")
+		return nil, errFakeNotFound
 	}
 	return competition, nil
 }
@@ -173,5 +175,51 @@ func TestEvidenceVerifier_RejectsUnboundReservationBeforeAnyRead(t *testing.T) {
 func TestNewEvidenceVerifier_FailsClosedWithoutARepository(t *testing.T) {
 	if _, err := NewEvidenceVerifier(EvidenceVerifierConfig{}); err == nil {
 		t.Fatal("missing repository accepted")
+	}
+}
+
+func TestEvidenceVerifier_FailsClosedOnUnverifiableSource(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		mutate  func(*competios.Competition)
+		command func(*competios.QualificationCommand)
+		want    error
+	}{
+		"malformed evidence":       {command: func(c *competios.QualificationCommand) { c.Evidence.SourceResultID = "" }, want: competios.ErrInvalidQualification},
+		"unknown evidence kind":    {command: func(c *competios.QualificationCommand) { c.Evidence.Kind = "rumour" }, want: competios.ErrInvalidQualification},
+		"result without a winner":  {mutate: func(c *competios.Competition) { c.Stages[0].Contests[0].Results[0].Placements[0].Rank = 2 }, want: competios.ErrInvalidQualification},
+		"winner without an entry":  {mutate: func(c *competios.Competition) { c.Entries = c.Entries[1:] }, want: competios.ErrInvalidQualification},
+		"source read as no record": {command: func(c *competios.QualificationCommand) { c.Evidence.SourceCompetitionID = "absent" }, want: competios.ErrInvalidQualification},
+		"source read failure":      {command: func(c *competios.QualificationCommand) { c.Evidence.SourceCompetitionID = "missing" }, want: errFakeNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo, source, command := newFakeRepository(), qualifierFixture(), internalEvidenceCommand("champion")
+			if test.mutate != nil {
+				test.mutate(source)
+			}
+			if test.command != nil {
+				test.command(&command)
+			}
+			repo.seed(source)
+			repo.competitions["absent"] = nil
+			verifier, err := NewEvidenceVerifier(EvidenceVerifierConfig{Repository: repo})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = verifier.VerifyQualificationEvidence(t.Context(), boundReservation(command), command); !errors.Is(err, test.want) {
+				t.Fatalf("err = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
+func TestEvidenceVerifier_UnconfiguredIsSafe(t *testing.T) {
+	t.Parallel()
+	command := internalEvidenceCommand("champion")
+	for _, verifier := range []*EvidenceVerifier{nil, {}} {
+		if err := verifier.VerifyQualificationEvidence(t.Context(), boundReservation(command), command); !errors.Is(err, competios.ErrPortNotConfigured) {
+			t.Fatalf("err = %v, want ErrPortNotConfigured", err)
+		}
 	}
 }
