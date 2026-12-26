@@ -5,14 +5,14 @@ go 1.27.0
 require (
 	cloud.google.com/go/firestore v1.30.0
 	github.com/dal-go/dalgo v0.105.6
-	github.com/dal-go/dalgo2firestore v0.11.13
+	github.com/dal-go/dalgo2firestore v0.11.14
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/sneat-co/sneat-core-modules v0.143.1
+	github.com/sneat-co/sneat-core-modules v0.144.2
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.1
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.4
-	github.com/sneat-co/sneat-go-core v0.93.3
+	github.com/sneat-co/sneat-go-core v0.93.5
 	golang.org/x/text v0.45.0
 	google.golang.org/grpc v1.86.0
 )
@@ -35,7 +35,7 @@ require (
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/strongo/analytics v0.2.17 // indirect
+	github.com/strongo/analytics v0.2.18 // indirect
 	github.com/strongo/decimal v0.1.2 // indirect
 	github.com/strongo/logus v0.4.11 // indirect
 	github.com/strongo/random v0.0.3 // indirect
