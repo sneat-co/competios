@@ -4,15 +4,15 @@ go 1.27.0
 
 require (
 	cloud.google.com/go/firestore v1.30.0
-	github.com/dal-go/dalgo v0.105.7
-	github.com/dal-go/dalgo2firestore v0.11.14
+	github.com/dal-go/dalgo v0.105.8
+	github.com/dal-go/dalgo2firestore v0.11.15
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/sneat-co/sneat-core-modules v0.144.13
+	github.com/sneat-co/sneat-core-modules v0.144.14
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.1
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.4
-	github.com/sneat-co/sneat-go-core v0.94.2
+	github.com/sneat-co/sneat-go-core v0.94.3
 	golang.org/x/text v0.45.0
 	google.golang.org/grpc v1.86.0
 )
@@ -23,8 +23,8 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/longrunning v1.5.0 // indirect
-	github.com/RoaringBitmap/roaring/v2 v2.36.0 // indirect
-	github.com/bits-and-blooms/bitset v1.29.0 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.37.0 // indirect
+	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/crediterra/money v0.4.4 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
