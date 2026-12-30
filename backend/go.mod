@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	cloud.google.com/go/firestore v1.30.0
 	github.com/dal-go/dalgo v0.105.8
-	github.com/dal-go/dalgo2firestore v0.11.15
+	github.com/dal-go/dalgo2firestore v0.11.16
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/sneat-co/sneat-core-modules v0.144.16
