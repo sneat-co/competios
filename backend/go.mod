@@ -8,11 +8,11 @@ require (
 	github.com/dal-go/dalgo2firestore v0.11.16
 	github.com/dal-go/record v0.1.6-0.20261201094123-a7001b3b931a
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/sneat-co/sneat-core-modules v0.152.1
+	github.com/sneat-co/sneat-core-modules v0.153.0
 	github.com/sneat-co/sneat-ext-contracts/competios v0.1.1
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/sportius v0.3.4
-	github.com/sneat-co/sneat-go-core v0.95.9
+	github.com/sneat-co/sneat-go-core v0.95.11
 	golang.org/x/text v0.45.0
 	google.golang.org/grpc v1.86.0
 )
