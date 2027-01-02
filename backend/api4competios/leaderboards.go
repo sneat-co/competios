@@ -122,6 +122,8 @@ func leaderboardStatus(err error) (int, string) {
 		return http.StatusConflict, "conflict"
 	case errors.Is(err, leaderboards.ErrStale):
 		return http.StatusConflict, "stale"
+	case errors.Is(err, leaderboards.ErrPublicationBlocked):
+		return http.StatusServiceUnavailable, "publication_blocked"
 	case errors.Is(err, leaderboards.ErrRestart):
 		return http.StatusConflict, "restart_required"
 	case errors.Is(err, leaderboards.ErrWindow):

@@ -114,7 +114,10 @@ func TestLeaderboardAuthoritativeReadFailures(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = f.views.Serve(ctx, board, w, leaderboards.PageSelection{Count: 25}, "", deliver); !errors.Is(err, leaderboards.ErrUnavailable) {
+	if err = f.views.Serve(ctx, board, w, leaderboards.PageSelection{Count: 25}, "", deliver); !errors.Is(err, leaderboards.ErrPublicationBlocked) || !errors.Is(err, leaderboards.ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if err = f.views.Serve(ctx, board, w, leaderboards.PageSelection{Count: 25, PublicationID: "older", Epoch: -1}, "", deliver); !errors.Is(err, leaderboards.ErrRestart) {
 		t.Fatal(err)
 	}
 	if status, err := f.views.Status(ctx, board, w, input.Key(), 1); err != nil || status.Status != "blocked" {

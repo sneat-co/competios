@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -13,14 +14,15 @@ import (
 )
 
 var (
-	ErrInvalid     = errors.New("invalid")
-	ErrNotFound    = errors.New("not_found")
-	ErrConflict    = errors.New("conflict")
-	ErrStale       = errors.New("stale")
-	ErrUnavailable = errors.New("unavailable")
-	ErrRestart     = errors.New("restart_required")
-	ErrThrottled   = errors.New("throttled")
-	ErrWindow      = errors.New("unavailable_window")
+	ErrInvalid            = errors.New("invalid")
+	ErrNotFound           = errors.New("not_found")
+	ErrConflict           = errors.New("conflict")
+	ErrStale              = errors.New("stale")
+	ErrUnavailable        = errors.New("unavailable")
+	ErrPublicationBlocked = fmt.Errorf("publication_blocked: %w", ErrUnavailable)
+	ErrRestart            = errors.New("restart_required")
+	ErrThrottled          = errors.New("throttled")
+	ErrWindow             = errors.New("unavailable_window")
 )
 
 const MaxSeats = 64
