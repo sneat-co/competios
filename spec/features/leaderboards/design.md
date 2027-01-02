@@ -134,6 +134,13 @@ provider replay is needed. The status exposes no seats, identity data,
 audience policy or other provider's outcomes. Status calls are read-only and
 rate-limited per provider.
 
+An authenticated provider can recover terminal erasure state after a restart
+with `GetRevocations {boardId, providerId, subjectIds}`. Require a current
+grant for that board and provider. Accept 1–64 distinct opaque subject IDs.
+Return `{revoked}` containing only revoked IDs from the request in input
+order. Use terminal proof point lookups. Store no additional lookup data and
+return no participant links or outcome information.
+
 ## Consent and erasure
 
 ```text

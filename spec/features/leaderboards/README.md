@@ -1,12 +1,12 @@
 ---
 format: https://specscore.org/feature-specification
-status: Draft
+status: Implementing
 ---
 
 # Feature: Leaderboards
 
 > [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/leaderboards?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/leaderboards?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/leaderboards?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/competios/spec/features/leaderboards?op=request-change) |
-**Status:** Draft
+**Status:** Implementing
 **Source Ideas:** —
 
 ## Summary
@@ -40,7 +40,7 @@ award rules.
   Ordinary games require no competition, stage or contest records.
 
 See the [technical and API design](design.md), [implementation plan](../../plans/leaderboards/README.md)
-and [unapproved storage candidate](storage-candidate.md).
+and [approved storage layout](storage-candidate.md).
 
 ## Acceptance Criteria
 
@@ -102,8 +102,6 @@ invalidation through the normal entry points.
 
 ## Open Questions
 
-- Which physical storage and retention policy should the owner approve for
-  the first deployment? The proposed layout is offered for review.
 - Which board owners and providers should enter the limited initial rollout?
   The product configuration will set their allowlists and eligibility policies.
 
