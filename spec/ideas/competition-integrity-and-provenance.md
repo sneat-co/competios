@@ -14,7 +14,7 @@ status: Draft
 
 ## Problem Statement
 
-How might automated competitions prove what source, runtime and inputs produced a result without delaying the first Cup?
+How might we prove what source, runtime and inputs produced a result without delaying the first Cup?
 
 ## Context
 

@@ -13,7 +13,7 @@ status: Draft
 
 ## Problem Statement
 
-How might a game engine declaratively describe its configuration parameters so
+How might we have a game engine declaratively describe its configuration parameters so
 that competios.com can render tournament-creation and editing forms for any
 game — including third-party games — and validate submitted configuration
 fail-closed, without the game's developers ever building UI?

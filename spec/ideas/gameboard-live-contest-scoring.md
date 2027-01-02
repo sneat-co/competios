@@ -13,8 +13,8 @@ status: Specified
 
 ## Problem Statement
 
-How might a game already scheduled as a Competios contest become a ready-to-
-score GameBoard.live game, then submit its authenticated final result without
+How might we take a game already scheduled as a Competios contest, prepare it for
+scoring on GameBoard.live, and submit its authenticated final result without
 retyping scores, so qualifiers advance and non-qualifiers are eliminated from
 the bracket automatically?
 

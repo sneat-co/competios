@@ -14,7 +14,7 @@ status: Implementing
 
 ## Problem Statement
 
-How might Competios let any Space run a trustworthy recurring tournament series while making CRCC its first configured creator-community reference?
+How might we let any Space run a trustworthy recurring tournament series while making CRCC its first configured creator-community reference?
 
 ## Context
 

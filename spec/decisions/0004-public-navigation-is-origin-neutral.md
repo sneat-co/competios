@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/decision-specification
+format: https://specscore.org/decision-specification
 status: Approved
 ---
 # Decision: Public Navigation Is Origin Neutral
@@ -77,4 +77,4 @@ None observed yet.
 - event-and-tournament-model
 
 ---
-*This document follows the https://specscore.md/decision-specification*
+*This document follows the https://specscore.org/decision-specification*
