@@ -327,7 +327,7 @@ before serialization is insufficient. Verify permits up to the response
 commit and account for proxy buffering in the end-to-end race test. Previously
 delivered data and bytes already sent downstream cannot be revoked. Reject
 stale cursors. For a fresh read of a blocked window, return a retryable
-unavailable response without rows, viewer data or a continuation. Keep
+`publication_blocked` response (HTTP 503) without rows, viewer data or a continuation. Ordinary backend outages return `unavailable`. Keep
 canonical payloads in service-side cache behind the fence and disable
 browser/shared caching for these responses. Clear rendered state on
 restart-required, unavailable or sign-out as applicable.

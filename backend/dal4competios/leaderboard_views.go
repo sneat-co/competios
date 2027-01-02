@@ -190,7 +190,7 @@ func (v LeaderboardViews) Serve(ctx context.Context, board leaderboards.Board, w
 		return leaderboards.ErrRestart
 	}
 	if fence.State == "blocked" {
-		return leaderboards.ErrUnavailable
+		return leaderboards.ErrPublicationBlocked
 	}
 	page, err := v.page(ctx, scope, fence, request, viewer, participant)
 	if err != nil {
