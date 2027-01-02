@@ -101,7 +101,7 @@ approval.
 ## Open Questions
 
 - Which first board and audience should the owner approve for rollout?
-- Which physical layout, operation limits and retention should the owner approve?
+- Which measured operation limits should the owner use for pilot rollout?
 
 ---
 *This document follows the https://specscore.org/plan-specification*

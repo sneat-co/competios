@@ -1,9 +1,9 @@
-# Candidate storage for owner review
+# Leaderboard storage layout
 
-This Firestore and object-storage option is unapproved. The [contract](design.md)
-permits alternative persistence. The owner must explicitly approve the exact
-layout, services, retention, cost limits and deployment scope before
-implementation. Path examples use fictional data. Boards here are explicitly
+On 2027-01-02, the owner replied to the proposed Firestore and object-storage
+layout with the words “Approved, proceed with implementation”. The approval covers
+implementation of this layout. Rollout requires the [design’s proof gates](design.md#capacity-and-acceptance-budgets).
+Path examples use fictional data. Boards here are explicitly
 global product-owned ranking surfaces that can span multiple providers.
 Reuse the existing global Competios extension key factory in
 [the DALgo adapter](../../../backend/dal4competios/repository.go).
@@ -138,7 +138,7 @@ object state.
 
 | Action | Typical and largest case |
 | --- | --- |
-| Accept initial result | Board, grant and outcome-head lookups plus two Firestore writes (head + immutable revision). Existing revision retry reads grant/config and matching revision, then returns its receipt without writes. |
+| Accept initial result | Board, grant and outcome-head lookups, a revision absence check and three window checkpoint/fence checks. Two writes save the head and immutable revision, three mark the affected fences dirty, and up to three create window checkpoints on first use. Existing revision retry reads grant/config and matching revision, then returns its receipt without writes. |
 | Resolve and project result | Up to two lookups per submitted named identity, one progress read/write, and 3 × named seats in counter reads/writes plus up to the same number of conditional footprint reads/writes for first participation. At four seats, up to 8 identity lookups and 12 counter reads/writes, plus up to 12 first-footprint writes. At 64 seats up to 128 lookups and 192 counter reads/writes. |
 | Replace, void or reinstate | Compare old and new revisions and replace their counter contributions. At worst 3 × the union of named identities, up to 384 counter reads/writes for a 64-seat replacement. Voids subtract only previous contributors. Detect oversized transactions, retries and identity-resolution fan-out before enabling the maximum. |
 | Open or continue with overlay | The same strong fence read selects the service-cacheable overlay by ID and its immutable base manifest. These lookups confer no serving authority. A 50-row page plus lookahead needs up to eight base chunks in the bounded worst case, followed by a keyed viewer read as needed. Count overlay, manifest and chunk misses against the measured average backing-read budget. Exclusion prefix counts run in memory and make no history calls. |
@@ -148,9 +148,9 @@ object state.
 | Confirm binding or label | Authority grant validation plus existing binding, participant and operation receipt lookups. A new binding or label update writes up to one binding, one participant and one receipt, then adds a tightening cost per affected window for label replacement. This operation also updates binding reverse index entries, as applicable. |
 | Rebuild | Read eligible effective outcomes once for a baseline and window participant counters for publication. Recompute in a private namespace, compare, catch up and publish through current fence. For 20,000 matches/day, at least 20,000 source reads and as many as 240,000 seat-period contributions to process. No per-view replay. |
 
-Typical 2,000 four-seat games/day mean roughly 4,000 ingest writes and 24,000
+Typical 2,000 four-seat games/day mean roughly 4,000 outcome/head writes, 6,000 fence updates and 24,000
 counter writes plus 2,000 progress writes before corrections, retries and
-publishing, with up to 24,000 further writes if every footprint is new. At 20,000 games/day the corresponding figures are 40,000,
+publishing, with up to 24,000 further writes if every footprint is new. At 20,000 games/day the corresponding figures are 40,000, 60,000,
 240,000 and 20,000, plus up to 240,000 first-footprint writes. Keep hot updates for one participant serialized or use
 bounded aggregation shards with a merge step. Test provider/game traffic
 skew and queue age. Publication at 1,000 active participants requires up to
@@ -163,9 +163,9 @@ meet freshness and write cost, evaluate the ordered count-summary option in
 the design before choosing physical storage.
 
 At 100,000 viewers opening in 60 seconds, the mandatory fence costs 100,000
-strong reads (~1,667/s) before optional page, pointer and viewer misses.
+strong reads (~1,667/s) before optional page, manifest and viewer misses.
 Use service-side caching and request coalescing for shared chunks.
-Prove hot-window fence throughput and response-gate failure isolation without relaxing privacy freshness. Test opt-in throttles and guaranteed withdrawal admission during the toggle burst. Keep the candidate unapproved if the design's operation,
+Prove hot-window fence throughput and response-gate failure isolation without relaxing privacy freshness. Test opt-in throttles and guaranteed withdrawal admission during the toggle burst. Keep rollout blocked if the design's operation,
 latency, cumulative affected-window availability or privacy limits fail. Capture operation counts, write amplification,
 storage growth, index fan-out, egress and current vendor prices with a quote
 using the deployment region and traffic profile at approval time.

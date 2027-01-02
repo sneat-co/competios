@@ -23,7 +23,7 @@ Feature specifications for this project.
 | [Event and Tournament model](event-and-tournament-model/README.md) | Implementing | Define Events as registration umbrellas for one or more Tournaments, with optional immutable season descriptors, recurring Series identity, canonical routing, exact Series-total attachment semantics and safe cutover from the current Series/Edition/Competition model. |
 | [Angular web application](angular-web-application/README.md) | Approved | Replace every Competios.com presentation surface with one Angular and PrimeNG application using route-appropriate SSR, prerendering, hydration and client rendering on the existing Cloudflare Worker. |
 | [Tournament format explorer](tournament-format-explorer/README.md) | Approved | A public, shareable, interactive guide to tournament formats and their progression. |
-| [Leaderboards](leaderboards/README.md) | Draft | Time-bounded standings from provider-authoritative ordinary game results. |
+| [Leaderboards](leaderboards/README.md) | Implementing | Time-bounded standings from provider-authoritative ordinary game results. |
 
 ## Open Questions
 
