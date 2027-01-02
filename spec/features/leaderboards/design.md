@@ -186,13 +186,17 @@ session where supported. Neither a read proxy nor a game provider can set a
 player's consent via its own service credential. First-time consent requires
 an eligible, currently verified participant binding. Default to private.
 Positive changes compare the current identityVersion to expectedVersion and
-fail on stale or revoked identity. A withdrawal applies even with a stale
-expectedVersion so an older opt-in cannot win the race. Repeating an
-operationId returns its original outcome, and mismatched reuse fails closed.
-A recorded response is a historical receipt, not authorization to present
-the currently stored consent again. Increment the relevant monotonic identity
-version for each effective change and distinguish that version from every
-affected window's privacy epoch. ReadStandings can return authenticated
+fail on stale or revoked identity. A withdrawal that hides a visible profile
+applies even with a stale expectedVersion. For an already-private profile,
+a fresh authenticated hide operation with expectedVersion equal to the current
+version N atomically advances identityVersion to N+1 and records its receipt.
+This invalidates any pending positive operation authorized against N, without
+changing public visibility, advancing a window's privacy epoch or starting
+a new cooldown. A stale hide on an already-private profile does not advance
+the version. Repeating an operationId returns its original outcome, and
+mismatched reuse fails closed. A recorded response is a historical receipt.
+Every effective visibility change advances identityVersion. That version
+and each affected window's privacy epoch are distinct. ReadStandings can return authenticated
 `viewerVisibility: {visible, identityVersion, optInRetryAt?}` when the viewer has a live
 board entitlement, independently of whether that viewer has played. A
 signed-out or erased caller has no such response. Never allow this metadata to
@@ -383,9 +387,11 @@ For the pilot, permit positive re-opt-in only 24 hours after the last
 effective withdrawal for the same participant and board. On rejection return
 a typed opt-in-cooldown response with the authoritative UTC optInRetryAt.
 While the cooldown is active, authenticated viewerVisibility also includes
-that instant. Never throttle withdrawal or erasure. Suppress no-op toggles and retries without resetting
-the cooldown or advancing privacy epochs. A no-op is safe only when current
-authority state and all applicable serving fences already prove it. New
+that instant. Never throttle withdrawal or erasure. Suppress no-op toggles and retries without resetting the cooldown or advancing
+privacy epochs. The fresh hide of an already-private profile still advances
+identityVersion once to fence pending positive grants, as specified above.
+A public no-op is safe only when current authority state and all applicable
+serving fences already prove it. New
 erasures still require terminal proof even if there is no visible row.
 Withdrawal acknowledgements fail closed if durable fencing or permit drain
 fails. Count blocked time for affected live windows separately from normal
@@ -508,6 +514,14 @@ provider's attempted erasure, stale expectedVersion, out-of-order opt-ins,
 unproven erased-binding replay and per-window status through a blocked
 projection. The toggle-abuse test must cover an unaffected window, the reserved
 withdrawal capacity and a stale generation that a worker attempts to promote.
+For the private-profile ordering fixture, start hidden at identityVersion 7.
+Hold a positive opt-in with expectedVersion 7 in transit. Deliver a fresh
+hide operation with expectedVersion 7 first. Assert that the hidden receipt
+is version 8 and the public epoch and cooldown are unchanged. Deliver the
+held opt-in and assert a stale-version rejection. Retry that positive
+operation and assert it still cannot grant visibility. Retry the original
+hide and send a different hide with stale expectedVersion 7. Assert the
+original receipt is replayed, version stays 8 and no public work is queued.
 Test suppressed first-place ties, a hidden viewer, a visible viewer outside
 the page, fully excluded chunks, the last partial page, consecutive epoch
 changes and overlay overflow with no stale partial response. Verify that a
