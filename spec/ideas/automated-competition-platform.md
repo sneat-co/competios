@@ -14,7 +14,7 @@ status: Specifying
 
 ## Problem Statement
 
-How might Competios run trustworthy, game-agnostic automated competitions while each game remains the authority for gameplay and executable participants?
+How might we run trustworthy, game-agnostic automated competitions while each game remains the authority for gameplay and executable participants?
 
 ## Context
 

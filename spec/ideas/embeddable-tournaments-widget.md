@@ -13,8 +13,8 @@ status: Draft
 
 ## Problem Statement
 
-How might any game or competition — including third-party games that will never
-adopt the Sneat stack — offer a first-class tournament experience on its own
+How might we enable any game or competition — including third-party games that will never
+adopt the Sneat stack — to offer a first-class tournament experience on its own
 site, powered by Competios, without building enrolment, pairing, standings and
 adjudication itself?
 

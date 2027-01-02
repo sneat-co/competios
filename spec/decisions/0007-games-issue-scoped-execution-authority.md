@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/decision-specification
+format: https://specscore.org/decision-specification
 status: Approved
 ---
 
@@ -159,4 +159,4 @@ matching. Rejected; use shared identity or OIDC federation.
 - [Automated competitions](../features/automated-competitions/README.md)
 
 ---
-*This document follows the https://specscore.md/decision-specification*
+*This document follows the https://specscore.org/decision-specification*

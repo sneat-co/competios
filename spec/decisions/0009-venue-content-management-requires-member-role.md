@@ -1,5 +1,5 @@
 ---
-format: https://specscore.md/decision-specification
+format: https://specscore.org/decision-specification
 status: Approved
 ---
 
@@ -127,4 +127,4 @@ None observed yet.
 - [Tournament series and creator programme](../features/tournament-series-and-creator-programme/README.md)
 
 ---
-*This document follows the https://specscore.md/decision-specification*
+*This document follows the https://specscore.org/decision-specification*

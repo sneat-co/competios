@@ -13,7 +13,7 @@ status: Draft
 
 ## Problem Statement
 
-How might Competios continuously compare active, immutable provider versions
+How might we continuously compare active, immutable provider versions
 after a seasonal Cup without treating browser tests, every Git commit or a
 mutable endpoint as an official rated match?
 
